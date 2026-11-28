@@ -1,5 +1,6 @@
 package com.unshoo.pixelmusic.presentation.components.player
 
+import androidx.compose.material.icons.rounded.Headphones
 import com.unshoo.pixelmusic.presentation.components.frostedBackdrop
 import android.annotation.SuppressLint
 import android.content.Context
@@ -1834,6 +1835,48 @@ internal fun ExpressiveFullPlayerContent(
                                 }
                             }
 
+
+                            // Jam: listen together (opens the Jam tray)
+                            Surface(
+                                onClick = {
+                                    showSongInfoBottomSheet = false
+                                    com.unshoo.pixelmusic.presentation.jam.JamSheetController.open()
+                                },
+                                shape = AbsoluteSmoothCornerShape(20.dp, 50),
+                                color = LocalMaterialTheme.current.surfaceContainerLow,
+                                contentColor = LocalMaterialTheme.current.onSurface,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 3.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                ) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = LocalMaterialTheme.current.surfaceContainerHighest,
+                                        contentColor = LocalMaterialTheme.current.primary,
+                                        modifier = Modifier.size(38.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                                            Icon(
+                                                imageVector = androidx.compose.material.icons.Icons.Rounded.Headphones,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = "Jam",
+                                        fontFamily = GoogleSansRounded,
+                                        fontWeight = FontWeight.SemiBold,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = LocalMaterialTheme.current.onSurface
+                                    )
+                                }
+                            }
 
                             // Dismiss Queue / Close Menu
                             Surface(

@@ -417,7 +417,7 @@ private fun ConnectedAccountCard(
     val loggingOut = stringResource(R.string.presentation_batch_b_accounts_logging_out)
     val logOut = stringResource(R.string.cd_logout)
     val palette = servicePalette(account.service)
-    val isComingSoon = account.service == ExternalServiceAccount.GOOGLE_DRIVE
+    val isComingSoon = false
     val cardShape = AbsoluteSmoothCornerShape(28.dp, 60)
 
     Card(
@@ -607,10 +607,9 @@ private fun EmptyAccountsCard(
             )
 
             disconnectedServices.forEach { service ->
-                val isComingSoon = service == ExternalServiceAccount.GOOGLE_DRIVE
+                val isComingSoon = false
                 val painter = when (service) {
                     ExternalServiceAccount.TELEGRAM -> painterResource(R.drawable.telegram)
-                    ExternalServiceAccount.GOOGLE_DRIVE -> painterResource(R.drawable.rounded_drive_export_24)
                     ExternalServiceAccount.YOUTUBE -> null
                     ExternalServiceAccount.LASTFM -> null
                 }
@@ -671,14 +670,6 @@ private fun servicePalette(service: ExternalServiceAccount): ServicePalette {
             primaryActionContainer = MaterialTheme.colorScheme.primaryContainer,
             primaryActionTint = MaterialTheme.colorScheme.onPrimaryContainer
         )
-        ExternalServiceAccount.GOOGLE_DRIVE -> ServicePalette(
-            iconContainer = MaterialTheme.colorScheme.secondaryContainer,
-            iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
-            statusContainer = Color(0xFFD7F4D0),
-            statusTint = Color(0xFF1E5E18),
-            primaryActionContainer = MaterialTheme.colorScheme.secondaryContainer,
-            primaryActionTint = MaterialTheme.colorScheme.onSecondaryContainer
-        )
         ExternalServiceAccount.YOUTUBE -> ServicePalette(
             iconContainer = MaterialTheme.colorScheme.errorContainer,
             iconTint = MaterialTheme.colorScheme.onErrorContainer,
@@ -701,7 +692,6 @@ private fun servicePalette(service: ExternalServiceAccount): ServicePalette {
 private fun accountIcon(service: ExternalServiceAccount): ImageVector {
     return when (service) {
         ExternalServiceAccount.TELEGRAM -> Icons.AutoMirrored.Rounded.Send
-        ExternalServiceAccount.GOOGLE_DRIVE -> Icons.Rounded.CloudQueue
         ExternalServiceAccount.YOUTUBE -> Icons.Rounded.MusicNote
         ExternalServiceAccount.LASTFM -> Icons.Rounded.MusicNote
     }
@@ -721,7 +711,6 @@ private fun ServiceIcon(service: ExternalServiceAccount, tint: Color, modifier: 
 private fun serviceDisplayName(service: ExternalServiceAccount): String {
     return when (service) {
         ExternalServiceAccount.TELEGRAM -> stringResource(R.string.presentation_batch_b_service_telegram)
-        ExternalServiceAccount.GOOGLE_DRIVE -> stringResource(R.string.auth_gdrive_title)
         ExternalServiceAccount.YOUTUBE -> "YouTube Client"
         ExternalServiceAccount.LASTFM -> "Last.fm"
     }
@@ -739,9 +728,6 @@ private fun openService(
                 context = context,
                 intent = Intent(context, TelegramLoginActivity::class.java)
             )
-        }
-        ExternalServiceAccount.GOOGLE_DRIVE -> {
-            Toast.makeText(context, context.getString(R.string.accounts_google_drive_soon), Toast.LENGTH_SHORT).show()
         }
         ExternalServiceAccount.YOUTUBE -> {
             onOpenYoutubeAuth()

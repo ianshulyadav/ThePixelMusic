@@ -230,6 +230,12 @@ class MainActivity : ComponentActivity() {
     private val playerViewModel: PlayerViewModel by viewModels()
     private val mainViewModel: MainViewModel by viewModels()
     private var isUIVisiblyReady = false
+
+    // Jam invites: roomId, host name, optional LAN address (host IP, port).
+    private val pendingJamJoinPrompt = androidx.compose.runtime.mutableStateOf<Triple<String, String, Pair<String?, Int?>?>?>(null)
+    /** Full invite link (it carries the host's project config), used for the actual join. */
+    private var pendingJamJoinLink: String? = null
+    private var activeNavController: NavHostController? = null
     @Inject
     lateinit var userPreferencesRepository: UserPreferencesRepository // Inject here
     @Inject
@@ -468,6 +474,51 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
+                    // Jam invite: ask where to listen, then join.
+                    pendingJamJoinPrompt.value?.let { (roomId, hostName, localInfo) ->
+                        com.unshoo.pixelmusic.presentation.jam.JoinJamOutputPromptDialog(
+                            roomId = roomId,
+                            hostName = hostName,
+                            onConfirm = { mode ->
+                                playerViewModel.jamManager.setGuestAudioOutputMode(mode)
+                                val joinInput = pendingJamJoinLink ?: roomId
+                                pendingJamJoinLink = null
+                                lifecycleScope.launch {
+                                    val result = playerViewModel.jamManager.joinJam(
+                                        roomIdInput = joinInput,
+                                        forceLocalHostIp = localInfo?.first,
+                                        forceLocalPort = localInfo?.second
+                                    )
+                                    // Land the guest on the Jam screen once they're in.
+                                    if (result.isSuccess) com.unshoo.pixelmusic.presentation.jam.JamSheetController.open()
+                                    else result.exceptionOrNull()?.message?.let {
+                                        android.widget.Toast.makeText(this@MainActivity, it, android.widget.Toast.LENGTH_LONG).show()
+                                    }
+                                }
+                                pendingJamJoinPrompt.value = null
+                            },
+                            onDismiss = {
+                                pendingJamJoinPrompt.value = null
+                                pendingJamJoinLink = null
+                            }
+                        )
+                    }
+
+                    val showJamSheet by com.unshoo.pixelmusic.presentation.jam.JamSheetController.visible.collectAsStateWithLifecycle()
+                    // With a song loaded, the player draws the Jam tray in the song's colours.
+                    val jamStablePlayerState by playerViewModel.stablePlayerState.collectAsStateWithLifecycle()
+                    if (showJamSheet && jamStablePlayerState.currentSong == null) {
+                        com.unshoo.pixelmusic.presentation.jam.JamBottomSheet(
+                            playerViewModel = playerViewModel,
+                            onDismiss = { com.unshoo.pixelmusic.presentation.jam.JamSheetController.close() },
+                            onNavigateToJamSetup = {
+                                com.unshoo.pixelmusic.presentation.jam.JamSheetController.close()
+                                playerViewModel.collapsePlayerSheet()
+                                activeNavController?.navigateSafely(Screen.JamSetup.route)
+                            }
+                        )
+                    }
+
                     // Show crash report dialog if needed
                     if (showCrashReportDialog && crashLogData != null) {
                         CrashReportDialog(
@@ -496,6 +547,9 @@ class MainActivity : ComponentActivity() {
             }
         }
         handleIntent(intent)
+        savedInstanceState?.getString(STATE_PENDING_JAM_LINK)?.let { link ->
+            if (pendingJamJoinPrompt.value == null) showJamJoinPromptFor(android.net.Uri.parse(link))
+        }
     }
 
     private var jankStats: androidx.metrics.performance.JankStats? = null
@@ -523,6 +577,48 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleIntent(intent)
+    }
+
+    // The intent's link is cleared once handled, so a recreate() would otherwise drop an
+    // unanswered Jam invite.
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        if (pendingJamJoinPrompt.value != null) {
+            pendingJamJoinLink?.let { outState.putString(STATE_PENDING_JAM_LINK, it) }
+        }
+    }
+
+    private fun showJamJoinPromptFor(uri: android.net.Uri) {
+        val roomId = extractJamRoomId(uri)
+        val localHost = uri.getQueryParameter("localHost")
+        val localPort = uri.getQueryParameter("localPort")?.toIntOrNull()
+        val currentJamRoomId = playerViewModel.jamManager.currentRoom.value?.roomId
+        if (!roomId.isNullOrBlank() && roomId.equals(currentJamRoomId, ignoreCase = true)) {
+            // Already in this Jam (e.g. a "joined your Jam" notification): just show it.
+            com.unshoo.pixelmusic.presentation.jam.JamSheetController.open()
+        } else if (!roomId.isNullOrBlank()) {
+            val localInfo = if (localHost != null && localPort != null) localHost to localPort else null
+            pendingJamJoinLink = uri.toString()
+            pendingJamJoinPrompt.value = Triple(roomId, "Host", localInfo)
+        }
+    }
+
+    private fun isJamLink(uri: android.net.Uri?): Boolean {
+        if (uri == null) return false
+        val scheme = uri.scheme?.lowercase().orEmpty()
+        val host = uri.host?.lowercase().orEmpty()
+        val path = uri.path.orEmpty()
+        return (scheme == "pixelmusic" && host == "jam") ||
+            (scheme == "https" && (host == "pixelmusic.me" || host == "www.pixelmusic.me") && path.startsWith("/jam/"))
+    }
+
+    private fun extractJamRoomId(uri: android.net.Uri): String? {
+        val scheme = uri.scheme?.lowercase().orEmpty()
+        return if (scheme == "pixelmusic") {
+            uri.lastPathSegment?.trim()?.takeIf { it.isNotBlank() }
+        } else {
+            uri.path?.removePrefix("/jam/")?.trim('/', ' ')?.takeIf { it.isNotBlank() }
+        }?.uppercase()
     }
 
     private fun handleIntent(intent: Intent?) {
@@ -609,6 +705,13 @@ class MainActivity : ComponentActivity() {
                     persistUriPermissionIfNeeded(intent, uri)
                     pendingM3uImportUri.value = uri
                 }
+                clearExternalIntentPayload(intent)
+            }
+
+            // Jam invites (https://pixelmusic.me/jam/CODE#c=..., pixelmusic://jam/CODE) and
+            // Wi-Fi Jam notifications.
+            intent.action == android.content.Intent.ACTION_VIEW && isJamLink(intent.data) -> {
+                intent.data?.let { showJamJoinPromptFor(it) }
                 clearExternalIntentPayload(intent)
             }
 
@@ -860,6 +963,7 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun MainUI(playerViewModel: PlayerViewModel, navController: NavHostController) {
         Trace.beginSection("MainActivity.MainUI")
+        activeNavController = navController
 
         val homeLabel = stringResource(R.string.tab_home)
         val exploreLabel = stringResource(R.string.tab_explore)
@@ -1709,3 +1813,5 @@ private class DynamicSmoothCornerShape(
         return delegate.createOutline(size, layoutDirection, density)
     }
 }
+
+private const val STATE_PENDING_JAM_LINK = "pending_jam_link"

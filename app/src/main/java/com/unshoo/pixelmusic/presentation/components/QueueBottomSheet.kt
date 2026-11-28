@@ -277,6 +277,13 @@ fun QueueBottomSheet(
     }
 
     val infrequentPlayerState by viewModel.stablePlayerState.collectAsStateWithLifecycle()
+    // Jam: who queued each song (Spotify-style avatars), identical on host and guests.
+    val jamRoom by viewModel.jamManager.currentRoom.collectAsStateWithLifecycle()
+    val jamQueue = jamRoom?.hostQueueList
+    val jamParticipants = jamRoom?.participants
+    val (jamAddersByTrack, jamAvatarColors) = remember(jamQueue, jamParticipants) {
+        com.unshoo.pixelmusic.presentation.jam.jamQueueAttribution(jamRoom)
+    }
     val autoQueueEnabled by viewModel.autoQueueEnabled.collectAsStateWithLifecycle()
 
     val albumColorSchemePair by viewModel.currentAlbumArtColorSchemePair.collectAsStateWithLifecycle()
@@ -779,6 +786,12 @@ fun QueueBottomSheet(
                                         swipeStateIdentity = itemStableKey,
                                         onDismissSong = { onRemoveSong(song.id) },
                                         isFromPlaylist = true,
+                                        jamAddedBy = (jamAddersByTrack[song.id]
+                                            ?: com.unshoo.pixelmusic.data.jam.model.JamTrackSource
+                                                .youtubeIdOf(song.id, song.contentUriString, song.youtubeId)
+                                                ?.let { jamAddersByTrack["yt:$it"] })?.let { adder ->
+                                            adder.initial to (jamAvatarColors[adder.userId] ?: Color.Gray)
+                                        },
                                         onMoreOptionsClick = { onSongInfoClick(song) },
                                         dragHandle = {
                                             IconButton(
@@ -1912,7 +1925,9 @@ fun QueuePlaylistSongItem(
     enableSwipeToDismiss: Boolean = false,
     swipeStateIdentity: Any = 0L,
     onDismissSong: () -> Unit = {},
-    isFromPlaylist: Boolean
+    isFromPlaylist: Boolean,
+    /** Jam only: initial + colour of whoever queued this song. */
+    jamAddedBy: Pair<Char, Color>? = null
 ) {
     val colors = MaterialTheme.colorScheme
 
@@ -2107,6 +2122,14 @@ fun QueuePlaylistSongItem(
                         }
                     } else {
                         Spacer(Modifier.width(8.dp))
+                    }
+
+                    jamAddedBy?.let { (initial, color) ->
+                        com.unshoo.pixelmusic.presentation.jam.JamAdderAvatar(
+                            initial = initial,
+                            color = color,
+                            modifier = Modifier.padding(end = 8.dp)
+                        )
                     }
 
                     if (isFromPlaylist) {

@@ -417,6 +417,8 @@ dependencies {
     // Identity & Background
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.kotlinx.coroutines.play.services)
+    // Jam invite / device-link QR codes
+    implementation(libs.zxing.core)
     implementation(libs.credentials)
     implementation(libs.credentials.play.services.auth)
     implementation(libs.googleid)
@@ -515,3 +517,11 @@ tasks.withType<Test> {
 configurations.all {
     exclude(group = "org.jetbrains.kotlin", module = "kotlin-android-extensions-runtime")
 }
+
+// The Jam relay (relay/src/index.js) ships inside the app: "Install" uploads it to the user's own
+// Cloudflare account. Copy it into the assets on every build so the two never drift apart.
+val copyRelayScript by tasks.registering(Copy::class) {
+    from(rootProject.file("relay/src/index.js"))
+    into(layout.projectDirectory.dir("src/main/assets/relay"))
+}
+tasks.named("preBuild") { dependsOn(copyRelayScript) }

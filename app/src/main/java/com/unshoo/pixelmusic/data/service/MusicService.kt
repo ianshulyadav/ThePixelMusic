@@ -134,6 +134,9 @@ class MusicService : MediaLibraryService() {
 
     @Inject
     lateinit var engine: DualPlayerEngine
+    /** Jam playback sync; lives as long as this service, not as long as a screen. */
+    @Inject
+    lateinit var jamSyncCoordinator: com.unshoo.pixelmusic.data.jam.JamSyncCoordinator
     @Inject
     lateinit var playbackStateHolder: PlaybackStateHolder
     @Inject
@@ -555,6 +558,7 @@ class MusicService : MediaLibraryService() {
         // which is the main thread for a foreground service, so this has
         // to stay here.
         engine.initialize()
+        jamSyncCoordinator.start()
         engine.resolvedUriCache.evictAll()
         engine.setOnPlayerAboutToBeReleasedListener { oldPlayer ->
             oldPlayer.removeListener(playerListener)
@@ -2644,6 +2648,7 @@ class MusicService : MediaLibraryService() {
 
     override fun onDestroy() {
         isServiceDestroyed = true
+        jamSyncCoordinator.stop()
         PlaybackActivityTracker.setPlaybackActive(false)
         telemetryManager.destroy()
         playbackSnapshotPersistJob?.cancel()
@@ -3834,11 +3839,14 @@ class MusicService : MediaLibraryService() {
         val playWhenReady = session.player.playWhenReady
         val playbackState = session.player.playbackState
         val isFocusPaused = engine.isFocusLossPaused
+        // An active Jam can resume playback remotely (a guest's play, the host's playback), and
+        // Android won't let a background app re-start a foreground service, so stay foreground.
+        val jamActive = ::jamSyncCoordinator.isInitialized && jamSyncCoordinator.keepsServiceInForeground()
 
         // Android 12+ (API 31+): Keep foreground when actively playing OR when transiently paused
         // by audio focus (e.g. phone call), or when keepPlayingInBackground is active with a queue.
         val shouldStartInForeground = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            startInForegroundRequired && (playWhenReady || isFocusPaused || (keepPlayingInBackground && session.player.mediaItemCount > 0))
+            (startInForegroundRequired || jamActive) && (playWhenReady || isFocusPaused || jamActive || (keepPlayingInBackground && session.player.mediaItemCount > 0))
                     && playbackState != Player.STATE_IDLE
                     && playbackState != Player.STATE_ENDED
         } else {

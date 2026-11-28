@@ -1,5 +1,6 @@
 package com.unshoo.pixelmusic.presentation.viewmodel
 
+import com.unshoo.pixelmusic.data.jam.model.toJamQueueItem
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.net.Uri
@@ -311,7 +312,8 @@ class PlayerViewModel @Inject constructor(
     val multiSelectionStateHolder: MultiSelectionStateHolder,
     val playlistSelectionStateHolder: PlaylistSelectionStateHolder,
     private val sessionToken: SessionToken,
-    private val mediaControllerFactory: com.unshoo.pixelmusic.data.media.MediaControllerFactory
+    private val mediaControllerFactory: com.unshoo.pixelmusic.data.media.MediaControllerFactory,
+    val jamManager: com.unshoo.pixelmusic.data.jam.JamManager
 ) : ViewModel() {
 
     private inline fun runOnMainImmediate(crossinline block: () -> Unit) {
@@ -1365,6 +1367,11 @@ class PlayerViewModel @Inject constructor(
         dailyMixStateHolder.initialize(viewModelScope)
         lyricsStateHolder.initialize(viewModelScope, lyricsLoadCallback, playbackStateHolder.stablePlayerState)
         playbackStateHolder.initialize(viewModelScope)
+        // Jam playback sync runs in JamSyncCoordinator (service lifetime). The UI only provides
+        // app-level shuffle for guests' shuffle requests while it's alive.
+        jamManager.shuffleHandler = { enabled ->
+            if (playbackStateHolder.stablePlayerState.value.isShuffleEnabled != enabled) toggleShuffle()
+        }
         themeStateHolder.initialize(viewModelScope)
 
         // BUGFIX (lag — first-frame jank): the cold-start work below used to
@@ -3075,6 +3082,7 @@ class PlayerViewModel @Inject constructor(
         cancelPendingQueueBuild: Boolean = true,
         playlistId: String? = null
     ) {
+        if (isVoluntaryPlay && routeGuestPlayToJam(song)) return
         if (cancelPendingQueueBuild) {
             cancelPendingFullQueuePlayback()
         }
@@ -4544,7 +4552,60 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Jam guest: queue edits go to the host, which owns the queue; its update then reaches
+     * everyone (us included). Returns true when handled.
+     */
+    /**
+     * The host's track id for one of our queue songs. Matched by id (or YouTube id), never by
+     * position: our queue screen and the host's list can briefly differ, and a position would
+     * then point at a different song. [occurrence] picks the n-th copy when a song is queued twice.
+     */
+    private fun hostTrackIdFor(song: Song, occurrence: Int): String? {
+        val hostQueue = jamManager.currentRoom.value?.hostQueueList ?: return null
+        val ytId = com.unshoo.pixelmusic.data.jam.model.JamTrackSource.youtubeIdOf(song.id, song.contentUriString, song.youtubeId)
+        val matches = hostQueue.filter { item ->
+            item.trackId == song.id ||
+                (ytId != null && com.unshoo.pixelmusic.data.jam.model.JamTrackSource.youtubeIdOf(item.trackId, item.contentUri, item.youtubeId) == ytId)
+        }
+        return (matches.getOrNull(occurrence) ?: matches.firstOrNull())?.trackId
+    }
+
+    /** Which copy of [song] (0 = first) sits at [index] in our queue. */
+    private fun occurrenceAt(queue: List<Song>, index: Int): Int =
+        queue.take(index).count { it.id == queue[index].id }
+
+    /**
+     * Jam guest: queue edits go to the host, which owns the queue; its update then reaches
+     * everyone (us included). Returns true when handled.
+     */
+    private fun routeGuestQueueMove(fromIndex: Int, toIndex: Int): Boolean {
+        if (jamManager.currentRole.value != com.unshoo.pixelmusic.data.jam.model.JamRole.GUEST) return false
+        if (isJamGuestActionBlocked(isAddTrack = true)) return true
+        val queue = _playerUiState.value.currentPlaybackQueue
+        val movedSong = queue.getOrNull(fromIndex) ?: return true
+        val anchorSong = queue.getOrNull(toIndex) ?: return true
+        val moved = hostTrackIdFor(movedSong, occurrenceAt(queue, fromIndex)) ?: return true
+        val anchor = hostTrackIdFor(anchorSong, occurrenceAt(queue, toIndex)) ?: return true
+        jamManager.sendControlAction(com.unshoo.pixelmusic.data.jam.model.JamControlAction.MoveTrack(moved, anchor))
+        return false // also move it here right away so the drag doesn't snap back
+    }
+
+    private fun routeGuestQueueRemove(songId: String): Boolean {
+        if (jamManager.currentRole.value != com.unshoo.pixelmusic.data.jam.model.JamRole.GUEST) return false
+        if (isJamGuestActionBlocked(isAddTrack = true)) return true
+        val queue = _playerUiState.value.currentPlaybackQueue
+        val index = queue.indexOfFirst { it.id == songId }
+        val song = queue.getOrNull(index) ?: return true
+        val trackId = hostTrackIdFor(song, occurrenceAt(queue, index)) ?: return true
+        jamManager.sendControlAction(com.unshoo.pixelmusic.data.jam.model.JamControlAction.RemoveTrack(trackId))
+        // Don't also remove it here: the host's update removes it on every phone (us included),
+        // and two removals racing each other could take out the wrong entry.
+        return true
+    }
+
     fun removeSongFromQueue(songId: String) {
+        if (routeGuestQueueRemove(songId)) return
         queueUndoStateHolder.removeSongFromQueue(
             scope = viewModelScope,
             mediaController = mediaController,
@@ -4569,6 +4630,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun reorderQueueItem(fromIndex: Int, toIndex: Int) {
+        if (routeGuestQueueMove(fromIndex, toIndex)) return
         runOnMainImmediate {
             val controller = mediaController ?: return@runOnMainImmediate
             val player = dualPlayerEngine.masterPlayer
@@ -5980,6 +6042,7 @@ class PlayerViewModel @Inject constructor(
         songsToPlay: List<Song>, startSong: Song, queueName: String = "None",
         playlistId: String? = null, preserveQueueOrder: Boolean = false,
     ) {
+        if (routeGuestPlayToJam(startSong)) return
         cancelPendingFullQueuePlayback()
         // FIX (miniplayer vanish on tap): Set preparingSongId IMMEDIATELY so the miniplayer
         // becomes visible before any async hydration work starts. Without this, the miniplayer
@@ -6084,6 +6147,7 @@ class PlayerViewModel @Inject constructor(
         playlistId: String? = null,
         startAtZero: Boolean = true
     ) {
+        songsToPlay.randomOrNull()?.let { if (routeGuestPlayToJam(it)) return }
         cancelPendingFullQueuePlayback()
         val requestToken = beginDirectPlaybackRequest()
         directPlaybackJob = viewModelScope.launch {
@@ -6915,7 +6979,62 @@ class PlayerViewModel @Inject constructor(
         return PlaylistDownloadStatus(isActive = isActive, completed = completed, total = total)
     }
 
+    /**
+     * A Jam guest doesn't own playback: tapping a song (Search, library, a playlist...) asks the
+     * host to play it now instead of starting it locally, where the guest sync would just pull
+     * the guest straight back to the host's track. Returns true when the request was handled.
+     */
+    private fun routeGuestPlayToJam(song: Song): Boolean {
+        if (jamManager.currentRole.value != com.unshoo.pixelmusic.data.jam.model.JamRole.GUEST) return false
+        // Already in the Jam queue (e.g. tapped in the queue sheet): jump the host to it.
+        if (jamManager.currentRoom.value?.hostQueueList?.any { it.trackId == song.id } == true) {
+            if (isJamGuestActionBlocked()) return true
+            jamManager.sendControlAction(com.unshoo.pixelmusic.data.jam.model.JamControlAction.SeekToTrack(song.id))
+            return true
+        }
+        if (isJamGuestActionBlocked(isAddTrack = true)) return true
+        val item = song.toJamQueueItem(
+            addedBy = jamManager.getCurrentUserId() ?: "",
+            addedByName = jamManager.displayName.value,
+            isPlayNext = true
+        )
+        jamManager.sendControlAction(com.unshoo.pixelmusic.data.jam.model.JamControlAction.AddTrack(item, isPlayNext = true, playNow = true))
+        if (song.id.startsWith("youtube_") || song.youtubeId != null) {
+            viewModelScope.launch(Dispatchers.IO) { saveYoutubeSongsToDb(listOf(song)) }
+        }
+        sendToast("Playing \"${song.title}\" for the Jam")
+        return true
+    }
+
+    /** Returns true (after toasting why) when a Jam guest may not perform this action right now. */
+    private fun isJamGuestActionBlocked(isAddTrack: Boolean = false): Boolean {
+        val reason = jamManager.guestActionBlockReason(isAddTrack) ?: return false
+        sendToast(reason)
+        return true
+    }
+
+    /** Guest: playback buttons go to the host. Returns true when the local player must not act. */
+    private fun sendGuestPlaybackAction(action: com.unshoo.pixelmusic.data.jam.model.JamControlAction): Boolean {
+        if (jamManager.currentRole.value != com.unshoo.pixelmusic.data.jam.model.JamRole.GUEST) return false
+        if (isJamGuestActionBlocked()) return true
+        jamManager.sendControlAction(action)
+        return jamManager.guestAudioOutputMode.value == com.unshoo.pixelmusic.data.jam.model.JamAudioOutputMode.HOST_DEVICE
+    }
+
     fun addSongToQueue(song: Song) {
+        jamManager.recordHostQueueAddition(song)
+        if (jamManager.currentRole.value == com.unshoo.pixelmusic.data.jam.model.JamRole.GUEST) {
+            if (isJamGuestActionBlocked(isAddTrack = true)) return
+            val item = song.toJamQueueItem(
+                addedBy = jamManager.getCurrentUserId() ?: "",
+                addedByName = jamManager.displayName.value,
+                isPlayNext = false
+            )
+            jamManager.sendControlAction(com.unshoo.pixelmusic.data.jam.model.JamControlAction.AddTrack(item, false))
+            sendToast("Requested host to add to queue")
+            // The host adds it and syncs the queue back; adding locally would race that rebuild.
+            return
+        }
         if (song.id.startsWith("youtube_") || song.youtubeId != null) {
             viewModelScope.launch(Dispatchers.IO) {
                 saveYoutubeSongsToDb(listOf(song))
@@ -6943,6 +7062,18 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun addSongNextToQueue(song: Song) {
+        jamManager.recordHostQueueAddition(song)
+        if (jamManager.currentRole.value == com.unshoo.pixelmusic.data.jam.model.JamRole.GUEST) {
+            if (isJamGuestActionBlocked(isAddTrack = true)) return
+            val item = song.toJamQueueItem(
+                addedBy = jamManager.getCurrentUserId() ?: "",
+                addedByName = jamManager.displayName.value,
+                isPlayNext = true
+            )
+            jamManager.sendControlAction(com.unshoo.pixelmusic.data.jam.model.JamControlAction.AddTrack(item, true))
+            sendToast("Requested host to play next")
+            return
+        }
         if (song.id.startsWith("youtube_") || song.youtubeId != null) {
             viewModelScope.launch(Dispatchers.IO) {
                 saveYoutubeSongsToDb(listOf(song))
@@ -7550,6 +7681,12 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun playPause() {
+        if (jamManager.currentRole.value == com.unshoo.pixelmusic.data.jam.model.JamRole.GUEST) {
+            // Decide from the host's state: in host-device mode our own player is always paused.
+            val isPlaying = jamManager.currentRoom.value?.playback?.isPlaying
+                ?: playbackStateHolder.stablePlayerState.value.isPlaying
+            if (sendGuestPlaybackAction(if (isPlaying) com.unshoo.pixelmusic.data.jam.model.JamControlAction.Pause else com.unshoo.pixelmusic.data.jam.model.JamControlAction.Play)) return
+        }
         runWhenMediaControllerReady {
             val controller = mediaController ?: return@runWhenMediaControllerReady
             if (controller.isPlaying) {
@@ -7614,17 +7751,22 @@ class PlayerViewModel @Inject constructor(
 
     fun seekTo(position: Long) {
         ++holdSeekGeneration
+        if (sendGuestPlaybackAction(com.unshoo.pixelmusic.data.jam.model.JamControlAction.SeekTo(position))) return
         runWhenMediaControllerReady {
             playbackStateHolder.stopSpeedSeek(commitReverseSeek = false)
             playbackStateHolder.seekTo(position)
         }
     }
 
+    /** Jam guest: the host owns the position, so local hold-to-seek would only be pulled back. */
+    private fun isJamGuest(): Boolean = jamManager.currentRole.value == com.unshoo.pixelmusic.data.jam.model.JamRole.GUEST
+
     fun startForwardSpeedSeek(
         mode: com.unshoo.pixelmusic.data.preferences.LongPressSeekMode = longPressSeekMode.value,
         speed: Float = longPressSeekSpeed.value,
         timeRateSeconds: Int = longPressSeekTimeRateSeconds.value
     ) {
+        if (isJamGuest()) return
         val generation = ++holdSeekGeneration
         runWhenMediaControllerReady {
             if (holdSeekGeneration != generation) return@runWhenMediaControllerReady
@@ -7641,6 +7783,7 @@ class PlayerViewModel @Inject constructor(
         speed: Float = longPressSeekSpeed.value,
         timeRateSeconds: Int = longPressSeekTimeRateSeconds.value
     ) {
+        if (isJamGuest()) return
         val generation = ++holdSeekGeneration
         runWhenMediaControllerReady {
             if (holdSeekGeneration != generation) return@runWhenMediaControllerReady
@@ -7659,11 +7802,13 @@ class PlayerViewModel @Inject constructor(
 
     fun nextSong() {
         ++holdSeekGeneration
+        if (sendGuestPlaybackAction(com.unshoo.pixelmusic.data.jam.model.JamControlAction.SkipNext)) return
         runWhenMediaControllerReady { playbackStateHolder.nextSong() }
     }
 
     fun previousSong() {
         ++holdSeekGeneration
+        if (sendGuestPlaybackAction(com.unshoo.pixelmusic.data.jam.model.JamControlAction.SkipPrevious)) return
         runWhenMediaControllerReady { playbackStateHolder.previousSong() }
     }
 
@@ -7938,6 +8083,7 @@ class PlayerViewModel @Inject constructor(
 
 
     override fun onCleared() {
+        jamManager.shuffleHandler = null
         mediaControllerHealthJob?.cancel()
         mediaControllerHealthJob = null
         mediaControllerReconnectJob?.cancel()

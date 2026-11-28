@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Podcasts
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material3.AlertDialog
@@ -110,8 +111,10 @@ fun SettingsScreen(
         navController: NavController,
         playerViewModel: PlayerViewModel,
         onNavigationIconClick: () -> Unit,
-        settingsViewModel: SettingsViewModel = hiltViewModel()
+        settingsViewModel: SettingsViewModel = hiltViewModel(),
+        jamViewModel: com.unshoo.pixelmusic.presentation.jam.JamViewModel = hiltViewModel()
 ) {
+    val isJamOnlineConfigured by jamViewModel.isOnlineConfigured.collectAsStateWithLifecycle()
 
     // Navigation handles screen transition natively without double-offset delay
 
@@ -276,7 +279,7 @@ fun SettingsScreen(
 
                     // Local Mode: online-only rows (accounts, cloud downloads) are hidden.
                     val showOnlineRows = !uiState.localModeEnabled
-                    val totalItems = mainCategories.size + if (showOnlineRows) 4 else 2 // Device + [Accounts + Downloads] + About
+                    val totalItems = mainCategories.size + if (showOnlineRows) 5 else 2 // Device + [Accounts + Downloads + Jam] + About
                     fun shapeFor(index: Int) =
                         when {
                             totalItems == 1 -> RoundedCornerShape(24.dp)
@@ -346,6 +349,21 @@ fun SettingsScreen(
                         colors = getDownloadsColors(isDark),
                         onClick = {
                             navController.navigateSafely(Screen.CloudDownloads.route)
+                        },
+                        shape = shapeFor(itemIndex)
+                    )
+                    if (itemIndex < totalItems - 1) {
+                        Spacer(modifier = Modifier.height(2.dp))
+                    }
+                    itemIndex++
+
+                    ExpressiveNavigationItem(
+                        title = "Jam & devices",
+                        subtitle = if (isJamOnlineConfigured) "Online Jam ready • your own relay" else "Set up your free relay for online Jam (1 minute)",
+                        icon = Icons.Rounded.Podcasts,
+                        colors = getJamSetupColors(isDark),
+                        onClick = {
+                            navController.navigateSafely(Screen.JamSetup.route)
                         },
                         shape = shapeFor(itemIndex)
                     )
@@ -707,6 +725,14 @@ private fun getAccountsColors(isDark: Boolean): Pair<Color, Color> {
         Color(0xFF37474F) to Color(0xFFBBD9E8)
     } else {
         Color(0xFFD6EAF5) to Color(0xFF103548)
+    }
+}
+
+private fun getJamSetupColors(isDark: Boolean): Pair<Color, Color> {
+    return if (isDark) {
+        Color(0xFF382E4D) to Color(0xFFD4B8FF)
+    } else {
+        Color(0xFFEADDFF) to Color(0xFF28134E)
     }
 }
 

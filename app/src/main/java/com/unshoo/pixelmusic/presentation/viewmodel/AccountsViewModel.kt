@@ -2,7 +2,6 @@ package com.unshoo.pixelmusic.presentation.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.unshoo.pixelmusic.data.gdrive.GDriveRepository
 import com.unshoo.pixelmusic.data.repository.MusicRepository
 import com.unshoo.pixelmusic.data.telegram.TelegramRepository
 import com.unshoo.pixelmusic.data.preferences.UserPreferencesRepository
@@ -24,7 +23,6 @@ import org.drinkless.tdlib.TdApi
 
 enum class ExternalServiceAccount {
     TELEGRAM,
-    GOOGLE_DRIVE,
     YOUTUBE,
     LASTFM
 }
@@ -48,7 +46,6 @@ data class AccountsUiState(
 class AccountsViewModel @Inject constructor(
     private val telegramRepository: TelegramRepository,
     private val musicRepository: MusicRepository,
-    private val gDriveRepository: GDriveRepository,
     private val datastoreRepository: com.unshoo.pixelmusic.data.remote.youtube.DatastoreRepository,
     private val syncManager: com.unshoo.pixelmusic.data.worker.SyncManager,
     private val userPreferencesRepository: UserPreferencesRepository,
@@ -113,13 +110,6 @@ class AccountsViewModel @Inject constructor(
         connected to channelCount
     }
 
-    private val gDriveStateFlow = combine(
-        gDriveRepository.isLoggedInFlow,
-        gDriveRepository.getFolders().map { it.size }
-    ) { connected, folderCount ->
-        connected to folderCount
-    }
-
     private val youtubeStateFlow = combine(
         datastoreRepository.cookies.map { it.toRawCookie().isNotEmpty() }.distinctUntilChanged(),
         com.unshoo.pixelmusic.data.database.youtube.AppDatabase.getInstance(context).playlistRepository().observeAll().map { it.size }
@@ -156,7 +146,6 @@ class AccountsViewModel @Inject constructor(
         combine(
             listOf(
                 telegramStateFlow,
-                gDriveStateFlow,
                 youtubeStateFlow,
                 lastfmStateFlow
             )
@@ -167,15 +156,13 @@ class AccountsViewModel @Inject constructor(
         datastoreRepository.syncEnabled
     ) { states, activeLogouts, ytName, tgName, ytSyncEnabled ->
         val (telegramConnected, telegramChannelCount) = (states.getOrNull(0) as? Pair<*, *>)?.let { (it.first as? Boolean ?: false) to (it.second as? Int ?: 0) } ?: (false to 0)
-        val (gDriveConnected, gDriveFolderCount) = (states.getOrNull(1) as? Pair<*, *>)?.let { (it.first as? Boolean ?: false) to (it.second as? Int ?: 0) } ?: (false to 0)
-        val (youtubeConnected, youtubePlaylistCount) = (states.getOrNull(2) as? Pair<*, *>)?.let { (it.first as? Boolean ?: false) to (it.second as? Int ?: 0) } ?: (false to 0)
-        val lastfmState = states.getOrNull(3) as? Triple<*, *, *>
+        val (youtubeConnected, youtubePlaylistCount) = (states.getOrNull(1) as? Pair<*, *>)?.let { (it.first as? Boolean ?: false) to (it.second as? Int ?: 0) } ?: (false to 0)
+        val lastfmState = states.getOrNull(2) as? Triple<*, *, *>
         val lastfmConnected = lastfmState?.first as? Boolean ?: false
         val lastfmUsername = lastfmState?.second as? String ?: ""
         val lastfmScrobbleEnabled = lastfmState?.third as? Boolean ?: false
 
         val calculatedUserName = when {
-            gDriveConnected && !gDriveRepository.userDisplayName.isNullOrBlank() -> gDriveRepository.userDisplayName
             youtubeConnected && ytName.isNotBlank() -> ytName
             telegramConnected && !tgName.isNullOrBlank() -> tgName
             else -> null
@@ -194,25 +181,6 @@ class AccountsViewModel @Inject constructor(
                             plural = "synced channels"
                         ),
                         isLoggingOut = ExternalServiceAccount.TELEGRAM in activeLogouts
-                    )
-                )
-            }
-            if (gDriveConnected) {
-                add(
-                    ExternalAccountUiModel(
-                        service = ExternalServiceAccount.GOOGLE_DRIVE,
-                        title = "Google Drive",
-                        accountLabel = gDriveRepository.userDisplayName
-                            ?.takeIf { it.isNotBlank() }
-                            ?: gDriveRepository.userEmail
-                                ?.takeIf { it.isNotBlank() }
-                            ?: "Google account connected",
-                        syncedContentLabel = formatCount(
-                            count = gDriveFolderCount,
-                            singular = "synced folder",
-                            plural = "synced folders"
-                        ),
-                        isLoggingOut = ExternalServiceAccount.GOOGLE_DRIVE in activeLogouts
                     )
                 )
             }
@@ -247,7 +215,6 @@ class AccountsViewModel @Inject constructor(
 
         val disconnectedServices = buildList {
             if (!telegramConnected) add(ExternalServiceAccount.TELEGRAM)
-            if (!gDriveConnected) add(ExternalServiceAccount.GOOGLE_DRIVE)
             if (!youtubeConnected) add(ExternalServiceAccount.YOUTUBE)
             if (!lastfmConnected) add(ExternalServiceAccount.LASTFM)
         }
@@ -272,7 +239,6 @@ class AccountsViewModel @Inject constructor(
                             telegramRepository.clearMemoryCache()
                             musicRepository.clearTelegramData()
                         }
-                        ExternalServiceAccount.GOOGLE_DRIVE -> gDriveRepository.logout()
                         ExternalServiceAccount.YOUTUBE -> {
                             datastoreRepository.saveYouTubeSession(com.unshoo.pixelmusic.data.model.youtube.Cookies(), "")
                             val cookieManager = android.webkit.CookieManager.getInstance()

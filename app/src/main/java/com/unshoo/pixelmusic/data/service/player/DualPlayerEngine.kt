@@ -262,6 +262,13 @@ class DualPlayerEngine @Inject constructor(
     private var isFocusLossPause = false
     val isFocusLossPaused: Boolean
         get() = isFocusLossPause
+
+    /**
+     * elapsedRealtime of the last pause caused by another app taking audio focus (a call, a video,
+     * another music app). Jam hosting uses it to keep the Jam going for guests during such pauses.
+     */
+    @Volatile var lastFocusLossPauseAtMs: Long = 0L
+        private set
     private var isDucked = false
     private var preDuckVolumeA = 1f
     private var lastPlayWhenReadyAtMs: Long = 0L
@@ -282,6 +289,7 @@ class DualPlayerEngine @Inject constructor(
         when (focusChange) {
             AudioManager.AUDIOFOCUS_LOSS -> {
                 Timber.tag("TransitionDebug").d("AudioFocus LOSS. Pausing.")
+                if (playerA.playWhenReady || playerA.isPlaying) lastFocusLossPauseAtMs = android.os.SystemClock.elapsedRealtime()
                 isFocusLossPause = false
                 playerA.playWhenReady = false
                 playerB?.playWhenReady = false
@@ -290,6 +298,7 @@ class DualPlayerEngine @Inject constructor(
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
                 Timber.tag("TransitionDebug").d("AudioFocus LOSS_TRANSIENT (%d). Pausing.", focusChange)
+                if (playerA.playWhenReady || playerA.isPlaying) lastFocusLossPauseAtMs = android.os.SystemClock.elapsedRealtime()
                 val auxiliaryPlayer = playerB
                 isFocusLossPause = isFocusLossPause ||
                     (::playerA.isInitialized && (playerA.playWhenReady || playerA.isPlaying)) ||

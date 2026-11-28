@@ -210,9 +210,41 @@ class PlaybackStateHolder @Inject constructor(
         skipGuardUntilMs = SystemClock.uptimeMillis() + 2_000L
     }
 
+    /**
+     * Jam "listen on host's device": the UI shows the host's track while the local player sits
+     * paused on whatever it last had. While set, this wins over every write, so local player
+     * events can't flip the UI back to the old song.
+     */
+    data class RemoteMirror(val song: Song, val isPlaying: Boolean, val durationMs: Long)
+
+    @Volatile
+    private var remoteMirror: RemoteMirror? = null
+
+    private fun applyRemoteMirror(state: StablePlayerState): StablePlayerState {
+        val m = remoteMirror ?: return state
+        return if (state.currentSong?.id == m.song.id && state.isPlaying == m.isPlaying &&
+            state.playWhenReady == m.isPlaying && state.totalDuration == m.durationMs && !state.isBuffering
+        ) state else state.copy(
+            currentSong = m.song,
+            isPlaying = m.isPlaying,
+            playWhenReady = m.isPlaying,
+            totalDuration = m.durationMs,
+            isBuffering = false
+        )
+    }
+
+    /** Show [mirror] (or stop mirroring with null) and set the UI position to [positionMs]. */
+    fun setRemoteMirror(mirror: RemoteMirror?, positionMs: Long) {
+        remoteMirror = mirror
+        if (mirror != null) {
+            _stablePlayerState.update { applyRemoteMirror(it) }
+            _currentPosition.value = positionMs.coerceAtLeast(0L)
+        }
+    }
+
     fun updateStablePlayerState(update: (StablePlayerState) -> StablePlayerState) {
         _stablePlayerState.update { current ->
-            val proposed = update(current)
+            val proposed = applyRemoteMirror(update(current))
             val guardId = skippedFromSongId
             val updated = if (
                 guardId != null &&
@@ -268,6 +300,7 @@ class PlaybackStateHolder @Inject constructor(
     }
 
     fun setCurrentPosition(positionMs: Long) {
+        if (remoteMirror != null) return // the Jam host mirror owns the position
         _currentPosition.value = positionMs.coerceAtLeast(0L)
     }
 
@@ -279,7 +312,7 @@ class PlaybackStateHolder @Inject constructor(
             mediaId != null && (mediaId == guardId || mediaId.removePrefix("song:") == guardId) &&
             _stablePlayerState.value.currentSong?.id != guardId
         ) return // stale position of the song we just skipped away from
-        _currentPosition.value = resolveUiPosition(mediaId, reportedPositionMs)
+        if (remoteMirror == null) _currentPosition.value = resolveUiPosition(mediaId, reportedPositionMs)
     }
 
     fun ensureCurrentPlaybackOccurrence(mediaId: String?) {
@@ -310,7 +343,7 @@ class PlaybackStateHolder @Inject constructor(
         pausedPositionOverrideToken = activeToken
         pausedPositionOverrideMs = safePosition
         pausedPositionOverrideSetAtMs = SystemClock.elapsedRealtime()
-        _currentPosition.value = safePosition
+        if (remoteMirror == null) _currentPosition.value = safePosition
     }
 
     fun clearCurrentPositionHints(mediaId: String? = null) {
@@ -1161,7 +1194,7 @@ class PlaybackStateHolder @Inject constructor(
                             }
 
                             val nextPosition = if (isRemotelySeeking) _currentPosition.value else currentPosition
-                            if (_currentPosition.value != nextPosition) {
+                            if (remoteMirror == null && _currentPosition.value != nextPosition) {
                                 _currentPosition.value = nextPosition
                             }
 
@@ -1222,7 +1255,7 @@ class PlaybackStateHolder @Inject constructor(
                               )
 
                               val resolvedPosition = resolveUiPosition(currentMediaId, currentPosition)
-                              if (_currentPosition.value != resolvedPosition) {
+                              if (remoteMirror == null && _currentPosition.value != resolvedPosition) {
                                   _currentPosition.value = resolvedPosition
                               }
 

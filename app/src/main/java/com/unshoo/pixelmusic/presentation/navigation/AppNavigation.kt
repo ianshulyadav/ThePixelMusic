@@ -316,6 +316,17 @@ fun AppNavigation(
                 }
             }
             composable(
+                Screen.JamSetup.route,
+                enterTransition = { enterTransition() },
+                exitTransition = { exitTransition() },
+                popEnterTransition = { popEnterTransition() },
+                popExitTransition = { popExitTransition() },
+            ) {
+                ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
+                    com.unshoo.pixelmusic.presentation.screens.JamSetupScreen(navController = navController)
+                }
+            }
+            composable(
                 Screen.Settings.route,
                 enterTransition = { enterTransition() },
                 exitTransition = { exitTransition() },

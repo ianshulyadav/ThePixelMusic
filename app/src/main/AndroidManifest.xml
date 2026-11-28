@@ -11,6 +11,9 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <!-- Wi-Fi Jam: UDP beacon discovery of nearby Jams -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission
@@ -95,6 +98,15 @@
                 <data android:host="www.pixelmusic.me" />
                 <data android:path="/_discord/join" />
                 <data android:path="/listen" />
+                <!-- Jam invites: https://pixelmusic.me/jam/CODE#c=... -->
+                <data android:pathPrefix="/jam/" />
+            </intent-filter>
+            <!-- Jam notifications / in-app links: pixelmusic://jam/CODE -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="pixelmusic" android:host="jam" />
             </intent-filter>
             <!-- Open YouTube / YouTube Music links in PixelMusic -->
             <intent-filter android:autoVerify="true">
@@ -281,12 +293,6 @@
             android:theme="@style/Theme.PixelMusic"
             android:windowSoftInputMode="adjustResize" />
 
-        <activity
-            android:name=".presentation.gdrive.auth.GDriveLoginActivity"
-            android:exported="false"
-            android:label="Google Drive Login"
-            android:theme="@style/Theme.PixelMusic"
-            android:windowSoftInputMode="adjustResize" />
 
         <activity
             android:name=".presentation.qqmusic.auth.QqMusicLoginActivity"

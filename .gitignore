@@ -51,3 +51,6 @@ run_profiler.ps1
 # CI fetches it via .github/actions/fetch-discord-sdk; without it the app builds without Discord.
 app/libs/discord_partner_sdk.aar
 app/src/main/cpp/discord/
+
+# Generated at build time from relay/src/index.js (see app/build.gradle.kts copyRelayScript)
+app/src/main/assets/relay/

@@ -10,6 +10,7 @@ sealed class Screen(val route: String) {
     object Library : Screen("library")
     object Explore : Screen("explore")
     object Settings : Screen("settings")
+    object JamSetup : Screen("jam_setup")
     object Accounts : Screen("settings_accounts")
     object SettingsCategory : Screen("settings_category/{categoryId}?highlight={highlight}") {
         fun createRoute(categoryId: String, highlight: String? = null): String =

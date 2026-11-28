@@ -93,6 +93,7 @@ import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import com.unshoo.pixelmusic.presentation.navigation.navigateSafely
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -834,6 +835,32 @@ fun UnifiedPlayerSheetV2(
         onDismiss = castSheetState.dismissCastSheet,
         onExpansionChanged = castSheetState.onCastExpansionChanged
     )
+
+    // Jam tray: themed from the current song exactly like the Cast sheet. (MainActivity shows a
+    // plain-themed one when nothing is playing.)
+    val showJamSheet by com.unshoo.pixelmusic.presentation.jam.JamSheetController.visible.collectAsStateWithLifecycle()
+    if (showJamSheet && currentSong != null) {
+        androidx.compose.runtime.CompositionLocalProvider(LocalMaterialTheme provides albumColorScheme) {
+            MaterialTheme(
+                colorScheme = albumColorScheme,
+                typography = MaterialTheme.typography,
+                shapes = MaterialTheme.shapes
+            ) {
+                com.unshoo.pixelmusic.presentation.jam.JamBottomSheet(
+                    playerViewModel = playerViewModel,
+                    onDismiss = { com.unshoo.pixelmusic.presentation.jam.JamSheetController.close() },
+                    onNavigateToJamSetup = {
+                        com.unshoo.pixelmusic.presentation.jam.JamSheetController.close()
+                        scope.launch {
+                            playerViewModel.collapsePlayerSheet()
+                            kotlinx.coroutines.delay(300L)
+                            navController.navigateSafely(com.unshoo.pixelmusic.presentation.navigation.Screen.JamSetup.route)
+                        }
+                    }
+                )
+            }
+        }
+    }
 
     UnifiedPlayerSaveQueueLayer(
         pendingOverlay = pendingSaveQueueOverlay,
