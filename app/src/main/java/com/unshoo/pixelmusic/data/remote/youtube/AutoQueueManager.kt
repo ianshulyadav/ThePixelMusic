@@ -37,11 +37,11 @@ import com.unshoo.pixelmusic.utils.MediaItemBuilder
 object AutoQueueManager {
     private const val TAG = "AutoQueueMgr"
     /** Auto-queue keeps at least this many songs ahead of the playing one (it asks for more below it). */
-    private const val AUTOPLAY_AHEAD = 10
+    private const val AUTOPLAY_AHEAD = 20
     /** Songs auto-queue hands the player at a time. */
-    private const val AUTOPLAY_BATCH = 20
+    private const val AUTOPLAY_BATCH = 35
     /** Answers that add nothing before auto-queue stops asking for one song. */
-    private const val AUTOPLAY_RETRIES = 3
+    private const val AUTOPLAY_RETRIES = 4
     private const val AUTOPLAY_RETRY_DELAY_MS = 1_500L
     private const val STARTUP_SAFETY_CHECK_DELAY_MS = 2_500L
     private const val SETTINGS_READ_TIMEOUT_MS = 2_000L
