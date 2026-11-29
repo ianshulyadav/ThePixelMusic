@@ -610,6 +610,20 @@ interface MusicDao {
     @Query("""
         SELECT * FROM songs
         WHERE (:applyDirectoryFilter = 0 OR id < 0 OR parent_directory_path IN (:allowedParentDirs))
+        AND is_disliked = 0
+        AND (
+            source_type = 0
+            OR is_favorite = 1
+            OR (file_path IS NOT NULL AND file_path != '')
+            OR EXISTS (SELECT 1 FROM playlist_songs ps WHERE ps.song_id = CAST(id AS TEXT))
+            OR EXISTS (SELECT 1 FROM playlist_songs ps WHERE ps.song_id = REPLACE(content_uri_string, 'youtube://', 'youtube_'))
+            OR EXISTS (SELECT 1 FROM library_membership lm WHERE lm.song_key = CAST(id AS TEXT))
+            OR EXISTS (SELECT 1 FROM library_membership lm2 WHERE lm2.song_key = content_uri_string)
+            OR (
+                artist_id IN (SELECT id FROM artists WHERE channel_id IS NOT NULL AND channel_id != '')
+                AND id NOT IN (SELECT related_song_id FROM related_song_map)
+            )
+        )
         ORDER BY RANDOM()
         LIMIT :limit
     """)
@@ -634,6 +648,20 @@ interface MusicDao {
     @Query("""
         SELECT """ + SONG_LIST_PROJECTION + """ FROM songs
         WHERE (:applyDirectoryFilter = 0 OR id < 0 OR parent_directory_path IN (:allowedParentDirs))
+        AND is_disliked = 0
+        AND (
+            source_type = 0
+            OR is_favorite = 1
+            OR (file_path IS NOT NULL AND file_path != '')
+            OR EXISTS (SELECT 1 FROM playlist_songs ps WHERE ps.song_id = CAST(id AS TEXT))
+            OR EXISTS (SELECT 1 FROM playlist_songs ps WHERE ps.song_id = REPLACE(content_uri_string, 'youtube://', 'youtube_'))
+            OR EXISTS (SELECT 1 FROM library_membership lm WHERE lm.song_key = CAST(id AS TEXT))
+            OR EXISTS (SELECT 1 FROM library_membership lm2 WHERE lm2.song_key = content_uri_string)
+            OR (
+                artist_id IN (SELECT id FROM artists WHERE channel_id IS NOT NULL AND channel_id != '')
+                AND id NOT IN (SELECT related_song_id FROM related_song_map)
+            )
+        )
     """)
     fun getAllSongs(
         allowedParentDirs: List<String> = emptyList(),
@@ -715,14 +743,30 @@ interface MusicDao {
 
     @Query("""
         SELECT id FROM songs
-        WHERE (:applyDirectoryFilter = 0 OR parent_directory_path IN (:allowedParentDirs))
+        WHERE (:applyDirectoryFilter = 0 OR id < 0 OR parent_directory_path IN (:allowedParentDirs))
         AND is_disliked = 0
         AND (
-            :filterMode = 0
+            (:filterMode = 1 AND (source_type = 0 OR (file_path IS NOT NULL AND file_path != '')))
             OR (
-                :filterMode = 1
-                AND (source_type = 0 OR (file_path IS NOT NULL AND file_path != ''))
+                :filterMode != 1
+                AND (
+                    source_type = 0
+                    OR is_favorite = 1
+                    OR (file_path IS NOT NULL AND file_path != '')
+                    OR EXISTS (SELECT 1 FROM playlist_songs ps WHERE ps.song_id = CAST(id AS TEXT))
+                    OR EXISTS (SELECT 1 FROM playlist_songs ps WHERE ps.song_id = REPLACE(content_uri_string, 'youtube://', 'youtube_'))
+                    OR EXISTS (SELECT 1 FROM library_membership lm WHERE lm.song_key = CAST(id AS TEXT))
+                    OR EXISTS (SELECT 1 FROM library_membership lm2 WHERE lm2.song_key = content_uri_string)
+                    OR (
+                        artist_id IN (SELECT id FROM artists WHERE channel_id IS NOT NULL AND channel_id != '')
+                        AND id NOT IN (SELECT related_song_id FROM related_song_map)
+                    )
+                )
             )
+        )
+        AND (
+            :filterMode = 0
+            OR :filterMode = 1
             OR (
                 :filterMode = 2
                 AND source_type = 1

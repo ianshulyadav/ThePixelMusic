@@ -1,8 +1,10 @@
 package com.unshoo.pixelmusic.data.repository
 
 import android.content.Context
+import com.unshoo.pixelmusic.data.database.EngagementDao
 import com.unshoo.pixelmusic.data.database.FavoritesDao
 import com.unshoo.pixelmusic.data.database.FavoritesEntity
+import com.unshoo.pixelmusic.data.database.LibraryMembershipEntity
 import com.unshoo.pixelmusic.data.database.youtube.AppDatabase
 import com.unshoo.pixelmusic.data.model.youtube.Playlist
 import com.unshoo.pixelmusic.data.model.youtube.PlaylistInfo
@@ -25,6 +27,7 @@ class YouTubeLibraryPersistenceManager @Inject constructor(
     @ApplicationContext private val context: Context,
     private val musicRepository: MusicRepository,
     private val favoritesDao: FavoritesDao,
+    private val engagementDao: EngagementDao,
     private val playlistPreferencesRepository: PlaylistPreferencesRepository
 ) {
     private val appDatabase by lazy { AppDatabase.getInstance(context) }
@@ -75,6 +78,14 @@ class YouTubeLibraryPersistenceManager @Inject constructor(
             val nativeSongs = songs.map { it.toNativeSong() }
             if (nativeSongs.isNotEmpty()) {
                 musicRepository.insertYoutubeSongs(nativeSongs)
+                val now = System.currentTimeMillis()
+                val memberships = ArrayList<LibraryMembershipEntity>(nativeSongs.size * 2)
+                nativeSongs.forEach { song ->
+                    val ytId = song.youtubeId ?: song.id.removePrefix("youtube_")
+                    memberships.add(LibraryMembershipEntity(songKey = "youtube://$ytId", firstPlayedTimestamp = now))
+                    memberships.add(LibraryMembershipEntity(songKey = song.id, firstPlayedTimestamp = now))
+                }
+                engagementDao.insertLibraryMemberships(memberships)
             }
 
             // 3. Update PlaylistPreferences

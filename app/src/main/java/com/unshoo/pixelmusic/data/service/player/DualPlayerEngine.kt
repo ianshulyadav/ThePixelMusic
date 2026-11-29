@@ -2903,6 +2903,11 @@ class DualPlayerEngine @Inject constructor(
 
             auxiliaryPlayer.repeatMode = playerA.repeatMode
             auxiliaryPlayer.shuffleModeEnabled = playerA.shuffleModeEnabled
+            if (auxiliaryPlayer.shuffleModeEnabled && auxiliaryPlayer.mediaItemCount > 0) {
+                auxiliaryPlayer.setShuffleOrder(
+                    androidx.media3.exoplayer.source.ShuffleOrder.UnshuffledShuffleOrder(auxiliaryPlayer.mediaItemCount)
+                )
+            }
             auxiliaryPlayer.prepare()
             auxiliaryPlayer.volume = 0f
             auxiliaryPlayer.pause()
@@ -3146,6 +3151,7 @@ class DualPlayerEngine @Inject constructor(
         activeWindowStartIndex = preparedWindowStartIndex
         activePlayerUsesWindowedQueue = preparedPlayerUsesWindowedQueue
         resetPreparedWindowState()
+        restoreFullQueueOnMasterIfWindowed()
         currentMasterYoutubeId = playerA.currentMediaItem?.let(::youtubeIdOf)
         _isPlaybackBufferingState.value = playerA.playbackState == Player.STATE_BUFFERING
 
@@ -3164,6 +3170,32 @@ class DualPlayerEngine @Inject constructor(
         playerB?.volume = 0f
 
         setPauseAtEndOfMediaItems(false)
+    }
+
+    private fun restoreFullQueueOnMasterIfWindowed() {
+        if (!activePlayerUsesWindowedQueue || !::playerA.isInitialized) return
+        val snapshot = queueSnapshot
+        val windowCount = playerA.mediaItemCount
+        val windowStart = activeWindowStartIndex
+        if (snapshot.isEmpty() || windowCount <= 0 || windowStart < 0 || windowStart + windowCount > snapshot.size) {
+            activeWindowStartIndex = 0
+            activePlayerUsesWindowedQueue = false
+            return
+        }
+        if (windowStart > 0) {
+            playerA.addMediaItems(0, snapshot.subList(0, windowStart))
+        }
+        val windowEnd = windowStart + windowCount
+        if (windowEnd < snapshot.size) {
+            playerA.addMediaItems(snapshot.subList(windowEnd, snapshot.size))
+        }
+        if (playerA.shuffleModeEnabled && playerA.mediaItemCount > 0) {
+            playerA.setShuffleOrder(
+                androidx.media3.exoplayer.source.ShuffleOrder.UnshuffledShuffleOrder(playerA.mediaItemCount)
+            )
+        }
+        activeWindowStartIndex = 0
+        activePlayerUsesWindowedQueue = false
     }
 
     private fun ensureQueueSnapshot(): List<MediaItem> {

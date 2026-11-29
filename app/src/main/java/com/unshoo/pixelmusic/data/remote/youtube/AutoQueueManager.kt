@@ -67,6 +67,9 @@ object AutoQueueManager {
     @Volatile private var askedFor: String? = null
     /** The song asked for and how many of its answers added nothing (each is asked again, up to AUTOPLAY_RETRIES). */
     @Volatile private var emptyFor: Pair<String, Int>? = null
+    @Volatile private var suppressRefillUntilMs = 0L
+    private val manuallyQueuedIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    @Volatile private var lastNonManualSeedId: String? = null
 
     private val refillMutex = Mutex()
 
@@ -246,7 +249,24 @@ object AutoQueueManager {
         pendingResume = null
         askedFor = null
         emptyFor = null
+        manuallyQueuedIds.clear()
+        lastNonManualSeedId = null
         generation++
+    }
+
+    /** Suppresses auto-queue refills for [durationMs] (e.g. during shuffle/queue rebuilds). */
+    fun suppressRefill(durationMs: Long = 2_000L) {
+        suppressRefillUntilMs = android.os.SystemClock.elapsedRealtime() + durationMs
+    }
+
+    /** Marks a manually added ("Play Next" / "Add to Queue") song so it won't hijack the active radio. */
+    fun markManualQueueAddition(song: Song) {
+        manuallyQueuedIds.add(song.id)
+        manuallyQueuedIds.add(song.id.removePrefix("youtube_"))
+        song.youtubeId?.let { yt ->
+            manuallyQueuedIds.add(yt)
+            manuallyQueuedIds.add("youtube_$yt")
+        }
     }
 
     fun disableAndTrimQueue() {
@@ -379,8 +399,10 @@ object AutoQueueManager {
      * autoplay) — while fewer than [AUTOPLAY_AHEAD] songs are left after the playing one and repeat is off.
      */
     private fun checkAndRefill(forceImmediate: Boolean = false) {
+        if (android.os.SystemClock.elapsedRealtime() < suppressRefillUntilMs) return
         getActiveScope().launch(Dispatchers.IO) {
             try {
+                if (android.os.SystemClock.elapsedRealtime() < suppressRefillUntilMs) return@launch
                 if (!isAutoQueueEnabled()) return@launch
                 val seedMediaId = withContext(Dispatchers.Main) {
                     val p = livePlayer() ?: return@withContext null
@@ -417,12 +439,18 @@ object AutoQueueManager {
         }
 
         val filters = loadFilters()
-        val videoId = resolveVideoId(seedMediaId)
+        val effectiveSeedId = if (seedMediaId in manuallyQueuedIds && lastNonManualSeedId != null) {
+            lastNonManualSeedId!!
+        } else {
+            lastNonManualSeedId = seedMediaId
+            seedMediaId
+        }
+        val videoId = resolveVideoId(effectiveSeedId)
         val items: List<MediaItem> = if (videoId != null) {
             radio.nextBatch(videoId, AUTOPLAY_BATCH) { passes(it.item, snap, filters) }.map { it.item }
         } else {
             // an on-device song with no YouTube id: songs related to it from the library
-            localFallback(seedMediaId).filter { passes(it, snap, filters) }
+            localFallback(effectiveSeedId).filter { passes(it, snap, filters) }
         }
         if (gen != generation) {
             Timber.tag(TAG).d("refill for %s dropped: the queue changed meanwhile", seedMediaId)
