@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wrapped_brand">Pixel Wrapped</string>
+    <string name="wrapped_brand_year">Pixel Wrapped %1$d</string>
+    <string name="wrapped_site" translatable="false">PIXELMUSIC.ME/WRAPPED</string>
+    <string name="wrapped_site_url" translatable="false">https://pixelmusic.me/wrapped</string>
+    <string name="wrapped_entry_cd">Open Pixel Wrapped</string>
+    <string name="wrapped_loading">Wrapping up your year…</string>
+    <string name="wrapped_empty_title">Your Wrapped is still brewing</string>
+    <string name="wrapped_empty_body">Listen to a little more music and come back. Wrapped is built only from the listening history stored on this device.</string>
+    <string name="wrapped_error_title">Couldn\'t build your Wrapped</string>
+    <string name="wrapped_retry">Try again</string>
+    <string name="wrapped_close">Close</string>
+    <string name="wrapped_share">Share</string>
+    <string name="wrapped_save">Save</string>
+    <string name="wrapped_replay">Replay</string>
+    <string name="wrapped_share_recap">Share recap</string>
+    <string name="wrapped_sound_on">Turn sound on</string>
+    <string name="wrapped_sound_off">Turn sound off</string>
+    <string name="wrapped_now_playing">Now playing · %1$s</string>
+    <string name="wrapped_play">Play</string>
+    <string name="wrapped_play_top_songs">Play all</string>
+    <string name="wrapped_play_artist">Play %1$s</string>
+    <string name="wrapped_save_playlist">Save playlist</string>
+    <string name="wrapped_playlist_name">Pixel Wrapped %1$d</string>
+    <string name="wrapped_playlist_saved">Saved \"%1$s\" to your playlists</string>
+    <string name="wrapped_playlist_failed">Couldn\'t create the playlist</string>
+    <string name="wrapped_saved_image">Saved to Pictures/PixelMusic</string>
+    <string name="wrapped_save_failed">Couldn\'t save the image</string>
+    <string name="wrapped_share_text">My Pixel Wrapped %1$d 🎧 %2$s</string>
+    <string name="wrapped_share_title">Share · %1$s</string>
+    <string name="wrapped_all_time">All time</string>
+    <string name="wrapped_banner_in_progress">In progress</string>
+    <string name="wrapped_banner_stats">%1$s minutes · %2$d active days</string>
+    <string name="wrapped_banner_title">Your recap</string>
+    <string name="wrapped_banner_body">Your top songs, artists and listening personality.</string>
+    <string name="wrapped_banner_play">Play recap</string>
+    <string name="wrapped_banner_privacy">Recaps are built only from the listening history stored on this device. Nothing is uploaded.</string>
+    <string name="wrapped_hub_title">PixelWrapped</string>
+    <string name="wrapped_entry_subtitle">Relive your listening as a story you can share</string>
+
+    <!-- Slide labels -->
+    <string name="wrapped_label_intro">Intro</string>
+    <string name="wrapped_label_minutes">Minutes listened</string>
+    <string name="wrapped_label_top_songs">Top songs</string>
+    <string name="wrapped_label_top_artist">Top artist</string>
+    <string name="wrapped_label_top_albums">Top albums</string>
+    <string name="wrapped_label_genres">Genres</string>
+    <string name="wrapped_label_clock">Listening clock</string>
+    <string name="wrapped_label_habits">Habits</string>
+    <string name="wrapped_label_personality">Listening personality</string>
+    <string name="wrapped_label_summary">Summary</string>
+
+    <!-- Slides -->
+    <string name="wrapped_intro_line">Your %1$s in music</string>
+    <string name="wrapped_intro_hint">Tap to continue · hold to pause</string>
+    <string name="wrapped_minutes_kicker">You listened for</string>
+    <string name="wrapped_minutes_unit">minutes</string>
+    <string name="wrapped_minutes_days">≈ %1$s days of music</string>
+    <string name="wrapped_minutes_per_day">%1$d min a day</string>
+    <string name="wrapped_minutes_peak">Peak: %1$s</string>
+    <string name="wrapped_top_songs_title">The songs you couldn\'t skip</string>
+    <string name="wrapped_top_artist_kicker">Your top artist</string>
+    <string name="wrapped_artist_meta">%1$d min · %2$d songs</string>
+    <string name="wrapped_min_short">%1$d min</string>
+    <string name="wrapped_plays_short">%1$d plays</string>
+    <string name="wrapped_albums_title">Albums on heavy rotation</string>
+    <string name="wrapped_genres_title">Your sound was %1$s</string>
+    <string name="wrapped_clock_peak">peak hour</string>
+    <string name="wrapped_clock_loudest_day">%1$s was your loudest day of the week.</string>
+    <string name="wrapped_clock_night">You\'re a late-night listener</string>
+    <string name="wrapped_clock_morning">You\'re an early riser</string>
+    <string name="wrapped_clock_afternoon">You\'re an afternoon groover</string>
+    <string name="wrapped_clock_evening">You\'re an evening unwinder</string>
+    <string name="wrapped_habits_title">How you listened</string>
+    <string name="wrapped_habits_active_days">active days of %1$d</string>
+    <string name="wrapped_habits_streak">day streak</string>
+    <string name="wrapped_habits_session">longest session</string>
+    <string name="wrapped_habits_sessions">listening sessions</string>
+    <string name="wrapped_minutes_compact">%1$dm</string>
+    <string name="wrapped_hours_compact">%1$dh %2$dm</string>
+    <string name="wrapped_streak_chip">%1$d-day streak</string>
+
+    <!-- Personalities -->
+    <string name="wrapped_personality_loyalist">The Loyalist</string>
+    <string name="wrapped_personality_loyalist_desc">When you find an artist you love, you stay. A big share of your time went to your favourite.</string>
+    <string name="wrapped_personality_night_owl">The Night Owl</string>
+    <string name="wrapped_personality_night_owl_desc">Your headphones come alive after dark. The quiet hours are your soundtrack hours.</string>
+    <string name="wrapped_personality_early_bird">The Early Bird</string>
+    <string name="wrapped_personality_early_bird_desc">You start the day with music. Mornings sound better in your world.</string>
+    <string name="wrapped_personality_explorer">The Explorer</string>
+    <string name="wrapped_personality_explorer_desc">Always chasing something new. You rarely play the same song twice.</string>
+    <string name="wrapped_personality_genre_hopper">The Genre Hopper</string>
+    <string name="wrapped_personality_genre_hopper_desc">One genre could never hold you. Your library is a world tour.</string>
+    <string name="wrapped_personality_on_repeat">The Repeater</string>
+    <string name="wrapped_personality_on_repeat_desc">One song had a hold on you. The replay button knows your name.</string>
+    <string name="wrapped_personality_all_rounder">The All-Rounder</string>
+    <string name="wrapped_personality_all_rounder_desc">A little bit of everything, at every hour. Balanced, curious and always listening.</string>
+
+    <!-- Summary + cards -->
+    <string name="wrapped_summary_minutes">minutes</string>
+    <string name="wrapped_summary_top_artists">Top artists</string>
+    <string name="wrapped_summary_top_songs">Top songs</string>
+    <string name="wrapped_summary_top_genre">Top genre</string>
+    <string name="wrapped_summary_personality">Personality</string>
+    <string name="wrapped_card_my_top_artist">My Top Artist</string>
+    <string name="wrapped_card_my_top_song">My Top Song</string>
+    <string name="wrapped_card_my_minutes">My Minutes</string>
+    <string name="wrapped_card_my_genre">My Top Genre</string>
+    <string name="wrapped_card_my_personality">My Listening Type</string>
+    <string name="wrapped_card_my_summary">My Wrapped</string>
+    <string name="wrapped_card_rank_artist">1ST TOP ARTIST</string>
+    <string name="wrapped_card_rank_song">1ST TOP SONG</string>
+    <string name="wrapped_card_rank_minutes">TIME LISTENED</string>
+    <string name="wrapped_card_rank_genre">1ST TOP GENRE</string>
+    <string name="wrapped_card_rank_personality">LISTENING TYPE</string>
+    <string name="wrapped_card_year_wrapped">%1$d WRAPPED</string>
+    <string name="wrapped_card_share_of_time">SHARE OF TIME</string>
+    <string name="wrapped_card_minutes">MINUTES</string>
+    <string name="wrapped_card_plays">PLAYS</string>
+    <string name="wrapped_card_days">ACTIVE DAYS</string>
+    <string name="wrapped_card_songs">SONGS</string>
+    <string name="wrapped_card_artists">ARTISTS</string>
+    <string name="wrapped_card_peak_hour">PEAK HOUR</string>
+    <string name="wrapped_sticker_top_song">My top song</string>
+    <string name="wrapped_sticker_top_artist">My top artist</string>
+    <string name="wrapped_sticker_minutes">My minutes</string>
+    <string name="wrapped_sticker_genre">My top genre</string>
+    <string name="wrapped_sticker_personality">My listening type</string>
+    <string name="wrapped_sticker_summary">My Wrapped</string>
+    <string name="wrapped_fact_song">I played it %1$d times, %2$s minutes in all</string>
+    <string name="wrapped_fact_artist">I spent %1$s minutes listening to %2$s</string>
+    <string name="wrapped_fact_minutes">That\'s about %1$s days of nonstop music</string>
+    <string name="wrapped_fact_genre">%1$s filled %2$s of my listening</string>
+    <string name="wrapped_by_artist">by %1$s</string>
+    <string name="wrapped_badge_of_my_time">of my listening</string>
+    <string name="wrapped_sticker_top_artists">My top artists</string>
+    <string name="wrapped_sticker_top_songs">My top songs</string>
+    <string name="wrapped_minutes_value">%1$s minutes</string>
+    <string name="wrapped_shuffle_style">Try another style</string>
+    <string name="wrapped_footer_brand" translatable="false">PixelMusic</string>
+    <string name="wrapped_site_lower" translatable="false">pixelmusic.me/wrapped</string>
+</resources>
