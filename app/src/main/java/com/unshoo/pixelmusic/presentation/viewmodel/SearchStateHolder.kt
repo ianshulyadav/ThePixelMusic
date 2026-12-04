@@ -28,8 +28,14 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import timber.log.Timber
 import unshoo.ianshulyadav.pixelmusic.innertube.YouTube
 import unshoo.ianshulyadav.pixelmusic.innertube.models.AlbumItem
@@ -38,6 +44,9 @@ import unshoo.ianshulyadav.pixelmusic.innertube.models.PlaylistItem
 import unshoo.ianshulyadav.pixelmusic.innertube.models.SearchSuggestions
 import unshoo.ianshulyadav.pixelmusic.innertube.models.SongItem
 import unshoo.ianshulyadav.pixelmusic.innertube.models.YTItem
+import unshoo.ianshulyadav.pixelmusic.innertube.pages.PageHelper
+import unshoo.ianshulyadav.pixelmusic.innertube.pages.PlaylistPage
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -65,6 +74,7 @@ internal interface SearchRemoteDataSource {
         accountKey: String?,
     ): YouTubeMusicSearch.Page
     suspend fun searchYouTubeSuggestions(query: String): Result<SearchSuggestions>
+    suspend fun fetchPlaylistPage(playlistId: String): Result<PlaylistPage>
     suspend fun searchSaavnSongs(query: String, limit: Int): Result<List<SaavnSong>>
 }
 
@@ -86,6 +96,9 @@ private object DefaultSearchRemoteDataSource : SearchRemoteDataSource {
 
     override suspend fun searchYouTubeSuggestions(query: String): Result<SearchSuggestions> =
         YouTube.searchSuggestions(query)
+
+    override suspend fun fetchPlaylistPage(playlistId: String): Result<PlaylistPage> =
+        YouTube.playlist(playlistId)
 
     override suspend fun searchSaavnSongs(query: String, limit: Int): Result<List<SaavnSong>> =
         SaavnService.searchSongs(query, limit = limit)
@@ -115,11 +128,20 @@ class SearchStateHolder internal constructor(
     companion object {
         const val SEARCH_DEBOUNCE_MS = 150L
         const val SEARCH_CACHE_SIZE = 150
+        const val PLAYLIST_COUNT_CACHE_SIZE = 200
+        const val MAX_PLAYLIST_COUNT_HYDRATIONS = 15
         val albumIdMap = java.util.concurrent.ConcurrentHashMap<Long, String>()
     }
 
     private val searchResultCache = LruCache<String, ImmutableList<SearchResultItem>>(SEARCH_CACHE_SIZE)
     private val youtubePageCache = LruCache<String, CachedYoutubePage>(SEARCH_CACHE_SIZE)
+
+    private val playlistSongCountCache = java.util.Collections.synchronizedMap(
+        object : LinkedHashMap<String, Int>(PLAYLIST_COUNT_CACHE_SIZE, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Int>?): Boolean =
+                size > PLAYLIST_COUNT_CACHE_SIZE
+        }
+    )
 
     private data class CachedYoutubePage(
         val items: ImmutableList<SearchResultItem>,
@@ -307,9 +329,11 @@ class SearchStateHolder internal constructor(
                         }
                         if (request.requestId != latestSearchRequestId.get()) return@collectLatest
                         if (isOnlineAll && accountKey != remoteDataSource.currentAccountKey()) return@collectLatest
-                        if (accountKey == null && page.items.isNotEmpty()) youtubePageCache.put(key, page)
+                        val hydratedPage = page.copy(items = applyCachedPlaylistCounts(page.items))
+                        if (accountKey == null && hydratedPage.items.isNotEmpty()) youtubePageCache.put(key, hydratedPage)
                         cursor = SearchCursor(request.requestId, currentFilter, shouldHideVideos, page.continuations, page.moreSearches, accountKey)
-                        _searchResults.value = page.items.ifEmpty {
+                        schedulePlaylistCountHydration(hydratedPage.items, request.requestId, key)
+                        _searchResults.value = hydratedPage.items.ifEmpty {
                             // Nothing online (offline, blocked, or no match): show library matches instead.
                             withContext(ioDispatcher) {
                                 searchLocalWithFilter(query, currentFilter, isLocalMode = false, pureYtMusic = pureYtMusic, hideVideo = hideVideo)
@@ -443,9 +467,24 @@ class SearchStateHolder internal constructor(
                         albumArtUriString = thumbnail, songCount = 0)
                 )
             }
-            is PlaylistItem -> SearchResultItem.PlaylistItem(
-                Playlist(id = id, name = title, songIds = emptyList(), coverImageUri = thumbnail, source = "YOUTUBE")
-            )
+            is PlaylistItem -> {
+                val normalizedId = id.removePrefix("VL")
+                val parsedCount = PageHelper.parsePlaylistSongCount(songCountText)
+                    ?: playlistSongCountCache[normalizedId]
+                if (parsedCount != null) {
+                    playlistSongCountCache[normalizedId] = parsedCount
+                }
+                SearchResultItem.PlaylistItem(
+                    Playlist(
+                        id = id,
+                        name = title,
+                        songIds = emptyList(),
+                        coverImageUri = thumbnail,
+                        source = "YOUTUBE",
+                        displaySongCount = parsedCount,
+                    )
+                )
+            }
             else -> null
         }
 
@@ -474,6 +513,7 @@ class SearchStateHolder internal constructor(
                     cursor = paging
                     if (updated.size > currentResults.size) {
                         _searchResults.value = updated.toImmutableList()
+                        schedulePlaylistCountHydration(items, page.requestId)
                         break
                     }
                 }
@@ -481,6 +521,93 @@ class SearchStateHolder internal constructor(
                 throw e
             } catch (e: Exception) {
                 Timber.w(e, "YouTube Music search pagination failed")
+            }
+        }
+    }
+
+    private fun applyCachedPlaylistCounts(items: ImmutableList<SearchResultItem>): ImmutableList<SearchResultItem> {
+        var changed = false
+        val updated = items.map { item ->
+            if (item is SearchResultItem.PlaylistItem &&
+                item.playlist.source.equals("YOUTUBE", ignoreCase = true) &&
+                item.playlist.displaySongCount == null
+            ) {
+                val cachedCount = playlistSongCountCache[item.playlist.id.removePrefix("VL")]
+                if (cachedCount != null && cachedCount > 0) {
+                    changed = true
+                    item.copy(playlist = item.playlist.copy(displaySongCount = cachedCount))
+                } else {
+                    item
+                }
+            } else {
+                item
+            }
+        }
+        return if (changed) updated.toImmutableList() else items
+    }
+
+    private fun resolvePlaylistSongCount(page: PlaylistPage): Int? {
+        val fromHeader = PageHelper.parsePlaylistSongCount(page.playlist.songCountText, allowBareDigits = true)
+        return when {
+            fromHeader != null && fromHeader > 0 -> fromHeader
+            page.songs.isNotEmpty() -> page.songs.size
+            else -> null
+        }
+    }
+
+    /** Search shelves often omit a playlist's song count: fetch it for the first few in the background. */
+    private fun schedulePlaylistCountHydration(
+        items: List<SearchResultItem>,
+        requestId: Long,
+        cacheKey: String? = null,
+    ) {
+        val playlistsToResolve = items
+            .asSequence()
+            .filterIsInstance<SearchResultItem.PlaylistItem>()
+            .map { it.playlist }
+            .filter {
+                it.source.equals("YOUTUBE", ignoreCase = true) &&
+                    it.displaySongCount == null &&
+                    it.songIds.isEmpty() &&
+                    playlistSongCountCache[it.id.removePrefix("VL")] == null
+            }
+            .map { it.id }
+            .distinctBy { it.removePrefix("VL") }
+            .take(MAX_PLAYLIST_COUNT_HYDRATIONS)
+            .toList()
+        if (playlistsToResolve.isEmpty()) return
+
+        scope?.launch(ioDispatcher) {
+            try {
+                val semaphore = Semaphore(4)
+                val resolvedAny = AtomicBoolean(false)
+                coroutineScope {
+                    playlistsToResolve.map { playlistId ->
+                        async {
+                            semaphore.withPermit {
+                                if (requestId != latestSearchRequestId.get()) return@async
+                                val page = remoteDataSource.fetchPlaylistPage(playlistId).getOrNull() ?: return@async
+                                val count = resolvePlaylistSongCount(page) ?: return@async
+                                playlistSongCountCache[playlistId.removePrefix("VL")] = count
+                                resolvedAny.set(true)
+                            }
+                        }
+                    }.awaitAll()
+                }
+                if (!resolvedAny.get() || requestId != latestSearchRequestId.get()) return@launch
+                _searchResults.update { current ->
+                    if (requestId == latestSearchRequestId.get()) applyCachedPlaylistCounts(current) else current
+                }
+                if (cacheKey != null) {
+                    youtubePageCache.get(cacheKey)?.let { entry ->
+                        val updated = applyCachedPlaylistCounts(entry.items)
+                        if (updated !== entry.items) youtubePageCache.put(cacheKey, entry.copy(items = updated))
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.d(e, "Playlist song count hydration skipped")
             }
         }
     }

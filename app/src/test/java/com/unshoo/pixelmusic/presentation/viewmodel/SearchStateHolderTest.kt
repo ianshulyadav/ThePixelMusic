@@ -24,14 +24,17 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import unshoo.ianshulyadav.pixelmusic.innertube.models.Artist as YtArtist
 import unshoo.ianshulyadav.pixelmusic.innertube.models.ArtistItem as YtArtistItem
+import unshoo.ianshulyadav.pixelmusic.innertube.models.PlaylistItem as YtPlaylistItem
 import unshoo.ianshulyadav.pixelmusic.innertube.models.SearchEndpoint
 import unshoo.ianshulyadav.pixelmusic.innertube.models.SearchSuggestions
 import unshoo.ianshulyadav.pixelmusic.innertube.models.YTItem
+import unshoo.ianshulyadav.pixelmusic.innertube.pages.PlaylistPage
 import unshoo.ianshulyadav.pixelmusic.innertube.models.SongItem as YtSongItem
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -218,14 +221,75 @@ class SearchStateHolderTest {
         assertFalse(holder.isSearching.value)
     }
 
+    private fun ytPlaylist(id: String, title: String, author: String, songCountText: String?) = YtPlaylistItem(
+        id = id,
+        title = title,
+        author = YtArtist(author, null),
+        songCountText = songCountText,
+        thumbnail = "https://example.com/$id.jpg",
+        playEndpoint = null,
+        shuffleEndpoint = null,
+        radioEndpoint = null,
+    )
+
+    @Test
+    fun `playlist search parses inline count and hydrates missing counts from playlist page`() {
+        val dispatcher = StandardTestDispatcher()
+        val scope = TestScope(dispatcher)
+        val fakeRemote = FakeRemoteDataSource(
+            firstPageHandler = { _, filter ->
+                if (filter == SearchFilterType.PLAYLISTS) {
+                    Result.success(
+                        page(
+                            ytPlaylist("RDCLAK5uy_hits", "Hits of 2026 (So Far)", "YouTube Music", null),
+                            ytPlaylist("PL_inline", "Bairan Inline", "Creator", "37 songs"),
+                            ytPlaylist("PL_offline_fail", "Unresolved Playlist", "Creator 2", null),
+                        )
+                    )
+                } else {
+                    Result.success(page())
+                }
+            },
+            playlistHandler = { playlistId ->
+                when (playlistId) {
+                    "RDCLAK5uy_hits" -> Result.success(
+                        PlaylistPage(
+                            playlist = ytPlaylist("RDCLAK5uy_hits", "Hits of 2026 (So Far)", "YouTube Music", "50 songs"),
+                            songs = emptyList(),
+                            songsContinuation = null,
+                            continuation = null,
+                        )
+                    )
+                    else -> Result.failure(RuntimeException("not available"))
+                }
+            }
+        )
+
+        val holder = SearchStateHolder(appContext, prefs, musicRepository, fakeRemote, debounceMs = 300L, ioDispatcher = dispatcher)
+        holder.initialize(scope)
+        holder.updateSearchFilter(SearchFilterType.PLAYLISTS)
+        holder.performSearch("bairan")
+        scope.advanceUntilIdle()
+
+        val playlists = holder.searchResults.value.filterIsInstance<SearchResultItem.PlaylistItem>()
+        assertEquals(3, playlists.size)
+        assertEquals(50, playlists.first { it.playlist.id == "RDCLAK5uy_hits" }.playlist.displaySongCount)
+        assertEquals(37, playlists.first { it.playlist.id == "PL_inline" }.playlist.displaySongCount)
+        assertNull(playlists.first { it.playlist.id == "PL_offline_fail" }.playlist.displaySongCount)
+        // PL_inline already had songCountText, so it should not be fetched remotely.
+        assertEquals(setOf("RDCLAK5uy_hits", "PL_offline_fail"), fakeRemote.fetchedPlaylistIds.toSet())
+    }
+
     private class FakeRemoteDataSource(
         private val firstPageHandler: suspend (String, SearchFilterType) -> Result<YouTubeMusicSearch.Page> =
             { _, _ -> Result.success(YouTubeMusicSearch.Page(emptyList(), emptyList())) },
         private val suggestionsHandler: suspend (String) -> Result<SearchSuggestions> = { Result.success(SearchSuggestions(emptyList(), emptyList())) },
+        private val playlistHandler: suspend (String) -> Result<PlaylistPage> = { Result.failure(IllegalStateException("unused")) },
         private val saavnHandler: suspend (String, Int) -> Result<List<SaavnSong>> = { _, _ -> Result.success(emptyList()) },
     ) : SearchRemoteDataSource {
         var firstPageCalls = 0
             private set
+        val fetchedPlaylistIds = mutableListOf<String>()
 
         override val accountKeys: Flow<String?> = flowOf(null)
         override fun currentAccountKey(): String? = null
@@ -251,6 +315,11 @@ class SearchStateHolderTest {
 
         override suspend fun searchYouTubeSuggestions(query: String): Result<SearchSuggestions> =
             suggestionsHandler(query)
+
+        override suspend fun fetchPlaylistPage(playlistId: String): Result<PlaylistPage> {
+            synchronized(fetchedPlaylistIds) { fetchedPlaylistIds.add(playlistId) }
+            return playlistHandler(playlistId)
+        }
 
         override suspend fun searchSaavnSongs(query: String, limit: Int): Result<List<SaavnSong>> =
             saavnHandler(query, limit)
