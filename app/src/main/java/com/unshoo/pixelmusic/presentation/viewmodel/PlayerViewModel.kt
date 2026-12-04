@@ -8024,13 +8024,6 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
-    val showAlbumsForYou = libraryStateHolder.showAlbumsForYou
-    val isYouTubeAlbumSessionActive = libraryStateHolder.isYouTubeAlbumSessionActive
-
-    fun setShowAlbumsForYou(enabled: Boolean) {
-        viewModelScope.launch { libraryStateHolder.setShowAlbumsForYou(enabled) }
-    }
-
     fun showSortingSheet() {
         libraryTabsStateHolder.showSortingSheet(_isSortingSheetVisible)
     }
