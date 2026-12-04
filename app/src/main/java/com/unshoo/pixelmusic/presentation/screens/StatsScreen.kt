@@ -46,6 +46,8 @@ import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Hearing
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.rounded.Refresh
+import com.unshoo.pixelmusic.presentation.navigation.Screen
+import com.unshoo.pixelmusic.presentation.navigation.navigateSafely
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ContainedLoadingIndicator
@@ -284,6 +286,12 @@ fun StatsScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(24.dp)
                 ) {
+                    item(key = "wrapped_entry") {
+                        com.unshoo.pixelmusic.presentation.screens.wrapped.WrappedEntryCard(
+                            onClick = { navController.navigateSafely(Screen.WrappedHub.route) },
+                            modifier = Modifier.padding(horizontal = 20.dp)
+                        )
+                    }
                     item(key = "hero_section") {
                         StatsHeroSection(
                             summary = summary,

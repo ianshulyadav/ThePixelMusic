@@ -67,6 +67,8 @@ import com.unshoo.pixelmusic.presentation.screens.ArtistAlbumsAllScreen
 import com.unshoo.pixelmusic.presentation.screens.ArtistSongsAllScreen
 import com.unshoo.pixelmusic.presentation.screens.SearchScreen
 import com.unshoo.pixelmusic.presentation.screens.StatsScreen
+import com.unshoo.pixelmusic.presentation.screens.wrapped.WrappedScreen
+import com.unshoo.pixelmusic.presentation.screens.wrapped.WrappedHubScreen
 import com.unshoo.pixelmusic.presentation.screens.SettingsScreen
 import com.unshoo.pixelmusic.presentation.screens.SettingsCategoryScreen
 import com.unshoo.pixelmusic.presentation.screens.EqualizerScreen
@@ -504,6 +506,36 @@ fun AppNavigation(
                 ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
                     StatsScreen(
                         navController = navController
+                    )
+                }
+            }
+            composable(
+                Screen.WrappedHub.route,
+                enterTransition = { enterTransition() },
+                exitTransition = { exitTransition() },
+                popEnterTransition = { popEnterTransition() },
+                popExitTransition = { popExitTransition() },
+            ) {
+                ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
+                    WrappedHubScreen(navController = navController)
+                }
+            }
+            composable(
+                Screen.Wrapped.route,
+                enterTransition = { enterTransition() },
+                exitTransition = { exitTransition() },
+                popEnterTransition = { popEnterTransition() },
+                popExitTransition = { popExitTransition() },
+            ) {
+                ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
+                    // Reuse the PixelWrapped page's data when the story is opened from it.
+                    val hubEntry = remember(it) {
+                        runCatching { navController.getBackStackEntry(Screen.WrappedHub.route) }.getOrNull()
+                    }
+                    WrappedScreen(
+                        navController = navController,
+                        playerViewModel = playerViewModel,
+                        viewModel = if (hubEntry != null) hiltViewModel(hubEntry) else hiltViewModel(),
                     )
                 }
             }
