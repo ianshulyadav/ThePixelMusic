@@ -69,6 +69,9 @@ import com.unshoo.pixelmusic.data.model.StorageFilter
 import com.unshoo.pixelmusic.presentation.components.ExpressiveScrollBar
 import com.unshoo.pixelmusic.presentation.components.MiniPlayerHeight
 import com.unshoo.pixelmusic.presentation.components.PlaylistContainer
+import com.unshoo.pixelmusic.presentation.components.SmartImageCardTargetSize
+import com.unshoo.pixelmusic.presentation.components.SmartImageIntermediateTargetSize
+import com.unshoo.pixelmusic.presentation.components.prefetchSmartImage
 import com.unshoo.pixelmusic.presentation.components.albumFastScrollLabel
 import com.unshoo.pixelmusic.presentation.components.artistFastScrollLabel
 import com.unshoo.pixelmusic.presentation.utils.pagedKey
@@ -88,6 +91,7 @@ private val EmptyColorSchemePairFlow: StateFlow<ColorSchemePair?> = MutableState
 @Composable
 fun LibraryAlbumsTab(
     albums: LazyPagingItems<Album>,
+    recommendedAlbums: List<Album> = emptyList(),
     isLoading: Boolean,
     playerViewModel: PlayerViewModel,
     bottomBarHeight: Dp,
@@ -106,12 +110,27 @@ fun LibraryAlbumsTab(
     val gridState = rememberLazyGridState()
     val listState = rememberLazyListState()
     val context = LocalContext.current
-    val imageLoader = context.imageLoader
+    val loadedAlbums = albums.itemSnapshotList
+    val recommendations = remember(recommendedAlbums, loadedAlbums) {
+        if (recommendedAlbums.isEmpty()) emptyList()
+        else {
+            val loadedIds = loadedAlbums.items.mapTo(hashSetOf()) { it.id }
+            recommendedAlbums.filterNot { it.id in loadedIds }
+        }
+    }
+    val recommendationCount = recommendations.size
+    val albumCount = recommendationCount + albums.itemCount
 
-    val albumFastScrollLabelProvider = remember(albums, currentAlbumSortOption) {
+    fun peekAlbum(index: Int): Album? = recommendations.getOrNull(index)
+        ?: (index - recommendationCount).takeIf { it in 0 until albums.itemCount }?.let(albums::peek)
+
+    fun getAlbum(index: Int): Album? = recommendations.getOrNull(index)
+        ?: (index - recommendationCount).takeIf { it in 0 until albums.itemCount }?.let { albums[it] }
+
+    val albumFastScrollLabelProvider = remember(albums, recommendations, currentAlbumSortOption) {
         { index: Int ->
             albumFastScrollLabel(
-                album = if (index in 0 until albums.itemCount) albums.peek(index) else null,
+                album = peekAlbum(index),
                 sortOption = currentAlbumSortOption
             )
         }
@@ -153,7 +172,7 @@ fun LibraryAlbumsTab(
 
     // P2-3: Debounce 150ms to avoid firing on every scroll frame.
     // Reduced prefetchCount from 10 to 4 to lower memory/IO pressure.
-    LaunchedEffect(albums, gridState, listState, isListView) {
+    LaunchedEffect(albums, recommendations, gridState, listState, isListView) {
         if (isListView) {
             snapshotFlow { listState.layoutInfo }
                 .debounce(150)
@@ -161,7 +180,7 @@ fun LibraryAlbumsTab(
                 .collect { layoutInfo ->
                     val visibleItemsInfo = layoutInfo.visibleItemsInfo
                     if (visibleItemsInfo.isNotEmpty() && albums.itemCount > 0) {
-                        val lastVisibleItemIndex = visibleItemsInfo.last().index
+                        val lastVisibleItemIndex = visibleItemsInfo.last().index - recommendationCount
                         val totalItemsCount = albums.itemCount
                         val prefetchThreshold = 5
                         val prefetchCount = 4
@@ -173,15 +192,7 @@ fun LibraryAlbumsTab(
                             (startIndexToPrefetch until endIndexToPrefetch).forEach { indexToPrefetch ->
                                 val album = if (indexToPrefetch in 0 until albums.itemCount) albums.peek(indexToPrefetch) else null
                                 album?.albumArtUriString?.let { uri ->
-                                    val request = ImageRequest.Builder(context)
-                                        .data(uri)
-                                        .size(Size(160, 160))
-                                        // Prefetch should not evict visible full-player/list artwork from memory.
-                                        // Disk cache/network warmup is enough; visible cells request memory cache normally.
-                                        .memoryCachePolicy(CachePolicy.DISABLED)
-                                        .diskCachePolicy(CachePolicy.ENABLED)
-                                        .build()
-                                    imageLoader.enqueue(request)
+                                    prefetchSmartImage(context, uri, SmartImageIntermediateTargetSize)
                                 }
                             }
                         }
@@ -194,7 +205,7 @@ fun LibraryAlbumsTab(
                 .collect { layoutInfo ->
                     val visibleItemsInfo = layoutInfo.visibleItemsInfo
                     if (visibleItemsInfo.isNotEmpty() && albums.itemCount > 0) {
-                        val lastVisibleItemIndex = visibleItemsInfo.last().index
+                        val lastVisibleItemIndex = visibleItemsInfo.last().index - recommendationCount
                         val totalItemsCount = albums.itemCount
                         val prefetchThreshold = 5
                         val prefetchCount = 4
@@ -206,15 +217,7 @@ fun LibraryAlbumsTab(
                             (startIndexToPrefetch until endIndexToPrefetch).forEach { indexToPrefetch ->
                                 val album = if (indexToPrefetch in 0 until albums.itemCount) albums.peek(indexToPrefetch) else null
                                 album?.albumArtUriString?.let { uri ->
-                                    val request = ImageRequest.Builder(context)
-                                        .data(uri)
-                                        .size(Size(160, 160))
-                                        // Prefetch should not evict visible full-player/list artwork from memory.
-                                        // Disk cache/network warmup is enough; visible cells request memory cache normally.
-                                        .memoryCachePolicy(CachePolicy.DISABLED)
-                                        .diskCachePolicy(CachePolicy.ENABLED)
-                                        .build()
-                                    imageLoader.enqueue(request)
+                                    prefetchSmartImage(context, uri, SmartImageCardTargetSize)
                                 }
                             }
                         }
@@ -225,7 +228,7 @@ fun LibraryAlbumsTab(
 
     val refreshState = albums.loadState.refresh
     val reachedEndOfPagination = albums.loadState.append.endOfPaginationReached
-    val shouldShowInitialLoading = albums.itemCount == 0 && (
+    val shouldShowInitialLoading = albumCount == 0 && (
         isLoading || refreshState is LoadState.Loading
     )
 
@@ -233,9 +236,9 @@ fun LibraryAlbumsTab(
     // Crossfade double-composed the skeleton + content trees on every state swap,
     // which caused jank in the image grid and a visible 220ms fade on load.
     val pageTarget = when {
-        refreshState is LoadState.Error && albums.itemCount == 0 -> "error"
+        refreshState is LoadState.Error && albumCount == 0 -> "error"
         shouldShowInitialLoading -> "loading"
-        albums.itemCount == 0 && refreshState is LoadState.NotLoading -> "empty"
+        albumCount == 0 && refreshState is LoadState.NotLoading -> "empty"
         else -> "content"
     }
 
@@ -275,11 +278,19 @@ fun LibraryAlbumsTab(
             }
 
             "empty" -> {
-                LibraryExpressiveEmptyState(
-                    tabId = LibraryTabId.ALBUMS,
-                    storageFilter = storageFilter,
-                    bottomBarHeight = bottomBarHeight
-                )
+                PullToRefreshBox(isRefreshing = isRefreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
+                    LazyColumn(modifier = Modifier.fillMaxSize()) {
+                        item {
+                            Box(Modifier.fillParentMaxSize()) {
+                                LibraryExpressiveEmptyState(
+                                    tabId = LibraryTabId.ALBUMS,
+                                    storageFilter = storageFilter,
+                                    bottomBarHeight = bottomBarHeight
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             else -> {
@@ -316,11 +327,11 @@ fun LibraryAlbumsTab(
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 items(
-                                    count = albums.itemCount,
-                                    key = { index -> pagedKey("album", albums.peek(index)?.id, index) },
+                                    count = albumCount,
+                                    key = { index -> pagedKey("album", peekAlbum(index)?.id, index) },
                                     contentType = { "album_list_item" }
                                 ) { index ->
-                                    val album = albums[index]
+                                    val album = getAlbum(index)
                                     if (album != null) {
                                         val albumSpecificColorSchemeFlow = remember(album.albumArtUriString) {
                                             playerViewModel.themeStateHolder.getAlbumColorSchemeFlow(album.albumArtUriString ?: "")
@@ -396,11 +407,11 @@ fun LibraryAlbumsTab(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 items(
-                                    count = albums.itemCount,
-                                    key = { index -> pagedKey("album_grid", albums.peek(index)?.id, index) },
+                                    count = albumCount,
+                                    key = { index -> pagedKey("album_grid", peekAlbum(index)?.id, index) },
                                     contentType = { "album_grid_item" }
                                 ) { index ->
-                                    val album = albums[index]
+                                    val album = getAlbum(index)
                                     if (album != null) {
                                         val albumSpecificColorSchemeFlow = remember(album.albumArtUriString) {
                                             playerViewModel.themeStateHolder.getAlbumColorSchemeFlow(album.albumArtUriString ?: "")

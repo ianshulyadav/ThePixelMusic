@@ -1879,6 +1879,13 @@ constructor(
     private suspend fun syncYoutubeData() {
         Log.i(TAG, "Syncing YouTube songs to main database (Unified Mode)...")
         try {
+            youTubeLibrarySyncManager.syncLikedAlbums()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not sync saved YouTube Music albums", e)
+        }
+        try {
             val settings = youtubeDatastoreRepository.settings.first()
             val appDatabase = com.unshoo.pixelmusic.data.database.youtube.AppDatabase.getInstance(applicationContext)
             val isMobile = isMobileNetwork(applicationContext)

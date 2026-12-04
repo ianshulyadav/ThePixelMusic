@@ -18,6 +18,7 @@ import unshoo.ianshulyadav.pixelmusic.innertube.models.ArtistItem
 import unshoo.ianshulyadav.pixelmusic.innertube.models.MusicCardShelfRenderer
 import unshoo.ianshulyadav.pixelmusic.innertube.models.MusicResponsiveListItemRenderer
 import unshoo.ianshulyadav.pixelmusic.innertube.models.PlaylistItem
+import unshoo.ianshulyadav.pixelmusic.innertube.models.SearchEndpoint
 import unshoo.ianshulyadav.pixelmusic.innertube.models.SongItem
 import unshoo.ianshulyadav.pixelmusic.innertube.models.YTItem
 import unshoo.ianshulyadav.pixelmusic.innertube.models.filterExplicit
@@ -33,11 +34,13 @@ data class SearchSummary(
 
 data class SearchSummaryPage(
     val summaries: List<SearchSummary>,
+    val continuations: List<String> = emptyList(),
+    val moreSearches: List<SearchEndpoint> = emptyList(),
 ) {
     fun filterExplicit(enabled: Boolean) =
         if (enabled) {
-            SearchSummaryPage(
-                summaries.mapNotNull { s ->
+            copy(
+                summaries = summaries.mapNotNull { s ->
                     SearchSummary(
                         title = s.title,
                         items =
@@ -53,8 +56,8 @@ data class SearchSummaryPage(
 
     fun filterVideo(enabled: Boolean = true) =
         if (enabled) {
-            SearchSummaryPage(
-                summaries.mapNotNull { s ->
+            copy(
+                summaries = summaries.mapNotNull { s ->
                     val lowerTitle = s.title.lowercase()
                     val isVideoShelf = lowerTitle.contains("video") ||
                         lowerTitle.contains("vídeo") ||

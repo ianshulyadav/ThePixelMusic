@@ -39,10 +39,8 @@ data class AlbumPage(
                 ?.let { return it }
 
             getHeader(response)?.buttons?.forEach { button ->
-                button.musicPlayButtonRenderer
-                    ?.playNavigationEndpoint
-                    ?.anyWatchEndpoint
-                    ?.playlistId
+                val endpoint = button.musicPlayButtonRenderer?.playNavigationEndpoint
+                (endpoint?.anyWatchEndpoint?.playlistId ?: endpoint?.watchPlaylistEndpoint?.playlistId)
                     ?.let { return it }
             }
 
@@ -68,11 +66,11 @@ data class AlbumPage(
         }
 
         fun getThumbnail(response: BrowseResponse): String? {
-            return response.background?.musicThumbnailRenderer?.getThumbnailUrl()
-                ?: getHeader(response)?.thumbnail?.musicThumbnailRenderer?.getThumbnailUrl()
+            return getHeader(response)?.thumbnail?.musicThumbnailRenderer?.getThumbnailUrl()
                 ?: response.header?.musicDetailHeaderRenderer?.thumbnail?.croppedSquareThumbnailRenderer?.getThumbnailUrl()
                 ?: response.header?.musicVisualHeaderRenderer?.foregroundThumbnail?.musicThumbnailRenderer?.getThumbnailUrl()
                 ?: response.header?.musicVisualHeaderRenderer?.thumbnail?.musicThumbnailRenderer?.getThumbnailUrl()
+                ?: response.background?.musicThumbnailRenderer?.getThumbnailUrl()
         }
 
         fun getArtists(response: BrowseResponse): List<Artist> {
@@ -191,7 +189,7 @@ data class AlbumPage(
                 ?: PageHelper.extractRuns(renderer.flexColumns, "MUSIC_VIDEO").firstOrNull()?.text
                 ?: return null
 
-            val duration = findDuration(renderer) ?: return null
+            val duration = findDuration(renderer)
             val videoId = renderer.playlistItemData?.videoId
                 ?: renderer.overlay?.musicItemThumbnailOverlayRenderer?.content?.musicPlayButtonRenderer?.playNavigationEndpoint?.watchEndpoint?.videoId
                 ?: renderer.navigationEndpoint?.watchEndpoint?.videoId

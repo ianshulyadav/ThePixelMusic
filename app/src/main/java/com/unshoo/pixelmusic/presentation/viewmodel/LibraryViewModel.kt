@@ -25,6 +25,9 @@ class LibraryViewModel @Inject constructor(
     val isLoadingLibrary = libraryStateHolder.isLoadingLibrary
     val showAlbumsForYou = libraryStateHolder.showAlbumsForYou
     val isYouTubeAlbumSessionActive = libraryStateHolder.isYouTubeAlbumSessionActive
+    val recommendedAlbums = libraryStateHolder.recommendedAlbums
+
+    fun refreshAlbumRecommendations() = libraryStateHolder.refreshAlbumRecommendations()
 
     fun setShowAlbumsForYou(enabled: Boolean) {
         viewModelScope.launch { libraryStateHolder.setShowAlbumsForYou(enabled) }

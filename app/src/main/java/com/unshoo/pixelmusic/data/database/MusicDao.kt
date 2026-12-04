@@ -1469,6 +1469,9 @@ interface MusicDao {
     @Query("SELECT song_key FROM library_membership WHERE song_key LIKE 'album_%'")
     suspend fun getAlbumMembershipKeys(): List<String>
 
+    @Query("SELECT EXISTS(SELECT 1 FROM library_membership WHERE song_key = :key)")
+    suspend fun hasLibraryMembershipKey(key: String): Boolean
+
     @Query("DELETE FROM library_membership WHERE song_key = :key")
     suspend fun deleteLibraryMembershipKey(key: String)
 

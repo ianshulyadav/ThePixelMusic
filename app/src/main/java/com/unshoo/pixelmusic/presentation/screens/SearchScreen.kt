@@ -1303,10 +1303,10 @@ fun SearchResultsList(
             val layoutInfo = lazyListState.layoutInfo
             val totalItemsNumber = layoutInfo.totalItemsCount
             val lastVisibleItemIndex = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            totalItemsNumber > 0 && lastVisibleItemIndex >= totalItemsNumber - 5
+            totalItemsNumber.takeIf { it > 0 && lastVisibleItemIndex >= it - 5 }
         }.distinctUntilChanged()
-            .collect { nearEnd ->
-                if (nearEnd) {
+            .collect { nearEndCount ->
+                if (nearEndCount != null) {
                     playerViewModel.loadMoreSearch()
                 }
             }

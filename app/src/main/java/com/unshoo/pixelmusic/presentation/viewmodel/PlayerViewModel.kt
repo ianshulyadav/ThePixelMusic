@@ -8085,7 +8085,7 @@ class PlayerViewModel @Inject constructor(
                         youTubeLibrarySyncManager.syncLikedSongs()
                     }
                     LibraryTabId.ALBUMS -> {
-                        youTubeLibrarySyncManager.syncLikedAlbums()
+                        youTubeLibrarySyncManager.syncLikedAlbums(forceFull = true)
                     }
                     LibraryTabId.ARTISTS -> {
                         youTubeLibrarySyncManager.syncSubscribedArtists(forceFull = true)

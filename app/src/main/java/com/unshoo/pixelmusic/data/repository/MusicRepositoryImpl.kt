@@ -146,7 +146,8 @@ class MusicRepositoryImpl @Inject constructor(
                     val albumId = idStr.toLongOrNull() ?: continue
                     val browseId = com.unshoo.pixelmusic.presentation.viewmodel.AlbumIdMapper.getBrowseId(context, albumId)
                     val isLiked = (browseId != null && browseId in likedAlbumIds) || idStr in likedAlbumIds
-                    if (!isLiked && !musicDao.hasQualifyingSongForAlbum(albumId)) {
+                    val isSaved = browseId != null && musicDao.hasLibraryMembershipKey("saved_album_$browseId")
+                    if (!isLiked && !isSaved && !musicDao.hasQualifyingSongForAlbum(albumId)) {
                         musicDao.deleteNonQualifyingSongsForAlbum(albumId)
                         musicDao.deleteLibraryMembershipKey(key)
                     }

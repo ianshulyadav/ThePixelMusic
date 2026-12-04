@@ -21,6 +21,8 @@ import kotlinx.serialization.Serializable
 data class SearchResponse(
     val contents: Contents?,
     val continuationContents: ContinuationContents?,
+    val onResponseReceivedActions: List<ContinuationResponse.ResponseAction>? = null,
+    val onResponseReceivedCommands: List<ContinuationResponse.ResponseAction>? = null,
 ) {
     @Serializable
     data class Contents(
@@ -29,7 +31,7 @@ data class SearchResponse(
 
     @Serializable
     data class ContinuationContents(
-        val musicShelfContinuation: MusicShelfContinuation,
+        val musicShelfContinuation: MusicShelfContinuation? = null,
     ) {
         @Serializable
         data class MusicShelfContinuation(

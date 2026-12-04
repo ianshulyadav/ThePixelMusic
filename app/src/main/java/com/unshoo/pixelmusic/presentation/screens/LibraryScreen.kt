@@ -154,6 +154,8 @@ import com.unshoo.pixelmusic.data.model.StorageFilter
 import com.unshoo.pixelmusic.presentation.components.MiniPlayerHeight
 import com.unshoo.pixelmusic.presentation.components.SmartImage
 import com.unshoo.pixelmusic.presentation.components.SmartImageListTargetSize
+import com.unshoo.pixelmusic.presentation.components.SmartImageCardTargetSize
+import com.unshoo.pixelmusic.presentation.components.SmartImageIntermediateTargetSize
 import com.unshoo.pixelmusic.presentation.components.resolveMainScreenBottomGradientHeight
 import com.unshoo.pixelmusic.presentation.components.resolveNavBarOccupiedHeight
 import androidx.compose.foundation.layout.WindowInsets
@@ -771,7 +773,7 @@ fun LibraryScreen(
     val currentTab = tabTitles.getOrNull(currentTabIndex)?.toLibraryTabIdOrNull() ?: currentTabId
     val currentTabTitle = currentTab.getDisplayTitle()
 
-    val onRefresh: () -> Unit = remember(scope, playerViewModel, currentTab) {
+    val onRefresh: () -> Unit = remember(scope, playerViewModel, libraryViewModel, currentTab) {
         {
             // Bug 12 fix: capture the next generation value as a local val *before*
             // writing it to state. The previous code wrote refreshGeneration + 1 to
@@ -783,6 +785,7 @@ fun LibraryScreen(
             isMinDelayActive = true
             isRefreshing = true
             playerViewModel.refreshLibraryTab(currentTab)
+            if (currentTab == LibraryTabId.ALBUMS) libraryViewModel.refreshAlbumRecommendations()
             scope.launch {
                 kotlinx.coroutines.delay(PULL_REFRESH_MIN_VISIBLE_MS)
                 if (nextGeneration != refreshGeneration) return@launch
@@ -1543,6 +1546,8 @@ fun LibraryScreen(
                                     }
                                     LibraryTabId.ALBUMS -> {
                                         val isLoading = playerUiState.isLoadingLibraryCategories && albumsLazyPagingItems.itemCount == 0
+                                        val recommendedAlbums by libraryViewModel.recommendedAlbums
+                                            .collectAsStateWithLifecycle(initialValue = emptyList())
 
                                         val stableOnAlbumClick: (Long) -> Unit = remember(navController) {
                                             { albumId: Long ->
@@ -1554,6 +1559,7 @@ fun LibraryScreen(
                                         }
                                         LibraryAlbumsTab(
                                             albums = albumsLazyPagingItems,
+                                            recommendedAlbums = recommendedAlbums,
                                             isLoading = isLoading,
                                             playerViewModel = playerViewModel,
                                             bottomBarHeight = bottomBarHeightDp,
@@ -4016,10 +4022,7 @@ fun AlbumGridItemRedesigned(
                             model = album.albumArtUriString,
                             contentDescription = stringResource(R.string.cd_album_art_for_title, album.title),
                             contentScale = ContentScale.Crop,
-                            // Reducido el tamaÃ±o para mejorar el rendimiento del scroll, como se sugiere en el informe.
-                            // ContentScale.Crop se encargarÃ¡ de ajustar la imagen al aspect ratio.
-                            targetSize = Size(256, 256),
-                            isThumbnail = true,
+                            targetSize = SmartImageCardTargetSize,
                             crossfadeDurationMillis = 0,
                             modifier = Modifier
                                 .aspectRatio(3f / 2f)
@@ -4065,7 +4068,9 @@ fun AlbumGridItemRedesigned(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(album.artist, style = MaterialTheme.typography.bodySmall, color = onGradientColor.copy(alpha = 0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(formatSongCount(album.songCount), style = MaterialTheme.typography.bodySmall, color = onGradientColor.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (album.songCount > 0) {
+                            Text(formatSongCount(album.songCount), style = MaterialTheme.typography.bodySmall, color = onGradientColor.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                 }
 
@@ -4285,8 +4290,7 @@ fun AlbumListItem(
                             model = album.albumArtUriString,
                             contentDescription = stringResource(R.string.cd_album_art_for_title, album.title),
                             contentScale = ContentScale.Crop,
-                            targetSize = SmartImageListTargetSize,
-                            isThumbnail = true,
+                            targetSize = SmartImageIntermediateTargetSize,
                             crossfadeDurationMillis = 0,
                             modifier = Modifier.fillMaxSize(),
                             onState = { state ->
@@ -4347,13 +4351,15 @@ fun AlbumListItem(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            Text(
-                                formatSongCount(album.songCount),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = onGradientColor.copy(alpha = 0.7f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            if (album.songCount > 0) {
+                                Text(
+                                    formatSongCount(album.songCount),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = onGradientColor.copy(alpha = 0.7f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }

@@ -8,6 +8,7 @@ import com.unshoo.pixelmusic.data.model.SearchFilterType
 import com.unshoo.pixelmusic.data.model.SearchHistoryItem
 import com.unshoo.pixelmusic.data.model.SearchResultItem
 import com.unshoo.pixelmusic.data.remote.youtube.YouTubeMusicSearch
+import unshoo.ianshulyadav.pixelmusic.innertube.models.SearchEndpoint
 import com.unshoo.pixelmusic.data.remote.youtube.toNativeSong
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
@@ -22,6 +23,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
@@ -59,7 +63,8 @@ class SearchStateHolder @Inject constructor(
 
     private data class CachedYoutubePage(
         val items: ImmutableList<SearchResultItem>,
-        val continuations: List<String>
+        val continuations: List<String>,
+        val moreSearches: List<SearchEndpoint>,
     )
 
     private data class SearchRequest(val query: String, val requestId: Long)
@@ -84,13 +89,18 @@ class SearchStateHolder @Inject constructor(
 
     private var scope: CoroutineScope? = null
     private var searchJob: Job? = null
+    private var accountJob: Job? = null
 
     private data class SearchCursor(
         val requestId: Long,
         val filter: SearchFilterType,
         val hideVideos: Boolean,
-        val tokens: List<String>
-    )
+        val tokens: List<String>,
+        val moreSearches: List<SearchEndpoint>,
+        val accountKey: String?,
+    ) {
+        val hasMore: Boolean get() = tokens.isNotEmpty() || moreSearches.isNotEmpty()
+    }
 
     private var activeSearchQuery: String? = null
     private var cursor: SearchCursor? = null
@@ -101,13 +111,28 @@ class SearchStateHolder @Inject constructor(
         filter: SearchFilterType,
         source: SearchSource,
         pureYtMusic: Boolean,
-        hideVideo: Boolean
+        hideVideo: Boolean,
+        accountKey: String?,
     ): String =
-        "${source.name}:${YouTube.locale}:${filter.name}:${pureYtMusic}:${hideVideo}:${query.lowercase().trim()}"
+        "${source.name}:${YouTube.locale}:${filter.name}:${pureYtMusic}:${hideVideo}:${accountKey.orEmpty()}:${query.lowercase().trim()}"
 
     fun initialize(scope: CoroutineScope) {
         this.scope = scope
         observeSearchRequests()
+        accountJob?.cancel()
+        accountJob = scope.launch {
+            YouTube.authStateFlow.map { YouTube.searchAccountKey(it) }.distinctUntilChanged().drop(1).collect {
+                if (_selectedSearchFilter.value == SearchFilterType.ALL &&
+                    !userPreferencesRepository.localModeEnabledFlow.first() &&
+                    userPreferencesRepository.searchSourceFlow.first() == SearchSource.ONLINE
+                ) {
+                    activeSearchQuery?.takeIf { it.isNotBlank() }?.let { query ->
+                        _searchResults.value = persistentListOf()
+                        performSearch(query)
+                    }
+                }
+            }
+        }
     }
 
     @OptIn(FlowPreview::class)
@@ -129,7 +154,9 @@ class SearchStateHolder @Inject constructor(
                     val source = if (isLocalMode) SearchSource.LOCAL else userPreferencesRepository.searchSourceFlow.first()
                     val pureYtMusic = userPreferencesRepository.pureYtMusicOnlyFlow.first()
                     val hideVideo = userPreferencesRepository.hideVideoFlow.first()
-                    val key = cacheKey(query, currentFilter, source, pureYtMusic, hideVideo)
+                    val isOnlineAll = source == SearchSource.ONLINE && currentFilter == SearchFilterType.ALL
+                    val accountKey = if (isOnlineAll) YouTube.searchAccountKey() else null
+                    val key = cacheKey(query, currentFilter, source, pureYtMusic, hideVideo, accountKey)
                     if (request.requestId != latestSearchRequestId.get()) return@collectLatest
                     val cached = searchResultCache.get(key)
                     if (cached != null && cached.isNotEmpty()) {
@@ -197,16 +224,18 @@ class SearchStateHolder @Inject constructor(
 
                     val shouldHideVideos = currentFilter != SearchFilterType.VIDEOS && (pureYtMusic || hideVideo)
                     try {
-                        val page = youtubePageCache.get(key) ?: withContext(Dispatchers.IO) {
-                            val result = YouTubeMusicSearch.firstPage(query, currentFilter, shouldHideVideos)
+                        val page = youtubePageCache.get(key).takeIf { accountKey == null } ?: withContext(Dispatchers.IO) {
+                            val result = YouTubeMusicSearch.firstPage(query, currentFilter, shouldHideVideos, accountKey)
                             CachedYoutubePage(
                                 result.items.mapNotNull { it.toSearchResultItem(shouldHideVideos) }.toImmutableList(),
-                                result.continuations
+                                result.continuations,
+                                result.moreSearches,
                             )
                         }
                         if (request.requestId != latestSearchRequestId.get()) return@collectLatest
-                        if (page.items.isNotEmpty()) youtubePageCache.put(key, page)
-                        cursor = SearchCursor(request.requestId, currentFilter, shouldHideVideos, page.continuations)
+                        if (isOnlineAll && accountKey != YouTube.searchAccountKey()) return@collectLatest
+                        if (accountKey == null && page.items.isNotEmpty()) youtubePageCache.put(key, page)
+                        cursor = SearchCursor(request.requestId, currentFilter, shouldHideVideos, page.continuations, page.moreSearches, accountKey)
                         _searchResults.value = page.items
                     } catch (e: CancellationException) {
                         throw e
@@ -259,20 +288,32 @@ class SearchStateHolder @Inject constructor(
 
     fun loadMoreSearch() {
         val page = cursor ?: return
-        if (page.tokens.isEmpty() || loadMoreJob?.isActive == true) return
+        if (!page.hasMore || loadMoreJob?.isActive == true) return
         loadMoreJob = scope?.launch {
             try {
+                if (page.filter == SearchFilterType.ALL && page.accountKey != YouTube.searchAccountKey()) return@launch
                 if (userPreferencesRepository.localModeEnabledFlow.first() ||
                     userPreferencesRepository.searchSourceFlow.first() != SearchSource.ONLINE
                 ) return@launch
 
-                val (next, items) = withContext(Dispatchers.IO) {
-                    val next = YouTubeMusicSearch.nextPage(page.tokens, page.filter, page.hideVideos)
-                    next to next.items.mapNotNull { it.toSearchResultItem(page.hideVideos) }
+                var paging = page
+                val visited = hashSetOf<SearchCursor>()
+                while (paging.hasMore && visited.add(paging)) {
+                    val (next, items) = withContext(Dispatchers.IO) {
+                        val next = YouTubeMusicSearch.nextPage(paging.tokens, paging.moreSearches, paging.filter, paging.hideVideos, paging.accountKey)
+                        next to next.items.mapNotNull { it.toSearchResultItem(paging.hideVideos) }
+                    }
+                    if (page.requestId != latestSearchRequestId.get() || cursor !== paging) return@launch
+                    if (paging.filter == SearchFilterType.ALL && paging.accountKey != YouTube.searchAccountKey()) return@launch
+                    val currentResults = _searchResults.value
+                    val updated = (currentResults + items).distinctBy { it.searchKey() }
+                    paging = paging.copy(tokens = next.continuations, moreSearches = next.moreSearches)
+                    cursor = paging
+                    if (updated.size > currentResults.size) {
+                        _searchResults.value = updated.toImmutableList()
+                        break
+                    }
                 }
-                if (page.requestId != latestSearchRequestId.get() || cursor !== page) return@launch
-                cursor = page.copy(tokens = next.continuations)
-                _searchResults.value = (_searchResults.value + items).distinctBy { it.searchKey() }.toImmutableList()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

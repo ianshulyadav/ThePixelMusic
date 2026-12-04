@@ -129,10 +129,10 @@ class YouTubeLibrarySyncManager @Inject constructor(
                 delay(150L)
             }
             try {
-                syncSubscribedArtists()
+                syncLikedAlbums()
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
-                Timber.w(e, "YouTubeLibrarySyncManager: syncSubscribedArtists failed")
+                Timber.w(e, "YouTubeLibrarySyncManager: syncLikedAlbums failed")
             }
             try {
                 syncLikedSongs()
@@ -141,10 +141,10 @@ class YouTubeLibrarySyncManager @Inject constructor(
                 Timber.w(e, "YouTubeLibrarySyncManager: syncLikedSongs failed")
             }
             try {
-                syncLikedAlbums()
+                syncSubscribedArtists()
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
-                Timber.w(e, "YouTubeLibrarySyncManager: syncLikedAlbums failed")
+                Timber.w(e, "YouTubeLibrarySyncManager: syncSubscribedArtists failed")
             }
             try {
                 syncLikedPlaylists()
