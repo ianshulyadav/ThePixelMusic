@@ -174,6 +174,7 @@ class PlayerViewModelTest {
         every { mockLibraryStateHolder.albums } returns MutableStateFlow(persistentListOf())
         every { mockLibraryStateHolder.artists } returns MutableStateFlow(persistentListOf())
         every { mockLibraryStateHolder.musicFolders } returns MutableStateFlow(persistentListOf())
+        every { mockLibraryStateHolder.effectiveStorageFilter } returns flowOf(StorageFilter.ALL)
         every { mockLibraryStateHolder.currentSongSortOption } returns MutableStateFlow<SortOption>(SortOption.SongTitleAZ)
         every { mockLibraryStateHolder.currentAlbumSortOption } returns MutableStateFlow<SortOption>(SortOption.AlbumTitleAZ)
         every { mockLibraryStateHolder.currentArtistSortOption } returns MutableStateFlow<SortOption>(SortOption.ArtistNameAZ)
@@ -473,16 +474,22 @@ class PlayerViewModelTest {
             every { MediaItemBuilder.playbackUri(any<Song>()) } returns mockedPlaybackUri
         }
 
+        private fun stubLibrarySelection(songs: List<Song>) {
+            coEvery { mockMusicRepository.getSongIdsSorted(SortOption.SongTitleAZ, StorageFilter.ALL) } returns
+                songs.map { it.id.toLong() }
+            every { mockLibraryStateHolder.allSongsById } returns MutableStateFlow(songs.associateBy { it.id })
+        }
+
         @Test
-        fun `shuffleAllSongs calls prepareShuffledQueue with random songs at index zero`() = runTest {
-            val randomSongs = listOf(song2, song3, song1)
-            coEvery { mockMusicRepository.getRandomSongs(500) } returns randomSongs
-            stubShuffledPlayback(randomSongs, "All Songs (Shuffled)", startSong = song2)
+        fun `shuffleAllSongs uses the full sorted library at index zero`() = runTest {
+            val randomSongs = List(640) { index -> song2.copy(id = (index + 1).toString()) }
+            stubLibrarySelection(randomSongs)
+            stubShuffledPlayback(randomSongs, "All Songs (Shuffled)", startSong = randomSongs.first())
 
             playerViewModel.shuffleAllSongs()
             advanceUntilIdle()
 
-            coVerify { mockMusicRepository.getRandomSongs(500) }
+            coVerify { mockMusicRepository.getSongIdsSorted(SortOption.SongTitleAZ, StorageFilter.ALL) }
             coVerify {
                 mockQueueStateHolder.prepareShuffledQueueSuspending(
                     randomSongs,
@@ -494,7 +501,7 @@ class PlayerViewModelTest {
         @Test
         fun `playRandomSong calls prepareShuffledQueue with startAtZero`() = runTest {
             val randomSongs = listOf(song3, song1, song2)
-            coEvery { mockMusicRepository.getRandomSongs(500) } returns randomSongs
+            stubLibrarySelection(randomSongs)
             stubShuffledPlayback(randomSongs, "All Songs (Shuffled)", startSong = song3)
 
             playerViewModel.playRandomSong()
@@ -511,13 +518,14 @@ class PlayerViewModelTest {
         @Test
         fun `shuffleFavoriteSongs calls prepareShuffledQueue with startAtZero`() = runTest {
             val favoriteSongs = listOf(song1, song3)
-            coEvery { mockMusicRepository.getFavoriteSongsOnce(StorageFilter.ALL) } returns favoriteSongs
+            coEvery { mockMusicRepository.getFavoriteSongIdsSorted(SortOption.LikedSongTitleAZ, StorageFilter.ALL) } returns listOf(1L, 3L)
+            every { mockLibraryStateHolder.allSongsById } returns MutableStateFlow(favoriteSongs.associateBy { it.id })
             stubShuffledPlayback(favoriteSongs, "Liked Songs (Shuffled)", startSong = song1)
 
             playerViewModel.shuffleFavoriteSongs()
             advanceUntilIdle()
 
-            coVerify { mockMusicRepository.getFavoriteSongsOnce(StorageFilter.ALL) }
+            coVerify { mockMusicRepository.getFavoriteSongIdsSorted(SortOption.LikedSongTitleAZ, StorageFilter.ALL) }
             coVerify {
                 mockQueueStateHolder.prepareShuffledQueueSuspending(
                     favoriteSongs,
@@ -574,7 +582,7 @@ class PlayerViewModelTest {
         fun `triggerShuffleAllFromTile uses startAtZero when library is already loaded`() = runTest {
             val songs = listOf(song1, song2, song3)
             _allSongsFlow.value = songs.toImmutableList()
-            coEvery { mockMusicRepository.getRandomSongs(500) } returns songs
+            stubLibrarySelection(songs)
             stubShuffledPlayback(songs, "All Songs (Shuffled)", startSong = song1)
 
             playerViewModel.triggerShuffleAllFromTile()

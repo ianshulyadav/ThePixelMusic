@@ -12,6 +12,25 @@ import com.unshoo.pixelmusic.data.model.Song
 import java.io.File
 
 object MediaItemBuilder {
+    private const val EXTRA_UNSHUFFLED_INDEX = "com.unshoo.pixelmusic.UNSHUFFLED_INDEX"
+    private const val EXTRA_MANUAL_QUEUE_ITEM = "com.unshoo.pixelmusic.MANUAL_QUEUE_ITEM"
+
+    internal fun unshuffledIndex(item: MediaItem): Int? =
+        item.mediaMetadata.extras?.getInt(EXTRA_UNSHUFFLED_INDEX, -1)?.takeIf { it >= 0 }
+
+    internal fun withUnshuffledIndex(item: MediaItem, index: Int): MediaItem =
+        withQueueMetadata(item) { putInt(EXTRA_UNSHUFFLED_INDEX, index) }
+
+    internal fun isManuallyQueued(item: MediaItem): Boolean =
+        item.mediaMetadata.extras?.getBoolean(EXTRA_MANUAL_QUEUE_ITEM) == true
+
+    internal fun asManuallyQueued(item: MediaItem): MediaItem =
+        withQueueMetadata(item) { putBoolean(EXTRA_MANUAL_QUEUE_ITEM, true) }
+
+    private fun withQueueMetadata(item: MediaItem, editExtras: Bundle.() -> Unit): MediaItem {
+        val extras = Bundle(item.mediaMetadata.extras ?: Bundle.EMPTY).apply(editExtras)
+        return item.buildUpon().setMediaMetadata(item.mediaMetadata.buildUpon().setExtras(extras).build()).build()
+    }
     private var applicationPackageName: String? = null
 
     fun initialize(context: Context) {

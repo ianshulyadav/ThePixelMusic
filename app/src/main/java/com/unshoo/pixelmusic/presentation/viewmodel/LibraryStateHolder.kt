@@ -101,7 +101,7 @@ class LibraryStateHolder @Inject constructor(
      * force ONLINE; otherwise use the user-selected filter.
      */
     @OptIn(ExperimentalCoroutinesApi::class)
-    private val effectiveStorageFilter: Flow<StorageFilter> =
+    val effectiveStorageFilter: Flow<StorageFilter> =
         combine(
             _currentStorageFilter,
             userPreferencesRepository.hideLocalMediaFlow,
@@ -176,7 +176,7 @@ class LibraryStateHolder @Inject constructor(
 
     /** Liked songs that play without internet (device files + finished downloads). */
     @OptIn(ExperimentalCoroutinesApi::class)
-    private fun offlineFavoritesFlow(sortOption: SortOption): Flow<List<Song>> =
+    fun offlineFavoritesFlow(sortOption: SortOption): Flow<List<Song>> =
         combine(
             musicRepository.getFavoriteSongCountFlow(StorageFilter.ALL),
             com.unshoo.pixelmusic.utils.OfflineAudioResolver.downloadedIds

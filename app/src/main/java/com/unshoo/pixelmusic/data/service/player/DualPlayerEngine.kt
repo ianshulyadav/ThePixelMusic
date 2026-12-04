@@ -33,6 +33,7 @@ import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MediaSource
 import com.unshoo.pixelmusic.data.lossless.LosslessStreamResolver
 import com.unshoo.pixelmusic.data.lossless.applemusic.AppleMusicDrm
 import com.unshoo.pixelmusic.data.lossless.playback.LosslessSchemeRoutingDataSource
@@ -48,11 +49,15 @@ import com.unshoo.pixelmusic.data.preferences.UserPreferencesRepository
 import com.unshoo.pixelmusic.data.remote.youtube.Constants
 import com.unshoo.pixelmusic.data.remote.youtube.PixelMusicHelper
 import com.unshoo.pixelmusic.data.telegram.TelegramRepository
+import com.unshoo.pixelmusic.data.remote.youtube.AutoQueueManager
+import com.unshoo.pixelmusic.utils.MediaItemBuilder
+import com.unshoo.pixelmusic.utils.QueueUtils
 import com.unshoo.pixelmusic.utils.envelope
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
@@ -192,10 +197,14 @@ class DualPlayerEngine @Inject constructor(
     private var transitionRunning = false
     private var preResolutionJob: Job? = null
     private var queueSnapshot: List<MediaItem> = emptyList()
-    private var activeWindowStartIndex = 0
-    private var activePlayerUsesWindowedQueue = false
-    private var preparedWindowStartIndex = 0
-    private var preparedPlayerUsesWindowedQueue = false
+    private data class PreparedQueueWindow(
+        val snapshot: List<MediaItem>,
+        val startIndex: Int,
+        val endIndex: Int,
+        val surroundingSources: Deferred<List<MediaSource>>?
+    )
+
+    private var preparedQueueWindow: PreparedQueueWindow? = null
 
     private lateinit var playerA: ExoPlayer
     private var playerB: ExoPlayer? = null
@@ -206,10 +215,56 @@ class DualPlayerEngine @Inject constructor(
     internal fun archiveQueueBeforeDiscard(): Boolean =
         beforeQueueReplacement?.invoke(masterPlayer, null, 0, null) == true
 
-    internal fun replacePlaybackQueue(items: List<MediaItem>, startIndex: Int, sourceName: String) {
-        val player = masterPlayer
+    @Volatile private var newQueueSourceFactory: (() -> MediaSource.Factory)? = null
+
+    internal suspend fun prepareQueueSources(items: List<MediaItem>): List<MediaSource> =
+        withContext(Dispatchers.Default) {
+            val factory = checkNotNull(newQueueSourceFactory).invoke()
+            items.map(factory::createMediaSource)
+        }
+
+    internal fun replacePlaybackQueue(
+        items: List<MediaItem>,
+        sources: List<MediaSource>,
+        startIndex: Int,
+        sourceName: String
+    ) {
+        val player = playerA
         beforeQueueReplacement?.invoke(player, items, startIndex, sourceName)
-        player.setMediaItems(items, startIndex, 0L)
+        player.setMediaSources(sources, startIndex, 0L)
+    }
+
+    internal suspend fun reorderUpcomingForShuffle(enabled: Boolean) {
+        AutoQueueManager.suppressRefill()
+        while (true) {
+            // Let an audible crossfade finish before changing its upcoming target.
+            while (transitionRunning) delay(32L)
+            val player = masterPlayer
+            val timeline = player.currentTimeline
+            val firstUpcoming = player.currentMediaItemIndex + 1
+            if (timeline.windowCount - firstUpcoming > 1) {
+                val reordered = withContext(Dispatchers.Default) {
+                    val window = Timeline.Window()
+                    val upcoming = List(timeline.windowCount - firstUpcoming) { offset ->
+                        timeline.getWindow(firstUpcoming + offset, window).mediaItem
+                    }
+                    if (enabled) {
+                        upcoming.mapIndexed { index, item -> MediaItemBuilder.withUnshuffledIndex(item, index) }.shuffled()
+                    } else {
+                        // Keep items inserted after shuffling in their slots, including Play Next.
+                        QueueUtils.restoreUpcomingOrder(upcoming, MediaItemBuilder::unshuffledIndex)
+                            .takeIf { order -> order.indices.any { order[it] !== upcoming[it] } }
+                    }
+                }
+                if (transitionRunning || player !== masterPlayer || player.currentTimeline !== timeline ||
+                    firstUpcoming != player.currentMediaItemIndex + 1
+                ) continue
+                AutoQueueManager.suppressRefill()
+                if (reordered != null) player.replaceMediaItems(firstUpcoming, timeline.windowCount, reordered)
+            }
+            player.shuffleModeEnabled = enabled
+            return
+        }
     }
 
     private val onNextPlayerPreparedListeners = mutableListOf<(Player) -> Unit>()
@@ -475,7 +530,7 @@ class DualPlayerEngine @Inject constructor(
             // We still refresh the snapshot but do NOT cancel any running transition â€”
             // that is TransitionController's responsibility.
             if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED || queueSnapshot.isEmpty()) {
-                refreshQueueSnapshotFromMaster(windowStartIndex = 0, usesWindowedQueue = false)
+                refreshQueueSnapshotFromMaster()
             }
         }
 
@@ -618,10 +673,10 @@ class DualPlayerEngine @Inject constructor(
      */
     fun forceRefreshQueueSnapshot() {
         if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
-            refreshQueueSnapshotFromMaster(windowStartIndex = 0, usesWindowedQueue = false)
+            refreshQueueSnapshotFromMaster()
         } else {
             android.os.Handler(android.os.Looper.getMainLooper()).post {
-                refreshQueueSnapshotFromMaster(windowStartIndex = 0, usesWindowedQueue = false)
+                refreshQueueSnapshotFromMaster()
             }
         }
     }
@@ -1429,8 +1484,6 @@ class DualPlayerEngine @Inject constructor(
 
         isReleased = false
         queueSnapshot = emptyList()
-        activeWindowStartIndex = 0
-        activePlayerUsesWindowedQueue = false
         resetPreparedWindowState()
     }
 
@@ -2179,16 +2232,19 @@ class DualPlayerEngine @Inject constructor(
             .setBackBuffer(20_000, /* retainBackBufferFromKeyframe = */ true)
             .build()
 
+        fun createMediaSourceFactory(): DefaultMediaSourceFactory =
+            DefaultMediaSourceFactory(resolvingFactory, extractorsFactory)
+                .setLoadErrorHandlingPolicy(streamRecoveryLoadErrorPolicy)
+                // Apple Music lossless streams use Widevine-L3 protected fMP4.
+                .setDrmSessionManagerProvider(AppleMusicDrm.drmSessionManagerProvider)
+
+        newQueueSourceFactory = ::createMediaSourceFactory
         return ExoPlayer.Builder(context, renderersFactory)
-            .setMediaSourceFactory(
-                DefaultMediaSourceFactory(resolvingFactory, extractorsFactory)
-                    .setLoadErrorHandlingPolicy(streamRecoveryLoadErrorPolicy)
-                    // Apple Music (lossless sources) streams are Widevine-L3 protected fMP4; the
-                    // provider answers DRM_UNSUPPORTED for everything else (see AppleMusicDrm).
-                    .setDrmSessionManagerProvider(AppleMusicDrm.drmSessionManagerProvider)
-            )
+            .setMediaSourceFactory(createMediaSourceFactory())
             .setLoadControl(loadControl)
             .build().apply {
+                // Physical queue order drives both playback and crossfade, including later insertions.
+                setShuffleOrder(androidx.media3.exoplayer.source.ShuffleOrder.UnshuffledShuffleOrder(0))
                 // BUGFIX (adaptive buffering): feed real rebuffer events back into
                 // ConnectivityStateHolder so the *next* buffer-profile decision above (next
                 // track, or next time this player is rebuilt) can react to it. A true mid-stream
@@ -2868,49 +2924,49 @@ class DualPlayerEngine @Inject constructor(
     private suspend fun prepareNext(mediaItem: MediaItem, preferredAbsoluteIndex: Int, startPositionMs: Long = 0L) {
         if (transitionRunning || isReleased) return
         try {
+            val master = playerA
+            val currentIndex = master.currentMediaItemIndex
             val snapshot = ensureQueueSnapshot()
-            val currentAbsoluteIndex = resolveCurrentAbsoluteIndex(playerA.currentMediaItem ?: mediaItem, snapshot)
+            val currentAbsoluteIndex = resolveCurrentAbsoluteIndex(master.currentMediaItem ?: mediaItem, snapshot)
             val targetIndex = when {
                 preferredAbsoluteIndex in snapshot.indices &&
                     snapshot[preferredAbsoluteIndex].mediaId == mediaItem.mediaId -> preferredAbsoluteIndex
                 else -> findMediaItemIndex(snapshot, mediaItem.mediaId, currentAbsoluteIndex)
             }
+            if (targetIndex == C.INDEX_UNSET) return
             val resolvedItem = resolveMediaItem(mediaItem)
             currentCoroutineContext().ensureActive()
-            if (transitionRunning || isReleased) return
+            if (transitionRunning || isReleased || master !== playerA || currentIndex != master.currentMediaItemIndex ||
+                snapshot !== ensureQueueSnapshot()
+            ) return
 
             val auxiliaryPlayer = getOrCreateAuxiliaryPlayer()
+            resetPreparedWindowState()
             auxiliaryPlayer.stop()
             auxiliaryPlayer.clearMediaItems()
 
-            if (targetIndex != C.INDEX_UNSET && snapshot.isNotEmpty()) {
-                val count = snapshot.size
-                val (start, end) = auxiliaryWindowBounds(targetIndex, count)
-                val windowItems = ArrayList<MediaItem>(end - start)
-                for (i in start until end) {
-                    val item = snapshot[i]
-                    windowItems.add(if (i == targetIndex) resolvedItem else item)
-                }
-                preparedWindowStartIndex = start
-                preparedPlayerUsesWindowedQueue = count > MAX_AUXILIARY_TIMELINE_ITEMS
-                auxiliaryPlayer.setMediaItems(windowItems, targetIndex - start, startPositionMs.coerceAtLeast(0L))
-            } else {
-                // Fallback for single item if not found in current timeline
-                resetPreparedWindowState()
-                auxiliaryPlayer.setMediaItem(resolvedItem)
-                auxiliaryPlayer.seekTo(startPositionMs.coerceAtLeast(0L))
+            val (start, end) = auxiliaryWindowBounds(targetIndex, snapshot.size)
+            val windowItems = List(end - start) { offset ->
+                val index = start + offset
+                if (index == targetIndex) resolvedItem else snapshot[index]
             }
-
-            auxiliaryPlayer.repeatMode = playerA.repeatMode
-            auxiliaryPlayer.shuffleModeEnabled = playerA.shuffleModeEnabled
-            if (auxiliaryPlayer.shuffleModeEnabled && auxiliaryPlayer.mediaItemCount > 0) {
-                auxiliaryPlayer.setShuffleOrder(
-                    androidx.media3.exoplayer.source.ShuffleOrder.UnshuffledShuffleOrder(auxiliaryPlayer.mediaItemCount)
-                )
-            }
-            auxiliaryPlayer.prepare()
+            auxiliaryPlayer.setMediaItems(windowItems, targetIndex - start, startPositionMs.coerceAtLeast(0L))
+            auxiliaryPlayer.repeatMode = master.repeatMode
+            auxiliaryPlayer.shuffleModeEnabled = master.shuffleModeEnabled
             auxiliaryPlayer.volume = 0f
             auxiliaryPlayer.pause()
+            auxiliaryPlayer.prepare()
+
+            // Prebuffer the next song first. Build sources outside its window while the current
+            // song is still playing, so only the playlist insertions are needed at the fade.
+            val remainingCount = start + snapshot.size - end
+            val surroundingSources = if (remainingCount > 0) scope.async(Dispatchers.Default) {
+                val remaining = List(remainingCount) { offset ->
+                    snapshot[if (offset < start) offset else end + offset - start]
+                }
+                prepareQueueSources(remaining)
+            } else null
+            preparedQueueWindow = PreparedQueueWindow(snapshot, start, end, surroundingSources)
             onNextPlayerPreparedListeners.forEach { it(auxiliaryPlayer) }
         } catch (cancel: kotlinx.coroutines.CancellationException) {
             throw cancel
@@ -3052,6 +3108,24 @@ class DualPlayerEngine @Inject constructor(
             }
         }
 
+        val prepared = preparedQueueWindow
+        if (prepared == null || prepared.snapshot !== ensureQueueSnapshot()) {
+            setPauseAtEndOfMediaItems(false)
+            return
+        }
+        prepared.surroundingSources?.await()?.let { sources ->
+            if (prepared !== preparedQueueWindow || prepared.snapshot !== ensureQueueSnapshot()) {
+                setPauseAtEndOfMediaItems(false)
+                return
+            }
+            if (prepared.endIndex < prepared.snapshot.size) {
+                auxiliaryPlayer.addMediaSources(sources.subList(prepared.startIndex, sources.size))
+            }
+            if (prepared.startIndex > 0) {
+                auxiliaryPlayer.addMediaSources(0, sources.subList(0, prepared.startIndex))
+            }
+        }
+
         val outgoingStartVolume = (if (isDucked) preDuckVolumeA else playerA.volume).coerceIn(0f, 1f)
         auxiliaryPlayer.volume = 0f
         if (!playerA.isPlaying && playerA.playbackState == Player.STATE_READY) playerA.play()
@@ -3148,10 +3222,8 @@ class DualPlayerEngine @Inject constructor(
 
         playerA = incomingPlayer
         playerB = outgoingPlayer
-        activeWindowStartIndex = preparedWindowStartIndex
-        activePlayerUsesWindowedQueue = preparedPlayerUsesWindowedQueue
         resetPreparedWindowState()
-        restoreFullQueueOnMasterIfWindowed()
+        refreshQueueSnapshotFromMaster()
         currentMasterYoutubeId = playerA.currentMediaItem?.let(::youtubeIdOf)
         _isPlaybackBufferingState.value = playerA.playbackState == Player.STATE_BUFFERING
 
@@ -3172,77 +3244,25 @@ class DualPlayerEngine @Inject constructor(
         setPauseAtEndOfMediaItems(false)
     }
 
-    private fun restoreFullQueueOnMasterIfWindowed() {
-        if (!activePlayerUsesWindowedQueue || !::playerA.isInitialized) return
-        val snapshot = queueSnapshot
-        val windowCount = playerA.mediaItemCount
-        val windowStart = activeWindowStartIndex
-        if (snapshot.isEmpty() || windowCount <= 0 || windowStart < 0 || windowStart + windowCount > snapshot.size) {
-            activeWindowStartIndex = 0
-            activePlayerUsesWindowedQueue = false
-            return
-        }
-        if (windowStart > 0) {
-            playerA.addMediaItems(0, snapshot.subList(0, windowStart))
-        }
-        val windowEnd = windowStart + windowCount
-        if (windowEnd < snapshot.size) {
-            playerA.addMediaItems(snapshot.subList(windowEnd, snapshot.size))
-        }
-        if (playerA.shuffleModeEnabled && playerA.mediaItemCount > 0) {
-            playerA.setShuffleOrder(
-                androidx.media3.exoplayer.source.ShuffleOrder.UnshuffledShuffleOrder(playerA.mediaItemCount)
-            )
-        }
-        activeWindowStartIndex = 0
-        activePlayerUsesWindowedQueue = false
-    }
-
     private fun ensureQueueSnapshot(): List<MediaItem> {
-        if (!activePlayerUsesWindowedQueue && queueSnapshot.size != playerA.mediaItemCount) {
-            refreshQueueSnapshotFromMaster(windowStartIndex = 0, usesWindowedQueue = false)
-        }
-        if (queueSnapshot.isEmpty()) {
-            refreshQueueSnapshotFromMaster(windowStartIndex = 0, usesWindowedQueue = false)
-        }
+        if (queueSnapshot.size != playerA.mediaItemCount) refreshQueueSnapshotFromMaster()
         return queueSnapshot
     }
 
-    private fun refreshQueueSnapshotFromMaster(windowStartIndex: Int, usesWindowedQueue: Boolean) {
+    private fun refreshQueueSnapshotFromMaster() {
         if (!::playerA.isInitialized) return
-
-        val count = playerA.mediaItemCount
-        if (count <= 0) {
-            queueSnapshot = emptyList()
-            activeWindowStartIndex = 0
-            activePlayerUsesWindowedQueue = false
-            return
+        val timeline = playerA.currentTimeline
+        queueSnapshot = object : AbstractList<MediaItem>() {
+            override val size = timeline.windowCount
+            override fun get(index: Int): MediaItem = timeline.getWindow(index, Timeline.Window()).mediaItem
         }
-
-        val items = ArrayList<MediaItem>(count)
-        for (i in 0 until count) {
-            items.add(playerA.getMediaItemAt(i))
-        }
-
-        queueSnapshot = items
-        activeWindowStartIndex = windowStartIndex
-        activePlayerUsesWindowedQueue = usesWindowedQueue
     }
 
     private fun resolveCurrentAbsoluteIndex(mediaItem: MediaItem, snapshot: List<MediaItem>): Int {
         if (snapshot.isEmpty()) return C.INDEX_UNSET
 
         val playerIndex = playerA.currentMediaItemIndex
-        if (activePlayerUsesWindowedQueue) {
-            val absoluteIndex = activeWindowStartIndex + playerIndex
-            if (absoluteIndex in snapshot.indices &&
-                snapshot[absoluteIndex].mediaId == mediaItem.mediaId
-            ) {
-                return absoluteIndex
-            }
-        } else if (playerIndex in snapshot.indices &&
-            snapshot[playerIndex].mediaId == mediaItem.mediaId
-        ) {
+        if (playerIndex in snapshot.indices && snapshot[playerIndex].mediaId == mediaItem.mediaId) {
             return playerIndex
         }
 
@@ -3275,8 +3295,8 @@ class DualPlayerEngine @Inject constructor(
     }
 
     private fun resetPreparedWindowState() {
-        preparedWindowStartIndex = 0
-        preparedPlayerUsesWindowedQueue = false
+        preparedQueueWindow?.surroundingSources?.cancel()
+        preparedQueueWindow = null
     }
 
     private suspend fun awaitPlayerReady(player: ExoPlayer, timeoutMs: Long): Boolean {

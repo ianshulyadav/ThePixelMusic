@@ -13,6 +13,8 @@ data class PlaybackQueueItemSnapshot(
     val albumTitle: String? = null,
     val artworkUri: String? = null,
     val durationMs: Long? = null,
+    val unshuffledIndex: Int? = null,
+    val manuallyQueued: Boolean = false,
 )
 
 @Immutable
@@ -26,7 +28,15 @@ data class PlaybackQueueSnapshot(
     val repeatMode: Int = 0,
     val shuffleEnabled: Boolean = false,
     val savedAtEpochMs: Long = System.currentTimeMillis(),
-)
+) {
+    fun resolveCurrentIndex(mediaIds: List<String>): Int {
+        if (currentIndex in mediaIds.indices && (currentMediaId == null || mediaIds[currentIndex] == currentMediaId)) {
+            return currentIndex
+        }
+        return mediaIds.indexOf(currentMediaId).takeIf { it >= 0 }
+            ?: currentIndex.takeIf { it in mediaIds.indices } ?: 0
+    }
+}
 
 @Immutable
 @Serializable

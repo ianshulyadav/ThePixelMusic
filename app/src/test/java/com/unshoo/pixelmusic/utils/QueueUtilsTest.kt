@@ -95,6 +95,21 @@ class QueueUtilsTest {
         )
     }
 
+    @Test
+    fun unshuffleKeepsSkippedTracksInHistoryAndKeepsTheManualDuplicate() {
+        val songs = buildSongs(640)
+        val original = songs.mapIndexed { index, song -> song.id to index }
+        val playedAndCurrent = original.shuffled(Random(7)).take(41)
+        val upcoming = (original - playedAndCurrent.toSet()).shuffled(Random(11))
+        val manualDuplicate = upcoming.first().first to null
+        val restored = QueueUtils.restoreUpcomingOrder(listOf(manualDuplicate) + upcoming) { it.second }
+
+        assertEquals(600, restored.size)
+        assertEquals(manualDuplicate, restored.first())
+        assertEquals(original - playedAndCurrent.toSet(), restored.drop(1))
+        assertEquals(2, restored.count { it.first == manualDuplicate.first })
+    }
+
     private fun buildSongs(count: Int): List<Song> = List(count) { index ->
         Song(
             id = "song-$index",

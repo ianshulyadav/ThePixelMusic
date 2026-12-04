@@ -12,6 +12,12 @@ object QueueUtils {
      */
     private const val SHUFFLE_YIELD_BATCH = 512
 
+    internal fun <T> restoreUpcomingOrder(items: List<T>, originalIndex: (T) -> Int?): List<T> {
+        val ranked = items.mapNotNull { item -> originalIndex(item)?.let { it to item } }
+            .sortedBy { it.first }.iterator()
+        return items.map { item -> if (originalIndex(item) == null) item else ranked.next().second }
+    }
+
     fun <T> fisherYatesCopy(source: List<T>, random: Random = Random.Default): List<T> {
         if (source.size <= 1) return source.toList()
         val mutable = source.toMutableList()

@@ -64,7 +64,7 @@ internal fun UnifiedPlayerQueueLayer(
     isEndOfTrackTimerActive: State<Boolean>,
     onDismissQueue: () -> Unit,
     onSongInfoClick: (Song) -> Unit,
-    onPlaySong: (Song) -> Unit,
+    onPlaySong: (Int, Song) -> Unit,
     onRemoveSong: (String) -> Unit,
     onReorder: (Int, Int) -> Unit,
     onToggleRepeat: () -> Unit,
@@ -350,15 +350,7 @@ internal fun UnifiedPlayerQueueAndSongInfoHost(
             val onQueueSongInfoClick = remember(onSelectedSongForInfoChange) {
                 { song: Song -> onSelectedSongForInfoChange(song) }
             }
-            val onPlayQueueSong = remember(playerViewModel) {
-                { song: Song ->
-                    playerViewModel.showAndPlaySong(
-                        song = song,
-                        contextSongs = latestPlaybackQueue.value,
-                        queueName = latestQueueSourceName.value
-                    )
-                }
-            }
+            val onPlayQueueSong = remember(playerViewModel) { playerViewModel::playQueueItem }
             val onRemoveQueueSong = remember(playerViewModel) {
                 { id: String -> playerViewModel.removeSongFromQueue(id) }
             }

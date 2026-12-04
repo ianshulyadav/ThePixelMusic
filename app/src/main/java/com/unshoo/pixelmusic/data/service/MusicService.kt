@@ -1927,10 +1927,6 @@ class MusicService : MediaLibraryService() {
             if (nextIndex != androidx.media3.common.C.INDEX_UNSET) {
                 runCatching { prefetchReplayGain(player.getMediaItemAt(nextIndex)) }
             }
-            val activePlayer = mediaSession?.player ?: engine.masterPlayer
-            if (activePlayer.shuffleModeEnabled && reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) {
-                applyCurrentFirstShuffleOrder()
-            }
         }
 
         override fun onPositionDiscontinuity(
@@ -1986,10 +1982,6 @@ class MusicService : MediaLibraryService() {
         override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
             Timber.tag("MusicService")
                 .d("playerListener.onShuffleModeEnabledChanged: $shuffleModeEnabled")
-            clearLastShuffleTimelineCache()
-            if (shuffleModeEnabled) {
-                applyCurrentFirstShuffleOrder()
-            }
             requestWidgetFullUpdate(force = true)
             mediaSession?.let { refreshMediaSessionUi(it) }
             schedulePlaybackSnapshotPersist()
@@ -2887,6 +2879,8 @@ class MusicService : MediaLibraryService() {
                     albumTitle = metadata.albumTitle?.toString(),
                     artworkUri = cleanArt,
                     durationMs = durationMs,
+                    unshuffledIndex = MediaItemBuilder.unshuffledIndex(mediaItem),
+                    manuallyQueued = MediaItemBuilder.isManuallyQueued(mediaItem),
                 )
             )
         }
@@ -3014,14 +3008,7 @@ class MusicService : MediaLibraryService() {
             return
         }
 
-        val resolvedIndex = when {
-            !snapshot.currentMediaId.isNullOrBlank() -> {
-                restoredItems.indexOfFirst { it.mediaId == snapshot.currentMediaId }
-                    .takeIf { it >= 0 } ?: (if (snapshot.currentIndex in restoredItems.indices) snapshot.currentIndex else 0)
-            }
-            snapshot.currentIndex in restoredItems.indices -> snapshot.currentIndex
-            else -> 0
-        }
+        val resolvedIndex = snapshot.resolveCurrentIndex(restoredItems.map { it.mediaId })
 
         // Preserve entire queue history across cold restore
         val preparedItems = restoredItems.toMutableList()
@@ -3057,7 +3044,7 @@ class MusicService : MediaLibraryService() {
                     snapshot.currentPositionMs.coerceAtLeast(0L)
                 )
                 player.repeatMode = safeRepeatMode
-                player.shuffleModeEnabled = false
+                player.shuffleModeEnabled = snapshot.shuffleEnabled
                 isManualShuffleEnabled = snapshot.shuffleEnabled
                 // Paused restore: do NOT call player.prepare()!
                 // setMediaItems() alone creates the timeline and populates currentMediaItem.
@@ -3175,11 +3162,14 @@ class MusicService : MediaLibraryService() {
         }
         metadataBuilder.setExtras(extras)
 
-        return MediaItem.Builder()
+        var item = MediaItem.Builder()
             .setMediaId(snapshotItem.mediaId)
             .setUri(MediaItemBuilder.playbackUri(uriStr))
             .setMediaMetadata(metadataBuilder.build())
             .build()
+        snapshotItem.unshuffledIndex?.let { item = MediaItemBuilder.withUnshuffledIndex(item, it) }
+        if (snapshotItem.manuallyQueued) item = MediaItemBuilder.asManuallyQueued(item)
+        return item
     }
 
     private fun getOpenAppPendingIntent(): PendingIntent {
@@ -3973,11 +3963,25 @@ class MusicService : MediaLibraryService() {
         }
     }
 
+    private var shuffleCommandJob: kotlinx.coroutines.Job? = null
+
     private fun updateManualShuffleState(
         session: MediaSession,
         enabled: Boolean,
         broadcast: Boolean
     ) {
+        shuffleCommandJob?.cancel()
+        if (broadcast && castPlayback?.active != true && enabled != engine.masterPlayer.shuffleModeEnabled) {
+            shuffleCommandJob = serviceScope.launch {
+                engine.reorderUpcomingForShuffle(enabled)
+                publishManualShuffleState(session, enabled, broadcast = true)
+            }
+        } else {
+            publishManualShuffleState(session, enabled, broadcast)
+        }
+    }
+
+    private fun publishManualShuffleState(session: MediaSession, enabled: Boolean, broadcast: Boolean) {
         val changed = isManualShuffleEnabled != enabled
         isManualShuffleEnabled = enabled
         session.player.shuffleModeEnabled = enabled
@@ -3999,38 +4003,7 @@ class MusicService : MediaLibraryService() {
         }
         refreshMediaSessionUi(session)
         requestWidgetFullUpdate(force = true)
-    }
-
-    private var isApplyingShuffleOrder = false
-    private var lastShuffleTimelineSize = -1
-    private var lastShuffleFirstItemId: String? = null
-    private var lastShuffleMediaItemIds: List<String>? = null
-
-    private fun clearLastShuffleTimelineCache() {
-        lastShuffleTimelineSize = -1
-        lastShuffleFirstItemId = null
-        lastShuffleMediaItemIds = null
-    }
-
-    private fun getMediaItemIds(player: Player): List<String> {
-        val count = player.mediaItemCount
-        return List(count) { idx -> player.getMediaItemAt(idx).mediaId }
-    }
-
-    private fun applyCurrentFirstShuffleOrder() {
-        if (isApplyingShuffleOrder) return
-        val player = mediaSession?.player ?: engine.masterPlayer
-        val count = player.mediaItemCount
-        if (count <= 1) return
-
-        isApplyingShuffleOrder = true
-        try {
-            (player as? androidx.media3.exoplayer.ExoPlayer)?.setShuffleOrder(
-                androidx.media3.exoplayer.source.ShuffleOrder.UnshuffledShuffleOrder(count)
-            )
-        } finally {
-            isApplyingShuffleOrder = false
-        }
+        schedulePlaybackSnapshotPersist()
     }
 
     private fun setCurrentSongFavoriteState(

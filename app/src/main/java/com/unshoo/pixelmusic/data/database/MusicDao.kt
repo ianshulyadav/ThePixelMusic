@@ -72,6 +72,95 @@ private const val SONG_DETAIL_PROJECTION = """
     songs.is_disliked AS is_disliked
 """
 
+private const val LIBRARY_SONGS_QUERY = """
+    FROM songs
+    WHERE (:applyDirectoryFilter = 0 OR id < 0 OR parent_directory_path IN (:allowedParentDirs))
+    AND is_disliked = 0
+    AND (
+        (:filterMode = 1 AND (source_type = 0 OR (file_path IS NOT NULL AND file_path != '')))
+        OR (
+            :filterMode != 1
+            AND (
+                source_type = 0
+                OR is_favorite = 1
+                OR (file_path IS NOT NULL AND file_path != '')
+                OR EXISTS (SELECT 1 FROM playlist_songs ps WHERE ps.song_id = CAST(id AS TEXT))
+                OR EXISTS (SELECT 1 FROM playlist_songs ps WHERE ps.song_id = REPLACE(content_uri_string, 'youtube://', 'youtube_'))
+                -- PERF: reads append-only library_membership via covering PK index probes instead of
+                -- song_engagements, stopping InvalidationTracker feedback loop on every track play
+                OR EXISTS (SELECT 1 FROM library_membership lm WHERE lm.song_key = CAST(id AS TEXT))
+                OR EXISTS (SELECT 1 FROM library_membership lm2 WHERE lm2.song_key = content_uri_string)
+                OR (
+                    artist_id IN (SELECT id FROM artists WHERE channel_id IS NOT NULL AND channel_id != '')
+                    AND id NOT IN (SELECT related_song_id FROM related_song_map)
+                )
+            )
+        )
+    )
+    AND (
+        :filterMode = 0
+        OR :filterMode = 1
+        OR (
+            :filterMode = 2
+            AND source_type = 1
+        )
+        OR (
+            :filterMode = 3
+            AND source_type = 7
+        )
+        OR (:filterMode = 4 AND source_type != 0)
+    )
+    ORDER BY
+        CASE WHEN :sortOrder = 'song_default_order' THEN track_number END ASC,
+        CASE WHEN :sortOrder = 'song_title_az' THEN title END COLLATE NOCASE ASC,
+        CASE WHEN :sortOrder = 'song_title_za' THEN title END COLLATE NOCASE DESC,
+        CASE WHEN :sortOrder = 'song_artist' THEN artist_name END COLLATE NOCASE ASC,
+        CASE WHEN :sortOrder = 'song_artist_desc' THEN artist_name END COLLATE NOCASE DESC,
+        CASE WHEN :sortOrder = 'song_album' THEN album_name END COLLATE NOCASE ASC,
+        CASE WHEN :sortOrder = 'song_album_desc' THEN album_name END COLLATE NOCASE DESC,
+        CASE WHEN :sortOrder = 'song_date_added' THEN date_added END DESC,
+        CASE WHEN :sortOrder = 'song_date_added_asc' THEN date_added END ASC,
+        CASE WHEN :sortOrder = 'song_duration' THEN duration END DESC,
+        CASE WHEN :sortOrder = 'song_duration_asc' THEN duration END ASC,
+
+        -- Secondary sort falls back to title for consistency (case-insensitive)
+        title COLLATE NOCASE ASC,
+        id ASC
+"""
+
+private const val LIKED_SONGS_QUERY = """
+    FROM songs
+    INNER JOIN favorites ON songs.id = favorites.songId AND favorites.isFavorite = 1
+    WHERE (:applyDirectoryFilter = 0 OR songs.id < 0 OR songs.parent_directory_path IN (:allowedParentDirs))
+    AND (
+        :filterMode = 0
+        OR (
+            :filterMode = 1
+            AND (songs.source_type = 0 OR (songs.file_path IS NOT NULL AND songs.file_path != ''))
+        )
+        OR (
+            :filterMode = 2
+            AND songs.source_type = 1
+        )
+        OR (
+            :filterMode = 3
+            AND songs.source_type = 7
+        )
+        OR (:filterMode = 4 AND songs.source_type != 0)
+    )
+    ORDER BY
+        CASE WHEN :sortOrder = 'liked_title_az' THEN songs.title END COLLATE NOCASE ASC,
+        CASE WHEN :sortOrder = 'liked_title_za' THEN songs.title END COLLATE NOCASE DESC,
+        CASE WHEN :sortOrder = 'liked_artist' THEN songs.artist_name END COLLATE NOCASE ASC,
+        CASE WHEN :sortOrder = 'liked_artist_desc' THEN songs.artist_name END COLLATE NOCASE DESC,
+        CASE WHEN :sortOrder = 'liked_album' THEN songs.album_name END COLLATE NOCASE ASC,
+        CASE WHEN :sortOrder = 'liked_album_desc' THEN songs.album_name END COLLATE NOCASE DESC,
+        CASE WHEN :sortOrder = 'liked_date_liked' THEN favorites.timestamp END DESC,
+        CASE WHEN :sortOrder = 'liked_date_liked_asc' THEN favorites.timestamp END ASC,
+        songs.title COLLATE NOCASE ASC,
+        songs.id ASC
+"""
+
 // Projection for list queries: excludes lyrics to prevent CursorWindow overflow (2MB limit)
 // when loading large libraries. Lyrics are only needed for the Now Playing screen (getSongById).
 private const val SONG_LIST_PROJECTION = """
@@ -741,56 +830,7 @@ interface MusicDao {
     """)
     suspend fun cleanupDuplicateYoutubeFolderEntries(): Int
 
-    @Query("""
-        SELECT id FROM songs
-        WHERE (:applyDirectoryFilter = 0 OR id < 0 OR parent_directory_path IN (:allowedParentDirs))
-        AND is_disliked = 0
-        AND (
-            (:filterMode = 1 AND (source_type = 0 OR (file_path IS NOT NULL AND file_path != '')))
-            OR (
-                :filterMode != 1
-                AND (
-                    source_type = 0
-                    OR is_favorite = 1
-                    OR (file_path IS NOT NULL AND file_path != '')
-                    OR EXISTS (SELECT 1 FROM playlist_songs ps WHERE ps.song_id = CAST(id AS TEXT))
-                    OR EXISTS (SELECT 1 FROM playlist_songs ps WHERE ps.song_id = REPLACE(content_uri_string, 'youtube://', 'youtube_'))
-                    OR EXISTS (SELECT 1 FROM library_membership lm WHERE lm.song_key = CAST(id AS TEXT))
-                    OR EXISTS (SELECT 1 FROM library_membership lm2 WHERE lm2.song_key = content_uri_string)
-                    OR (
-                        artist_id IN (SELECT id FROM artists WHERE channel_id IS NOT NULL AND channel_id != '')
-                        AND id NOT IN (SELECT related_song_id FROM related_song_map)
-                    )
-                )
-            )
-        )
-        AND (
-            :filterMode = 0
-            OR :filterMode = 1
-            OR (
-                :filterMode = 2
-                AND source_type = 1
-            )
-            OR (
-                :filterMode = 3
-                AND source_type = 7
-            )
-        )
-        ORDER BY
-            CASE WHEN :sortOrder = 'song_default_order' THEN track_number END ASC,
-            CASE WHEN :sortOrder = 'song_title_az' THEN title END COLLATE NOCASE ASC,
-            CASE WHEN :sortOrder = 'song_title_za' THEN title END COLLATE NOCASE DESC,
-            CASE WHEN :sortOrder = 'song_artist' THEN artist_name END COLLATE NOCASE ASC,
-            CASE WHEN :sortOrder = 'song_artist_desc' THEN artist_name END COLLATE NOCASE DESC,
-            CASE WHEN :sortOrder = 'song_album' THEN album_name END COLLATE NOCASE ASC,
-            CASE WHEN :sortOrder = 'song_album_desc' THEN album_name END COLLATE NOCASE DESC,
-            CASE WHEN :sortOrder = 'song_date_added' THEN date_added END DESC,
-            CASE WHEN :sortOrder = 'song_date_added_asc' THEN date_added END ASC,
-            CASE WHEN :sortOrder = 'song_duration' THEN duration END DESC,
-            CASE WHEN :sortOrder = 'song_duration_asc' THEN duration END ASC,
-            title COLLATE NOCASE ASC,
-            id ASC
-    """)
+    @Query("SELECT id " + LIBRARY_SONGS_QUERY)
     suspend fun getSongIdsSorted(
         allowedParentDirs: List<String>,
         applyDirectoryFilter: Boolean,
@@ -798,37 +838,7 @@ interface MusicDao {
         filterMode: Int
     ): List<Long>
 
-    @Query("""
-        SELECT songs.id FROM songs
-        INNER JOIN favorites ON songs.id = favorites.songId AND favorites.isFavorite = 1
-        WHERE (:applyDirectoryFilter = 0 OR songs.parent_directory_path IN (:allowedParentDirs))
-        AND (
-            :filterMode = 0
-            OR (
-                :filterMode = 1
-                AND (songs.source_type = 0 OR (songs.file_path IS NOT NULL AND songs.file_path != ''))
-            )
-            OR (
-                :filterMode = 2
-                AND songs.source_type = 1
-            )
-            OR (
-                :filterMode = 3
-                AND songs.source_type = 7
-            )
-        )
-        ORDER BY
-            CASE WHEN :sortOrder = 'liked_title_az' THEN songs.title END COLLATE NOCASE ASC,
-            CASE WHEN :sortOrder = 'liked_title_za' THEN songs.title END COLLATE NOCASE DESC,
-            CASE WHEN :sortOrder = 'liked_artist' THEN songs.artist_name END COLLATE NOCASE ASC,
-            CASE WHEN :sortOrder = 'liked_artist_desc' THEN songs.artist_name END COLLATE NOCASE DESC,
-            CASE WHEN :sortOrder = 'liked_album' THEN songs.album_name END COLLATE NOCASE ASC,
-            CASE WHEN :sortOrder = 'liked_album_desc' THEN songs.album_name END COLLATE NOCASE DESC,
-            CASE WHEN :sortOrder = 'liked_date_liked' THEN favorites.timestamp END DESC,
-            CASE WHEN :sortOrder = 'liked_date_liked_asc' THEN favorites.timestamp END ASC,
-            songs.title COLLATE NOCASE ASC,
-            songs.id ASC
-    """)
+    @Query("SELECT songs.id " + LIKED_SONGS_QUERY)
     suspend fun getFavoriteSongIdsSorted(
         allowedParentDirs: List<String>,
         applyDirectoryFilter: Boolean,
@@ -841,60 +851,7 @@ interface MusicDao {
      * Returns a PagingSource for songs, enabling efficient pagination for large libraries.
      * Room auto-generates the PagingSource implementation.
      */
-    @Query("""
-        SELECT """ + SONG_LIST_PROJECTION + """ FROM songs
-        WHERE (:applyDirectoryFilter = 0 OR id < 0 OR parent_directory_path IN (:allowedParentDirs))
-        AND is_disliked = 0
-        AND (
-            (:filterMode = 1 AND (source_type = 0 OR (file_path IS NOT NULL AND file_path != '')))
-            OR (
-                :filterMode != 1
-                AND (
-                    source_type = 0
-                    OR is_favorite = 1
-                    OR (file_path IS NOT NULL AND file_path != '')
-                    OR EXISTS (SELECT 1 FROM playlist_songs ps WHERE ps.song_id = CAST(id AS TEXT))
-                    OR EXISTS (SELECT 1 FROM playlist_songs ps WHERE ps.song_id = REPLACE(content_uri_string, 'youtube://', 'youtube_'))
-                    -- PERF: reads append-only library_membership via covering PK index probes instead of
-                    -- song_engagements, stopping InvalidationTracker feedback loop on every track play
-                    OR EXISTS (SELECT 1 FROM library_membership lm WHERE lm.song_key = CAST(id AS TEXT))
-                    OR EXISTS (SELECT 1 FROM library_membership lm2 WHERE lm2.song_key = content_uri_string)
-                    OR (
-                        artist_id IN (SELECT id FROM artists WHERE channel_id IS NOT NULL AND channel_id != '')
-                        AND id NOT IN (SELECT related_song_id FROM related_song_map)
-                    )
-                )
-            )
-        )
-        AND (
-            :filterMode = 0
-            OR :filterMode = 1
-            OR (
-                :filterMode = 2
-                AND source_type = 1
-            )
-            OR (
-                :filterMode = 3
-                AND source_type = 7
-            )
-        )
-        ORDER BY
-            CASE WHEN :sortOrder = 'song_default_order' THEN track_number END ASC,
-            CASE WHEN :sortOrder = 'song_title_az' THEN title END COLLATE NOCASE ASC,
-            CASE WHEN :sortOrder = 'song_title_za' THEN title END COLLATE NOCASE DESC,
-            CASE WHEN :sortOrder = 'song_artist' THEN artist_name END COLLATE NOCASE ASC,
-            CASE WHEN :sortOrder = 'song_artist_desc' THEN artist_name END COLLATE NOCASE DESC,
-            CASE WHEN :sortOrder = 'song_album' THEN album_name END COLLATE NOCASE ASC,
-            CASE WHEN :sortOrder = 'song_album_desc' THEN album_name END COLLATE NOCASE DESC,
-            CASE WHEN :sortOrder = 'song_date_added' THEN date_added END DESC,
-            CASE WHEN :sortOrder = 'song_date_added_asc' THEN date_added END ASC,
-            CASE WHEN :sortOrder = 'song_duration' THEN duration END DESC,
-            CASE WHEN :sortOrder = 'song_duration_asc' THEN duration END ASC,
-
-            -- Secondary sort falls back to title for consistency (case-insensitive)
-            title COLLATE NOCASE ASC,
-            id ASC
-    """)
+    @Query("SELECT " + SONG_LIST_PROJECTION + LIBRARY_SONGS_QUERY)
     fun getSongsPaginated(
         allowedParentDirs: List<String>,
         applyDirectoryFilter: Boolean,
@@ -966,37 +923,7 @@ interface MusicDao {
      * Returns a PagingSource for favorite songs, enabling efficient pagination.
      * Joins songs with favorites table and supports multi-sort.
      */
-    @Query("""
-        SELECT songs.* FROM songs
-        INNER JOIN favorites ON songs.id = favorites.songId AND favorites.isFavorite = 1
-        WHERE (:applyDirectoryFilter = 0 OR songs.id < 0 OR songs.parent_directory_path IN (:allowedParentDirs))
-        AND (
-            :filterMode = 0
-            OR (
-                :filterMode = 1
-                AND (songs.source_type = 0 OR (songs.file_path IS NOT NULL AND songs.file_path != ''))
-            )
-            OR (
-                :filterMode = 2
-                AND songs.source_type = 1
-            )
-            OR (
-                :filterMode = 3
-                AND songs.source_type = 7
-            )
-        )
-        ORDER BY
-            CASE WHEN :sortOrder = 'liked_title_az' THEN songs.title END COLLATE NOCASE ASC,
-            CASE WHEN :sortOrder = 'liked_title_za' THEN songs.title END COLLATE NOCASE DESC,
-            CASE WHEN :sortOrder = 'liked_artist' THEN songs.artist_name END COLLATE NOCASE ASC,
-            CASE WHEN :sortOrder = 'liked_artist_desc' THEN songs.artist_name END COLLATE NOCASE DESC,
-            CASE WHEN :sortOrder = 'liked_album' THEN songs.album_name END COLLATE NOCASE ASC,
-            CASE WHEN :sortOrder = 'liked_album_desc' THEN songs.album_name END COLLATE NOCASE DESC,
-            CASE WHEN :sortOrder = 'liked_date_liked' THEN favorites.timestamp END DESC,
-            CASE WHEN :sortOrder = 'liked_date_liked_asc' THEN favorites.timestamp END ASC,
-            songs.title COLLATE NOCASE ASC,
-            songs.id ASC
-    """)
+    @Query("SELECT songs.* " + LIKED_SONGS_QUERY)
     fun getFavoriteSongsPaginated(
         allowedParentDirs: List<String>,
         applyDirectoryFilter: Boolean,

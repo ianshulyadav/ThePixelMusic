@@ -32,6 +32,13 @@ class PlaybackQueueHistoryTest {
         assertEquals(history, history.recordQueue(newest.copy(savedAtEpochMs = 10), limit = 2))
     }
 
+    @Test
+    fun restoreUsesTheSavedOccurrenceWhenTheSameSongAppearsTwice() {
+        val snapshot = PlaybackQueueSnapshot(items = emptyList(), currentMediaId = "duplicate", currentIndex = 2)
+        assertEquals(2, snapshot.resolveCurrentIndex(listOf("duplicate", "other", "duplicate")))
+        assertEquals(0, snapshot.resolveCurrentIndex(listOf("duplicate", "other")))
+    }
+
     private fun entry(
         id: String,
         vararg ids: String,

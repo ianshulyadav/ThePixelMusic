@@ -81,7 +81,7 @@ object AutoQueueManager {
     @Volatile private var lastReseedRequestAtMs = 0L
     @Volatile private var lastTrimRequestAtMs = 0L
     @Volatile private var suppressRefillUntilMs = 0L
-    private val manuallyQueuedIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val refillGeneration = java.util.concurrent.atomic.AtomicLong()
     @Volatile private var lastNonManualSeedId: String? = null
     @Volatile private var askedFor: String? = null
     @Volatile private var emptyRetriesFor: Pair<String, Int>? = null
@@ -106,6 +106,7 @@ object AutoQueueManager {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             if (mediaItem == null) return
             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) return
+            effectiveSeedId(mediaItem)
             Timber.tag(TAG).d("onMediaItemTransition reason=%d mediaId=%s", reason, mediaItem.mediaId)
             checkAndRefill()
         }
@@ -205,6 +206,7 @@ object AutoQueueManager {
                 oldPlayer?.removeListener(playerListener)
                 playerRef = newPlayer
                 newPlayer.addListener(playerListener)
+                effectiveSeedId(newPlayer.currentMediaItem)
                 Timber.tag(TAG).d("Player updated")
             }
         }
@@ -229,7 +231,7 @@ object AutoQueueManager {
     fun reset() {
         Timber.tag(TAG).d("reset() called")
         currentQueue = EmptyQueue
-        manuallyQueuedIds.clear()
+        refillGeneration.incrementAndGet()
         lastNonManualSeedId = null
         askedFor = null
         emptyRetriesFor = null
@@ -240,13 +242,10 @@ object AutoQueueManager {
         }
     }
 
-    private fun effectiveSeedId(rawId: String): String {
-        return if (rawId in manuallyQueuedIds && lastNonManualSeedId != null) {
-            lastNonManualSeedId!!
-        } else {
-            lastNonManualSeedId = rawId
-            rawId
-        }
+    private fun effectiveSeedId(item: MediaItem?): String? {
+        if (item == null) return null
+        if (MediaItemBuilder.isManuallyQueued(item)) return lastNonManualSeedId
+        return item.mediaId.also { lastNonManualSeedId = it }
     }
 
     private suspend fun loadSessionRecentPlayedOnce() {
@@ -266,17 +265,8 @@ object AutoQueueManager {
 
     /** Suppresses auto-queue refills for [durationMs] (e.g. during shuffle/queue rebuilds). */
     fun suppressRefill(durationMs: Long = 2_000L) {
-        suppressRefillUntilMs = android.os.SystemClock.elapsedRealtime() + durationMs
-    }
-
-    /** Marks a manually added ("Play Next" / "Add to Queue") song so it won't hijack the active radio. */
-    fun markManualQueueAddition(song: Song) {
-        manuallyQueuedIds.add(song.id)
-        manuallyQueuedIds.add(song.id.removePrefix("youtube_"))
-        song.youtubeId?.let { yt ->
-            manuallyQueuedIds.add(yt)
-            manuallyQueuedIds.add("youtube_$yt")
-        }
+        suppressRefillUntilMs = maxOf(suppressRefillUntilMs, android.os.SystemClock.elapsedRealtime() + durationMs)
+        refillGeneration.incrementAndGet()
     }
 
     fun disableAndTrimQueue() {
@@ -305,14 +295,16 @@ object AutoQueueManager {
         }
         lastReseedRequestAtMs = now
         Timber.tag(TAG).d("resetAndReseedFromCurrentSong()")
+        val previousSeed = lastNonManualSeedId
         reset()
+        lastNonManualSeedId = previousSeed
         getActiveScope().launch(Dispatchers.IO) {
             try {
                 if (!isAutoQueueEnabled()) {
                     Timber.tag(TAG).d("AutoQueue disabled, skipping reseed")
                     return@launch
                 }
-                val currentId = withContext(Dispatchers.Main) { livePlayer()?.currentMediaItem?.mediaId } ?: return@launch
+                val currentId = withContext(Dispatchers.Main) { effectiveSeedId(livePlayer()?.currentMediaItem) } ?: return@launch
                 seedFromMediaId(currentId)
                 checkAndRefill(forceImmediate = true)
             } catch (e: CancellationException) {
@@ -337,9 +329,14 @@ object AutoQueueManager {
 
     fun scheduleAdaptiveRefill(delayMs: Long? = null, forceRefresh: Boolean = false) {
         getActiveScope().launch(Dispatchers.IO) {
-            if (delayMs != null && delayMs > 0L) delay(delayMs)
+            // An explicit playback request may schedule radio while installing its new queue.
+            val generation = refillGeneration.get()
+            val waitMs = suppressRefillUntilMs - android.os.SystemClock.elapsedRealtime()
+            val delayUntilReady = maxOf(delayMs ?: 0L, waitMs)
+            if (delayUntilReady > 0) delay(delayUntilReady)
+            if (generation != refillGeneration.get()) return@launch
             if (forceRefresh) {
-                val currentId = withContext(Dispatchers.Main) { livePlayer()?.currentMediaItem?.mediaId }
+                val currentId = withContext(Dispatchers.Main) { effectiveSeedId(livePlayer()?.currentMediaItem) }
                 if (currentId != null) seedFromMediaId(currentId)
             }
             doRefill()
@@ -457,7 +454,8 @@ object AutoQueueManager {
     }
 
     private suspend fun doRefillLocked() {
-        if (livePlayer() == null) return
+        val generation = refillGeneration.get()
+        if (android.os.SystemClock.elapsedRealtime() < suppressRefillUntilMs || livePlayer() == null) return
         if (!isAutoQueueEnabled()) return
 
         var (remaining, isPlaying) = withContext(Dispatchers.Main) {
@@ -466,8 +464,8 @@ object AutoQueueManager {
         }
         if (remaining < 0 || !isPlaying || remaining > REFILL_THRESHOLD) return
 
-        val currentRawId = withContext(Dispatchers.Main) { livePlayer()?.currentMediaItem?.mediaId }
-        val activeSeedId = currentRawId?.let(::effectiveSeedId)
+        val activeSeedId = withContext(Dispatchers.Main) { effectiveSeedId(livePlayer()?.currentMediaItem) }
+        if (generation != refillGeneration.get()) return
         if (activeSeedId != null && askedFor == activeSeedId) {
             val retries = emptyRetriesFor?.takeIf { it.first == activeSeedId }?.second ?: MAX_EMPTY_RETRIES
             if (retries >= MAX_EMPTY_RETRIES) return
@@ -493,14 +491,14 @@ object AutoQueueManager {
         var firstBatchAdded = false
 
         while (totalAdded < REFILL_BATCH_SIZE && batchAttempts < MAX_REFILL_BATCH_ATTEMPTS && consecutiveEmptyFetches < MAX_EMPTY_RETRIES) {
+            if (generation != refillGeneration.get()) return
             batchAttempts++
             val activeQueue = currentQueue
             if (activeQueue === EmptyQueue) {
                 val seedMediaId = withContext(Dispatchers.Main) {
                     val p = livePlayer() ?: return@withContext null
-                    p.currentMediaItem?.mediaId
-                        ?: if (p.mediaItemCount > 0) p.getMediaItemAt(p.mediaItemCount - 1).mediaId else null
-                }?.let(::effectiveSeedId)
+                    effectiveSeedId(p.currentMediaItem ?: p.mediaItemCount.takeIf { it > 0 }?.let { p.getMediaItemAt(it - 1) })
+                }
                 if (seedMediaId != null) {
                     seedFromMediaId(seedMediaId)
                 } else {
@@ -585,6 +583,7 @@ object AutoQueueManager {
                 filtered
             }
 
+            if (generation != refillGeneration.get()) return
             if (newItems.isNotEmpty()) {
                 consecutiveEmptyFetches = 0
                 for (item in newItems) {
@@ -594,6 +593,7 @@ object AutoQueueManager {
                 }
                 if (!firstBatchAdded && remaining <= 1) {
                     withContext(Dispatchers.Main) {
+                        if (generation != refillGeneration.get()) return@withContext
                         livePlayer()?.addMediaItems(newItems)
                         onQueueItemsAddedCallback?.invoke()
                     }
@@ -613,9 +613,8 @@ object AutoQueueManager {
                     // Try reseeding from current playing track or the last track in the player queue
                     val reseedId = withContext(Dispatchers.Main) {
                         val p = livePlayer() ?: return@withContext null
-                        p.currentMediaItem?.mediaId
-                            ?: if (p.mediaItemCount > 0) p.getMediaItemAt(p.mediaItemCount - 1).mediaId else null
-                    }?.let(::effectiveSeedId)
+                        effectiveSeedId(p.currentMediaItem ?: p.mediaItemCount.takeIf { it > 0 }?.let { p.getMediaItemAt(it - 1) })
+                    }
                     if (reseedId != null) {
                         Timber.tag(TAG).d("Reseeding AutoQueue from song: %s", reseedId)
                         seedFromMediaId(reseedId)
@@ -628,12 +627,14 @@ object AutoQueueManager {
 
         if (batchedItems.isNotEmpty()) {
             withContext(Dispatchers.Main) {
+                if (generation != refillGeneration.get()) return@withContext
                 livePlayer()?.addMediaItems(batchedItems)
                 onQueueItemsAddedCallback?.invoke()
             }
             Timber.tag(TAG).d("Committed %d batched items to livePlayer in a single call", batchedItems.size)
         }
 
+        if (generation != refillGeneration.get()) return
         if (activeSeedId != null) {
             if (totalAdded > 0) {
                 askedFor = activeSeedId
@@ -659,7 +660,9 @@ object AutoQueueManager {
 
     private suspend fun seedFromMediaId(mediaId: String) {
         val dao = musicDaoRef ?: return
+        val generation = refillGeneration.get()
         val videoId = resolveVideoId(mediaId)
+        if (generation != refillGeneration.get()) return
         if (videoId == null) {
             currentQueue = ResilientRadioQueue.radio(videoId = null, musicDao = dao, isOnline = ::hasInternet)
             ensureLocalSeed(mediaId)
@@ -774,16 +777,7 @@ object AutoQueueManager {
         if (count == 0) return 0
         val currentIndex = player.currentMediaItemIndex
         if (currentIndex == C.INDEX_UNSET) return 0
-        if (!player.shuffleModeEnabled) {
-            return (count - currentIndex - 1).coerceAtLeast(0)
-        }
-        var remaining = 0
-        var windowIndex = timeline.getNextWindowIndex(currentIndex, Player.REPEAT_MODE_OFF, true)
-        while (windowIndex != C.INDEX_UNSET && remaining < count) {
-            remaining++
-            windowIndex = timeline.getNextWindowIndex(windowIndex, Player.REPEAT_MODE_OFF, true)
-        }
-        return remaining
+        return (count - currentIndex - 1).coerceAtLeast(0)
     }
 
     fun getDatabaseIdForYoutubeId(youtubeId: String): Long {

@@ -2083,7 +2083,10 @@ fun LibraryScreen(
             favoriteSongIds = favoriteIds,
             onDismiss = { showMultiSelectionSheet = false },
             onPlayAll = {
-                playerViewModel.playSelectedSongs(selectedSongs)
+                playerViewModel.playSelectedSongs(
+                    selectedSongs,
+                    useLibrarySelection = currentTab == LibraryTabId.SONGS || currentTab == LibraryTabId.LIKED
+                )
                 showMultiSelectionSheet = false
             },
             onAddToQueue = {

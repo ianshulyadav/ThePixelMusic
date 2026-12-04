@@ -24,7 +24,6 @@ class PlaybackStateHolderTest {
     private val dualPlayerEngine: DualPlayerEngine = mockk(relaxed = true)
     private val userPreferencesRepository: UserPreferencesRepository = mockk(relaxed = true)
     private val castStateHolder: CastStateHolder = mockk(relaxed = true)
-    private val queueStateHolder: QueueStateHolder = mockk(relaxed = true)
     private val appContext: Context = mockk(relaxed = true)
     private val powerManager: PowerManager = mockk(relaxed = true)
 
@@ -32,7 +31,6 @@ class PlaybackStateHolderTest {
         dualPlayerEngine = dualPlayerEngine,
         userPreferencesRepository = userPreferencesRepository,
         castStateHolder = castStateHolder,
-        queueStateHolder = queueStateHolder,
         appContext = appContext,
         appScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined)
     )

@@ -234,7 +234,7 @@ fun QueueBottomSheet(
     isShuffleOn: Boolean,
     onDismiss: () -> Unit,
     onSongInfoClick: (Song) -> Unit,
-    onPlaySong: (Song) -> Unit,
+    onPlaySong: (Int, Song) -> Unit,
     onRemoveSong: (String) -> Unit,
     onReorder: (from: Int, to: Int) -> Unit,
     onToggleRepeat: () -> Unit,
@@ -766,7 +766,7 @@ fun QueueBottomSheet(
                                                 scaleX = scaleState.value
                                                 scaleY = scaleState.value
                                             },
-                                        onClick = { onPlaySong(song) },
+                                        onClick = { onPlaySong(queueIndex, song) },
                                         song = song,
                                         isCurrentSong = index == currentSongDisplayIndex,
                                         isPlaying = isPlaying,

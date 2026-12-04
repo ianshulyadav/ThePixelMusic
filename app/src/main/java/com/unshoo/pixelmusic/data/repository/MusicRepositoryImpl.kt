@@ -1878,10 +1878,13 @@ class MusicRepositoryImpl @Inject constructor(
         sortOption: SortOption,
         storageFilter: com.unshoo.pixelmusic.data.model.StorageFilter
     ): List<Long> = withContext(Dispatchers.IO) {
-        val filter = cachedDirFilter.value
+        val (allowedParentDirs, applyFilter) = computeAllowedDirs(
+            userPreferencesRepository.allowedDirectoriesFlow.first(),
+            userPreferencesRepository.blockedDirectoriesFlow.first()
+        )
         musicDao.getSongIdsSorted(
-            allowedParentDirs = filter.allowedParentDirs,
-            applyDirectoryFilter = filter.applyFilter,
+            allowedParentDirs = allowedParentDirs,
+            applyDirectoryFilter = applyFilter,
             sortOrder = sortOption.storageKey,
             filterMode = storageFilter.toFilterMode()
         )
@@ -1891,10 +1894,13 @@ class MusicRepositoryImpl @Inject constructor(
         sortOption: SortOption,
         storageFilter: com.unshoo.pixelmusic.data.model.StorageFilter
     ): List<Long> = withContext(Dispatchers.IO) {
-        val filter = cachedDirFilter.value
+        val (allowedParentDirs, applyFilter) = computeAllowedDirs(
+            userPreferencesRepository.allowedDirectoriesFlow.first(),
+            userPreferencesRepository.blockedDirectoriesFlow.first()
+        )
         musicDao.getFavoriteSongIdsSorted(
-            allowedParentDirs = filter.allowedParentDirs,
-            applyDirectoryFilter = filter.applyFilter,
+            allowedParentDirs = allowedParentDirs,
+            applyDirectoryFilter = applyFilter,
             sortOrder = sortOption.storageKey,
             filterMode = storageFilter.toFilterMode()
         )

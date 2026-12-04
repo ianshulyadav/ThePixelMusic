@@ -32,8 +32,6 @@ import com.unshoo.pixelmusic.data.model.Song
 import com.google.android.gms.cast.MediaStatus
 import com.unshoo.pixelmusic.di.AppScope
 import timber.log.Timber
-import com.unshoo.pixelmusic.utils.QueueUtils
-import com.unshoo.pixelmusic.utils.MediaItemBuilder
 import com.unshoo.pixelmusic.data.service.MusicNotificationProvider
 import kotlin.math.abs
 
@@ -42,7 +40,6 @@ class PlaybackStateHolder @Inject constructor(
     private val dualPlayerEngine: DualPlayerEngine,
     private val userPreferencesRepository: UserPreferencesRepository,
     private val castStateHolder: CastStateHolder,
-    private val queueStateHolder: QueueStateHolder,
     @param:ApplicationContext private val appContext: Context,
     @AppScope private val appScope: CoroutineScope
 ) {
@@ -67,12 +64,6 @@ class PlaybackStateHolder @Inject constructor(
          * on Library / Search / Settings, or the app is backgrounded with the display still lit.
          */
         private const val UNOBSERVED_PROGRESS_TICK_MS = 1000L
-        /**
-         * Threshold above which we skip per-item moveMediaItem calls and use
-         * a single setMediaItems call instead. moveMediaItem triggers an IPC
-         * round-trip for each call, which freezes the UI on large queues.
-         */
-        private const val BULK_REPLACE_THRESHOLD = 80
         private const val SHUFFLE_TOGGLE_COOLDOWN_MS = 400L
     }
 
@@ -830,60 +821,18 @@ class PlaybackStateHolder @Inject constructor(
     /*                               Shuffle & Repeat                             */
     /* -------------------------------------------------------------------------- */
 
-    private suspend fun applyNewQueueToPlayer(
-        newQueue: List<Song>,
-        targetIndex: Int
-    ) {
-        if (newQueue.isEmpty()) return
-        val masterPlayer = dualPlayerEngine.masterPlayer
-        val safeTargetIndex = targetIndex.coerceIn(0, (newQueue.size - 1).coerceAtLeast(0))
-
-        val (currentMediaItem, currentPosition, shouldResumePlayback) = withContext(Dispatchers.Main) {
-            Triple(
-                masterPlayer.currentMediaItem,
-                masterPlayer.currentPosition,
-                masterPlayer.playWhenReady || masterPlayer.isPlaying
-            )
-        }
-
-        // 1. Map new queue to MediaItem instances (reusing current playing item where possible to prevent pops)
-        val preparedMediaItems = withContext(Dispatchers.Default) {
-            newQueue.mapIndexed { index, song ->
-                if (index == safeTargetIndex && currentMediaItem != null && currentMediaItem.mediaId == song.id) {
-                    currentMediaItem
-                } else {
-                    MediaItemBuilder.build(song)
-                }
-            }
-        }
-
-        // 2. Atomically update the player's timeline on the Main thread.
-        withContext(Dispatchers.Main) {
-            masterPlayer.setMediaItems(preparedMediaItems, safeTargetIndex, currentPosition)
-            if (shouldResumePlayback) {
-                masterPlayer.playWhenReady = true
-                if (!masterPlayer.isPlaying) {
-                    masterPlayer.play()
-                }
-            }
-            dualPlayerEngine.cancelNext()
-        }
+    fun cancelShuffleToggle() {
+        shuffleToggleJob?.cancel()
     }
 
-    fun toggleShuffle(
-        currentSongs: List<Song>,
-        currentSong: Song?,
-        currentQueueSourceName: String = "None",
-        updateQueueCallback: (List<Song>) -> Unit
-    ) {
+    fun toggleShuffle(onChanged: (Boolean) -> Unit) {
         val nowMs = SystemClock.elapsedRealtime()
         if (shuffleToggleJob?.isActive == true) return
         if ((nowMs - lastShuffleToggleFinishedAtMs) < SHUFFLE_TOGGLE_COOLDOWN_MS) return
 
-        val coroutineScope = scope ?: return
         val castSession = castStateHolder.castSession.value
         if (castSession != null && castSession.remoteMediaClient != null) {
-            shuffleToggleJob = coroutineScope.launch {
+            shuffleToggleJob = scope.launch(Dispatchers.Main) {
                 val currentShuffle = _stablePlayerState.value.isShuffleEnabled
                 val targetShuffle = !currentShuffle
                 _stablePlayerState.update { it.copy(isShuffleEnabled = targetShuffle, isShuffleTransitionInProgress = true) }
@@ -905,170 +854,26 @@ class PlaybackStateHolder @Inject constructor(
                 }
             }
         } else {
-            shuffleToggleJob = coroutineScope.launch {
+            shuffleToggleJob = scope.launch(Dispatchers.Main) {
                 val isCurrentlyShuffled = _stablePlayerState.value.isShuffleEnabled
                 val targetShuffle = !isCurrentlyShuffled
-                _stablePlayerState.update { it.copy(isShuffleEnabled = targetShuffle, isShuffleTransitionInProgress = true) }
+                _stablePlayerState.update { it.copy(isShuffleTransitionInProgress = true) }
                 try {
-                    val player = dualPlayerEngine.masterPlayer
-                    val effectiveSongs = if (currentSongs.isNotEmpty()) {
-                        currentSongs
-                    } else if (currentSong != null) {
-                        listOf(currentSong)
-                    } else {
-                        emptyList()
-                    }
-
-                    if (effectiveSongs.isEmpty()) {
-                        _stablePlayerState.update { it.copy(isShuffleEnabled = isCurrentlyShuffled) }
-                        return@launch
-                    }
-
-                    val currentMediaId = withContext(Dispatchers.Main) { player.currentMediaItem?.mediaId } ?: currentSong?.id
-                    val playerCurrentIndex = withContext(Dispatchers.Main) { player.currentMediaItemIndex }
-                        .takeIf { it in effectiveSongs.indices }
-                    val currentIndex = when {
-                        playerCurrentIndex != null && currentMediaId != null &&
-                            effectiveSongs.getOrNull(playerCurrentIndex)?.id == currentMediaId -> playerCurrentIndex
-                        playerCurrentIndex != null && currentMediaId == null -> playerCurrentIndex
-                        currentMediaId != null ->
-                            effectiveSongs.indexOfFirst { it.id == currentMediaId }.takeIf { it >= 0 }
-                        else -> null
-                    } ?: 0
-                    val safeCurrentIndex = currentIndex.coerceIn(0, effectiveSongs.lastIndex)
-
-                    if (targetShuffle) {
-                        // Enable Shuffle: save original order before modifying
-                        if (!queueStateHolder.hasOriginalQueue()) {
-                            queueStateHolder.setOriginalQueueOrder(effectiveSongs)
-                        }
-
-                        val newQueue = withContext(Dispatchers.Default) {
-                            val prefix = effectiveSongs.subList(0, safeCurrentIndex + 1)
-                            val upcoming = effectiveSongs.subList(safeCurrentIndex + 1, effectiveSongs.size).shuffled()
-                            prefix + upcoming
-                        }
-
-                        com.unshoo.pixelmusic.data.remote.youtube.AutoQueueManager.reset()
-                        com.unshoo.pixelmusic.data.remote.youtube.AutoQueueManager.suppressRefill(2_500L)
-
-                        // Keep 0..safeCurrentIndex intact so already-played songs never re-enter upcoming queue
-                        applyNewQueueToPlayer(newQueue, targetIndex = safeCurrentIndex)
-
-                        updateQueueCallback(newQueue)
-                        _stablePlayerState.update {
-                            it.copy(
-                                isShuffleEnabled = true,
-                                currentMediaItemIndex = safeCurrentIndex
-                            )
-                        }
-
-                        withContext(Dispatchers.Main) {
-                            player.shuffleModeEnabled = true
-                            (player as? androidx.media3.exoplayer.ExoPlayer)?.setShuffleOrder(
-                                androidx.media3.exoplayer.source.ShuffleOrder.UnshuffledShuffleOrder(newQueue.size)
-                            )
-                        }
-
-                        com.unshoo.pixelmusic.data.remote.youtube.AutoQueueManager.scheduleAdaptiveRefill(
-                            delayMs = 2600L,
-                            forceRefresh = false
-                        )
-
-                        scope?.launch {
-                            if (userPreferencesRepository.persistentShuffleEnabledFlow.first()) {
-                                userPreferencesRepository.setShuffleOn(true)
-                            }
-                        }
-                    } else {
-                        // Disable Shuffle
-                        scope?.launch {
-                            if (userPreferencesRepository.persistentShuffleEnabledFlow.first()) {
-                                userPreferencesRepository.setShuffleOn(false)
-                            }
-                        }
-
-                        if (!queueStateHolder.hasOriginalQueue()) {
-                            _stablePlayerState.update { it.copy(isShuffleEnabled = false) }
-                            withContext(Dispatchers.Main) {
-                                player.shuffleModeEnabled = false
-                            }
-                            return@launch
-                        }
-
-                        val originalQueue = queueStateHolder.originalQueueOrder
-                        val newQueue = withContext(Dispatchers.Default) {
-                            val prefix = effectiveSongs.subList(0, safeCurrentIndex + 1)
-                            val upcoming = effectiveSongs.subList(safeCurrentIndex + 1, effectiveSongs.size)
-                            val originalPositions = HashMap<String, Int>(originalQueue.size)
-                            originalQueue.forEachIndexed { idx, s ->
-                                originalPositions.putIfAbsent(s.id, idx)
-                            }
-                            val sortedUpcoming = upcoming.withIndex()
-                                .sortedWith(compareBy<IndexedValue<Song>>(
-                                    { originalPositions[it.value.id] ?: Int.MAX_VALUE },
-                                    { it.index }
-                                ))
-                                .map { it.value }
-                            prefix + sortedUpcoming
-                        }
-
-                        com.unshoo.pixelmusic.data.remote.youtube.AutoQueueManager.reset()
-                        com.unshoo.pixelmusic.data.remote.youtube.AutoQueueManager.suppressRefill(2_500L)
-
-                        // Keep 0..safeCurrentIndex intact so already-played songs stay in history
-                        // and unplayed songs return to their original relative order
-                        applyNewQueueToPlayer(newQueue, targetIndex = safeCurrentIndex)
-
-                        updateQueueCallback(newQueue)
-                        _stablePlayerState.update {
-                            it.copy(
-                                isShuffleEnabled = false,
-                                currentMediaItemIndex = safeCurrentIndex
-                            )
-                        }
-                        queueStateHolder.clearOriginalQueue()
-
-                        withContext(Dispatchers.Main) {
-                            player.shuffleModeEnabled = false
-                        }
-
-                        com.unshoo.pixelmusic.data.remote.youtube.AutoQueueManager.scheduleAdaptiveRefill(
-                            delayMs = 2600L,
-                            forceRefresh = false
-                        )
-                    }
+                    dualPlayerEngine.reorderUpcomingForShuffle(targetShuffle)
+                    _stablePlayerState.update { it.copy(isShuffleEnabled = targetShuffle) }
+                    onChanged(targetShuffle)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
                 } catch (e: Exception) {
                     Timber.tag(TAG).e(e, "Error toggling local shuffle")
                     _stablePlayerState.update { it.copy(isShuffleEnabled = isCurrentlyShuffled) }
                 } finally {
                     lastShuffleToggleFinishedAtMs = SystemClock.elapsedRealtime()
+                    _stablePlayerState.update { it.copy(isShuffleTransitionInProgress = false) }
                     shuffleToggleJob = null
-                    coroutineScope.launch {
-                        delay(300L)
-                        if (shuffleToggleJob == null) {
-                            _stablePlayerState.update { it.copy(isShuffleTransitionInProgress = false) }
-                        }
-                    }
                 }
             }
         }
-    }
-
-    private fun capQueueAroundCurrent(
-        queue: List<Song>,
-        currentIndex: Int,
-        shuffleOthers: Boolean
-    ): Pair<List<Song>, Int> {
-        // FIX 2: Removed 500-song cap that ruined shuffle for playlists/albums/local/songs list.
-        // Shuffle now operates on the full queue so every track has a chance to be heard.
-        val safeIndex = currentIndex.coerceIn(0, queue.lastIndex)
-        if (shuffleOthers && queue.size > 1) {
-            val currentItem = queue[safeIndex]
-            val others = queue.filterIndexed { index, _ -> index != safeIndex }.shuffled()
-            return (listOf(currentItem) + others) to 0
-        }
-        return queue to safeIndex
     }
 
     fun onCleared() {
