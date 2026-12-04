@@ -2836,6 +2836,11 @@ class PlayerViewModel @Inject constructor(
                 // MediaSession playback lives in the service and can remain healthy even if a UI
                 // listener update is missed under heavy Explore/Search navigation. Reconcile from
                 // the live controller instead of requiring a process restart to unfreeze the UI.
+                // While a new song tap or queue jump is in flight (preparingSongId != null),
+                // the controller still reports the previous track's playing state until
+                // pre-resolution + seek/replace completes. Never overwrite optimistic UI state.
+                if (_playerUiState.value.preparingSongId != null) continue
+
                 val stable = playbackStateHolder.stablePlayerState.value
                 val controllerMediaId = controller.currentMediaItem?.mediaId
                 val stateIsStale = (!isStaleDisplayedItem(controllerMediaId) &&
@@ -4051,7 +4056,26 @@ class PlayerViewModel @Inject constructor(
             dualPlayerEngine.masterPlayer.mediaItemCount > 1
 
         if (!isAlreadyPlaying) {
-            setPreparingSong(song.id)
+            val normalizedArt = MediaItemBuilder.resolveArtworkUri(
+                song.albumArtUriString,
+                song.id,
+                song.youtubeId
+            )
+            val displaySong = if (song.albumArtUriString != normalizedArt) {
+                song.copy(albumArtUriString = normalizedArt)
+            } else {
+                song
+            }
+            beginPreparingSong(displaySong)
+            playbackStateHolder.updateStablePlayerState {
+                it.copy(
+                    currentSong = displaySong,
+                    currentMediaItemIndex = 0,
+                    totalDuration = displaySong.duration.coerceAtLeast(0L),
+                    isPlaying = false,
+                    playWhenReady = true
+                )
+            }
         }
 
         // 1. Play the seed song immediately so there is zero delay!
@@ -4268,14 +4292,24 @@ class PlayerViewModel @Inject constructor(
         // so stale controller events for the outgoing item cannot flash back.
         runOnMainImmediate {
             if (targetSong != null) {
-                beginPreparingSong(targetSong)
+                val normalizedArt = MediaItemBuilder.resolveArtworkUri(
+                    targetSong.albumArtUriString,
+                    targetSong.id,
+                    targetSong.youtubeId
+                )
+                val displayTargetSong = if (targetSong.albumArtUriString != normalizedArt) {
+                    targetSong.copy(albumArtUriString = normalizedArt)
+                } else {
+                    targetSong
+                }
+                beginPreparingSong(displayTargetSong)
                 lyricsStateHolder.cancelLoading()
                 resetLyricsSearchState()
                 playbackStateHolder.updateStablePlayerState {
                     it.copy(
-                        currentSong = targetSong,
+                        currentSong = displayTargetSong,
                         currentMediaItemIndex = targetIndex,
-                        totalDuration = targetSong.duration.coerceAtLeast(0L),
+                        totalDuration = displayTargetSong.duration.coerceAtLeast(0L),
                         lyrics = null,
                         isLoadingLyrics = true,
                         playWhenReady = true
@@ -4332,13 +4366,23 @@ class PlayerViewModel @Inject constructor(
                     }
                     if (resolvedItem !== targetItem) master.replaceMediaItem(targetIndex, resolvedItem)
 
-                    controller.seekTo(targetIndex, 0L)
-                    if (controller.playbackState == Player.STATE_IDLE && controller.mediaItemCount > 0) {
-                        controller.prepare()
+                    // Seek and start playback directly on masterPlayer in the same Main-thread
+                    // turn as replaceMediaItem so MediaController never receives an intermediate
+                    // onTimelineChanged at the old index before an async Binder seekTo arrives.
+                    val activePlayer: Player = if (targetIndex in 0 until master.mediaItemCount) master else controller
+                    val shouldSeekToStart =
+                        activePlayer.currentMediaItemIndex != targetIndex ||
+                            activePlayer.playbackState == Player.STATE_ENDED
+
+                    if (shouldSeekToStart) {
+                        activePlayer.seekTo(targetIndex, 0L)
                     }
-                    controller.playWhenReady = true
-                    controller.play()
-                    controller.currentMediaItem?.let { registerYoutubePlaybackHistoryIfNeeded(it) }
+                    if (activePlayer.playbackState == Player.STATE_IDLE && activePlayer.mediaItemCount > 0) {
+                        activePlayer.prepare()
+                    }
+                    activePlayer.playWhenReady = true
+                    activePlayer.play()
+                    activePlayer.currentMediaItem?.let { registerYoutubePlaybackHistoryIfNeeded(it) }
                     true
                 }
                 if (!applied) return@launch
@@ -6213,7 +6257,7 @@ class PlayerViewModel @Inject constructor(
 
     private fun clearPreparingSongIfMatching(mediaId: String? = null) {
         val preparingSongId = _playerUiState.value.preparingSongId ?: return
-        if (mediaId == null || preparingSongId == mediaId) {
+        if (mediaId == null || preparingSongId.removePrefix("song:") == mediaId.removePrefix("song:")) {
             setPreparingSong(null)
         }
     }
@@ -6353,7 +6397,18 @@ class PlayerViewModel @Inject constructor(
         }
 
         val displayQueue = withContext(Dispatchers.Default) { songsToPlay.toPlaybackQueue() }
-        beginPreparingSong(effectiveStartSong)
+        val normalizedStartArt = MediaItemBuilder.resolveArtworkUri(
+            effectiveStartSong.albumArtUriString,
+            effectiveStartSong.id,
+            effectiveStartSong.youtubeId
+        )
+        val displayStartSong = if (effectiveStartSong.albumArtUriString != normalizedStartArt) {
+            effectiveStartSong.copy(albumArtUriString = normalizedStartArt)
+        } else {
+            effectiveStartSong
+        }
+        val initialStartIndex = songsToPlay.indexOfFirst { it.id == effectiveStartSong.id }.coerceAtLeast(0)
+        beginPreparingSong(displayStartSong)
         _playerUiState.update {
             it.copy(
                 currentPlaybackQueue = displayQueue,
@@ -6362,10 +6417,11 @@ class PlayerViewModel @Inject constructor(
         }
         playbackStateHolder.updateStablePlayerState {
             it.copy(
-                currentSong = effectiveStartSong,
+                currentSong = displayStartSong,
+                currentMediaItemIndex = initialStartIndex,
                 isPlaying = false,
                 playWhenReady = true,
-                totalDuration = effectiveStartSong.duration.coerceAtLeast(0L)
+                totalDuration = displayStartSong.duration.coerceAtLeast(0L)
             )
         }
         _isSheetVisible.value = true
@@ -7966,6 +8022,13 @@ class PlayerViewModel @Inject constructor(
         viewModelScope.launch {
             userPreferencesRepository.saveLastLibraryTabIndex(tabIndex)
         }
+    }
+
+    val showAlbumsForYou = libraryStateHolder.showAlbumsForYou
+    val isYouTubeAlbumSessionActive = libraryStateHolder.isYouTubeAlbumSessionActive
+
+    fun setShowAlbumsForYou(enabled: Boolean) {
+        viewModelScope.launch { libraryStateHolder.setShowAlbumsForYou(enabled) }
     }
 
     fun showSortingSheet() {
