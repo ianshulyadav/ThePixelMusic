@@ -395,13 +395,14 @@ class YouTubeLibrarySyncManager @Inject constructor(
                 page1Songs.isNotEmpty() && page1Songs.size <= existingIds.size &&
                 page1Songs.indices.all { page1Songs[it].id == existingIds[it] }
 
-            // Self-made playlists often come back without a thumbnail in the library listing,
-            // which left them coverless (e.g. "Bhajan"); fall back to the first song's art.
-            val coverSource = item.thumbnail?.takeIf { it.isNotBlank() }
+            // Prefer the playlist detail header thumbnail (freshest after edits on YouTube Music),
+            // then the library card thumbnail, then the first track's artwork if self-made/coverless.
+            val coverSource = page1Result.playlist.thumbnail?.takeIf { it.isNotBlank() }
+                ?: item.thumbnail?.takeIf { it.isNotBlank() }
                 ?: page1Songs.firstOrNull { !it.thumbnail.isNullOrBlank() }?.thumbnail
             val highQualityCover = com.unshoo.pixelmusic.data.remote.youtube.upgradeThumbnailUrlToHighQuality(
                 coverSource
-            ) ?: coverSource ?: ""
+            )?.takeIf { it.isNotBlank() } ?: ""
 
             val info = PlaylistInfo(
                 id = existing?.id ?: id,
@@ -417,7 +418,10 @@ class YouTubeLibrarySyncManager @Inject constructor(
                 if (existing != info.copy(lastSyncTimestamp = existing.lastSyncTimestamp)) {
                     playlistMembershipMutex.withLock {
                         if (account != playlistAccountKey()) return null
-                        if (pendingPlaylistMembership(id) != false) playlistRepo.insertPlaylist(info)
+                        if (pendingPlaylistMembership(id) != false) {
+                            playlistRepo.insertPlaylist(info)
+                            changed = true
+                        }
                     }
                 }
                 continue
@@ -442,7 +446,10 @@ class YouTubeLibrarySyncManager @Inject constructor(
                 if (metadata != existing) {
                     playlistMembershipMutex.withLock {
                         if (account != playlistAccountKey()) return null
-                        if (pendingPlaylistMembership(id) != false) playlistRepo.insertPlaylist(metadata)
+                        if (pendingPlaylistMembership(id) != false) {
+                            playlistRepo.insertPlaylist(metadata)
+                            changed = true
+                        }
                     }
                 }
                 continue
