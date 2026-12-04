@@ -1,19 +1,22 @@
+// PixelMusic supporters list
+// Shown in the app: About screen (scrolling thank-you line) and Licenses & attribution > Supporters.
+// Edit this file on GitHub and installed apps update within a few hours. No new release needed.
+//
+// HOW TO ADD SOMEONE: copy this line into the list below and change the values.
+//
+//   { "name": "Alex", "amount": 500, "currency": "INR", "message": "Love the app" },
+//
+//   name      required  the name exactly as it should appear
+//   amount    required  just the number: 500, 8, 12.5 (no symbol)
+//   currency  optional  INR, USD, EUR, GBP, CAD, AUD or JPY. Leave it out for INR.
+//   message   optional  a short note from the supporter
+//
+// Order does not matter: the app sorts automatically, biggest support on top
+// (different currencies are compared at approximate exchange rates).
+// Put a comma between entries. Only add people who agreed to be listed.
+
 {
-  "_readme": [
-    "Supporters shown in the PixelMusic app (About screen ticker + Licenses & Attribution > Supporters).",
-    "The app downloads this file from the main branch, so edits here go live without a new release",
-    "(installed apps refresh at most every few hours; a cached copy is used offline).",
-    "Fields per entry:",
-    "  name      (required) display name, exactly as the supporter wants it shown",
-    "  amount    (required) number as donated, e.g. 8 or 500",
-    "  currency  (required) ISO 4217 code: USD, INR, EUR, GBP, ...",
-    "  rank      (optional) comparable value used for sorting, highest first. Enter the amount",
-    "            converted to one common currency (USD recommended). If omitted, 'amount' is used,",
-    "            which only sorts correctly when every entry uses the same currency.",
-    "  date      (optional) YYYY-MM-DD",
-    "  message   (optional) short note from the supporter, shown in the list",
-    "Example entry: { \"name\": \"Alex\", \"amount\": 500, \"currency\": \"INR\", \"rank\": 6, \"message\": \"Love the app\" }",
-    "Only add people who agreed to be listed. While the list is empty the ticker is hidden."
-  ],
-  "supporters": []
+  "supporters": [
+
+  ]
 }

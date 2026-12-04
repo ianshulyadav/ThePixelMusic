@@ -105,9 +105,7 @@ fun SupportersTicker(
 
     Row(
         modifier = modifier
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f))
-            .padding(start = 10.dp, end = 2.dp)
+            .padding(start = 6.dp)
             .semantics { contentDescription = tickerCd },
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -122,7 +120,7 @@ fun SupportersTicker(
             text = if (reducedMotion) sentence else tickerText,
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.Medium,
-            color = MaterialTheme.colorScheme.onSecondaryContainer,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             softWrap = false,
             overflow = if (reducedMotion) TextOverflow.Ellipsis else TextOverflow.Clip,

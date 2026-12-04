@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
@@ -25,14 +26,23 @@ import timber.log.Timber
 data class Supporter(
     val name: String = "",
     val amount: Double = 0.0,
-    val currency: String = "",
-    /** Comparable value (one common currency) used for ordering; falls back to [amount]. */
-    val rank: Double? = null,
-    val date: String? = null,
+    val currency: String = "INR",
     val message: String? = null,
 ) {
-    val sortValue: Double get() = rank ?: amount
+    /** Rough USD value so mixed currencies sort sensibly; unknown codes count 1:1. */
+    val sortValue: Double get() = amount * (ApproxUsdRate[currency.trim().uppercase()] ?: 1.0)
 }
+
+/** Approximate rates, only used for ordering the list (never shown). */
+private val ApproxUsdRate = mapOf(
+    "USD" to 1.0,
+    "INR" to 0.012,
+    "EUR" to 1.08,
+    "GBP" to 1.27,
+    "CAD" to 0.73,
+    "AUD" to 0.66,
+    "JPY" to 0.0067,
+)
 
 @Serializable
 private data class SupportersFile(
@@ -57,8 +67,17 @@ data class SupportersState(
 class SupportersRepository @Inject constructor(
     @ApplicationContext private val context: Context,
     private val okHttpClient: OkHttpClient,
-    private val json: Json,
 ) {
+    /** The file on GitHub carries // help comments, so parse leniently. */
+    @OptIn(ExperimentalSerializationApi::class)
+    private val json = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+        coerceInputValues = true
+        allowComments = true
+        allowTrailingComma = true
+    }
+
     companion object {
         /** Repository that holds metadata/supporters/supporters.json (this source tree's origin). */
         const val SUPPORTERS_REPO_NAME = "ThePixelMusic"
