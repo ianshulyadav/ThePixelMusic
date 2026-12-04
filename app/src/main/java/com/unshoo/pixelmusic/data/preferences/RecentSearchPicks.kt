@@ -4,7 +4,9 @@ import android.content.Context
 import androidx.compose.runtime.Immutable
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import com.unshoo.pixelmusic.data.model.Album
 import com.unshoo.pixelmusic.data.model.Artist
+import com.unshoo.pixelmusic.data.model.Playlist
 import com.unshoo.pixelmusic.data.model.Song
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -12,11 +14,14 @@ import kotlinx.coroutines.flow.map
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** A song or artist the user opened from search results, shown under "Recent searches". */
+/** A song, artist, album or playlist the user opened from search results, shown under "Recent searches". */
 @Immutable
 data class RecentSearchPick(
     val type: Type,
-    /** Song id (e.g. youtube_xxx / local id) or artist route id (channel id or local id). */
+    /**
+     * Song id (e.g. youtube_xxx / local id), artist route id (channel id or local id),
+     * album id (as used by the album detail route) or playlist id.
+     */
     val id: String,
     val title: String,
     val subtitle: String,
@@ -28,7 +33,7 @@ data class RecentSearchPick(
     val durationMs: Long = 0L,
     val path: String? = null,
 ) {
-    enum class Type { SONG, ARTIST }
+    enum class Type { SONG, ARTIST, ALBUM, PLAYLIST }
 
     val key: String get() = "${type.name}:$id"
 
@@ -45,7 +50,7 @@ data class RecentSearchPick(
 }
 
 /**
- * Small most-recent-first list of tapped search results (songs + artists), stored as JSON in the
+ * Small most-recent-first list of tapped search results (songs, artists, albums, playlists), stored as JSON in the
  * settings DataStore so no database migration is needed. Capped at [MAX_ITEMS].
  */
 object RecentSearchPicks {
@@ -81,6 +86,30 @@ object RecentSearchPicks {
             title = artist.name,
             subtitle = "Artist",
             artUrl = artist.customImageUri ?: artist.imageUrl,
+            timestamp = System.currentTimeMillis()
+        )
+    )
+
+    suspend fun addAlbum(context: Context, album: Album) = add(
+        context,
+        RecentSearchPick(
+            type = RecentSearchPick.Type.ALBUM,
+            id = album.id.toString(),
+            title = album.title,
+            subtitle = album.artist,
+            artUrl = album.albumArtUriString,
+            timestamp = System.currentTimeMillis()
+        )
+    )
+
+    suspend fun addPlaylist(context: Context, playlist: Playlist) = add(
+        context,
+        RecentSearchPick(
+            type = RecentSearchPick.Type.PLAYLIST,
+            id = playlist.id,
+            title = playlist.name,
+            subtitle = "",
+            artUrl = playlist.coverImageUri,
             timestamp = System.currentTimeMillis()
         )
     )

@@ -355,7 +355,7 @@ fun RecentSearchesSection(
     onPickClick: (com.unshoo.pixelmusic.data.preferences.RecentSearchPick) -> Unit = {},
     onPickDelete: (com.unshoo.pixelmusic.data.preferences.RecentSearchPick) -> Unit = {}
 ) {
-    if (searchHistory.isEmpty() && picks.isEmpty()) return
+    if (picks.isEmpty()) return
     val isDark = LocalPixelMusicDarkTheme.current
 
     Column(
@@ -393,21 +393,13 @@ fun RecentSearchesSection(
             }
         }
 
-        // Songs / artists the user opened from results come first, with their artwork.
+        // Only songs, artists, albums and playlists the user opened from results, with their
+        // artwork. Plain typed queries (text-only pills) are not listed.
         picks.take(10).forEach { pick ->
             RecentSearchPickItem(
                 pick = pick,
                 onClick = { onPickClick(pick) },
                 onDelete = { onPickDelete(pick) }
-            )
-        }
-
-        // Vertical stack of search pills
-        searchHistory.take(15).forEach { item ->
-            RecentSearchPillItem(
-                query = item.query,
-                onClick = { onItemClick(item.query) },
-                onDelete = { onItemDelete(item.query) }
             )
         }
     }
@@ -420,6 +412,12 @@ private fun RecentSearchPickItem(
     onDelete: () -> Unit
 ) {
     val isArtist = pick.type == com.unshoo.pixelmusic.data.preferences.RecentSearchPick.Type.ARTIST
+    val typeLabel = when (pick.type) {
+        com.unshoo.pixelmusic.data.preferences.RecentSearchPick.Type.SONG -> "Song"
+        com.unshoo.pixelmusic.data.preferences.RecentSearchPick.Type.ARTIST -> "Artist"
+        com.unshoo.pixelmusic.data.preferences.RecentSearchPick.Type.ALBUM -> "Album"
+        com.unshoo.pixelmusic.data.preferences.RecentSearchPick.Type.PLAYLIST -> "Playlist"
+    }
     val artShape = if (isArtist) CircleShape else androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
     Surface(
         modifier = Modifier
@@ -458,7 +456,7 @@ private fun RecentSearchPickItem(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = if (isArtist) "Artist" else "Song · ${pick.subtitle}",
+                    text = if (isArtist || pick.subtitle.isBlank()) typeLabel else "$typeLabel · ${pick.subtitle}",
                     fontFamily = GoogleSansRounded,
                     fontSize = 12.5.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
