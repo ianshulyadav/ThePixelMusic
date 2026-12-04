@@ -19,14 +19,15 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 data class SearchResponse(
-    val contents: Contents?,
-    val continuationContents: ContinuationContents?,
+    val contents: Contents? = null,
+    val continuationContents: ContinuationContents? = null,
     val onResponseReceivedActions: List<ContinuationResponse.ResponseAction>? = null,
     val onResponseReceivedCommands: List<ContinuationResponse.ResponseAction>? = null,
 ) {
     @Serializable
     data class Contents(
-        val tabbedSearchResultsRenderer: Tabs?,
+        val tabbedSearchResultsRenderer: Tabs? = null,
+        val sectionListRenderer: unshoo.ianshulyadav.pixelmusic.innertube.models.SectionListRenderer? = null,
     )
 
     @Serializable
@@ -35,8 +36,8 @@ data class SearchResponse(
     ) {
         @Serializable
         data class MusicShelfContinuation(
-            val contents: List<Content>,
-            val continuations: List<Continuation>?,
+            val contents: List<Content> = emptyList(),
+            val continuations: List<Continuation>? = null,
         ) {
             @Serializable
             data class Content(

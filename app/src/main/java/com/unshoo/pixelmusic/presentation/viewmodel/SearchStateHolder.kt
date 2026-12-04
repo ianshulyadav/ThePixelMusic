@@ -14,17 +14,19 @@ import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.channels.BufferOverflow
-import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -33,6 +35,7 @@ import unshoo.ianshulyadav.pixelmusic.innertube.YouTube
 import unshoo.ianshulyadav.pixelmusic.innertube.models.AlbumItem
 import unshoo.ianshulyadav.pixelmusic.innertube.models.ArtistItem
 import unshoo.ianshulyadav.pixelmusic.innertube.models.PlaylistItem
+import unshoo.ianshulyadav.pixelmusic.innertube.models.SearchSuggestions
 import unshoo.ianshulyadav.pixelmusic.innertube.models.SongItem
 import unshoo.ianshulyadav.pixelmusic.innertube.models.YTItem
 import java.util.concurrent.atomic.AtomicLong
@@ -42,16 +45,73 @@ import kotlinx.coroutines.FlowPreview
 
 import com.unshoo.pixelmusic.data.preferences.UserPreferencesRepository
 import com.unshoo.pixelmusic.data.preferences.SearchSource
+import com.unshoo.pixelmusic.data.remote.saavn.SaavnService
+import com.unshoo.pixelmusic.data.remote.saavn.SaavnSong
 import com.unshoo.pixelmusic.utils.ContentFilterUtils
 import com.unshoo.pixelmusic.data.repository.MusicRepository
 import kotlinx.coroutines.flow.first
 
+/** Remote calls behind search, so the state machine can be unit tested without the network. */
+internal interface SearchRemoteDataSource {
+    val accountKeys: Flow<String?>
+    fun currentAccountKey(): String?
+    fun localeTag(): String
+    suspend fun firstPage(query: String, filter: SearchFilterType, hideVideos: Boolean, accountKey: String?): YouTubeMusicSearch.Page
+    suspend fun nextPage(
+        tokens: List<String>,
+        moreSearches: List<SearchEndpoint>,
+        filter: SearchFilterType,
+        hideVideos: Boolean,
+        accountKey: String?,
+    ): YouTubeMusicSearch.Page
+    suspend fun searchYouTubeSuggestions(query: String): Result<SearchSuggestions>
+    suspend fun searchSaavnSongs(query: String, limit: Int): Result<List<SaavnSong>>
+}
+
+private object DefaultSearchRemoteDataSource : SearchRemoteDataSource {
+    override val accountKeys: Flow<String?> = YouTube.authStateFlow.map { YouTube.searchAccountKey(it) }
+    override fun currentAccountKey(): String? = YouTube.searchAccountKey()
+    override fun localeTag(): String = YouTube.locale.toString()
+
+    override suspend fun firstPage(query: String, filter: SearchFilterType, hideVideos: Boolean, accountKey: String?) =
+        YouTubeMusicSearch.firstPage(query, filter, hideVideos, accountKey)
+
+    override suspend fun nextPage(
+        tokens: List<String>,
+        moreSearches: List<SearchEndpoint>,
+        filter: SearchFilterType,
+        hideVideos: Boolean,
+        accountKey: String?,
+    ) = YouTubeMusicSearch.nextPage(tokens, moreSearches, filter, hideVideos, accountKey)
+
+    override suspend fun searchYouTubeSuggestions(query: String): Result<SearchSuggestions> =
+        YouTube.searchSuggestions(query)
+
+    override suspend fun searchSaavnSongs(query: String, limit: Int): Result<List<SaavnSong>> =
+        SaavnService.searchSongs(query, limit = limit)
+}
+
 @Singleton
-class SearchStateHolder @Inject constructor(
-    @param:dagger.hilt.android.qualifiers.ApplicationContext private val appContext: android.content.Context,
+class SearchStateHolder internal constructor(
+    private val appContext: android.content.Context,
     private val userPreferencesRepository: UserPreferencesRepository,
-    private val musicRepository: MusicRepository
+    private val musicRepository: MusicRepository,
+    private val remoteDataSource: SearchRemoteDataSource,
+    private val debounceMs: Long = SEARCH_DEBOUNCE_MS,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
+    @Inject
+    constructor(
+        @dagger.hilt.android.qualifiers.ApplicationContext appContext: android.content.Context,
+        userPreferencesRepository: UserPreferencesRepository,
+        musicRepository: MusicRepository,
+    ) : this(
+        appContext = appContext,
+        userPreferencesRepository = userPreferencesRepository,
+        musicRepository = musicRepository,
+        remoteDataSource = DefaultSearchRemoteDataSource,
+    )
+
     companion object {
         const val SEARCH_DEBOUNCE_MS = 150L
         const val SEARCH_CACHE_SIZE = 150
@@ -67,7 +127,13 @@ class SearchStateHolder @Inject constructor(
         val moreSearches: List<SearchEndpoint>,
     )
 
-    private data class SearchRequest(val query: String, val requestId: Long)
+    private data class SearchRequest(
+        val query: String,
+        val filter: SearchFilterType,
+        val requestId: Long,
+        val immediate: Boolean = false,
+        val bypassCache: Boolean = false,
+    )
 
     private val _searchResults = MutableStateFlow<ImmutableList<SearchResultItem>>(persistentListOf())
     val searchResults = _searchResults.asStateFlow()
@@ -78,10 +144,7 @@ class SearchStateHolder @Inject constructor(
     private val _searchHistory = MutableStateFlow<ImmutableList<SearchHistoryItem>>(persistentListOf())
     val searchHistory = _searchHistory.asStateFlow()
 
-    private val searchRequests = MutableSharedFlow<SearchRequest>(
-        extraBufferCapacity = 1,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST
-    )
+    private val searchRequests = MutableStateFlow<SearchRequest?>(null)
     private val latestSearchRequestId = AtomicLong(0L)
 
     private val _isSearching = MutableStateFlow(false)
@@ -103,6 +166,8 @@ class SearchStateHolder @Inject constructor(
     }
 
     private var activeSearchQuery: String? = null
+    private var lastDispatchedQuery: String? = null
+    private var lastDispatchedFilter: SearchFilterType? = null
     private var cursor: SearchCursor? = null
     private var loadMoreJob: Job? = null
 
@@ -114,21 +179,21 @@ class SearchStateHolder @Inject constructor(
         hideVideo: Boolean,
         accountKey: String?,
     ): String =
-        "${source.name}:${YouTube.locale}:${filter.name}:${pureYtMusic}:${hideVideo}:${accountKey.orEmpty()}:${query.lowercase().trim()}"
+        "${source.name}:${remoteDataSource.localeTag()}:${filter.name}:${pureYtMusic}:${hideVideo}:${accountKey.orEmpty()}:${query.lowercase().trim()}"
 
     fun initialize(scope: CoroutineScope) {
         this.scope = scope
         observeSearchRequests()
         accountJob?.cancel()
         accountJob = scope.launch {
-            YouTube.authStateFlow.map { YouTube.searchAccountKey(it) }.distinctUntilChanged().drop(1).collect {
+            remoteDataSource.accountKeys.distinctUntilChanged().drop(1).collect {
                 if (_selectedSearchFilter.value == SearchFilterType.ALL &&
                     !userPreferencesRepository.localModeEnabledFlow.first() &&
                     userPreferencesRepository.searchSourceFlow.first() == SearchSource.ONLINE
                 ) {
                     activeSearchQuery?.takeIf { it.isNotBlank() }?.let { query ->
                         _searchResults.value = persistentListOf()
-                        performSearch(query)
+                        performSearch(query, immediate = true, force = true)
                     }
                 }
             }
@@ -138,12 +203,13 @@ class SearchStateHolder @Inject constructor(
     @OptIn(FlowPreview::class)
     private fun observeSearchRequests() {
         searchJob?.cancel()
-        searchJob = scope?.launch {
+        searchJob = scope?.launch(start = CoroutineStart.UNDISPATCHED) {
             searchRequests
-                .debounce(SEARCH_DEBOUNCE_MS)
+                .filterNotNull()
+                .debounce { request -> if (request.immediate || request.query.isBlank()) 0L else debounceMs }
                 .collectLatest { request ->
                     val query = request.query
-                    val currentFilter = _selectedSearchFilter.value
+                    val currentFilter = request.filter
                     if (query.isBlank()) {
                         _searchResults.value = persistentListOf()
                         _isSearching.value = false
@@ -155,33 +221,54 @@ class SearchStateHolder @Inject constructor(
                     val pureYtMusic = userPreferencesRepository.pureYtMusicOnlyFlow.first()
                     val hideVideo = userPreferencesRepository.hideVideoFlow.first()
                     val isOnlineAll = source == SearchSource.ONLINE && currentFilter == SearchFilterType.ALL
-                    val accountKey = if (isOnlineAll) YouTube.searchAccountKey() else null
+                    val accountKey = if (isOnlineAll) remoteDataSource.currentAccountKey() else null
                     val key = cacheKey(query, currentFilter, source, pureYtMusic, hideVideo, accountKey)
                     if (request.requestId != latestSearchRequestId.get()) return@collectLatest
-                    val cached = searchResultCache.get(key)
+                    val cached = if (!request.bypassCache && source != SearchSource.LOCAL) searchResultCache.get(key) else null
                     if (cached != null && cached.isNotEmpty()) {
                         _searchResults.value = cached
                         _isSearching.value = false
+                        if (source == SearchSource.JIOSAAVN) return@collectLatest
                     } else {
                         _searchResults.value = persistentListOf()
                         _isSearching.value = true
                     }
                     if (source == SearchSource.JIOSAAVN) {
                         try {
-                            val songs = com.unshoo.pixelmusic.data.remote.saavn.SaavnService
-                                .searchSongs(query, limit = 30)
-                                .getOrDefault(emptyList())
-                                .mapNotNull { it.toPlayableSong() }
+                            val results = withContext(ioDispatcher) {
+                                var saavnSongs = remoteDataSource.searchSaavnSongs(query, 30)
+                                    .getOrDefault(emptyList())
+                                    .mapNotNull { it.toPlayableSong() }
+                                if (saavnSongs.isEmpty()) {
+                                    // Typo recovery: retry with YouTube's closest suggested query.
+                                    val suggestion = remoteDataSource.searchYouTubeSuggestions(query)
+                                        .getOrNull()
+                                        ?.queries
+                                        ?.firstOrNull { !it.equals(query, ignoreCase = true) }
+                                    if (!suggestion.isNullOrBlank()) {
+                                        saavnSongs = remoteDataSource.searchSaavnSongs(suggestion, 30)
+                                            .getOrDefault(emptyList())
+                                            .mapNotNull { it.toPlayableSong() }
+                                    }
+                                }
+                                if (saavnSongs.isNotEmpty()) {
+                                    saavnSongs.map { SearchResultItem.SongItem(it) }
+                                } else {
+                                    searchLocalWithFilter(query, currentFilter, isLocalMode = false, pureYtMusic = pureYtMusic, hideVideo = hideVideo)
+                                }
+                            }
                             if (request.requestId == latestSearchRequestId.get()) {
-                                val immutable = songs.map { SearchResultItem.SongItem(it) }.toImmutableList()
+                                val immutable = results.toImmutableList()
                                 _searchResults.value = immutable
                                 _isSearching.value = false
                                 if (immutable.isNotEmpty()) searchResultCache.put(key, immutable)
                             }
-                        } catch (_: CancellationException) {
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (e: Exception) {
                             if (request.requestId == latestSearchRequestId.get()) {
                                 Timber.e(e, "JioSaavn search error: $query")
+                                if (cached.isNullOrEmpty()) _searchResults.value = persistentListOf()
                                 _isSearching.value = false
                             }
                         }
@@ -189,33 +276,23 @@ class SearchStateHolder @Inject constructor(
                     }
                     if (source == SearchSource.LOCAL) {
                         try {
-                            val libraryResults = musicRepository.searchAllOnce(query, currentFilter)
-                            // Local mode: only what plays without internet (device files + downloads).
-                            val results = if (isLocalMode) {
-                                withContext(Dispatchers.IO) {
-                                    libraryResults.filter { item ->
-                                        item !is SearchResultItem.SongItem ||
-                                            item.song.isLocal ||
-                                            com.unshoo.pixelmusic.utils.OfflineAudioResolver.hasOfflineAudio(appContext, item.song)
-                                    }
-                                }
-                            } else libraryResults
-                            val shouldFilterVideos = if (currentFilter == SearchFilterType.VIDEOS) false else (pureYtMusic || hideVideo)
-                            val finalResults = if (shouldFilterVideos) {
-                                results.filterNot { it is SearchResultItem.SongItem && ContentFilterUtils.isVideoSong(it.song) }
-                            } else {
-                                results
-                            }
+                            val finalResults = searchLocalWithFilter(
+                                query = query,
+                                filter = currentFilter,
+                                isLocalMode = isLocalMode,
+                                pureYtMusic = pureYtMusic,
+                                hideVideo = hideVideo,
+                            )
                             if (request.requestId == latestSearchRequestId.get()) {
-                                val immutable = finalResults.toImmutableList()
-                                _searchResults.value = immutable
+                                _searchResults.value = finalResults.toImmutableList()
                                 _isSearching.value = false
-                                searchResultCache.put(key, immutable)
                             }
-                        } catch (_: CancellationException) {
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (e: Exception) {
                             if (request.requestId == latestSearchRequestId.get()) {
                                 Timber.e(e, "Local search error: $query")
+                                _searchResults.value = persistentListOf()
                                 _isSearching.value = false
                             }
                         }
@@ -224,27 +301,113 @@ class SearchStateHolder @Inject constructor(
 
                     val shouldHideVideos = currentFilter != SearchFilterType.VIDEOS && (pureYtMusic || hideVideo)
                     try {
-                        val page = youtubePageCache.get(key).takeIf { accountKey == null } ?: withContext(Dispatchers.IO) {
-                            val result = YouTubeMusicSearch.firstPage(query, currentFilter, shouldHideVideos, accountKey)
-                            CachedYoutubePage(
-                                result.items.mapNotNull { it.toSearchResultItem(shouldHideVideos) }.toImmutableList(),
-                                result.continuations,
-                                result.moreSearches,
-                            )
+                        val cachedPage = youtubePageCache.get(key).takeIf { accountKey == null && !request.bypassCache }
+                        val page = cachedPage ?: withContext(ioDispatcher) {
+                            fetchYoutubePage(query, currentFilter, shouldHideVideos, accountKey)
                         }
                         if (request.requestId != latestSearchRequestId.get()) return@collectLatest
-                        if (isOnlineAll && accountKey != YouTube.searchAccountKey()) return@collectLatest
+                        if (isOnlineAll && accountKey != remoteDataSource.currentAccountKey()) return@collectLatest
                         if (accountKey == null && page.items.isNotEmpty()) youtubePageCache.put(key, page)
                         cursor = SearchCursor(request.requestId, currentFilter, shouldHideVideos, page.continuations, page.moreSearches, accountKey)
-                        _searchResults.value = page.items
+                        _searchResults.value = page.items.ifEmpty {
+                            // Nothing online (offline, blocked, or no match): show library matches instead.
+                            withContext(ioDispatcher) {
+                                searchLocalWithFilter(query, currentFilter, isLocalMode = false, pureYtMusic = pureYtMusic, hideVideo = hideVideo)
+                            }.toImmutableList()
+                        }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
                         Timber.w(e, "YouTube Music search failed")
+                        if (request.requestId == latestSearchRequestId.get() && _searchResults.value.isEmpty()) {
+                            val fallback = runCatching {
+                                withContext(ioDispatcher) {
+                                    searchLocalWithFilter(query, currentFilter, isLocalMode = false, pureYtMusic = pureYtMusic, hideVideo = hideVideo)
+                                }
+                            }.getOrDefault(emptyList())
+                            if (request.requestId == latestSearchRequestId.get()) _searchResults.value = fallback.toImmutableList()
+                        }
                     } finally {
                         if (request.requestId == latestSearchRequestId.get()) _isSearching.value = false
                     }
                 }
+        }
+    }
+
+    /**
+     * First YouTube Music page for [query]. When it comes back empty (usually a typo), recover via
+     * YouTube's suggestions: recommended items matching the filter first, else the closest query.
+     */
+    private suspend fun fetchYoutubePage(
+        query: String,
+        filter: SearchFilterType,
+        hideVideos: Boolean,
+        accountKey: String?,
+    ): CachedYoutubePage {
+        fun YouTubeMusicSearch.Page.toCached() = CachedYoutubePage(
+            items.mapNotNull { it.toSearchResultItem(hideVideos) }.toImmutableList(),
+            continuations,
+            moreSearches,
+        )
+
+        val first = runCatching { remoteDataSource.firstPage(query, filter, hideVideos, accountKey) }
+            .onFailure { if (it is CancellationException) throw it }
+        val firstPage = first.getOrNull()?.toCached()
+        if (firstPage != null && firstPage.items.isNotEmpty()) return firstPage
+
+        val suggestions = remoteDataSource.searchYouTubeSuggestions(query).getOrNull()
+        if (suggestions != null) {
+            val recommended = suggestions.recommendedItems.filter { item ->
+                when (filter) {
+                    SearchFilterType.ALL -> true
+                    SearchFilterType.SONGS -> item is SongItem
+                    SearchFilterType.ARTISTS -> item is ArtistItem
+                    SearchFilterType.ALBUMS -> item is AlbumItem
+                    SearchFilterType.PLAYLISTS -> item is PlaylistItem
+                    SearchFilterType.VIDEOS -> item is SongItem && item.isMusicVideo
+                }
+            }.mapNotNull { it.toSearchResultItem(hideVideos) }
+            if (recommended.isNotEmpty()) {
+                return CachedYoutubePage(recommended.toImmutableList(), emptyList(), emptyList())
+            }
+            val corrected = suggestions.queries.firstOrNull {
+                it.isNotBlank() && !it.equals(query.trim(), ignoreCase = true)
+            }
+            if (!corrected.isNullOrBlank()) {
+                val correctedPage = runCatching { remoteDataSource.firstPage(corrected, filter, hideVideos, accountKey) }
+                    .onFailure { if (it is CancellationException) throw it }
+                    .getOrNull()?.toCached()
+                if (correctedPage != null && correctedPage.items.isNotEmpty()) return correctedPage
+            }
+        }
+        return firstPage ?: throw (first.exceptionOrNull() ?: IllegalStateException("Empty search"))
+    }
+
+    private suspend fun searchLocalWithFilter(
+        query: String,
+        filter: SearchFilterType,
+        isLocalMode: Boolean,
+        pureYtMusic: Boolean,
+        hideVideo: Boolean,
+    ): List<SearchResultItem> {
+        val libraryResults = musicRepository.searchAllOnce(query, filter)
+        // Local mode: only what plays without internet (device files + downloads).
+        val results = if (isLocalMode) {
+            withContext(ioDispatcher) {
+                libraryResults.filter { item ->
+                    item !is SearchResultItem.SongItem ||
+                        item.song.isLocal ||
+                        com.unshoo.pixelmusic.utils.OfflineAudioResolver.hasOfflineAudio(appContext, item.song)
+                }
+            }
+        } else {
+            libraryResults
+        }
+        val shouldFilterVideos = if (filter == SearchFilterType.VIDEOS) false else (pureYtMusic || hideVideo)
+        return if (shouldFilterVideos) {
+            results.filterNot { it is SearchResultItem.SongItem && ContentFilterUtils.isVideoSong(it.song) }
+        } else {
+            results
         }
     }
 
@@ -291,7 +454,7 @@ class SearchStateHolder @Inject constructor(
         if (!page.hasMore || loadMoreJob?.isActive == true) return
         loadMoreJob = scope?.launch {
             try {
-                if (page.filter == SearchFilterType.ALL && page.accountKey != YouTube.searchAccountKey()) return@launch
+                if (page.filter == SearchFilterType.ALL && page.accountKey != remoteDataSource.currentAccountKey()) return@launch
                 if (userPreferencesRepository.localModeEnabledFlow.first() ||
                     userPreferencesRepository.searchSourceFlow.first() != SearchSource.ONLINE
                 ) return@launch
@@ -299,12 +462,12 @@ class SearchStateHolder @Inject constructor(
                 var paging = page
                 val visited = hashSetOf<SearchCursor>()
                 while (paging.hasMore && visited.add(paging)) {
-                    val (next, items) = withContext(Dispatchers.IO) {
-                        val next = YouTubeMusicSearch.nextPage(paging.tokens, paging.moreSearches, paging.filter, paging.hideVideos, paging.accountKey)
+                    val (next, items) = withContext(ioDispatcher) {
+                        val next = remoteDataSource.nextPage(paging.tokens, paging.moreSearches, paging.filter, paging.hideVideos, paging.accountKey)
                         next to next.items.mapNotNull { it.toSearchResultItem(paging.hideVideos) }
                     }
                     if (page.requestId != latestSearchRequestId.get() || cursor !== paging) return@launch
-                    if (paging.filter == SearchFilterType.ALL && paging.accountKey != YouTube.searchAccountKey()) return@launch
+                    if (paging.filter == SearchFilterType.ALL && paging.accountKey != remoteDataSource.currentAccountKey()) return@launch
                     val currentResults = _searchResults.value
                     val updated = (currentResults + items).distinctBy { it.searchKey() }
                     paging = paging.copy(tokens = next.continuations, moreSearches = next.moreSearches)
@@ -330,24 +493,67 @@ class SearchStateHolder @Inject constructor(
     }
 
     fun updateSearchFilter(filterType: SearchFilterType) {
+        if (_selectedSearchFilter.value == filterType) return
         _selectedSearchFilter.value = filterType
         activeSearchQuery?.let { query ->
             if (query.isNotBlank()) {
-                performSearch(query)
+                performSearch(query, immediate = true, force = true)
             }
         }
     }
 
     fun performSearch(query: String) {
-        activeSearchQuery = query.trim()
+        performSearch(query, immediate = false, force = false)
+    }
+
+    fun performSearch(
+        query: String,
+        immediate: Boolean,
+        force: Boolean,
+        bypassCache: Boolean = false,
+    ) {
+        val normalized = query.trim()
+        val filter = _selectedSearchFilter.value
+        activeSearchQuery = normalized
+        if (normalized.isBlank()) {
+            val requestId = latestSearchRequestId.incrementAndGet()
+            lastDispatchedQuery = ""
+            lastDispatchedFilter = filter
+            cursor = null
+            loadMoreJob?.cancel()
+            _isSearching.value = false
+            _searchResults.value = persistentListOf()
+            searchRequests.value = SearchRequest("", filter, requestId, immediate = true)
+            return
+        }
+        if (!force &&
+            normalized == lastDispatchedQuery &&
+            filter == lastDispatchedFilter &&
+            (_isSearching.value || _searchResults.value.isNotEmpty())
+        ) {
+            return
+        }
+        lastDispatchedQuery = normalized
+        lastDispatchedFilter = filter
         val requestId = latestSearchRequestId.incrementAndGet()
         cursor = null
         loadMoreJob?.cancel()
-        if (query.trim().isBlank()) {
-            _isSearching.value = false
-            _searchResults.value = persistentListOf()
+        // Show the loader right away so the empty state does not flash during the debounce.
+        _isSearching.value = true
+        searchRequests.value = SearchRequest(
+            query = normalized,
+            filter = filter,
+            requestId = requestId,
+            immediate = immediate,
+            bypassCache = bypassCache,
+        )
+    }
+
+    fun refreshCurrentSearch() {
+        val current = activeSearchQuery?.trim().orEmpty()
+        if (current.isNotBlank()) {
+            performSearch(current, immediate = true, force = true, bypassCache = true)
         }
-        searchRequests.tryEmit(SearchRequest(query.trim(), requestId))
     }
 
     fun loadSearchHistory(limit: Int = 15) {
@@ -397,7 +603,7 @@ class SearchStateHolder @Inject constructor(
  * straight from JioSaavn's CDN (320 kbps when available); its art uses the largest image.
  */
 private fun com.unshoo.pixelmusic.data.remote.saavn.SaavnSong.toPlayableSong(): com.unshoo.pixelmusic.data.model.Song? {
-    val streamUrl = com.unshoo.pixelmusic.data.remote.saavn.SaavnService.selectBestUrl(downloadUrl, "320kbps")
+    val streamUrl = SaavnService.selectBestUrl(downloadUrl, "320kbps")
         ?: return null
     fun clean(text: String?): String = androidx.core.text.HtmlCompat
         .fromHtml(text.orEmpty(), androidx.core.text.HtmlCompat.FROM_HTML_MODE_LEGACY)
