@@ -108,6 +108,11 @@ class DualPlayerEngine @Inject constructor(
 ) {
     private companion object {
         private const val LOSSLESS_STALL_FALLBACK_TIMEOUT_MS = 4_000L
+        /**
+         * Monochrome's track server takes 3-7 s to send a first byte when busy and its parallel
+         * downloader restarts hung pieces after 6 s, so 4 s gave up on streams that were recovering.
+         */
+        private const val MONOCHROME_STALL_FALLBACK_TIMEOUT_MS = 12_000L
         private const val DUCK_FACTOR = 0.2f
         /** Manual skip: short fade-out so a tap never feels laggy (Mochy caps it at 1.5 s). */
         private const val SKIP_FADE_OUT_MS = 450L
@@ -1648,7 +1653,11 @@ class DualPlayerEngine @Inject constructor(
         if (!LosslessStreamResolver.isLosslessUri(playingUri)) return
 
         val watchedMediaId = currentItem.mediaId
-        val timeoutMs = LOSSLESS_STALL_FALLBACK_TIMEOUT_MS
+        val timeoutMs = if (ParallelRangeDataSource.handles(playingUri)) {
+            MONOCHROME_STALL_FALLBACK_TIMEOUT_MS
+        } else {
+            LOSSLESS_STALL_FALLBACK_TIMEOUT_MS
+        }
         losslessStallFallbackJob = scope.launch {
             delay(timeoutMs)
             if (transitionRunning || player !== playerA) return@launch
@@ -2221,8 +2230,14 @@ class DualPlayerEngine @Inject constructor(
         // Monochrome's track server throttles and drops single connections (20-350 kB/s, below
         // FLAC's ~115 kB/s at times): fetch it over parallel ranges, with the same complete-file
         // capture on top so replays stay offline.
+        // HTTP/1.1 so every range gets its own TCP connection: over HTTP/2 OkHttp would multiplex
+        // them onto one connection and they would share that connection's throttle.
+        // The read timeout covers the server's slow first byte (3-7 s when busy); pieces that hang
+        // after that are restarted by ParallelRangeDataSource itself.
         val parallelRangeClient = playbackHttpClient.newBuilder()
-            .readTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
+            .protocols(listOf(okhttp3.Protocol.HTTP_1_1))
+            .connectionPool(okhttp3.ConnectionPool(8, 1, java.util.concurrent.TimeUnit.MINUTES))
+            .readTimeout(12, java.util.concurrent.TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
             .build()
         val monochromeCachingFactory = LosslessCachingDataSource.Factory(

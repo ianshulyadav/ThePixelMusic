@@ -46,11 +46,25 @@ class ParallelRangeDataSource(
 
     companion object {
         private const val TAG = "ParallelRange"
-        const val DEFAULT_CHUNK_BYTES = 512 * 1024
-        const val DEFAULT_PARALLELISM = 4
-        const val DEFAULT_MAX_CHUNKS_AHEAD = 16
-        private const val MAX_ATTEMPTS_PER_CHUNK = 5
-        private const val RETRY_BACKOFF_MS = 400L
+        // Each request waits 3-7 s for its first byte on a busy server, so pieces must be big
+        // enough for that wait to be a small part of their download time.
+        const val DEFAULT_CHUNK_BYTES = 1024 * 1024
+        const val DEFAULT_PARALLELISM = 5
+        const val DEFAULT_MAX_CHUNKS_AHEAD = 12
+        private const val MAX_ATTEMPTS_PER_CHUNK = 6
+        private const val RETRY_BACKOFF_MS = 200L
+
+        /**
+         * A piece the player is waiting on is restarted when its response sent headers and then
+         * no data for this long: the server sometimes hangs a response forever.
+         */
+        private const val BODY_STALL_RESTART_NS = 5_000_000_000L
+
+        /**
+         * ...or when no headers arrived for this long. The server takes 3-7 s to answer when busy,
+         * so this must be well above that or requests are cancelled just before they answer.
+         */
+        private const val HEADER_STALL_RESTART_NS = 15_000_000_000L
 
         /** URLs this source should handle: servers that throttle each connection. */
         fun handles(url: String): Boolean = url.contains("monochrome.st/track/", ignoreCase = true)
@@ -76,6 +90,9 @@ class ParallelRangeDataSource(
         @Volatile var filled = 0
         @Volatile var error: IOException? = null
         @Volatile var done = false
+        @Volatile var call: Call? = null
+        @Volatile var lastProgressNs = System.nanoTime()
+        @Volatile var headersReceived = false
     }
 
     private var dataSpec: DataSpec? = null
@@ -193,6 +210,8 @@ class ParallelRangeDataSource(
         val first = newChunk(0L)
         synchronized(this) { chunks[0L] = first }
         nextChunkToSchedule = 1L
+        first.call = call
+        first.headersReceived = true
         executor?.execute { fillChunk(first, call, response) }
         scheduleAhead()
 
@@ -227,11 +246,41 @@ class ParallelRangeDataSource(
                 nextChunkToSchedule++
             }
         }
-        toStart.forEach { chunk -> executor?.execute { fillChunk(chunk, null, null) } }
+        toStart.forEach { chunk ->
+            try {
+                executor?.execute { fillChunk(chunk, null, null) }
+            } catch (_: java.util.concurrent.RejectedExecutionException) {
+                // Closed meanwhile.
+            }
+        }
+    }
+
+    /**
+     * Runs [downloadChunk] on a worker thread. Nothing may escape it: an uncaught exception on a
+     * pool thread kills the whole app (OkHttp throws a bare InterruptedException when close()
+     * interrupts a connect in progress).
+     */
+    private fun fillChunk(chunk: Chunk, firstCall: Call?, firstResponse: Response?) {
+        try {
+            downloadChunk(chunk, firstCall, firstResponse)
+        } catch (t: Throwable) {
+            if (!closed) {
+                Timber.tag(TAG).w(t, "Range worker failed at %d", chunk.start + chunk.filled)
+                chunk.lock.withLock {
+                    chunk.error = t as? IOException ?: IOException(t)
+                    chunk.progress.signalAll()
+                }
+            }
+        } finally {
+            chunk.lock.withLock {
+                chunk.done = true
+                chunk.progress.signalAll()
+            }
+        }
     }
 
     /** Downloads [chunk], resuming from the bytes already received when a connection drops. */
-    private fun fillChunk(chunk: Chunk, firstCall: Call?, firstResponse: Response?) {
+    private fun downloadChunk(chunk: Chunk, firstCall: Call?, firstResponse: Response?) {
         var call = firstCall
         var response = firstResponse
         var attempt = 0
@@ -242,8 +291,13 @@ class ParallelRangeDataSource(
                         buildRequest(chunk.start + chunk.filled, chunk.start + chunk.size - 1)
                     )
                     call = newCall
+                    chunk.call = newCall
+                    chunk.headersReceived = false
+                    chunk.lastProgressNs = System.nanoTime()
                     activeCalls += newCall
                     response = newCall.execute()
+                    chunk.headersReceived = true
+                    chunk.lastProgressNs = System.nanoTime()
                     if (response.code != 206) {
                         throw IOException("Unexpected HTTP ${response.code} for range")
                     }
@@ -254,12 +308,17 @@ class ParallelRangeDataSource(
                     if (n < 0) break
                     chunk.lock.withLock {
                         chunk.filled += n
+                        chunk.lastProgressNs = System.nanoTime()
                         chunk.progress.signalAll()
                     }
                 }
                 if (chunk.filled < chunk.size && !closed) throw IOException("Connection closed early")
+            } catch (e: InterruptedException) {
+                // close() interrupts workers; nothing more to download.
+                Thread.currentThread().interrupt()
+                break
             } catch (e: IOException) {
-                if (closed) break
+                if (closed || Thread.currentThread().isInterrupted) break
                 attempt++
                 Timber.tag(TAG).d("Range %d-%d dropped at %d (attempt %d): %s",
                     chunk.start, chunk.start + chunk.size - 1, chunk.filled, attempt, e.message)
@@ -280,11 +339,8 @@ class ParallelRangeDataSource(
                 response = null
                 call?.let { activeCalls -= it }
                 call = null
+                chunk.call = null
             }
-        }
-        chunk.lock.withLock {
-            chunk.done = true
-            chunk.progress.signalAll()
         }
     }
 
@@ -324,6 +380,14 @@ class ParallelRangeDataSource(
                 } catch (e: InterruptedException) {
                     Thread.currentThread().interrupt()
                     throw InterruptedIOException()
+                }
+                val stallLimit = if (chunk.headersReceived) BODY_STALL_RESTART_NS else HEADER_STALL_RESTART_NS
+                if (System.nanoTime() - chunk.lastProgressNs > stallLimit) {
+                    chunk.call?.let { stalled ->
+                        Timber.tag(TAG).d("Restarting stalled range at %d", chunk.start + chunk.filled)
+                        chunk.lastProgressNs = System.nanoTime()
+                        stalled.cancel()
+                    }
                 }
             }
         }
