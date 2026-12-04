@@ -16,4 +16,5 @@ import unshoo.ianshulyadav.pixelmusic.innertube.models.YTItem
 data class LibraryContinuationPage(
     val items: List<YTItem>,
     val continuation: String?,
+    val recognized: Boolean = true,
 )

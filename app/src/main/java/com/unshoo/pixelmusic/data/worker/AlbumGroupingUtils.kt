@@ -24,7 +24,10 @@ internal fun resolveAlbumArtist(
         .firstOrNull()
 }
 
-internal fun buildAlbumGroupingKey(song: SongEntity): AlbumGroupingKey {
+internal fun buildAlbumGroupingKey(song: SongEntity): AlbumGroupingKey = buildAlbumGroupingKey(song, byName = false)
+
+internal fun buildAlbumGroupingKey(song: SongEntity, byName: Boolean): AlbumGroupingKey {
+    if (byName) albumNameGroupingKey(song.albumName)?.let { return it }
     return buildAlbumGroupingKey(
         albumName = song.albumName,
         albumArtist = song.albumArtist,
@@ -35,7 +38,10 @@ internal fun buildAlbumGroupingKey(song: SongEntity): AlbumGroupingKey {
     )
 }
 
-internal fun buildAlbumGroupingKeys(album: AlbumEntity): List<AlbumGroupingKey> {
+internal fun buildAlbumGroupingKeys(album: AlbumEntity): List<AlbumGroupingKey> = buildAlbumGroupingKeys(album, byName = false)
+
+internal fun buildAlbumGroupingKeys(album: AlbumEntity, byName: Boolean): List<AlbumGroupingKey> {
+    if (byName) albumNameGroupingKey(album.title)?.let { return listOf(it) }
     val albumKeys = mutableListOf<AlbumGroupingKey>()
 
     albumKeys += buildAlbumGroupingKey(
@@ -64,6 +70,11 @@ internal fun buildAlbumGroupingKeys(album: AlbumEntity): List<AlbumGroupingKey> 
 
     return albumKeys.distinct()
 }
+
+private fun albumNameGroupingKey(name: String?): AlbumGroupingKey? =
+    name.normalizeMetadataTextOrEmpty().trim().lowercase(java.util.Locale.ROOT)
+        .takeUnless { it.isBlank() || it == "unknown album" || it == "<unknown>" }
+        ?.let { AlbumGroupingKey(it, "title") }
 
 internal fun chooseAlbumDisplayArtist(
     songs: List<SongEntity>,

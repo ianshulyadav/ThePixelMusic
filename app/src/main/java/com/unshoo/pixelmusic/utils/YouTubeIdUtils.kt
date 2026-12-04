@@ -56,6 +56,8 @@ object YouTubeIdUtils {
      */
     fun toUnifiedYoutubeAlbumId(albumName: String): Long = toUnifiedAlbumId(albumName)
 
+    fun toCatalogYoutubeAlbumId(browseId: String): Long = toUnifiedAlbumId("browse:$browseId")
+
     /**
      * Converts an artist name to a stable negative Long for use as a unified artist ID.
      */

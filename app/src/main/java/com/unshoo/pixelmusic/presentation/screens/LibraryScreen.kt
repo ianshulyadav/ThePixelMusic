@@ -260,6 +260,7 @@ import androidx.compose.ui.platform.LocalContext
 import android.widget.Toast
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.ui.focus.focusModifier
+import com.unshoo.pixelmusic.data.model.Playlist
 import com.unshoo.pixelmusic.data.model.PlaylistShapeType
 import kotlinx.coroutines.flow.first
 import androidx.paging.compose.collectAsLazyPagingItems
@@ -370,6 +371,7 @@ fun LibraryScreen(
     var showPlaylistBottomSheet by remember { mutableStateOf(false) }
     var playlistSheetSongs by remember { mutableStateOf<List<Song>>(emptyList()) }
     var showSinglePlaylistOptionsSheet by remember { mutableStateOf(false) }
+    var playlistsToDelete by remember { mutableStateOf<List<Playlist>>(emptyList()) }
     var selectedPlaylistForOptions by remember { mutableStateOf<com.unshoo.pixelmusic.data.model.Playlist?>(null) }
     val selectedSongForInfo by playerViewModel.selectedSongForInfo.collectAsStateWithLifecycle()
     val tabTitles by playerViewModel.libraryTabsFlow.collectAsStateWithLifecycle()
@@ -1303,6 +1305,8 @@ fun LibraryScreen(
                             val isFoldersTab = currentTabId == LibraryTabId.FOLDERS
                             val isPlaylistsTab = currentTabId == LibraryTabId.PLAYLISTS
 
+                            val youtubeAlbumSession by libraryViewModel.isYouTubeAlbumSessionActive.collectAsStateWithLifecycle(initialValue = false)
+                            val showAlbumsForYou by libraryViewModel.showAlbumsForYou.collectAsStateWithLifecycle(initialValue = false)
                             LibrarySortBottomSheet(
                                 title = stringResource(R.string.presentation_batch_d_sort_by),
                                 options = sanitizedSortOptions,
@@ -1427,6 +1431,15 @@ fun LibraryScreen(
                                     }
                                 } else null,
                                 extraContent = {
+                                    if (isAlbumTab && youtubeAlbumSession) {
+                                        com.unshoo.pixelmusic.presentation.components.LibrarySheetToggleCard(
+                                            label = "Show Albums for You", checked = showAlbumsForYou,
+                                            boxBackgroundColor = if (showAlbumsForYou) MaterialTheme.colorScheme.tertiary
+                                                else MaterialTheme.colorScheme.surfaceContainerLow,
+                                            boxCornerRadius = if (showAlbumsForYou) 18.dp else 50.dp,
+                                            onCheckedChange = libraryViewModel::setShowAlbumsForYou
+                                        )
+                                    }
                                     if (isPlaylistsTab && playlistUiState.showTelegramCloudPlaylists) {
                                         Text(
                                             text = stringResource(R.string.presentation_batch_d_topics_display),
@@ -2044,7 +2057,7 @@ fun LibraryScreen(
                             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                             .clickable {
                                 showSinglePlaylistOptionsSheet = false
-                                playlistViewModel.deletePlaylist(playlist.id)
+                                playlistsToDelete = listOf(playlist)
                             }
                             .padding(horizontal = 16.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -2149,6 +2162,25 @@ fun LibraryScreen(
         )
     }
 
+    if (playlistsToDelete.isNotEmpty()) {
+        AlertDialog(
+            onDismissRequest = { playlistsToDelete = emptyList() },
+            title = { Text(if (playlistsToDelete.size == 1) "Delete playlist?" else "Delete playlists?") },
+            text = {
+                Text(if (playlistsToDelete.any { it.isYouTubeMusicPlaylist }) {
+                    "Owned playlists are permanently deleted from YouTube Music. Other playlists are removed from your YouTube Music library. Storage Sense can recover a local copy."
+                } else "You can recover a local copy from Storage Sense.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    playlistViewModel.deletePlaylistsInBatch(playlistsToDelete.map { it.id })
+                    playlistsToDelete = emptyList()
+                }) { Text(stringResource(R.string.delete_action)) }
+            },
+            dismissButton = { TextButton(onClick = { playlistsToDelete = emptyList() }) { Text("Cancel") } }
+        )
+    }
+
     // Playlist Multi-Selection Bottom Sheet
     if (showPlaylistMultiSelectionSheet && selectedPlaylists.isNotEmpty()) {
         val activity = context as? android.app.Activity
@@ -2159,7 +2191,7 @@ fun LibraryScreen(
                 showPlaylistMultiSelectionSheet = false
             },
             onDeleteAll = {
-                playlistViewModel.deletePlaylistsInBatch(selectedPlaylistIds.toList())
+                playlistsToDelete = selectedPlaylists.toList()
                 showPlaylistMultiSelectionSheet = false
                 playlistMultiSelectionState.clearSelection()
             },

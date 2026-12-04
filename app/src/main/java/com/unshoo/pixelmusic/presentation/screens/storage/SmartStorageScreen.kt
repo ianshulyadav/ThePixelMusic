@@ -857,6 +857,7 @@ private fun TrashTabContent(
     viewModel: StorageSenseViewModel,
     isDark: Boolean
 ) {
+    val recoverablePlaylists by viewModel.recoverablePlaylists.collectAsStateWithLifecycle()
     val trashItems = uiState.trashItems
     val bannerBg = if (isDark) Color(0xFF1E2838) else Color(0xFFE5ECFB)
     val iconBg = if (isDark) Color(0xFF2A374D) else Color(0xFFD4E0F8)
@@ -944,6 +945,26 @@ private fun TrashTabContent(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    }
+                }
+            }
+        }
+
+        if (recoverablePlaylists.isNotEmpty()) {
+            item(key = "recoverable_playlists_header") {
+                Text("Recover playlists", style = MaterialTheme.typography.titleLarge)
+            }
+            items(recoverablePlaylists, key = { "playlist_trash_${it.id}" }) { playlist ->
+                Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(playlist.name, style = MaterialTheme.typography.titleMedium)
+                            Text("${playlist.songIds.size} tracks · local copy", style = MaterialTheme.typography.bodySmall)
+                        }
+                        TextButton(onClick = { viewModel.recoverPlaylist(playlist.id) }) { Text("Recover") }
                     }
                 }
             }

@@ -27,6 +27,7 @@ import unshoo.ianshulyadav.pixelmusic.innertube.utils.parseTime
 data class LibraryPage(
     val items: List<YTItem>,
     val continuation: String?,
+    val recognized: Boolean = true,
 ) {
     companion object {
         fun fromMusicTwoRowItemRenderer(renderer: MusicTwoRowItemRenderer): YTItem? {
@@ -96,6 +97,20 @@ data class LibraryPage(
 
         fun fromMusicResponsiveListItemRenderer(renderer: MusicResponsiveListItemRenderer): YTItem? {
             return when {
+                renderer.isAlbum -> SearchPage.toYTItem(renderer) ?: run {
+                    val browseId = renderer.navigationEndpoint?.browseEndpoint?.browseId ?: return null
+                    AlbumItem(
+                        browseId = browseId,
+                        playlistId = "OLAK5uy_${browseId.removePrefix("MPREb_")}",
+                        title = renderer.flexColumns.firstOrNull()?.musicResponsiveListItemFlexColumnRenderer
+                            ?.text?.runs?.firstOrNull()?.text ?: return null,
+                        artists = null,
+                        year = null,
+                        thumbnail = renderer.thumbnail?.musicThumbnailRenderer?.getThumbnailUrl().orEmpty(),
+                        explicit = false
+                    )
+                }
+                renderer.isPlaylist -> SearchPage.toYTItem(renderer)
                 renderer.isSong -> SongItem(
                     id = renderer.playlistItemData?.videoId ?: return null,
                     title = renderer.flexColumns.firstOrNull()
@@ -137,21 +152,9 @@ data class LibraryPage(
         }
 
         private fun parseArtists(runs: List<Run>?): List<Artist> {
-            val artists = mutableListOf<Artist>()
-
-            if (runs != null) {
-                for (run in runs) {
-                    if (run.navigationEndpoint != null) {
-                        artists.add(
-                            Artist(
-                                id = run.navigationEndpoint.browseEndpoint?.browseId!!,
-                                name = run.text
-                            )
-                        )
-                    }
-                }
+            return runs.orEmpty().mapNotNull { run ->
+                run.navigationEndpoint?.browseEndpoint?.browseId?.let { Artist(id = it, name = run.text) }
             }
-            return artists
         }
     }
 }

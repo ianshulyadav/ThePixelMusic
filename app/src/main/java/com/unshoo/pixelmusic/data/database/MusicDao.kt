@@ -90,6 +90,7 @@ private const val LIBRARY_SONGS_QUERY = """
                 -- song_engagements, stopping InvalidationTracker feedback loop on every track play
                 OR EXISTS (SELECT 1 FROM library_membership lm WHERE lm.song_key = CAST(id AS TEXT))
                 OR EXISTS (SELECT 1 FROM library_membership lm2 WHERE lm2.song_key = content_uri_string)
+                OR EXISTS (SELECT 1 FROM library_membership saved WHERE saved.song_key = 'saved_album_' || songs.album_browse_id)
                 OR (
                     artist_id IN (SELECT id FROM artists WHERE channel_id IS NOT NULL AND channel_id != '')
                     AND id NOT IN (SELECT related_song_id FROM related_song_map)
@@ -236,6 +237,9 @@ interface MusicDao {
 
     @Update
     suspend fun updateAlbums(albums: List<AlbumEntity>)
+
+    @Query("SELECT * FROM albums WHERE id IN (:albumIds)")
+    suspend fun getAlbumsWithIdsOnce(albumIds: List<Long>): List<AlbumEntity>
 
     @Query("DELETE FROM albums WHERE id = :albumId")
     suspend fun deleteAlbumById(albumId: Long)
@@ -626,6 +630,7 @@ interface MusicDao {
             -- song_engagements, stopping InvalidationTracker feedback loop on every track play
             OR EXISTS (SELECT 1 FROM library_membership lm WHERE lm.song_key = CAST(id AS TEXT))
             OR EXISTS (SELECT 1 FROM library_membership lm2 WHERE lm2.song_key = content_uri_string)
+            OR EXISTS (SELECT 1 FROM library_membership saved WHERE saved.song_key = 'saved_album_' || songs.album_browse_id)
             OR (
                 artist_id IN (SELECT id FROM artists WHERE channel_id IS NOT NULL AND channel_id != '')
                 AND id NOT IN (SELECT related_song_id FROM related_song_map)
@@ -708,6 +713,7 @@ interface MusicDao {
             OR EXISTS (SELECT 1 FROM playlist_songs ps WHERE ps.song_id = REPLACE(content_uri_string, 'youtube://', 'youtube_'))
             OR EXISTS (SELECT 1 FROM library_membership lm WHERE lm.song_key = CAST(id AS TEXT))
             OR EXISTS (SELECT 1 FROM library_membership lm2 WHERE lm2.song_key = content_uri_string)
+            OR EXISTS (SELECT 1 FROM library_membership saved WHERE saved.song_key = 'saved_album_' || songs.album_browse_id)
             OR (
                 artist_id IN (SELECT id FROM artists WHERE channel_id IS NOT NULL AND channel_id != '')
                 AND id NOT IN (SELECT related_song_id FROM related_song_map)
@@ -746,6 +752,7 @@ interface MusicDao {
             OR EXISTS (SELECT 1 FROM playlist_songs ps WHERE ps.song_id = REPLACE(content_uri_string, 'youtube://', 'youtube_'))
             OR EXISTS (SELECT 1 FROM library_membership lm WHERE lm.song_key = CAST(id AS TEXT))
             OR EXISTS (SELECT 1 FROM library_membership lm2 WHERE lm2.song_key = content_uri_string)
+            OR EXISTS (SELECT 1 FROM library_membership saved WHERE saved.song_key = 'saved_album_' || songs.album_browse_id)
             OR (
                 artist_id IN (SELECT id FROM artists WHERE channel_id IS NOT NULL AND channel_id != '')
                 AND id NOT IN (SELECT related_song_id FROM related_song_map)
@@ -873,6 +880,7 @@ interface MusicDao {
             -- song_engagements, stopping InvalidationTracker feedback loop on every track play
             OR EXISTS (SELECT 1 FROM library_membership lm WHERE lm.song_key = CAST(id AS TEXT))
             OR EXISTS (SELECT 1 FROM library_membership lm2 WHERE lm2.song_key = content_uri_string)
+            OR EXISTS (SELECT 1 FROM library_membership saved WHERE saved.song_key = 'saved_album_' || songs.album_browse_id)
             OR (
                 artist_id IN (SELECT id FROM artists WHERE channel_id IS NOT NULL AND channel_id != '')
                 AND id NOT IN (SELECT related_song_id FROM related_song_map)
@@ -1123,6 +1131,7 @@ interface MusicDao {
             -- song_engagements, stopping InvalidationTracker feedback loop on every track play
             OR EXISTS (SELECT 1 FROM library_membership lm WHERE lm.song_key = CAST(id AS TEXT))
             OR EXISTS (SELECT 1 FROM library_membership lm2 WHERE lm2.song_key = content_uri_string)
+            OR EXISTS (SELECT 1 FROM library_membership saved WHERE saved.song_key = 'saved_album_' || songs.album_browse_id)
             OR (
                 artist_id IN (SELECT id FROM artists WHERE channel_id IS NOT NULL AND channel_id != '')
                 AND id NOT IN (SELECT related_song_id FROM related_song_map)
@@ -1160,6 +1169,7 @@ interface MusicDao {
             -- song_engagements, stopping InvalidationTracker feedback loop on every track play
             OR EXISTS (SELECT 1 FROM library_membership lm WHERE lm.song_key = CAST(id AS TEXT))
             OR EXISTS (SELECT 1 FROM library_membership lm2 WHERE lm2.song_key = content_uri_string)
+            OR EXISTS (SELECT 1 FROM library_membership saved WHERE saved.song_key = 'saved_album_' || songs.album_browse_id)
             OR (
                 artist_id IN (SELECT id FROM artists WHERE channel_id IS NOT NULL AND channel_id != '')
                 AND id NOT IN (SELECT related_song_id FROM related_song_map)
@@ -1244,12 +1254,14 @@ interface MusicDao {
             albums.artist_id AS artist_id,
             albums.album_artist AS album_artist,
             albums.album_art_uri_string AS album_art_uri_string,
-            COUNT(songs.id) AS song_count,
+            CASE WHEN :filterMode IN (0, 3, 4) AND EXISTS (
+                SELECT 1 FROM library_membership saved WHERE saved.song_key = 'album_' || albums.id
+            ) THEN albums.song_count ELSE COUNT(songs.id) END AS song_count,
             albums.date_added AS date_added,
             albums.year AS year
-        FROM songs
-        INNER JOIN albums ON albums.id = songs.album_id
-        WHERE (:applyDirectoryFilter = 0 OR songs.id < 0 OR songs.parent_directory_path IN (:allowedParentDirs))
+        FROM albums
+        LEFT JOIN songs ON albums.id = songs.album_id
+        WHERE (:applyDirectoryFilter = 0 OR songs.id < 0 OR songs.id IS NULL OR songs.parent_directory_path IN (:allowedParentDirs))
         AND (
             songs.source_type = 0
             OR songs.is_favorite = 1
@@ -1270,8 +1282,9 @@ interface MusicDao {
             )
             OR (
                 :filterMode = 3
-                AND songs.source_type = 7
+                AND (songs.source_type = 7 OR songs.id IS NULL)
             )
+            OR (:filterMode = 4 AND (songs.source_type != 0 OR songs.id IS NULL))
         )
         GROUP BY
             albums.id,
@@ -1300,12 +1313,14 @@ interface MusicDao {
             albums.artist_id AS artist_id,
             albums.album_artist AS album_artist,
             albums.album_art_uri_string AS album_art_uri_string,
-            COUNT(songs.id) AS song_count,
+            CASE WHEN :filterMode IN (0, 3, 4) AND EXISTS (
+                SELECT 1 FROM library_membership saved WHERE saved.song_key = 'album_' || albums.id
+            ) THEN albums.song_count ELSE COUNT(songs.id) END AS song_count,
             albums.date_added AS date_added,
             albums.year AS year
-        FROM songs
-        INNER JOIN albums ON albums.id = songs.album_id
-        WHERE (:applyDirectoryFilter = 0 OR songs.id < 0 OR songs.parent_directory_path IN (:allowedParentDirs))
+        FROM albums
+        LEFT JOIN songs ON albums.id = songs.album_id
+        WHERE (:applyDirectoryFilter = 0 OR songs.id < 0 OR songs.id IS NULL OR songs.parent_directory_path IN (:allowedParentDirs))
         AND (
             songs.source_type = 0
             OR songs.is_favorite = 1
@@ -1326,8 +1341,9 @@ interface MusicDao {
             )
             OR (
                 :filterMode = 3
-                AND songs.source_type = 7
+                AND (songs.source_type = 7 OR songs.id IS NULL)
             )
+            OR (:filterMode = 4 AND (songs.source_type != 0 OR songs.id IS NULL))
         )
         GROUP BY
             albums.id,
@@ -1369,12 +1385,14 @@ interface MusicDao {
             albums.artist_id AS artist_id,
             albums.album_artist AS album_artist,
             albums.album_art_uri_string AS album_art_uri_string,
-            COUNT(songs.id) AS song_count,
+            CASE WHEN :filterMode IN (0, 3, 4) AND EXISTS (
+                SELECT 1 FROM library_membership saved WHERE saved.song_key = 'album_' || albums.id
+            ) THEN albums.song_count ELSE COUNT(songs.id) END AS song_count,
             albums.date_added AS date_added,
             albums.year AS year
-        FROM songs
-        INNER JOIN albums ON albums.id = songs.album_id
-        WHERE (:applyDirectoryFilter = 0 OR songs.id < 0 OR songs.parent_directory_path IN (:allowedParentDirs))
+        FROM albums
+        LEFT JOIN songs ON albums.id = songs.album_id
+        WHERE (:applyDirectoryFilter = 0 OR songs.id < 0 OR songs.id IS NULL OR songs.parent_directory_path IN (:allowedParentDirs))
         AND (
             songs.source_type = 0
             OR songs.is_favorite = 1
@@ -1395,8 +1413,9 @@ interface MusicDao {
             )
             OR (
                 :filterMode = 3
-                AND songs.source_type = 7
+                AND (songs.source_type = 7 OR songs.id IS NULL)
             )
+            OR (:filterMode = 4 AND (songs.source_type != 0 OR songs.id IS NULL))
         )
         GROUP BY
             albums.id,

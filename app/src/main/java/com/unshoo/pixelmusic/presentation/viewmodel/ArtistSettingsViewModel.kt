@@ -84,6 +84,12 @@ class ArtistSettingsViewModel @Inject constructor(
         }
     }
 
+    val groupByAlbumName = userPreferencesRepository.groupByAlbumNameFlow
+
+    fun setGroupByAlbumName(enabled: Boolean) {
+        viewModelScope.launch { userPreferencesRepository.setGroupByAlbumName(enabled) }
+    }
+
     fun setGroupByAlbumArtist(enabled: Boolean) {
         viewModelScope.launch {
             userPreferencesRepository.setGroupByAlbumArtist(enabled)

@@ -46,7 +46,8 @@ class YouTubeLibrarySyncManager @Inject constructor(
     private val musicRepository: MusicRepository,
     private val userPreferencesRepository: UserPreferencesRepository,
     private val playbackStatsRepository: PlaybackStatsRepository,
-    private val persistenceManager: YouTubeLibraryPersistenceManager
+    private val persistenceManager: YouTubeLibraryPersistenceManager,
+    private val youtubeAlbumLibrary: com.unshoo.pixelmusic.data.repository.YouTubeAlbumLibrary
 ) {
 
     companion object {
@@ -209,55 +210,7 @@ class YouTubeLibrarySyncManager @Inject constructor(
         userPreferencesRepository.setSubscribedArtistIds(subscribedIds)
     }
 
-    suspend fun syncLikedAlbums(forceFull: Boolean = false) {
-        val allAlbumItems = mutableListOf<AlbumItem>()
-
-        val firstPage = YouTube.library(BROWSE_ALBUMS).getOrNull() ?: return
-        allAlbumItems += firstPage.items.filterIsInstance<AlbumItem>()
-
-        val existingLikedAlbumIds = userPreferencesRepository.likedAlbumIdsFlow.first()
-        val allFirstPageKnown = !forceFull && existingLikedAlbumIds.isNotEmpty() &&
-            allAlbumItems.isNotEmpty() &&
-            allAlbumItems.all { it.browseId in existingLikedAlbumIds }
-
-        if (!allFirstPageKnown) {
-            var pages = 0
-            var continuation = firstPage.continuation
-            while (continuation != null && pages < MAX_CONTINUATION_PAGES) {
-                yield()
-                val next = YouTube.libraryContinuation(continuation).getOrNull() ?: break
-                allAlbumItems += next.items.filterIsInstance<AlbumItem>()
-                continuation = next.continuation
-                pages++
-                delay(30L)
-            }
-        }
-
-        if (allAlbumItems.isEmpty()) return
-
-        val memberships = mutableListOf<LibraryMembershipEntity>()
-        val entities = allAlbumItems.mapNotNull { item ->
-            val id = YouTubeIdUtils.toUnifiedYoutubeAlbumId(item.title)
-            com.unshoo.pixelmusic.presentation.viewmodel.AlbumIdMapper.putMapping(context, id, item.browseId)
-            memberships.add(LibraryMembershipEntity(songKey = "album_$id", firstPlayedTimestamp = System.currentTimeMillis()))
-            val primaryArtistName = item.artists?.firstOrNull()?.name ?: "Unknown Artist"
-            val primaryArtistId = ytArtistId(primaryArtistName)
-            AlbumEntity(
-                id = id,
-                title = item.title,
-                artistName = primaryArtistName,
-                artistId = primaryArtistId,
-                songCount = 0,
-                dateAdded = System.currentTimeMillis(),
-                year = item.year ?: 0,
-                albumArtUriString = item.thumbnail
-            )
-        }
-        musicDao.insertAlbums(entities)
-        engagementDao.insertLibraryMemberships(memberships)
-        val browseIds = existingLikedAlbumIds + allAlbumItems.map { it.browseId }.toSet()
-        userPreferencesRepository.setLikedAlbumIds(browseIds)
-    }
+    suspend fun syncLikedAlbums(forceFull: Boolean = false) = youtubeAlbumLibrary.sync(forceFull)
 
     suspend fun syncLikedSongs(forceFull: Boolean = false) = withContext(Dispatchers.IO) {
         val firstPage = YouTube.playlist(LIKED_SONGS_PLAYLIST).getOrNull() ?: return@withContext
@@ -344,6 +297,37 @@ class YouTubeLibrarySyncManager @Inject constructor(
     }
 
     private val playlistSyncMutex = Mutex()
+    private val playlistMembershipMutex = Mutex()
+
+    suspend fun <T> withPlaylistMembershipMutation(block: suspend () -> T): T =
+        withContext(Dispatchers.IO) { playlistMembershipMutex.withLock { block() } }
+
+    private val playlistMembershipChanges by lazy {
+        context.getSharedPreferences("youtube_playlist_membership_changes", Context.MODE_PRIVATE)
+    }
+
+    private fun playlistMutationKey(id: String): String {
+        return "${playlistAccountKey()}:${id.removePrefix("VL")}"
+    }
+
+    private fun playlistAccountKey(): String = YouTube.currentPlaybackAuthState().let { it.dataSyncId ?: it.fingerprint }
+
+    fun recordPlaylistMembershipChange(id: String, saved: Boolean) {
+        val expires = System.currentTimeMillis() + 15 * 60_000L
+        playlistMembershipChanges.edit().putLong(playlistMutationKey(id), if (saved) expires else -expires).apply()
+    }
+
+    private fun pendingPlaylistMembership(id: String): Boolean? {
+        val key = playlistMutationKey(id)
+        val value = playlistMembershipChanges.getLong(key, 0L)
+        if (value == 0L) return null
+        val saved = value > 0
+        if (kotlin.math.abs(value) <= System.currentTimeMillis()) {
+            playlistMembershipChanges.edit().remove(key).apply()
+            return null
+        }
+        return saved
+    }
 
     /** Returns whether membership changed, or null when reconciliation could not finish. */
     suspend fun syncLikedPlaylists(forceFull: Boolean = false): Boolean? = withContext(Dispatchers.IO) {
@@ -351,9 +335,10 @@ class YouTubeLibrarySyncManager @Inject constructor(
     }
 
     private suspend fun syncPlaylistMembership(forceFull: Boolean): Boolean? {
+        val account = playlistAccountKey()
         val allPlaylists = mutableListOf<PlaylistItem>()
 
-        val firstPage = YouTube.library("FEmusic_liked_playlists").getOrNull() ?: return null
+        val firstPage = YouTube.library("FEmusic_liked_playlists").getOrNull()?.takeIf { it.recognized } ?: return null
         allPlaylists += firstPage.items.filterIsInstance<PlaylistItem>().filter {
             YouTubeItemFilter.isMusicPlaylist(it.title, it.id)
         }
@@ -362,15 +347,14 @@ class YouTubeLibrarySyncManager @Inject constructor(
         val playlistRepo = appDatabase.playlistRepository()
 
         val listingComplete = collectPlaylistPages(firstPage.continuation, MAX_CONTINUATION_PAGES) { token ->
-            YouTube.libraryContinuation(token).map { next ->
+            YouTube.libraryContinuation(token).mapCatching { next ->
+                check(next.recognized)
                 allPlaylists += next.items.filterIsInstance<PlaylistItem>().filter {
                     YouTubeItemFilter.isMusicPlaylist(it.title, it.id)
                 }
                 next.continuation
             }
         }
-        if (allPlaylists.isEmpty()) return null
-
         val remoteIds = allPlaylists.mapTo(HashSet()) { it.id.removePrefix("VL") }
         val existingPlaylists = playlistRepo.getAllInfo().associateBy { it.id }
         var changed = false
@@ -378,14 +362,20 @@ class YouTubeLibrarySyncManager @Inject constructor(
         for (existing in existingPlaylists.values) {
             val id = existing.id.removePrefix("VL")
             if (listingComplete && !existing.isDownloadedPlaylist && !id.startsWith("LM") && id != "liked_songs" && id !in remoteIds) {
-                persistenceManager.deletePlaylist(existing.id)
-                changed = true
+                playlistMembershipMutex.withLock {
+                    if (account != playlistAccountKey()) return null
+                    if (pendingPlaylistMembership(id) != true) {
+                        if (persistenceManager.deletePlaylist(existing.id)) changed = true else complete = false
+                    }
+                }
             }
         }
 
         for (item in allPlaylists.distinctBy { it.id.removePrefix("VL") }) {
             yield()
+            if (account != playlistAccountKey()) return null
             val id = item.id.removePrefix("VL")
+            if (pendingPlaylistMembership(id) == false) continue
             val existing = existingPlaylists[id] ?: existingPlaylists["VL$id"]
 
             // Fetch page 1 to check signature and grab latest metadata
@@ -425,7 +415,10 @@ class YouTubeLibrarySyncManager @Inject constructor(
             if (!forceFull && page1Matches) {
                 Timber.d("YouTubeLibrarySyncManager: Playlist '%s' unchanged (signature & count match). Skipping.", item.title)
                 if (existing != info.copy(lastSyncTimestamp = existing.lastSyncTimestamp)) {
-                    playlistRepo.insertPlaylist(info)
+                    playlistMembershipMutex.withLock {
+                        if (account != playlistAccountKey()) return null
+                        if (pendingPlaylistMembership(id) != false) playlistRepo.insertPlaylist(info)
+                    }
                 }
                 continue
             }
@@ -446,11 +439,20 @@ class YouTubeLibrarySyncManager @Inject constructor(
                 songs.indices.all { songs[it].youtubeId == existingIds[it] }
             ) {
                 val metadata = info.copy(lastSyncSongCount = songs.size, lastSyncTimestamp = existing.lastSyncTimestamp)
-                if (metadata != existing) playlistRepo.insertPlaylist(metadata)
+                if (metadata != existing) {
+                    playlistMembershipMutex.withLock {
+                        if (account != playlistAccountKey()) return null
+                        if (pendingPlaylistMembership(id) != false) playlistRepo.insertPlaylist(metadata)
+                    }
+                }
                 continue
             }
-            if (persistenceManager.persistPlaylist(info, songs)) changed = true
-            else complete = false
+            playlistMembershipMutex.withLock {
+                if (account != playlistAccountKey()) return null
+                if (pendingPlaylistMembership(id) != false) {
+                    if (persistenceManager.persistPlaylist(info, songs)) changed = true else complete = false
+                }
+            }
             delay(50L)
         }
         return if (complete) changed else null

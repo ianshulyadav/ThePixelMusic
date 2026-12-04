@@ -146,6 +146,7 @@ constructor(
                     val extractArtistsFromTitle = userPreferencesRepository.extractArtistsFromTitleFlow.first()
                     val groupByAlbumArtist =
                             userPreferencesRepository.groupByAlbumArtistFlow.first()
+                    val groupByAlbumName = userPreferencesRepository.groupByAlbumNameFlow.first()
                     val rescanRequired =
                             userPreferencesRepository.artistSettingsRescanRequiredFlow.first()
                     val directoryRulesVersion =
@@ -289,6 +290,7 @@ constructor(
                                         wordDelimiters = artistWordDelimiters,
                                         extractFromTitle = extractArtistsFromTitle,
                                         groupByAlbumArtist = groupByAlbumArtist,
+                                        groupByAlbumName = groupByAlbumName,
                                         existingArtistMetadata = existingArtistMetadata,
                                         existingAlbums = allExistingAlbums,
                                         existingArtistIdMap = existingArtistIdMap,
@@ -479,6 +481,7 @@ constructor(
             wordDelimiters: List<String> = emptyList(),
             extractFromTitle: Boolean = true,
             groupByAlbumArtist: Boolean,
+            groupByAlbumName: Boolean,
             existingArtistMetadata: Map<Long, Pair<String?, String?>>,
             existingAlbums: List<AlbumEntity>,
             existingArtistIdMap: MutableMap<String, Long>,
@@ -495,9 +498,10 @@ constructor(
         val correctedSongs = ArrayList<SongEntity>(songs.size)
 
         existingAlbums
+            .filter { !groupByAlbumName || it.id >= 0 }
             .sortedBy { it.id }
             .forEach { album ->
-                buildAlbumGroupingKeys(album).forEach { key ->
+                buildAlbumGroupingKeys(album, groupByAlbumName).forEach { key ->
                     albumMap.putIfAbsent(key, album.id)
                 }
             }
@@ -548,7 +552,7 @@ constructor(
             }
 
             // --- Album Logic ---
-            val albumKey = buildAlbumGroupingKey(song)
+            val albumKey = buildAlbumGroupingKey(song, groupByAlbumName)
             val finalAlbumId = albumMap.getOrPut(albumKey) { song.albumId }
 
             // Build serialized artists JSON for efficient loading without JOINs

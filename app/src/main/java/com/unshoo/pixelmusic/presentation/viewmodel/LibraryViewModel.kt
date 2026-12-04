@@ -5,6 +5,7 @@ import androidx.paging.cachedIn
 import androidx.lifecycle.ViewModel
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.launch
 
 @HiltViewModel
 class LibraryViewModel @Inject constructor(
@@ -22,4 +23,10 @@ class LibraryViewModel @Inject constructor(
     val favoriteSongCountFlow = libraryStateHolder.favoriteSongCountFlow
 
     val isLoadingLibrary = libraryStateHolder.isLoadingLibrary
+    val showAlbumsForYou = libraryStateHolder.showAlbumsForYou
+    val isYouTubeAlbumSessionActive = libraryStateHolder.isYouTubeAlbumSessionActive
+
+    fun setShowAlbumsForYou(enabled: Boolean) {
+        viewModelScope.launch { libraryStateHolder.setShowAlbumsForYou(enabled) }
+    }
 }

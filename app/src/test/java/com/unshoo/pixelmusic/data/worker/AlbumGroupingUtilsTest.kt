@@ -53,6 +53,28 @@ class AlbumGroupingUtilsTest {
     }
 
     @Test
+    fun `group by name joins compilation tracks with different artists and MediaStore IDs`() {
+        val firstTrack = testSong(
+            artistName = "Artist A",
+            albumArtist = "Artist A",
+            parentDirectoryPath = "/music/Artist A",
+            albumName = "Summer Mix",
+            albumId = 10L
+        )
+        val secondTrack = testSong(
+            artistName = "Artist B",
+            albumArtist = "Artist B",
+            parentDirectoryPath = "/music/Artist B",
+            albumName = "summer mix",
+            albumId = 11L
+        )
+
+        assertThat(buildAlbumGroupingKey(firstTrack)).isNotEqualTo(buildAlbumGroupingKey(secondTrack))
+        assertThat(buildAlbumGroupingKey(firstTrack, byName = true))
+            .isEqualTo(buildAlbumGroupingKey(secondTrack, byName = true))
+    }
+
+    @Test
     fun `buildAlbumGroupingKey ignores reused artwork for local same-titled albums`() {
         val firstAlbum = testSong(
             artistName = "Artist A",

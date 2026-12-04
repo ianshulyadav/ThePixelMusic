@@ -336,6 +336,13 @@ fun ArtistSettingsScreen(
                                 )
                             }
                         )
+                        val groupByName by viewModel.groupByAlbumName.collectAsStateWithLifecycle(initialValue = false)
+                        SwitchSettingItem(
+                            title = "Group by Album Name",
+                            subtitle = "Keep tracks with the same album name together on the next library scan.",
+                            checked = groupByName,
+                            onCheckedChange = viewModel::setGroupByAlbumName
+                        )
                     }
                 }
             }

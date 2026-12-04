@@ -118,6 +118,7 @@ class PlaylistViewModel @Inject constructor(
     private val musicDao: MusicDao,
     private val datastoreRepository: DatastoreRepository,
     private val persistenceManager: YouTubeLibraryPersistenceManager,
+    private val youtubeLibrarySync: com.unshoo.pixelmusic.data.worker.YouTubeLibrarySyncManager,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
 
@@ -520,7 +521,7 @@ class PlaylistViewModel @Inject constructor(
                         }
 
                         // Background fetch & sync for synced YouTube playlists
-                        if (playlist.source.equals("YOUTUBE", ignoreCase = true)) {
+                        if (playlist.isYouTubeMusicPlaylist) {
                             viewModelScope.launch(Dispatchers.IO) {
                                 val syncEnabled = userPreferencesRepository.youtubeSyncPlaylistsAndLikesFlow.first()
                                 if (!syncEnabled) {
@@ -611,7 +612,12 @@ class PlaylistViewModel @Inject constructor(
                                         lastSyncTimestamp = System.currentTimeMillis()
                                     )
 
-                                    persistenceManager.persistPlaylist(info, allYtSongs.map { it.toYoutubeSong() })
+                                    youtubeLibrarySync.withPlaylistMembershipMutation {
+                                        val stillSaved = playlistPreferencesRepository.userPlaylistsFlow.first().any {
+                                            it.isYouTubeMusicPlaylist && it.id.removePrefix("VL") == cleanPlaylistId
+                                        }
+                                        if (stillSaved) persistenceManager.persistPlaylist(info, allYtSongs.map { it.toYoutubeSong() })
+                                    }
 
                                     val allNativeSongs = allYtSongs.map { it.toNativeSong() }
                                     val allSongIds = allNativeSongs.map { it.id }
@@ -687,22 +693,23 @@ class PlaylistViewModel @Inject constructor(
                             // Cache first page online playlist songs in Room DB
                             musicRepository.insertYoutubeSongs(firstPageSongs)
 
-                            val existing = playlistPreferencesRepository.userPlaylistsFlow.first().find {
-                                it.id.removePrefix("VL") == cleanId
-                            }
-                            if (existing != null) {
-                                val updatedSongIds = if (existing.songIds.size > firstPageSongs.size) {
-                                    existing.songIds
-                                } else {
-                                    firstPageSongs.map { it.id }
-                                }
-                                playlistPreferencesRepository.updatePlaylist(
-                                    existing.copy(
-                                        name = ytPlaylist.title,
-                                        songIds = updatedSongIds,
-                                        coverImageUri = ytPlaylist.thumbnail
+                            val existing = youtubeLibrarySync.withPlaylistMembershipMutation {
+                                playlistPreferencesRepository.userPlaylistsFlow.first().find {
+                                    it.isYouTubeMusicPlaylist && it.id.removePrefix("VL") == cleanId
+                                }?.also { saved ->
+                                    val updatedSongIds = if (saved.songIds.size > firstPageSongs.size) {
+                                        saved.songIds
+                                    } else {
+                                        firstPageSongs.map { it.id }
+                                    }
+                                    playlistPreferencesRepository.updatePlaylist(
+                                        saved.copy(
+                                            name = ytPlaylist.title,
+                                            songIds = updatedSongIds,
+                                            coverImageUri = ytPlaylist.thumbnail
+                                        )
                                     )
-                                )
+                                }
                             }
 
                             currentPlaylistSetVideoIds = ytPlaylistPage.songs.mapNotNull { it.setVideoId }
@@ -754,15 +761,15 @@ class PlaylistViewModel @Inject constructor(
                                     currentPlaylistSetVideoIds = allYtSongs.mapNotNull { it.setVideoId }
 
                                     // Only update preferences if the playlist exists locally
-                                    val currentExisting = playlistPreferencesRepository.userPlaylistsFlow.first().find {
-                                        it.id.removePrefix("VL") == cleanId
-                                    }
-                                    if (currentExisting != null) {
-                                        playlistPreferencesRepository.updatePlaylist(
-                                            currentExisting.copy(
-                                                songIds = currentNativeSongs.map { it.id }
+                                    youtubeLibrarySync.withPlaylistMembershipMutation {
+                                        val currentExisting = playlistPreferencesRepository.userPlaylistsFlow.first().find {
+                                            it.isYouTubeMusicPlaylist && it.id.removePrefix("VL") == cleanId
+                                        }
+                                        if (currentExisting != null) {
+                                            playlistPreferencesRepository.updatePlaylist(
+                                                currentExisting.copy(songIds = currentNativeSongs.map { it.id })
                                             )
-                                        )
+                                        }
                                     }
 
                                     val updatedPlaylistModel = Playlist(
@@ -1364,66 +1371,106 @@ class PlaylistViewModel @Inject constructor(
     }
 
     fun togglePlaylistLike(playlist: Playlist, songs: List<Song> = emptyList()) {
+        if (!playlist.isYouTubeMusicPlaylist) return
         viewModelScope.launch {
-            val cleanId = playlist.id.removePrefix("VL")
-            val isCurrentlyLiked = playlistPreferencesRepository.userPlaylistsFlow.first().any {
-                it.id.removePrefix("VL") == cleanId
-            }
-            val newLikedState = !isCurrentlyLiked
-
-            if (newLikedState) {
-                val info = PlaylistInfo(
-                    id = cleanId,
-                    title = playlist.name,
-                    coverHref = playlist.coverImageUri.orEmpty(),
-                    coverPath = null,
-                    lastSyncSongCount = songs.size,
-                    lastSyncTimestamp = System.currentTimeMillis()
-                )
-                val ytSongs = songs.map { song ->
-                    val yId = song.youtubeId ?: if (song.id.startsWith("youtube_")) song.id.removePrefix("youtube_") else song.id
-                    val durationStr = if (song.duration > 0) com.unshoo.pixelmusic.utils.formatDuration(song.duration) else ""
-                    com.unshoo.pixelmusic.data.model.youtube.Song(
-                        youtubeId = yId,
-                        title = song.title,
-                        artist = song.artist,
-                        album = song.album,
-                        albumBrowseId = song.albumBrowseId,
-                        duration = durationStr,
-                        thumbnailHref = song.albumArtUriString ?: ""
-                    )
+            runPlaylistOperation {
+                val nowSaved = youtubeLibrarySync.withPlaylistMembershipMutation {
+                    val cleanId = playlist.id.removePrefix("VL")
+                    val saved = playlistPreferencesRepository.userPlaylistsFlow.first().any {
+                        it.isYouTubeMusicPlaylist && it.id.removePrefix("VL") == cleanId
+                    }
+                    if (YouTube.hasLoginCookie()) {
+                        YouTube.likePlaylist(cleanId, !saved).getOrThrow()
+                        youtubeLibrarySync.recordPlaylistMembershipChange(cleanId, !saved)
+                    }
+                    if (saved) {
+                        check(persistenceManager.deletePlaylist(cleanId)) { "Could not remove the playlist from this device." }
+                        false
+                    } else {
+                        val info = PlaylistInfo(
+                            id = cleanId,
+                            title = playlist.name,
+                            coverHref = playlist.coverImageUri.orEmpty(),
+                            coverPath = null,
+                            lastSyncSongCount = songs.size,
+                            lastSyncTimestamp = System.currentTimeMillis()
+                        )
+                        val ytSongs = songs.map { song ->
+                            val yId = song.youtubeId ?: if (song.id.startsWith("youtube_")) song.id.removePrefix("youtube_") else song.id
+                            val durationStr = if (song.duration > 0) com.unshoo.pixelmusic.utils.formatDuration(song.duration) else ""
+                            com.unshoo.pixelmusic.data.model.youtube.Song(
+                                youtubeId = yId,
+                                title = song.title,
+                                artist = song.artist,
+                                album = song.album,
+                                albumBrowseId = song.albumBrowseId,
+                                duration = durationStr,
+                                thumbnailHref = song.albumArtUriString ?: ""
+                            )
+                        }
+                        check(persistenceManager.persistPlaylist(info, ytSongs)) { "Could not save the playlist on this device." }
+                        true
+                    }
                 }
-                persistenceManager.persistPlaylist(info, ytSongs)
-                if (songs.isEmpty()) {
-                    loadPlaylistDetails(playlist.id)
-                }
-            } else {
-                persistenceManager.deletePlaylist(cleanId)
-                persistenceManager.deletePlaylist(playlist.id)
-            }
-
-            if (YouTube.hasLoginCookie()) {
-                withContext(Dispatchers.IO) {
-                    YouTube.likePlaylist(if (playlist.id.startsWith("VL")) playlist.id else "VL$cleanId", newLikedState)
-                }
+                val message = if (nowSaved) "Saved to library" else "Removed from library"
+                android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
+                if (nowSaved && songs.isEmpty()) loadPlaylistDetails(playlist.id)
             }
         }
     }
 
-    fun deletePlaylist(playlistId: String) {
-        if (isFolderPlaylistId(playlistId)) return
+    fun deletePlaylist(playlistId: String, onDeleted: () -> Unit = {}) {
         viewModelScope.launch {
-            val playlist = playlistPreferencesRepository.userPlaylistsFlow.first().find { it.id == playlistId }
-            playlistPreferencesRepository.deletePlaylist(playlistId)
-            if (playlist != null && playlist.source == "YOUTUBE") {
-                try {
-                    withContext(Dispatchers.IO) {
-                        YouTube.deletePlaylist(playlist.id)
-                    }
-                } catch (e: Exception) {
-                    Log.e("PlaylistViewModel", "Failed to delete remote YouTube playlist", e)
-                }
+            runPlaylistOperation {
+                deletePlaylistWithRecovery(playlistId)
+                onDeleted()
             }
+        }
+    }
+
+    private suspend fun deletePlaylistWithRecovery(playlistId: String) {
+        if (isFolderPlaylistId(playlistId)) return
+        youtubeLibrarySync.withPlaylistMembershipMutation {
+            val id = playlistId.removePrefix("VL")
+            val playlist = playlistPreferencesRepository.userPlaylistsFlow.first()
+                .firstOrNull { it.id.removePrefix("VL") == id } ?: return@withPlaylistMembershipMutation
+            if (playlist.isYouTubeMusicPlaylist) {
+                check(YouTube.hasLoginCookie()) { "Sign in to YouTube Music to remove this playlist." }
+                val remote = YouTube.playlist(id).getOrThrow()
+                val songs = remote.songs.toMutableList()
+                val complete = com.unshoo.pixelmusic.data.worker.collectPlaylistPages(
+                    remote.songsContinuation ?: remote.continuation, 100
+                ) { token ->
+                    YouTube.playlistContinuation(token).map { page ->
+                        songs += page.songs
+                        page.continuation
+                    }
+                }
+                check(complete) { "Could not back up all playlist tracks." }
+                val native = songs.filter { it.id.isNotBlank() }.map { it.toNativeSong() }
+                val existingIds = native.chunked(300).flatMap { batch ->
+                    musicRepository.getSongsByIdsOnce(batch.map { it.id }).map { it.id }
+                }.toSet()
+                musicRepository.insertYoutubeSongs(native.filterNot { it.id in existingIds })
+                playlistPreferencesRepository.archivePlaylistForRecovery(playlist.copy(songIds = native.map { it.id }))
+                if (remote.playlist.isEditable) YouTube.deletePlaylist(id).getOrThrow()
+                else YouTube.likePlaylist(id, false).getOrThrow()
+                youtubeLibrarySync.recordPlaylistMembershipChange(id, false)
+            } else {
+                playlistPreferencesRepository.archivePlaylistForRecovery(playlist)
+            }
+            playlistPreferencesRepository.deletePlaylist(playlist.id)
+        }
+    }
+
+    private suspend fun runPlaylistOperation(block: suspend () -> Unit) {
+        try {
+            block()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("PlaylistViewModel", "Playlist change failed", e)
+            android.widget.Toast.makeText(context, "Could not update the playlist. Check your YouTube Music connection.", android.widget.Toast.LENGTH_LONG).show()
         }
     }
 
@@ -2315,22 +2362,7 @@ class PlaylistViewModel @Inject constructor(
      */
     fun deletePlaylistsInBatch(playlistIds: List<String>) {
         viewModelScope.launch {
-            val playlists = playlistPreferencesRepository.userPlaylistsFlow.first()
-            playlistIds.forEach { playlistId ->
-                if (!isFolderPlaylistId(playlistId)) {
-                    val playlist = playlists.find { it.id == playlistId }
-                    playlistPreferencesRepository.deletePlaylist(playlistId)
-                    if (playlist != null && playlist.source == "YOUTUBE") {
-                        try {
-                            withContext(Dispatchers.IO) {
-                                YouTube.deletePlaylist(playlist.id)
-                            }
-                        } catch (e: Exception) {
-                            Log.e("PlaylistViewModel", "Failed to delete remote YouTube playlist $playlistId", e)
-                        }
-                    }
-                }
-            }
+            playlistIds.forEach { id -> runPlaylistOperation { deletePlaylistWithRecovery(id) } }
         }
     }
 

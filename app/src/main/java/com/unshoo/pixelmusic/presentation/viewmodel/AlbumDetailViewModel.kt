@@ -14,6 +14,7 @@ import kotlinx.coroutines.withContext
 import com.unshoo.pixelmusic.R
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -29,9 +30,6 @@ import javax.inject.Inject
 
 import com.unshoo.pixelmusic.data.preferences.UserPreferencesRepository
 import com.unshoo.pixelmusic.data.database.AlbumEntity
-import com.unshoo.pixelmusic.data.database.EngagementDao
-import com.unshoo.pixelmusic.data.database.LibraryMembershipEntity
-import com.unshoo.pixelmusic.data.database.toEntity
 import com.unshoo.pixelmusic.utils.YouTubeIdUtils
 import kotlin.math.absoluteValue
 
@@ -48,7 +46,7 @@ class AlbumDetailViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val musicRepository: MusicRepository,
     private val userPreferencesRepository: UserPreferencesRepository,
-    private val engagementDao: EngagementDao,
+    private val youtubeAlbumLibrary: com.unshoo.pixelmusic.data.repository.YouTubeAlbumLibrary,
     private val savedStateHandle: SavedStateHandle
 ) : ViewModel() {
 
@@ -91,56 +89,43 @@ class AlbumDetailViewModel @Inject constructor(
         }
     }
 
+    fun remoteBrowseId(): String? {
+        val route: String = savedStateHandle.get("albumId") ?: return null
+        val numeric = route.toLongOrNull() ?: return route
+        return SearchStateHolder.albumIdMap[numeric] ?: AlbumIdMapper.getBrowseId(context, numeric)
+    }
+
     fun toggleAlbumLikeStatus(album: Album) {
-        val albumIdString: String = savedStateHandle.get("albumId") ?: return
+        val remoteId = remoteBrowseId()
         viewModelScope.launch {
-            val isCurrentlyLiked = _uiState.value.isLiked
-            val newLikedState = !isCurrentlyLiked
-
-            val albumId = albumIdString.toLongOrNull() ?: album.id
-            val browseId = SearchStateHolder.albumIdMap[album.id]
-                ?: AlbumIdMapper.getBrowseId(context, album.id)
-                ?: (if (albumIdString.toLongOrNull() == null) albumIdString else null)
-                ?: albumIdString
-
-            // 1. Update local preferences
-            userPreferencesRepository.setLikedAlbum(browseId, newLikedState)
-
-            // 2. Sync with YouTube if it is a YouTube album and logged in
-            if (browseId.toLongOrNull() == null && InnerTubeYouTube.hasLoginCookie()) {
-                withContext(Dispatchers.IO) {
-                    InnerTubeYouTube.likePlaylist(browseId, newLikedState)
-                }
+            if (remoteId == null) {
+                val id: String = savedStateHandle.get("albumId") ?: album.id.toString()
+                val liked = id in userPreferencesRepository.likedAlbumIdsFlow.first()
+                userPreferencesRepository.setLikedAlbum(id, !liked)
+            } else {
+                runAlbumChange { youtubeAlbumLibrary.toggleSaved(remoteId) }
             }
+        }
+    }
 
-            // 3. Update local database cache
-            withContext(Dispatchers.IO) {
-                AlbumIdMapper.putMapping(context, album.id, browseId)
-                val primaryArtistId = YouTubeIdUtils.toUnifiedYoutubeArtistId(album.artist)
-                val albumEntity = album.toEntity(artistIdForAlbum = primaryArtistId)
-                musicRepository.insertAlbums(listOf(albumEntity))
-
-                val albumKey = "album_${album.id}"
-                if (newLikedState) {
-                    engagementDao.insertLibraryMembership(
-                        LibraryMembershipEntity(songKey = albumKey, firstPlayedTimestamp = System.currentTimeMillis())
-                    )
-                    val currentSongs = _uiState.value.songs
-                    if (currentSongs.isNotEmpty()) {
-                        val memberships = mutableListOf<LibraryMembershipEntity>()
-                        currentSongs.forEach { s ->
-                            val ytId = s.youtubeId ?: if (s.id.startsWith("youtube_")) s.id.removePrefix("youtube_") else null
-                            if (ytId != null) {
-                                memberships.add(LibraryMembershipEntity(songKey = "youtube://$ytId", firstPlayedTimestamp = System.currentTimeMillis()))
-                                memberships.add(LibraryMembershipEntity(songKey = s.id, firstPlayedTimestamp = System.currentTimeMillis()))
-                            }
-                        }
-                        engagementDao.insertLibraryMemberships(memberships)
-                    }
-                } else {
-                    engagementDao.deleteLibraryMembershipByKey(albumKey)
-                }
+    fun deleteSavedAlbum(onDeleted: () -> Unit) {
+        val browseId = remoteBrowseId() ?: return
+        viewModelScope.launch {
+            runAlbumChange {
+                youtubeAlbumLibrary.setSaved(browseId, false)
+                onDeleted()
             }
+        }
+    }
+
+    private suspend fun runAlbumChange(block: suspend () -> Unit) {
+        try {
+            block()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            timber.log.Timber.w(e, "Album library change failed")
+            android.widget.Toast.makeText(context, "Could not update the album. Check your YouTube Music connection.", android.widget.Toast.LENGTH_LONG).show()
         }
     }
 
@@ -180,7 +165,7 @@ class AlbumDetailViewModel @Inject constructor(
                         }
                         .flowOn(Dispatchers.Default)
                         .collect { newState ->
-                            _uiState.value = newState
+                            _uiState.update { newState.copy(isLiked = it.isLiked) }
                         }
 
             } catch (e: Exception) {
@@ -271,12 +256,7 @@ class AlbumDetailViewModel @Inject constructor(
                     )
                 }
 
-                _uiState.value = AlbumDetailUiState(
-                    album = albumModel,
-                    songs = songsModels,
-                    isLoading = false,
-                    error = null
-                )
+                _uiState.update { it.copy(album = albumModel, songs = songsModels, isLoading = false, error = null) }
             }.onFailure { e ->
                 val albumId = savedStateHandle.get<String>("albumId")?.toLongOrNull()
                 if (albumId != null) {
@@ -304,14 +284,12 @@ class AlbumDetailViewModel @Inject constructor(
                 result.onSuccess { albumPage ->
                     val albumItem = albumPage.album
                     val albumTitle = albumItem.title
-                    val unifiedAlbumId = YouTubeIdUtils.toUnifiedYoutubeAlbumId(albumTitle)
+                    val unifiedAlbumId = YouTubeIdUtils.toCatalogYoutubeAlbumId(albumItem.browseId)
                     val artistName = albumItem.artists?.joinToString { it.name } ?: ""
-                    val primaryArtistName = albumItem.artists?.firstOrNull()?.name ?: artistName
-                    val primaryArtistId = YouTubeIdUtils.toUnifiedYoutubeArtistId(primaryArtistName)
                     val albumYear = albumItem.year ?: 0
                     val albumArt = albumItem.thumbnail
 
-                    AlbumIdMapper.putMapping(context, unifiedAlbumId, albumItem.browseId)
+                    AlbumIdMapper.putMapping(context, unifiedAlbumId, albumItem.browseId, albumItem.playlistId)
 
                     val albumModel = Album(
                         id = unifiedAlbumId,
@@ -337,12 +315,7 @@ class AlbumDetailViewModel @Inject constructor(
                         )
                     }
 
-                    _uiState.value = AlbumDetailUiState(
-                        album = albumModel,
-                        songs = songsModels,
-                        isLoading = false,
-                        error = null
-                    )
+                    _uiState.update { it.copy(album = albumModel, songs = songsModels, isLoading = false, error = null) }
                 }.onFailure { e ->
                     // Fallback to playlist if browseId can be queried as playlist
                     val playlistResult = withContext(Dispatchers.IO) {
@@ -379,12 +352,7 @@ class AlbumDetailViewModel @Inject constructor(
                             )
                         }
 
-                        _uiState.value = AlbumDetailUiState(
-                            album = albumModel,
-                            songs = songsModels,
-                            isLoading = false,
-                            error = null
-                        )
+                        _uiState.update { it.copy(album = albumModel, songs = songsModels, isLoading = false, error = null) }
                     } else {
                         val albumId = savedStateHandle.get<String>("albumId")?.toLongOrNull()
                         if (albumId != null) {
@@ -416,8 +384,22 @@ object AlbumIdMapper {
         return prefs.getString(albumId.toString(), null)
     }
 
-    fun putMapping(context: android.content.Context, albumId: Long, browseId: String) {
+    fun getAlbumId(context: android.content.Context, browseId: String): Long? {
         val prefs = context.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
-        prefs.edit().putString(albumId.toString(), browseId).apply()
+        return prefs.getString("album:$browseId", null)?.toLongOrNull()
+            ?: prefs.all.entries.firstNotNullOfOrNull { (key, value) -> key.toLongOrNull()?.takeIf { value == browseId } }
+    }
+
+    fun getPlaylistId(context: android.content.Context, browseId: String): String? =
+        context.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE).getString("playlist:$browseId", null)
+
+    fun putMapping(context: android.content.Context, albumId: Long, browseId: String, playlistId: String? = null) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
+        prefs.edit().putString(albumId.toString(), browseId).apply {
+            if (!playlistId.isNullOrBlank()) {
+                putString("playlist:$browseId", playlistId.removePrefix("VL"))
+                putString("album:$browseId", albumId.toString())
+            }
+        }.apply()
     }
 }

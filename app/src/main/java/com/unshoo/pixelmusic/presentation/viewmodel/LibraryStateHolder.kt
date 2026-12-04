@@ -4,6 +4,7 @@ import android.content.ComponentCallbacks2
 import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext
 import androidx.paging.filter
+import androidx.paging.insertHeaderItem
 import com.unshoo.pixelmusic.data.model.Album
 import com.unshoo.pixelmusic.data.model.Artist
 import com.unshoo.pixelmusic.data.model.Genre
@@ -51,8 +52,29 @@ class LibraryStateHolder @Inject constructor(
     @ApplicationContext private val context: Context,
     private val userPreferencesRepository: UserPreferencesRepository,
     private val musicRepository: MusicRepository,
-    private val connectivityStateHolder: ConnectivityStateHolder
+    private val connectivityStateHolder: ConnectivityStateHolder,
+    private val youtubeSettings: com.unshoo.pixelmusic.data.remote.youtube.DatastoreRepository,
+    private val youtubeAlbumLibrary: com.unshoo.pixelmusic.data.repository.YouTubeAlbumLibrary
 ) {
+
+    val isYouTubeAlbumSessionActive = youtubeSettings.cookies.map { cookies ->
+        unshoo.ianshulyadav.pixelmusic.innertube.PlaybackAuthState(cookie = cookies.toRawCookie()).hasLoginCookie
+    }.distinctUntilChanged()
+    val showAlbumsForYou = userPreferencesRepository.showAlbumsForYouFlow
+    suspend fun setShowAlbumsForYou(enabled: Boolean) = userPreferencesRepository.setShowAlbumsForYou(enabled)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val recommendations = combine(
+        showAlbumsForYou, youtubeSettings.cookies, connectivityStateHolder.isOnline,
+        userPreferencesRepository.localModeEnabledFlow
+    ) { enabled, cookies, online, localMode ->
+        cookies.toRawCookie().takeIf { enabled && online && !localMode && it.isNotBlank() }
+    }.distinctUntilChanged().flatMapLatest { session ->
+        kotlinx.coroutines.flow.flow {
+            emit(emptyList<Album>())
+            if (session != null) emit(youtubeAlbumLibrary.recommendations())
+        }
+    }.flowOn(Dispatchers.IO)
 
     // --- Non-paged state kept for compat with callers that still use them ---
     private val _allSongs = MutableStateFlow<ImmutableList<Song>>(persistentListOf())
@@ -133,12 +155,23 @@ class LibraryStateHolder @Inject constructor(
         combine(
             _currentAlbumSortOption,
             effectiveStorageFilter,
-            userPreferencesRepository.minTracksPerAlbumFlow
-        ) { sort, filter, minTracks ->
-            Triple(sort, filter, minTracks)
+            userPreferencesRepository.minTracksPerAlbumFlow,
+            recommendations, userPreferencesRepository.likedAlbumIdsFlow
+        ) { sort, filter, minTracks, recommendations, liked ->
+            val visible = if (filter == StorageFilter.ALL || filter == StorageFilter.ONLINE || filter == StorageFilter.YOUTUBE) {
+                recommendations.filter { AlbumIdMapper.getBrowseId(context, it.id) !in liked }
+            } else emptyList()
+            Pair(Triple(sort, filter, minTracks), visible)
         }.distinctUntilChanged()
-        .flatMapLatest { (sortOption, filter, minTracks) ->
-            musicRepository.getPaginatedAlbums(sortOption, filter, minTracks)
+        .flatMapLatest { (options, recommendations) ->
+            val (sortOption, filter, minTracks) = options
+            val recommendationIds = recommendations.mapTo(hashSetOf()) { it.id }
+            musicRepository.getPaginatedAlbums(sortOption, filter, minTracks).map { page ->
+                if (recommendations.isEmpty()) page
+                else recommendations.asReversed().fold(page.filter { it.id !in recommendationIds }) { result, album ->
+                    result.insertHeaderItem(item = album)
+                }
+            }
         }.flowOn(Dispatchers.IO)
 
     @OptIn(ExperimentalCoroutinesApi::class)

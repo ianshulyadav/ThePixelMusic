@@ -1969,7 +1969,8 @@ class MusicRepositoryImpl @Inject constructor(
                 }
 
                 val albumName = song.album?.takeIf { it.isNotBlank() } ?: "YouTube Music"
-                val albumId = toUnifiedYoutubeAlbumId(albumName)
+                val albumId = song.albumBrowseId?.takeIf { it.isNotBlank() }?.let(YouTubeIdUtils::toCatalogYoutubeAlbumId)
+                    ?: toUnifiedYoutubeAlbumId(albumName)
                 if (!albumsToInsert.containsKey(albumId)) {
                     albumsToInsert[albumId] = AlbumEntity(
                         id = albumId,
@@ -2021,8 +2022,8 @@ class MusicRepositoryImpl @Inject constructor(
                         parentDirectoryPath = "youtube://",
                         isFavorite = false,
                         lyrics = null,
-                        trackNumber = 0,
-                        year = 0,
+                        trackNumber = song.trackNumber,
+                        year = song.year,
                         dateAdded = System.currentTimeMillis(),
                         mimeType = "audio/opus",
                         bitrate = null,
@@ -2052,9 +2053,27 @@ class MusicRepositoryImpl @Inject constructor(
         }
 
         if (songsToInsert.isNotEmpty()) {
+            val existingSongs = songsToInsert.map { it.id }.distinct().chunked(500)
+                .flatMap { musicDao.getSongsByIdsListSimple(it) }.associateBy { it.id }
+            val existingAlbums = albumsToInsert.keys.chunked(500)
+                .flatMap { musicDao.getAlbumsWithIdsOnce(it) }.associateBy { it.id }
             musicDao.insertMusicDataWithCrossRefs(
-                songs = songsToInsert,
-                albums = albumsToInsert.values.toList(),
+                songs = songsToInsert.map { incoming ->
+                    val stored = existingSongs[incoming.id] ?: return@map incoming
+                    val keepAlbum = incoming.albumBrowseId.isNullOrBlank() && !stored.albumBrowseId.isNullOrBlank()
+                    incoming.copy(
+                        filePath = stored.filePath,
+                        parentDirectoryPath = stored.parentDirectoryPath,
+                        isFavorite = stored.isFavorite,
+                        dateAdded = stored.dateAdded,
+                        albumName = if (keepAlbum) stored.albumName else incoming.albumName,
+                        albumId = if (keepAlbum) stored.albumId else incoming.albumId,
+                        albumBrowseId = if (keepAlbum) stored.albumBrowseId else incoming.albumBrowseId,
+                        trackNumber = incoming.trackNumber.takeIf { it > 0 } ?: stored.trackNumber,
+                        year = incoming.year.takeIf { it > 0 } ?: stored.year
+                    )
+                },
+                albums = albumsToInsert.values.map { existingAlbums[it.id]?.takeIf { album -> album.songCount > 0 } ?: it },
                 artists = artistsToInsert.values.toList(),
                 crossRefs = crossRefsToInsert
             )

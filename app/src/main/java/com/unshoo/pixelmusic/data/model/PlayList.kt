@@ -27,7 +27,11 @@ data class Playlist(
     // Optional remote/library count shown before a full playlist hydration finishes.
     // Keeps YouTube Music playlists from displaying "0 Song" while details load.
     val displaySongCount: Int? = null
-)
+) {
+    val isYouTubeMusicPlaylist: Boolean
+        get() = (source.equals("YOUTUBE", ignoreCase = true) || source.equals("YOUTUBE_MUSIC", ignoreCase = true)) &&
+            !id.startsWith("yt_import_") && id != "mixed_for_you_all" && id != "_downloaded_"
+}
 
 enum class PlaylistShapeType {
     Circle,

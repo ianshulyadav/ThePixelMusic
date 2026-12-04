@@ -940,6 +940,23 @@ constructor(
         }
     }
 
+    private val groupByAlbumNameKey = androidx.datastore.preferences.core.booleanPreferencesKey("group_by_album_name")
+    private val recommendationsInAlbumsKey = androidx.datastore.preferences.core.booleanPreferencesKey("recommendations_in_albums")
+
+    val groupByAlbumNameFlow = dataStore.data.map { it[groupByAlbumNameKey] ?: false }.distinctUntilChanged()
+    val showAlbumsForYouFlow = dataStore.data.map { it[recommendationsInAlbumsKey] ?: false }.distinctUntilChanged()
+
+    suspend fun setGroupByAlbumName(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[groupByAlbumNameKey] = enabled
+            preferences[PreferencesKeys.ARTIST_SETTINGS_RESCAN_REQUIRED] = true
+        }
+    }
+
+    suspend fun setShowAlbumsForYou(enabled: Boolean) {
+        dataStore.edit { it[recommendationsInAlbumsKey] = enabled }
+    }
+
     val groupByAlbumArtistFlow: Flow<Boolean> =
             dataStore.data.map { preferences ->
                 preferences[PreferencesKeys.GROUP_BY_ALBUM_ARTIST] ?: false

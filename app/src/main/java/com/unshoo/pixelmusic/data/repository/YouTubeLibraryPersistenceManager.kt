@@ -119,7 +119,7 @@ class YouTubeLibraryPersistenceManager @Inject constructor(
         }
     }
 
-    suspend fun deletePlaylist(playlistId: String) = withContext(Dispatchers.IO) {
+    suspend fun deletePlaylist(playlistId: String): Boolean = withContext(Dispatchers.IO) {
         try {
             val cleanId = playlistId.removePrefix("VL")
             playlistRepo.deleteFullPlaylist(playlistId)
@@ -128,8 +128,12 @@ class YouTubeLibraryPersistenceManager @Inject constructor(
             playlistPreferencesRepository.deletePlaylist(cleanId)
             playlistPreferencesRepository.deletePlaylist(playlistId)
             Timber.i("YouTubeLibraryPersistenceManager: Deleted playlist %s", playlistId)
+            true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Timber.e(e, "YouTubeLibraryPersistenceManager: Failed to delete playlist %s", playlistId)
+            false
         }
     }
 

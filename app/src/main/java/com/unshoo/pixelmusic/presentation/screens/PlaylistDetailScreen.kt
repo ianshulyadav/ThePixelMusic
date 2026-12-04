@@ -241,19 +241,14 @@ fun PlaylistDetailScreen(
     val isFolderPlaylist = currentPlaylist?.id?.startsWith(FOLDER_PLAYLIST_PREFIX) == true
     val songsInPlaylist = uiState.currentPlaylistSongs
     val playlistDisplaySongCount = currentPlaylist?.displaySongCount ?: songsInPlaylist.size
-    val isYoutubePlaylist = remember(currentPlaylist, playlistId, uiState.playlists, songsInPlaylist) {
-        val cleanId = playlistId.removePrefix("VL")
-        val curCleanId = (currentPlaylist?.id ?: "").removePrefix("VL")
-        val ytPrefixes = setOf("VL", "PL", "OLAK", "RD", "LM", "FL", "_downloaded_")
-        currentPlaylist?.source.equals("YOUTUBE", ignoreCase = true) ||
-        currentPlaylist?.source.equals("YOUTUBE_MUSIC", ignoreCase = true) ||
-        ytPrefixes.any { playlistId.startsWith(it) || (currentPlaylist?.id ?: "").startsWith(it) } ||
-        uiState.playlists.any { it.source.equals("YOUTUBE", ignoreCase = true) && it.id.removePrefix("VL") in setOf(cleanId, curCleanId) } ||
-        (songsInPlaylist.isNotEmpty() && songsInPlaylist.all { it.isYouTube || it.id.startsWith("youtube_") || it.contentUriString.startsWith("youtube://") || it.youtubeId != null })
+    val isYoutubePlaylist = remember(currentPlaylist, playlistId) {
+        currentPlaylist?.let { playlist ->
+            playlist.isYouTubeMusicPlaylist || playlist.id == "mixed_for_you_all" || playlist.id == "_downloaded_"
+        } ?: listOf("VL", "PL", "OLAK", "RD", "LM", "FL", "_downloaded_").any { playlistId.startsWith(it) }
     }
     val isPlaylistLiked = remember(uiState.playlists, currentPlaylist, playlistId) {
         val targetIds = setOf(playlistId.removePrefix("VL"), (currentPlaylist?.id ?: "").removePrefix("VL"))
-        uiState.playlists.any { it.id.removePrefix("VL") in targetIds }
+        uiState.playlists.any { it.isYouTubeMusicPlaylist && it.id.removePrefix("VL") in targetIds }
     }
     val isYoutubePlaylistHydrating = isYoutubePlaylist && currentPlaylist?.songIds.isNullOrEmpty() && songsInPlaylist.isEmpty()
     val isPlaylistFullyDownloaded = rememberIsPlaylistDownloaded(
@@ -691,15 +686,10 @@ fun PlaylistDetailScreen(
                                 label = "removeIconColor"
                             )
 
-                            if (isYoutubePlaylist) {
+                            if (currentPlaylist.isYouTubeMusicPlaylist) {
                                 Button(
                                     onClick = {
                                         playlistViewModel.togglePlaylistLike(currentPlaylist, songsInPlaylist)
-                                        Toast.makeText(
-                                            context,
-                                            if (isPlaylistLiked) "Removed from library" else "Saved to library",
-                                            Toast.LENGTH_SHORT
-                                        ).show()
                                     },
                                     shape = CircleShape,
                                     contentPadding = PaddingValues(horizontal = 12.dp),
@@ -1172,13 +1162,12 @@ fun PlaylistDetailScreen(
             onDismissRequest = { showDeleteConfirmation = false },
             title = { Text(deletePlaylistConfirmTitle) },
             text = {
-                Text(deletePlaylistConfirmBody)
+                Text(if (currentPlaylist.isYouTubeMusicPlaylist) "An owned playlist is permanently deleted from YouTube Music. Other playlists are removed from your YouTube Music library. Storage Sense can recover a local copy." else deletePlaylistConfirmBody)
             },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        playlistViewModel.deletePlaylist(currentPlaylist.id)
-                        onDeletePlayListClick()
+                        playlistViewModel.deletePlaylist(currentPlaylist.id) { onDeletePlayListClick() }
                         showDeleteConfirmation = false
                     }
                 ) {

@@ -48,11 +48,27 @@ data class StorageSenseUiState(
 @HiltViewModel
 class StorageSenseViewModel @Inject constructor(
     private val storageSenseRepository: StorageSenseRepository,
+    private val playlistPreferences: com.unshoo.pixelmusic.data.preferences.PlaylistPreferencesRepository,
     private val userPreferencesRepository: UserPreferencesRepository
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(StorageSenseUiState())
     val uiState: StateFlow<StorageSenseUiState> = _uiState.asStateFlow()
+    val recoverablePlaylists = playlistPreferences.recoverablePlaylists
+
+    fun recoverPlaylist(id: String) {
+        viewModelScope.launch {
+            try {
+                playlistPreferences.recoverPlaylist(id)
+                _actionMessage.emit("Playlist recovered as a local copy")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                timber.log.Timber.w(e, "Could not recover playlist")
+                _actionMessage.emit("Could not recover the playlist")
+            }
+        }
+    }
 
     private val _actionMessage = MutableSharedFlow<String>()
     val actionMessage: SharedFlow<String> = _actionMessage.asSharedFlow()

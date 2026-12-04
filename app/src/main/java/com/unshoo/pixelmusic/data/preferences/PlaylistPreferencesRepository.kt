@@ -36,6 +36,35 @@ class PlaylistPreferencesRepository @Inject constructor(
     private val coverPrefs = context.getSharedPreferences("playlist_cover_customizations", Context.MODE_PRIVATE)
     private val pinPrefs = context.getSharedPreferences("playlist_pins", Context.MODE_PRIVATE)
     private val playlistTimestampsPrefs = context.getSharedPreferences("playlist_timestamps", Context.MODE_PRIVATE)
+    private val playlistTrash = context.getSharedPreferences("playlist_trash", Context.MODE_PRIVATE)
+    private val trashMutex = Mutex()
+    private val _recoverablePlaylists = MutableStateFlow(readRecoverablePlaylists())
+    val recoverablePlaylists = _recoverablePlaylists.asStateFlow()
+
+    private fun readRecoverablePlaylists(): List<Playlist> = playlistTrash.all.values.mapNotNull { value ->
+        val json = value as? String ?: return@mapNotNull null
+        runCatching { kotlinx.serialization.json.Json.decodeFromString<Playlist>(json) }.getOrNull()
+    }.sortedByDescending { it.lastModified }
+
+    suspend fun archivePlaylistForRecovery(playlist: Playlist) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        trashMutex.withLock {
+            val key = UUID.nameUUIDFromBytes((playlist.source + ":" + playlist.id).toByteArray(Charsets.UTF_8)).toString()
+            val archived = playlist.copy(id = key, source = "LOCAL", isPinned = false, lastModified = System.currentTimeMillis())
+            val json = kotlinx.serialization.json.Json.encodeToString(Playlist.serializer(), archived)
+            check(playlistTrash.edit().putString(key, json).commit())
+            _recoverablePlaylists.value = readRecoverablePlaylists()
+        }
+    }
+
+    suspend fun recoverPlaylist(id: String) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        trashMutex.withLock {
+            val archived = _recoverablePlaylists.value.firstOrNull { it.id == id } ?: return@withLock
+            updatePlaylist(archived)
+            check(playlistTrash.edit().remove(id).commit())
+            _recoverablePlaylists.value = readRecoverablePlaylists()
+        }
+    }
+
     private val migrationMutex = Mutex()
     @Volatile
     private var migrationChecked = false

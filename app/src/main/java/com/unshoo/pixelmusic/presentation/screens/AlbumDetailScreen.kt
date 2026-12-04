@@ -464,6 +464,23 @@ fun AlbumDetailScreen(
 
                     val isAlbumLiked by viewModel.isAlbumLiked.collectAsStateWithLifecycle()
                     var showActionsMenu by remember { mutableStateOf(false) }
+                    var confirmAlbumRemoval by remember { mutableStateOf(false) }
+                    if (confirmAlbumRemoval) {
+                        androidx.compose.material3.AlertDialog(
+                            onDismissRequest = { confirmAlbumRemoval = false },
+                            title = { Text("Remove saved album?") },
+                            text = { Text("The album will be unsaved from your YouTube Music library.") },
+                            confirmButton = {
+                                androidx.compose.material3.TextButton(onClick = {
+                                    confirmAlbumRemoval = false
+                                    viewModel.deleteSavedAlbum { navController.popBackStack() }
+                                }) { Text("Remove") }
+                            },
+                            dismissButton = {
+                                androidx.compose.material3.TextButton(onClick = { confirmAlbumRemoval = false }) { Text("Cancel") }
+                            }
+                        )
+                    }
 
                     val albumDropdownMenu = @Composable {
                         DropdownMenu(
@@ -505,6 +522,12 @@ fun AlbumDetailScreen(
                                     viewModel.toggleAlbumLikeStatus(album)
                                 }
                             )
+                            if (isAlbumLiked && viewModel.remoteBrowseId() != null) {
+                                DropdownMenuItem(
+                                    text = { Text("Remove saved album") },
+                                    onClick = { showActionsMenu = false; confirmAlbumRemoval = true }
+                                )
+                            }
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.add_all_to_queue)) },
                                 leadingIcon = { Icon(Icons.Rounded.Queue, null) },
