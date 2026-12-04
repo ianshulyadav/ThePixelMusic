@@ -32,6 +32,11 @@ data class SaavnStreamResult(
  * YouTube metadata to enable seamless high-bitrate (up to 320 kbps AAC) streaming.
  */
 object SaavnService {
+    /** A JioSaavn fallback must match the wanted title and an artist at least this closely. */
+    private const val MATCH_THRESHOLD = 0.95
+
+    private val PLAY_COUNT_TEXT = Regex("""^[\d.,]+\s*[KMB]?\s+(plays?|views?|streams?)$""", RegexOption.IGNORE_CASE)
+
 
     private const val TAG = "SaavnService"
     private const val BASE_URL = "https://www.jiosaavn.com/api.php"
@@ -323,7 +328,11 @@ object SaavnService {
 
         val cleanedTitle = cleanTitle(title)
         val artistStr = artists.filter { it.isNotBlank() }.joinToString(" ")
+        // YouTube sometimes hands over its subtitle ("456M plays", "1.2B views") as the album:
+        // that is not an album and only pollutes the search.
         val albumStr = album?.trim().orEmpty()
+            .takeUnless { PLAY_COUNT_TEXT.matches(it) }
+            .orEmpty()
 
         val primaryQuery = if (albumStr.isNotBlank()) {
             "$albumStr $cleanedTitle $artistStr"
@@ -370,10 +379,16 @@ object SaavnService {
                     }
                 }
 
-                // 1. Strict Title match (exact or Jaro-Winkler ratio >= 0.85)
+                // 1. Strict Title match (exact or similarity >= 95%)
                 val titleRatio = TitleMatch.ratio(wantedTitleLower, candTitleClean)
-                val titleMatches = candTitleClean == wantedTitleLower || titleRatio >= 0.85
-                if (!titleMatches) return@firstOrNull false
+                val titleMatches = candTitleClean == wantedTitleLower || titleRatio >= MATCH_THRESHOLD
+                if (!titleMatches) {
+                    Timber.tag(TAG).d(
+                        "resolveStream: Candidate \"${candidate.name}\" rejected: title match %.0f%% < 95%%",
+                        titleRatio * 100
+                    )
+                    return@firstOrNull false
+                }
 
                 // 2. Strict Artist match: require intersection or primary artist match
                 val artistMatches = if (wantedArtistsLower.isEmpty()) {
@@ -385,10 +400,15 @@ object SaavnService {
                     } else {
                         // Check if any primary artist matches with high similarity
                         val candPrimary = candidate.artists.primary.map { it.name.lowercase(Locale.US).trim() }
-                        candPrimary.any { cp -> wantedArtistsLower.any { wa -> TitleMatch.ratio(cp, wa) >= 0.80 } }
+                        candPrimary.any { cp -> wantedArtistsLower.any { wa -> TitleMatch.ratio(cp, wa) >= MATCH_THRESHOLD } }
                     }
                 }
-                if (!artistMatches) return@firstOrNull false
+                if (!artistMatches) {
+                    Timber.tag(TAG).d(
+                        "resolveStream: Candidate \"${candidate.name}\" rejected: no artist matches 95% (wanted=$wantedArtistsLower, cand=$candArtists)"
+                    )
+                    return@firstOrNull false
+                }
 
                 // 3. Strict Duration match: within 5 seconds tolerance if available (down from loose 12s)
                 val candDuration = candidate.duration
