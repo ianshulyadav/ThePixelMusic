@@ -71,9 +71,17 @@ class AnnouncementNotifier @Inject constructor(
             .setContentIntent(pendingIntent)
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            // Launcher badge (dot or count on the app icon) while the announcement is unread.
+            .setNumber(1)
+            .setBadgeIconType(NotificationCompat.BADGE_ICON_SMALL)
             .build()
 
         notificationManager.notify(NOTIFICATION_ID, notification)
+    }
+
+    /** Removes the notification, and with it the app icon badge, once announcements are read. */
+    fun cancel() {
+        notificationManager.cancel(NOTIFICATION_ID)
     }
 
     companion object {

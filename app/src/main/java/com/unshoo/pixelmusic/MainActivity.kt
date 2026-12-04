@@ -371,7 +371,12 @@ class MainActivity : ComponentActivity() {
                 if (!isBenchmarkMode) {
                     com.unshoo.pixelmusic.data.announcement.AnnouncementCheckWorker.schedule(this@MainActivity)
                     appUpdateScheduler.schedulePeriodicCheck()
-                    appUpdateScheduler.checkOnStartupIfNeeded(lifecycleScope)
+                    // Shows the update sheet on app open when a newer release is available.
+                    appUpdateScheduler.checkOnStartupIfNeeded(lifecycleScope) { release, asset ->
+                        if (_pendingUpdateRelease.value == null) {
+                            _pendingUpdateRelease.value = release to asset
+                        }
+                    }
                 }
             }
 
@@ -489,7 +494,11 @@ class MainActivity : ComponentActivity() {
                             targetAsset = updateAsset,
                             currentVersion = BuildConfig.VERSION_NAME,
                             downloadManager = appUpdateDownloadManager,
-                            onDismissRequest = { _pendingUpdateRelease.value = null }
+                            onDismissRequest = { _pendingUpdateRelease.value = null },
+                            onIgnoreVersion = { version ->
+                                _pendingUpdateRelease.value = null
+                                lifecycleScope.launch { userPreferencesRepository.setIgnoredUpdateVersion(version) }
+                            },
                         )
                     }
                 }
@@ -1067,9 +1076,10 @@ class MainActivity : ComponentActivity() {
             if (birthdaySurpriseViewModel.consumeScheduledShow(today, ignoreShownToday = testDate != null)) {
                 showBirthdaySurprise = true
             }
-            // Announcement published from the website admin page; shown once per user,
-            // after the birthday popup if both are due.
-            birthdaySurpriseViewModel.consumeAnnouncement(today)
+            // New announcements no longer pop up at launch: refreshSiteConfig() above updates the
+            // unread dot on the announcements button, and opening that page marks them read.
+            // A new unread one is also posted as a notification (which badges the app icon).
+            com.unshoo.pixelmusic.data.announcement.AnnouncementCheckWorker.runNow(this@MainActivity)
         }
         val pendingAnnouncement by birthdaySurpriseViewModel.pendingAnnouncement.collectAsStateWithLifecycle()
         val announcementsInboxOpen by birthdaySurpriseViewModel.inboxOpen.collectAsStateWithLifecycle()

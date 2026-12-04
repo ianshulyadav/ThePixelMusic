@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.map
 class AnnouncementsRepository @Inject constructor(
     @ApplicationContext private val context: Context,
     private val service: BirthdaySurpriseService,
+    private val notifier: AnnouncementNotifier,
 ) {
     /** Last saved website config (no network). */
     val cachedConfig: Flow<BirthdaySiteConfig> = context.dataStore.data
@@ -81,6 +82,8 @@ class AnnouncementsRepository @Inject constructor(
 
     /** Marks everything in the inbox as read (clears the unread dots). */
     suspend fun markAllRead() {
+        // Read now: drop the notification so the app icon badge clears too.
+        notifier.cancel()
         val newest = context.dataStore.data.first()[SITE_JSON_KEY]
             ?.let { BirthdaySiteConfig.fromJson(it)?.announcement } ?: return
         markReadUpTo(newest.publishedAt)

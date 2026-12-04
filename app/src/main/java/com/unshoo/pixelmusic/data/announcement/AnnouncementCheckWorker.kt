@@ -48,6 +48,22 @@ class AnnouncementCheckWorker @AssistedInject constructor(
             WorkManager.getInstance(context).enqueue(request)
         }
 
+        /** Runs the normal check once now (app start): notifies only about an unread, not yet notified announcement. */
+        fun runNow(context: Context) {
+            val request = androidx.work.OneTimeWorkRequestBuilder<AnnouncementCheckWorker>()
+                .setConstraints(
+                    Constraints.Builder()
+                        .setRequiredNetworkType(NetworkType.CONNECTED)
+                        .build(),
+                )
+                .build()
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                "${WORK_NAME}_now",
+                androidx.work.ExistingWorkPolicy.KEEP,
+                request,
+            )
+        }
+
         fun schedule(context: Context) {
             val request = PeriodicWorkRequestBuilder<AnnouncementCheckWorker>(
                 INTERVAL_HOURS, TimeUnit.HOURS,

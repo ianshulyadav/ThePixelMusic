@@ -6,6 +6,9 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import com.unshoo.pixelmusic.BuildConfig
+import com.unshoo.pixelmusic.data.model.update.AppReleaseAsset
+import com.unshoo.pixelmusic.data.model.update.AppReleaseInfo
 import com.unshoo.pixelmusic.data.model.update.UpdateCheckResult
 import com.unshoo.pixelmusic.data.notification.AppUpdateNotificationManager
 import com.unshoo.pixelmusic.data.preferences.UserPreferencesRepository
@@ -28,11 +31,17 @@ class AppUpdateScheduler @Inject constructor(
     private val notificationManager: AppUpdateNotificationManager
 ) {
     companion object {
-        private const val STARTUP_CHECK_MIN_INTERVAL_MS = 24L * 60L * 60L * 1000L // 24 hours
+        /** How often GitHub is asked for a new release (background worker and app start). */
+        private const val CHECK_INTERVAL_HOURS = 6L
+        private const val STARTUP_CHECK_MIN_INTERVAL_MS = CHECK_INTERVAL_HOURS * 60L * 60L * 1000L
     }
 
+    /** Set once the startup popup was offered, so recreating the activity doesn't show it again. */
+    @Volatile
+    private var startupPopupOffered = false
+
     /**
-     * Enqueues a periodic WorkManager task that checks for updates once every 24 hours.
+     * Enqueues a periodic WorkManager task that checks for updates every [CHECK_INTERVAL_HOURS] hours.
      */
     fun schedulePeriodicCheck() {
         val constraints = Constraints.Builder()
@@ -41,8 +50,8 @@ class AppUpdateScheduler @Inject constructor(
             .build()
 
         val periodicRequest = PeriodicWorkRequestBuilder<AppUpdateWorker>(
-            24, TimeUnit.HOURS,
-            4, TimeUnit.HOURS // Flex interval
+            CHECK_INTERVAL_HOURS, TimeUnit.HOURS,
+            1, TimeUnit.HOURS // Flex interval
         )
             .setConstraints(constraints)
             .addTag(AppUpdateWorker.WORK_TAG)
@@ -50,10 +59,11 @@ class AppUpdateScheduler @Inject constructor(
 
         workManager.enqueueUniquePeriodicWork(
             AppUpdateWorker.PERIODIC_WORK_NAME,
-            ExistingPeriodicWorkPolicy.KEEP,
+            // UPDATE so installs that already scheduled the old 24h job move to the new interval.
+            ExistingPeriodicWorkPolicy.UPDATE,
             periodicRequest
         )
-        Timber.d("AppUpdateScheduler: Periodic update check scheduled every 24h.")
+        Timber.d("AppUpdateScheduler: Periodic update check scheduled every ${CHECK_INTERVAL_HOURS}h.")
     }
 
     /**
@@ -65,10 +75,15 @@ class AppUpdateScheduler @Inject constructor(
     }
 
     /**
-     * Checks for updates during app startup if more than 24h has elapsed since last check.
-     * Runs asynchronously on [scope] and does not block the main thread.
+     * On app start, offers the update popup via [onUpdateAvailable] when a newer, not ignored
+     * release exists. GitHub is only queried if the last check is older than
+     * [CHECK_INTERVAL_HOURS] hours; otherwise the cached release decides. Runs on [scope].
      */
-    fun checkOnStartupIfNeeded(scope: CoroutineScope) {
+    fun checkOnStartupIfNeeded(
+        scope: CoroutineScope,
+        onUpdateAvailable: (AppReleaseInfo, AppReleaseAsset?) -> Unit,
+    ) {
+        if (startupPopupOffered) return
         scope.launch {
             try {
                 val autoCheckEnabled = userPreferencesRepository.autoUpdateCheckEnabledFlow.first()
@@ -76,21 +91,22 @@ class AppUpdateScheduler @Inject constructor(
 
                 val lastCheck = userPreferencesRepository.lastUpdateCheckTimeFlow.first()
                 val now = System.currentTimeMillis()
-                if (now - lastCheck < STARTUP_CHECK_MIN_INTERVAL_MS) {
-                    Timber.d("AppUpdateScheduler: Startup check skipped (checked recently).")
-                    return@launch
+                val result = if (now - lastCheck < STARTUP_CHECK_MIN_INTERVAL_MS) {
+                    Timber.d("AppUpdateScheduler: Checked recently, using cached release.")
+                    appUpdateRepository.getCachedReleaseInfo()
+                        ?.let { appUpdateRepository.processRelease(it, BuildConfig.VERSION_NAME) }
+                } else {
+                    Timber.d("AppUpdateScheduler: Performing startup update check...")
+                    appUpdateRepository.checkForUpdate(force = false)
                 }
 
-                Timber.d("AppUpdateScheduler: Performing startup update check...")
-                when (val result = appUpdateRepository.checkForUpdate(force = false)) {
-                    is UpdateCheckResult.Available -> {
-                        val ignored = userPreferencesRepository.ignoredUpdateVersionFlow.first()
-                        if (!ignored.equals(result.release.tagName, ignoreCase = true)) {
-                            Timber.i("AppUpdateScheduler: Startup check found update ${result.release.tagName}.")
-                            notificationManager.showUpdateNotification(result.release, result.targetAsset)
-                        }
+                if (result is UpdateCheckResult.Available) {
+                    val ignored = userPreferencesRepository.ignoredUpdateVersionFlow.first()
+                    if (!ignored.equals(result.release.tagName, ignoreCase = true)) {
+                        Timber.i("AppUpdateScheduler: Showing update popup for ${result.release.tagName}.")
+                        startupPopupOffered = true
+                        onUpdateAvailable(result.release, result.targetAsset)
                     }
-                    else -> {}
                 }
             } catch (e: Exception) {
                 Timber.w(e, "AppUpdateScheduler: Startup update check failed (non-fatal)")
