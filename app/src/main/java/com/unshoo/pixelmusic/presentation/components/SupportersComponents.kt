@@ -19,7 +19,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudOff
-import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.VolunteerActivism
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.CircularProgressIndicator
@@ -41,13 +40,20 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import kotlin.math.roundToInt
 import com.unshoo.pixelmusic.R
 import com.unshoo.pixelmusic.data.supporters.Supporter
 import com.unshoo.pixelmusic.data.supporters.SupportersState
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 import java.text.DecimalFormat
 
-private const val TickerSeparator = "   ✦   "
+/** Gap between donation sentences: 6 en spaces, roughly the width of 6 letters. */
+private const val TickerGapLetters = 6
+private val TickerSeparator = " ".repeat(TickerGapLetters)
 private const val TickerMinChars = 90
 
 /** "$8", "₹500", "€12.50", "CHF 20". */
@@ -89,56 +95,73 @@ fun SupportersTicker(
     val entryTemplate = stringResource(R.string.supporters_ticker_entry)
     val reducedMotion = rememberReducedMotion()
 
-    val sentence = remember(supporters, phrases, entryTemplate) {
-        supporters.mapIndexed { index, supporter ->
-            String.format(entryTemplate, supporter.formattedAmount(), supporter.name, phrases[index % phrases.size])
-        }.joinToString(TickerSeparator)
+    // Green like the 💚 emoji, a shade darker on light themes so it stays readable.
+    val amountGreen = if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) {
+        Color(0xFF6DD47E)
+    } else {
+        Color(0xFF2E8B3E)
     }
+
+    val entries = remember(supporters, phrases, entryTemplate) {
+        supporters.mapIndexed { index, supporter ->
+            val amount = "+" + supporter.formattedAmount()
+            val text = String.format(entryTemplate, supporter.formattedAmount(), supporter.name, phrases[index % phrases.size])
+            text to text.indexOf(amount).takeIf { it >= 0 }?.let { it until it + amount.length }
+        }
+    }
+    val sentence = remember(entries) { entries.joinToString(TickerSeparator) { it.first } }
     // basicMarquee only moves overflowing text, so short lists are repeated to keep the band alive.
-    val tickerText = remember(sentence) {
-        buildString {
-            append(sentence)
-            while (length < TickerMinChars) append(TickerSeparator).append(sentence)
+    val tickerText = remember(entries, amountGreen, reducedMotion) {
+        buildAnnotatedString {
+            fun appendRound() {
+                entries.forEachIndexed { i, (text, amountRange) ->
+                    if (i > 0) append(TickerSeparator)
+                    val base = length
+                    append(text)
+                    amountRange?.let {
+                        addStyle(
+                            SpanStyle(color = amountGreen, fontWeight = FontWeight.Bold),
+                            base + it.first,
+                            base + it.last + 1,
+                        )
+                    }
+                }
+            }
+            appendRound()
+            if (!reducedMotion) {
+                while (length < TickerMinChars) {
+                    append(TickerSeparator)
+                    appendRound()
+                }
+            }
         }
     }
     val tickerCd = stringResource(R.string.supporters_ticker_cd, sentence)
 
-    Row(
+    Text(
+        text = tickerText,
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.Medium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        softWrap = false,
+        overflow = if (reducedMotion) TextOverflow.Ellipsis else TextOverflow.Clip,
         modifier = modifier
             .padding(start = 6.dp)
-            .semantics { contentDescription = tickerCd },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = Icons.Rounded.Favorite,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(12.dp),
-        )
-        Spacer(Modifier.width(6.dp))
-        Text(
-            text = if (reducedMotion) sentence else tickerText,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Medium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            softWrap = false,
-            overflow = if (reducedMotion) TextOverflow.Ellipsis else TextOverflow.Clip,
-            modifier = Modifier
-                .weight(1f)
-                .padding(vertical = 3.dp)
-                .then(
-                    if (reducedMotion) Modifier else Modifier.basicMarquee(
-                        iterations = Int.MAX_VALUE,
-                        animationMode = MarqueeAnimationMode.Immediately,
-                        repeatDelayMillis = 0,
-                        initialDelayMillis = 400,
-                        spacing = MarqueeSpacing(0.dp),
-                        velocity = 26.dp,
-                    ),
+            .semantics { contentDescription = tickerCd }
+            .padding(vertical = 3.dp)
+            .then(
+                if (reducedMotion) Modifier else Modifier.basicMarquee(
+                    iterations = Int.MAX_VALUE,
+                    animationMode = MarqueeAnimationMode.Immediately,
+                    repeatDelayMillis = 0,
+                    initialDelayMillis = 400,
+                    // Same gap where the loop wraps around.
+                    spacing = MarqueeSpacing { _, _ -> (12.sp.toPx() * 0.5f * TickerGapLetters).roundToInt() },
+                    velocity = 26.dp,
                 ),
-        )
-    }
+            ),
+    )
 }
 
 private data class TierStyle(val container: Color, val content: Color, val accent: Color)
