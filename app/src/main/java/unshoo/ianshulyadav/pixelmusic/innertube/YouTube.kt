@@ -102,6 +102,7 @@ import kotlin.random.Random
  */
 object YouTube {
     private val innerTube = InnerTube()
+    private val guestSearch = InnerTube()
     private val mutableAuthState = MutableStateFlow(PlaybackAuthState.EMPTY)
 
     val authStateFlow: StateFlow<PlaybackAuthState> = mutableAuthState.asStateFlow()
@@ -163,21 +164,25 @@ object YouTube {
         get() = innerTube.proxy
         set(value) {
             innerTube.proxy = value
+            guestSearch.proxy = value
         }
     var proxyUsername: String?
         get() = innerTube.proxyUsername
         set(value) {
             innerTube.proxyUsername = value
+            guestSearch.proxyUsername = value
         }
     var proxyPassword: String?
         get() = innerTube.proxyPassword
         set(value) {
             innerTube.proxyPassword = value
+            guestSearch.proxyPassword = value
         }
     var dns: Dns
         get() = innerTube.dns
         set(value) {
             innerTube.dns = value
+            guestSearch.dns = value
         }
     var streamBypassProxy: Boolean = false
     val streamProxy: Proxy?
@@ -241,7 +246,7 @@ object YouTube {
         }
 
     private suspend fun fetchSearchSuggestions(query: String, requestLocale: YouTubeLocale): SearchSuggestions {
-        val response = innerTube.getSearchSuggestions(WEB_REMIX, query, requestLocale)
+        val response = guestSearch.getSearchSuggestions(WEB_REMIX, query, requestLocale)
             .body<GetSearchSuggestionsResponse>()
         return SearchSuggestions(
             queries = response.contents?.getOrNull(0)?.searchSuggestionsSectionRenderer?.contents?.mapNotNull { content ->
@@ -304,7 +309,7 @@ object YouTube {
             ?.tabRenderer?.content?.sectionListRenderer?.contents.orEmpty()
 
     private suspend fun searchSummaryInternal(query: String, requestLocale: YouTubeLocale): SearchSummaryPage {
-        val contents = innerTube.search(WEB_REMIX, query, requestLocale = requestLocale)
+        val contents = guestSearch.search(WEB_REMIX, query, requestLocale = requestLocale)
             .body<SearchResponse>().sections()
         val topItems = mutableListOf<YTItem>()
         val summaries = mutableListOf<SearchSummary>()
@@ -365,7 +370,7 @@ object YouTube {
         filter: SearchFilter,
         requestLocale: YouTubeLocale,
     ): SearchResult {
-        val contents = innerTube.search(WEB_REMIX, query, filter.value, requestLocale = requestLocale)
+        val contents = guestSearch.search(WEB_REMIX, query, filter.value, requestLocale = requestLocale)
             .body<SearchResponse>().sections()
         val shelves =
             contents.flatMap { content ->
@@ -399,7 +404,7 @@ object YouTube {
 
     suspend fun searchContinuation(continuation: String): Result<SearchResult> = runCatching {
         val requestLocale = continuationLocales[continuation] ?: locale
-        val response = innerTube.search(WEB_REMIX, continuation = continuation, requestLocale = requestLocale)
+        val response = guestSearch.search(WEB_REMIX, continuation = continuation, requestLocale = requestLocale)
             .body<SearchResponse>()
         val continuationPage = response.continuationContents?.musicShelfContinuation
         val items =

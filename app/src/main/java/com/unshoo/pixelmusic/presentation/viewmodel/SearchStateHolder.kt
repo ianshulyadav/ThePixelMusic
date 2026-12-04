@@ -7,6 +7,7 @@ import com.unshoo.pixelmusic.data.model.Playlist
 import com.unshoo.pixelmusic.data.model.SearchFilterType
 import com.unshoo.pixelmusic.data.model.SearchHistoryItem
 import com.unshoo.pixelmusic.data.model.SearchResultItem
+import com.unshoo.pixelmusic.data.remote.youtube.YouTubeMusicSearch
 import com.unshoo.pixelmusic.data.remote.youtube.toNativeSong
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
@@ -23,8 +24,6 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.async
 import timber.log.Timber
 import unshoo.ianshulyadav.pixelmusic.innertube.YouTube
 import unshoo.ianshulyadav.pixelmusic.innertube.models.AlbumItem
@@ -32,7 +31,6 @@ import unshoo.ianshulyadav.pixelmusic.innertube.models.ArtistItem
 import unshoo.ianshulyadav.pixelmusic.innertube.models.PlaylistItem
 import unshoo.ianshulyadav.pixelmusic.innertube.models.SongItem
 import unshoo.ianshulyadav.pixelmusic.innertube.models.YTItem
-import unshoo.ianshulyadav.pixelmusic.innertube.models.filterVideo
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -57,6 +55,12 @@ class SearchStateHolder @Inject constructor(
     }
 
     private val searchResultCache = LruCache<String, ImmutableList<SearchResultItem>>(SEARCH_CACHE_SIZE)
+    private val youtubePageCache = LruCache<String, CachedYoutubePage>(SEARCH_CACHE_SIZE)
+
+    private data class CachedYoutubePage(
+        val items: ImmutableList<SearchResultItem>,
+        val continuations: List<String>
+    )
 
     private data class SearchRequest(val query: String, val requestId: Long)
 
@@ -81,10 +85,16 @@ class SearchStateHolder @Inject constructor(
     private var scope: CoroutineScope? = null
     private var searchJob: Job? = null
 
-    private var lastContinuationToken: String? = null
+    private data class SearchCursor(
+        val requestId: Long,
+        val filter: SearchFilterType,
+        val hideVideos: Boolean,
+        val tokens: List<String>
+    )
+
     private var activeSearchQuery: String? = null
-    private var activeFilterType: SearchFilterType = SearchFilterType.ALL
-    private var isLoadingMore = false
+    private var cursor: SearchCursor? = null
+    private var loadMoreJob: Job? = null
 
     private fun cacheKey(
         query: String,
@@ -120,6 +130,7 @@ class SearchStateHolder @Inject constructor(
                     val pureYtMusic = userPreferencesRepository.pureYtMusicOnlyFlow.first()
                     val hideVideo = userPreferencesRepository.hideVideoFlow.first()
                     val key = cacheKey(query, currentFilter, source, pureYtMusic, hideVideo)
+                    if (request.requestId != latestSearchRequestId.get()) return@collectLatest
                     val cached = searchResultCache.get(key)
                     if (cached != null && cached.isNotEmpty()) {
                         _searchResults.value = cached
@@ -184,80 +195,30 @@ class SearchStateHolder @Inject constructor(
                         return@collectLatest
                     }
 
+                    val shouldHideVideos = currentFilter != SearchFilterType.VIDEOS && (pureYtMusic || hideVideo)
                     try {
-                        val results = withContext(Dispatchers.IO) {
-                            var remote = searchYouTube(query, currentFilter)
-                            if (remote.isEmpty()) {
-                                // One retry: a dropped request or a cold visitor session often
-                                // answers empty the first time.
-                                kotlinx.coroutines.delay(400L)
-                                remote = searchYouTube(query, currentFilter)
-                            }
-                            if (remote.isEmpty()) {
-                                val localFallback = musicRepository.searchAllOnce(query, currentFilter)
-                                val shouldFilterVideos = if (currentFilter == SearchFilterType.VIDEOS) false else (pureYtMusic || hideVideo)
-                                if (shouldFilterVideos) {
-                                    localFallback.filterNot { it is SearchResultItem.SongItem && ContentFilterUtils.isVideoSong(it.song) }
-                                } else {
-                                    localFallback
-                                }
-                            } else {
-                                remote
-                            }
+                        val page = youtubePageCache.get(key) ?: withContext(Dispatchers.IO) {
+                            val result = YouTubeMusicSearch.firstPage(query, currentFilter, shouldHideVideos)
+                            CachedYoutubePage(
+                                result.items.mapNotNull { it.toSearchResultItem(shouldHideVideos) }.toImmutableList(),
+                                result.continuations
+                            )
                         }
-                        if (request.requestId == latestSearchRequestId.get()) {
-                            val immutable = results.toImmutableList()
-                            _searchResults.value = immutable
-                            _isSearching.value = false
-                            // Never cache "nothing": a failed search must not stick for this query.
-                            if (immutable.isNotEmpty()) searchResultCache.put(key, immutable)
-
-                            scope?.launch(Dispatchers.IO) {
-                                try {
-                                    kotlinx.coroutines.delay(800L)
-                                    if (request.requestId != latestSearchRequestId.get()) return@launch
-                                    val topSongs = immutable.filterIsInstance<SearchResultItem.SongItem>().take(2)
-                                    topSongs.forEach { topItem ->
-                                        if (request.requestId != latestSearchRequestId.get()) return@forEach
-                                        val song = topItem.song
-                                        val yId = song.youtubeId
-                                            ?: song.id.removePrefix("youtube_").takeIf { it != song.id }
-                                            ?: song.contentUriString.removePrefix("youtube://").takeIf { it != song.contentUriString }
-                                        if (!yId.isNullOrBlank()) {
-                                            val ytSong = com.unshoo.pixelmusic.data.model.youtube.Song(
-                                                youtubeId = yId,
-                                                title = song.title,
-                                                artist = song.artist,
-                                                album = song.album,
-                                                duration = if (song.duration > 0) (song.duration / 1000).toString() else "",
-                                                thumbnailHref = song.albumArtUriString.orEmpty()
-                                            )
-                                            com.unshoo.pixelmusic.data.remote.youtube.YoutubeHelper.getSongPlayerUrl(
-                                                context = appContext, song = ytSong, allowLocal = false
-                                            )
-                                        }
-                                    }
-                                } catch (_: Exception) {}
-                            }
-                        }
-                    } catch (_: CancellationException) {
+                        if (request.requestId != latestSearchRequestId.get()) return@collectLatest
+                        if (page.items.isNotEmpty()) youtubePageCache.put(key, page)
+                        cursor = SearchCursor(request.requestId, currentFilter, shouldHideVideos, page.continuations)
+                        _searchResults.value = page.items
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (e: Exception) {
-                        if (request.requestId == latestSearchRequestId.get()) {
-                            Timber.e(e, "YouTube search error: $query")
-                            _isSearching.value = false
-                        }
+                        Timber.w(e, "YouTube Music search failed")
+                    } finally {
+                        if (request.requestId == latestSearchRequestId.get()) _isSearching.value = false
                     }
                 }
         }
     }
 
-    /**
-     * BUGFIX (search): shared mapping from an InnerTube YTItem to PixelMusic's UI-facing
-     * SearchResultItem. Extracted from loadMoreSearch()'s inline when-block so the same,
-     * already-correct logic can also drive the "All" tab below (previously that tab hand-rolled
-     * its own 3-way parallel-search-and-interleave instead of using YouTube's own ranked
-     * summary, and had no shared mapper).
-     */
     private fun YTItem.toSearchResultItem(filterVideos: Boolean): SearchResultItem? =
         // One odd item (missing ids/artists) must not throw away the whole result page.
         runCatching { toSearchResultItemUnsafe(filterVideos) }
@@ -297,146 +258,34 @@ class SearchStateHolder @Inject constructor(
         }
 
     fun loadMoreSearch() {
-        val token = lastContinuationToken
-        val query = activeSearchQuery
-        val filter = activeFilterType
-        if (token == null || query == null || isLoadingMore) return
-
-        isLoadingMore = true
-        scope?.launch(Dispatchers.IO) {
+        val page = cursor ?: return
+        if (page.tokens.isEmpty() || loadMoreJob?.isActive == true) return
+        loadMoreJob = scope?.launch {
             try {
-                if (userPreferencesRepository.localModeEnabledFlow.first()) return@launch
-                val result = YouTube.searchContinuation(token).getOrNull()
-                if (result != null) {
-                    val pureYtMusicOnly = userPreferencesRepository.pureYtMusicOnlyFlow.first()
-                    val hideVideo = userPreferencesRepository.hideVideoFlow.first()
-                    val shouldFilterVideos = if (filter == SearchFilterType.VIDEOS) false else (pureYtMusicOnly || hideVideo)
-                    val newItems = result.items.mapNotNull { it.toSearchResultItem(shouldFilterVideos) }
-                    if (newItems.isNotEmpty()) {
-                        val currentList = _searchResults.value
-                        val updatedList = (currentList + newItems).toImmutableList()
-                        _searchResults.value = updatedList
-                        lastContinuationToken = result.continuation
-                    }
+                if (userPreferencesRepository.localModeEnabledFlow.first() ||
+                    userPreferencesRepository.searchSourceFlow.first() != SearchSource.ONLINE
+                ) return@launch
+
+                val (next, items) = withContext(Dispatchers.IO) {
+                    val next = YouTubeMusicSearch.nextPage(page.tokens, page.filter, page.hideVideos)
+                    next to next.items.mapNotNull { it.toSearchResultItem(page.hideVideos) }
                 }
+                if (page.requestId != latestSearchRequestId.get() || cursor !== page) return@launch
+                cursor = page.copy(tokens = next.continuations)
+                _searchResults.value = (_searchResults.value + items).distinctBy { it.searchKey() }.toImmutableList()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                Timber.e(e, "Error loading more search results")
-            } finally {
-                isLoadingMore = false
+                Timber.w(e, "YouTube Music search pagination failed")
             }
         }
     }
 
-    private suspend fun searchYouTube(query: String, filter: SearchFilterType): List<SearchResultItem> {
-        val pureYtMusicOnly = userPreferencesRepository.pureYtMusicOnlyFlow.first()
-        val hideVideo = userPreferencesRepository.hideVideoFlow.first()
-        val shouldFilterVideos = pureYtMusicOnly || hideVideo
-        val items = mutableListOf<SearchResultItem>()
-        
-        activeSearchQuery = query
-        activeFilterType = filter
-        lastContinuationToken = null
-
-        when (filter) {
-            SearchFilterType.ALL -> {
-                val summaryResult = YouTube.searchSummary(query)
-                    .onFailure { Timber.w(it, "searchSummary error for '$query'") }
-                    .getOrNull()
-                if (summaryResult != null && summaryResult.summaries.isNotEmpty()) {
-                    val filteredSummary = if (shouldFilterVideos) summaryResult.filterVideo(true) else summaryResult
-                    fun itemKey(item: SearchResultItem): String = when (item) {
-                        is SearchResultItem.SongItem -> "song_${item.song.id}"
-                        is SearchResultItem.ArtistItem -> "artist_${item.artist.id}"
-                        is SearchResultItem.AlbumItem -> "album_${item.album.id}"
-                        is SearchResultItem.PlaylistItem -> "playlist_${item.playlist.id}"
-                    }
-
-                    val seenKeys = mutableSetOf<String>()
-                    filteredSummary.summaries.forEach { summary ->
-                        summary.items.forEach { ytItem ->
-                            ytItem.toSearchResultItem(shouldFilterVideos)?.let { mappedItem ->
-                                if (seenKeys.add(itemKey(mappedItem))) {
-                                    items.add(mappedItem)
-                                }
-                            }
-                        }
-                    }
-                }
-                // The summary can fail, come back in a layout the parser does not know, or hold
-                // only video shelves that "hide videos" removes. Any of those used to end in
-                // "No results" for songs YouTube Music clearly has, so fall back to the Songs
-                // search (and Videos when videos are allowed) whenever nothing came out of it.
-                if (items.isEmpty()) {
-                    if (summaryResult == null) Timber.w("searchSummary failed for '$query', falling back to Songs search")
-                    val songsResult = YouTube.search(query, YouTube.SearchFilter.FILTER_SONG).getOrNull()
-                    lastContinuationToken = songsResult?.continuation
-                    songsResult?.items?.filterIsInstance<SongItem>()
-                        ?.let { list -> if (shouldFilterVideos) list.filterVideo(true) else list }
-                        ?.forEach { songItem ->
-                            songItem.toSearchResultItem(shouldFilterVideos)?.let { items.add(it) }
-                        }
-                }
-                if (items.isEmpty() && !shouldFilterVideos) {
-                    val videosResult = YouTube.search(query, YouTube.SearchFilter.FILTER_VIDEO).getOrNull()
-                    lastContinuationToken = videosResult?.continuation
-                    videosResult?.items?.forEach { ytItem ->
-                        ytItem.toSearchResultItem(false)?.let { items.add(it) }
-                    }
-                }
-            }
-            SearchFilterType.SONGS -> {
-                val result = YouTube.search(query, YouTube.SearchFilter.FILTER_SONG).getOrNull()
-                lastContinuationToken = result?.continuation
-                result?.items?.filterIsInstance<SongItem>()
-                    ?.let { list -> if (shouldFilterVideos) list.filterVideo(true) else list }
-                    ?.forEach { songItem ->
-                        songItem.toSearchResultItem(shouldFilterVideos)?.let { items.add(it) }
-                    }
-            }
-            SearchFilterType.ARTISTS -> {
-                val result = YouTube.search(query, YouTube.SearchFilter.FILTER_ARTIST).getOrNull()
-                lastContinuationToken = result?.continuation
-                result?.items?.filterIsInstance<ArtistItem>()?.forEach { a ->
-                    items.add(SearchResultItem.ArtistItem(Artist(id = ytArtistId(a.title), name = a.title, songCount = 0, imageUrl = a.thumbnail, channelId = a.id)))
-                }
-            }
-            SearchFilterType.ALBUMS -> {
-                val result = YouTube.search(query, YouTube.SearchFilter.FILTER_ALBUM).getOrNull()
-                lastContinuationToken = result?.continuation
-                result?.items?.filterIsInstance<AlbumItem>()?.forEach { a ->
-                    val longId = a.browseId.hashCode().toLong()
-                    albumIdMap[longId] = a.browseId
-                    AlbumIdMapper.putMapping(appContext, longId, a.browseId)
-                    items.add(SearchResultItem.AlbumItem(Album(id = longId, title = a.title,
-                        artist = a.artists?.joinToString { it.name }.orEmpty(), year = a.year ?: 0,
-                        dateAdded = System.currentTimeMillis(), albumArtUriString = a.thumbnail, songCount = 0)))
-                }
-            }
-            SearchFilterType.PLAYLISTS -> {
-                val featuredResult = YouTube.search(query, YouTube.SearchFilter.FILTER_FEATURED_PLAYLIST).getOrNull()
-                val communityResult = YouTube.search(query, YouTube.SearchFilter.FILTER_COMMUNITY_PLAYLIST).getOrNull()
-                lastContinuationToken = featuredResult?.continuation ?: communityResult?.continuation
-                val seenPlaylistIds = mutableSetOf<String>()
-                val combinedPlaylists = mutableListOf<PlaylistItem>()
-                featuredResult?.items?.filterIsInstance<PlaylistItem>()?.forEach {
-                    if (seenPlaylistIds.add(it.id)) combinedPlaylists.add(it)
-                }
-                communityResult?.items?.filterIsInstance<PlaylistItem>()?.forEach {
-                    if (seenPlaylistIds.add(it.id)) combinedPlaylists.add(it)
-                }
-                combinedPlaylists.forEach { p ->
-                    items.add(SearchResultItem.PlaylistItem(Playlist(id = p.id, name = p.title, songIds = emptyList(), coverImageUri = p.thumbnail, source = "YOUTUBE")))
-                }
-            }
-            SearchFilterType.VIDEOS -> {
-                val result = YouTube.search(query, YouTube.SearchFilter.FILTER_VIDEO).getOrNull()
-                lastContinuationToken = result?.continuation
-                result?.items?.filterIsInstance<SongItem>()?.forEach {
-                    items.add(SearchResultItem.SongItem(it.toNativeSong()))
-                }
-            }
-        }
-        return items
+    private fun SearchResultItem.searchKey(): Pair<String, Any> = when (this) {
+        is SearchResultItem.SongItem -> "song" to song.id
+        is SearchResultItem.ArtistItem -> "artist" to (artist.channelId ?: artist.id)
+        is SearchResultItem.AlbumItem -> "album" to album.id
+        is SearchResultItem.PlaylistItem -> "playlist" to playlist.id
     }
 
     fun updateSearchFilter(filterType: SearchFilterType) {
@@ -451,7 +300,10 @@ class SearchStateHolder @Inject constructor(
     fun performSearch(query: String) {
         activeSearchQuery = query.trim()
         val requestId = latestSearchRequestId.incrementAndGet()
+        cursor = null
+        loadMoreJob?.cancel()
         if (query.trim().isBlank()) {
+            _isSearching.value = false
             _searchResults.value = persistentListOf()
         }
         searchRequests.tryEmit(SearchRequest(query.trim(), requestId))
@@ -489,14 +341,14 @@ class SearchStateHolder @Inject constructor(
 
     fun onCleared() {
         searchJob?.cancel()
+        loadMoreJob?.cancel()
+        cursor = null
         scope = null
     }
 
     private fun ytArtistId(name: String): Long =
         -(17_000_000_000_000L + kotlin.math.abs(name.lowercase().hashCode().toLong()))
 
-    private fun ytAlbumId(name: String): Long =
-        -(16_000_000_000_000L + kotlin.math.abs(name.lowercase().hashCode().toLong()))
 }
 
 /**
