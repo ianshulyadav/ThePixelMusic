@@ -103,6 +103,10 @@ import com.unshoo.pixelmusic.R
 import com.unshoo.pixelmusic.presentation.components.CollapsibleCommonTopBar
 import com.unshoo.pixelmusic.presentation.components.MiniPlayerHeight
 import com.unshoo.pixelmusic.presentation.components.subcomps.SineWaveLine
+import com.unshoo.pixelmusic.presentation.components.SupportersSection
+import com.unshoo.pixelmusic.presentation.viewmodel.SupportersViewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.unshoo.pixelmusic.ui.theme.ExpTitleTypography
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -150,8 +154,10 @@ private fun Context.readAssetText(path: String): String =
 @Composable
 fun LicensesScreen(
     onNavigationIconClick: () -> Unit,
+    supportersViewModel: SupportersViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
+    val supportersState by supportersViewModel.state.collectAsStateWithLifecycle()
     var content by remember { mutableStateOf<LicensesContent?>(null) }
     var selectedTab by remember { mutableStateOf(LicenseTab.ALL) }
     var searchQuery by remember { mutableStateOf("") }
@@ -352,6 +358,18 @@ fun LicensesScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
+                    }
+                }
+
+                if (selectedTab == LicenseTab.ALL && searchQuery.isBlank()) {
+                    item(key = "supporters_section") {
+                        SupportersSection(
+                            state = supportersState,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp)
+                                .padding(top = 20.dp, bottom = 4.dp),
+                        )
                     }
                 }
 

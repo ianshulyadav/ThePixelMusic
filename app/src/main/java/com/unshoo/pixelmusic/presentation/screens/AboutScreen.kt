@@ -121,6 +121,8 @@ import com.unshoo.pixelmusic.presentation.navigation.Screen
 import com.unshoo.pixelmusic.presentation.navigation.navigateSafely
 import com.unshoo.pixelmusic.presentation.viewmodel.PlayerViewModel
 import com.unshoo.pixelmusic.presentation.viewmodel.AppUpdateViewModel
+import com.unshoo.pixelmusic.presentation.viewmodel.SupportersViewModel
+import com.unshoo.pixelmusic.presentation.components.SupportersTicker
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
@@ -139,8 +141,10 @@ fun AboutScreen(
     viewModel: PlayerViewModel,
     onNavigationIconClick: () -> Unit,
     updateViewModel: AppUpdateViewModel = hiltViewModel(),
+    supportersViewModel: SupportersViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
+    val supportersState by supportersViewModel.state.collectAsStateWithLifecycle()
     val versionName: String = try {
         val packageInfo = context.packageManager.getPackageInfo(context.packageName, 0)
         packageInfo.versionName ?: "N/A"
@@ -261,6 +265,17 @@ fun AboutScreen(
             modifier = Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            if (supportersState.supporters.isNotEmpty()) {
+                item(key = "supporters_ticker") {
+                    SupportersTicker(
+                        supporters = supportersState.supporters,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp),
+                    )
+                }
+            }
+
             item(key = "hero_card") {
                 AboutHeroCard(
                     versionName = versionName,

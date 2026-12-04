@@ -54,6 +54,10 @@ android {
     compileSdk = 37
 
     sourceSets {
+        // Bundles the maintained supporters list as a first-run/offline fallback (assets/supporters.json).
+        getByName("main") {
+            assets.directories.add(file("$rootDir/metadata/supporters").path)
+        }
         getByName("androidTest") {
             assets.directories.add(file("$projectDir/schemas").path)
         }

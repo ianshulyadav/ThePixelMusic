@@ -1,0 +1,19 @@
+{
+  "_readme": [
+    "Supporters shown in the PixelMusic app (About screen ticker + Licenses & Attribution > Supporters).",
+    "The app downloads this file from the main branch, so edits here go live without a new release",
+    "(installed apps refresh at most every few hours; a cached copy is used offline).",
+    "Fields per entry:",
+    "  name      (required) display name, exactly as the supporter wants it shown",
+    "  amount    (required) number as donated, e.g. 8 or 500",
+    "  currency  (required) ISO 4217 code: USD, INR, EUR, GBP, ...",
+    "  rank      (optional) comparable value used for sorting, highest first. Enter the amount",
+    "            converted to one common currency (USD recommended). If omitted, 'amount' is used,",
+    "            which only sorts correctly when every entry uses the same currency.",
+    "  date      (optional) YYYY-MM-DD",
+    "  message   (optional) short note from the supporter, shown in the list",
+    "Example entry: { \"name\": \"Alex\", \"amount\": 500, \"currency\": \"INR\", \"rank\": 6, \"message\": \"Love the app\" }",
+    "Only add people who agreed to be listed. While the list is empty the ticker is hidden."
+  ],
+  "supporters": []
+}

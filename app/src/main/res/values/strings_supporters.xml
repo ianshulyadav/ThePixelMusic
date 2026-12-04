@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- One ticker entry: "+$8 by Alex · Thanks for the support" -->
+    <string name="supporters_ticker_entry">+%1$s by %2$s · %3$s</string>
+    <string-array name="supporters_ticker_phrases">
+        <item>Thanks for the support</item>
+        <item>Means a lot</item>
+        <item>Keeps the music playing</item>
+        <item>Truly appreciated</item>
+    </string-array>
+    <string name="supporters_ticker_cd">Supporters: %1$s</string>
+
+    <string name="supporters_section_title">Supporters</string>
+    <string name="supporters_section_subtitle">The people keeping PixelMusic free and independent. Thank you!</string>
+    <string name="supporters_top_badge">Top supporter</string>
+    <string name="supporters_rank">#%1$d</string>
+    <string name="supporters_empty_title">No supporters listed yet</string>
+    <string name="supporters_empty_body">Donations from the About screen appear here once they are added to the list.</string>
+    <string name="supporters_offline_note">Couldn\'t refresh. Showing the saved list.</string>
+</resources>
