@@ -3390,7 +3390,7 @@ private fun MonochromeServersDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    "Default instances include api.monochrome.tf, tracks.monochrome.st, and official mirrors. Add your custom mirrors below (one URL per line):",
+                    "The default instance is tracks.monochrome.st. Add your custom mirrors below (one URL per line):",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

@@ -41,18 +41,12 @@ object MonochromeInstancePool {
      * Dead mirrors ate the whole lossless budget so Monochrome never answered. It is first again,
      * mirrors are probed in parallel, and probes use short timeouts.
      */
+    // The *.monochrome.tf and triton.squid.wtf mirrors no longer exist (NXDOMAIN on every DNS),
+    // and the *.qqdl.site domains are parked ad pages that answer every path with an HTML
+    // redirect. Probing them cost time on each song and sent search queries to an ad network.
+    // Users can still add their own mirrors in the custom instance setting.
     val DEFAULT_INSTANCES: List<String> = listOf(
         "https://tracks.monochrome.st",
-        "https://api.monochrome.tf",
-        "https://eu-central.monochrome.tf",
-        "https://us-west.monochrome.tf",
-        "https://arran.monochrome.tf",
-        "https://triton.squid.wtf",
-        "https://wolf.qqdl.site",
-        "https://maus.qqdl.site",
-        "https://vogel.qqdl.site",
-        "https://hund.qqdl.site",
-        "https://katze.qqdl.site",
     )
 
     /** Parallel probes per wave; the first matching stream wins and the rest are cancelled. */

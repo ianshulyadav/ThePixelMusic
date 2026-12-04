@@ -2218,6 +2218,17 @@ class DualPlayerEngine @Inject constructor(
         // Complete-file caching layer: streams unhindered on first play while sequentially recording to disk;
         // subsequent replays read 100% complete local FLAC files with 0 MB network data and instant seeking.
         val losslessCachingFactory = LosslessCachingDataSource.Factory(context, losslessRoutingFactory)
+        // Monochrome's track server throttles and drops single connections (20-350 kB/s, below
+        // FLAC's ~115 kB/s at times): fetch it over parallel ranges, with the same complete-file
+        // capture on top so replays stay offline.
+        val parallelRangeClient = playbackHttpClient.newBuilder()
+            .readTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+            .build()
+        val monochromeCachingFactory = LosslessCachingDataSource.Factory(
+            context,
+            ParallelRangeDataSource.Factory(parallelRangeClient)
+        )
 
         val cacheDataSourceFactory = CacheDataSource.Factory()
             .setCache(exoCache.cache)
@@ -2251,6 +2262,7 @@ class DualPlayerEngine @Inject constructor(
                     val factory = when {
                         dataSpec.uri.scheme == "file" || dataSpec.uri.scheme == "content" -> directHttpDataSourceFactory
                         bypassCompleteFile -> losslessRoutingFactory
+                        ParallelRangeDataSource.handles(uriStr) -> monochromeCachingFactory
                         isLossless -> losslessCachingFactory
                         else -> cacheDataSourceFactory
                     }
