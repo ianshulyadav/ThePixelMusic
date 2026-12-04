@@ -17,6 +17,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -73,210 +81,176 @@ import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 import timber.log.Timber
 
 /**
- * Full-screen page for an announcement the team publishes from
- * www.pixelmusic.me/wishes/admin.html. Shown once per user on the first launch after
+ * Bottom-sheet popup (same look as the app update sheet) for an announcement the team publishes
+ * from www.pixelmusic.me/wishes/admin.html. Shown once per user on the first launch after
  * publishing (see AnnouncementsRepository.takePopupAnnouncement).
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppAnnouncementDialog(
     announcement: AppAnnouncement,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
-    val density = LocalDensity.current
     val actionShape = AbsoluteSmoothCornerShape(20.dp, 60)
-    val scroll = rememberScrollState()
-    val surface = MaterialTheme.colorScheme.surface
-    val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    // 0 → 1 over the first ~220dp of scrolling; drives the badge collapse.
-    val collapse = with(density) { (scroll.value / 220.dp.toPx()).coerceIn(0f, 1f) }
-
-    Dialog(
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(surface)
-                .background(
-                    Brush.verticalGradient(
-                        0f to MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.9f),
-                        0.5f to MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.25f),
-                        1f to surface,
-                    ),
-                ),
-        ) {
-            // Scrolling content. It fades out at the top and bottom edges instead of being cut off.
-            Column(
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        dragHandle = {
+            Surface(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .fadingEdges(top = topInset + 72.dp, bottom = 40.dp)
-                    .verticalScroll(scroll)
-                    .padding(top = topInset + 64.dp, bottom = 24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
+                    .padding(top = 12.dp, bottom = 8.dp)
+                    .size(width = 36.dp, height = 4.dp),
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
+            ) {}
+        },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            // Pill label + close button, like the update sheet.
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Column(
-                    modifier = Modifier
-                        .widthIn(max = 560.dp)
-                        .fillMaxWidth()
-                        .padding(horizontal = 28.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                    modifier = Modifier.padding(start = 2.dp),
                 ) {
-                    AnnouncementBadge(
-                        modifier = Modifier.graphicsLayer {
-                            val s = 1f - 0.35f * collapse
-                            scaleX = s
-                            scaleY = s
-                            alpha = 1f - collapse
-                            translationY = scroll.value * 0.35f // gentle parallax
-                        },
-                    )
-                    Spacer(Modifier.height(28.dp))
-
-                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Campaign,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(13.dp),
+                        )
                         Text(
-                            text = stringResource(R.string.app_announcement_label),
-                            style = MaterialTheme.typography.labelLarge,
+                            text = stringResource(R.string.app_announcement_label).uppercase(),
+                            style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp),
+                            color = MaterialTheme.colorScheme.primary,
                         )
                     }
-                    Spacer(Modifier.height(18.dp))
+                }
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.8f),
+                    modifier = Modifier.size(36.dp),
+                ) {
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(36.dp)) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = stringResource(R.string.app_announcement_close),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
 
-                    Text(
-                        text = announcement.title,
-                        fontFamily = GoogleSansRounded,
-                        style = MaterialTheme.typography.displaySmall,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-
-                    if (announcement.publishedAt > 0) {
-                        Spacer(Modifier.height(10.dp))
+            // Header card: badge, title and publish time.
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = AbsoluteSmoothCornerShape(24.dp, 60),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                tonalElevation = 2.dp,
+            ) {
+                Row(
+                    modifier = Modifier.padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AnnouncementBadge(size = 64.dp)
+                    Spacer(Modifier.width(16.dp))
+                    Column(Modifier.weight(1f)) {
                         Text(
-                            text = DateUtils.getRelativeTimeSpanString(
-                                announcement.publishedAt,
-                                System.currentTimeMillis(),
-                                DateUtils.MINUTE_IN_MILLIS,
-                            ).toString(),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            text = announcement.title,
+                            fontFamily = GoogleSansRounded,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
                         )
-                    }
-
-                    if (announcement.message.isNotBlank()) {
-                        Spacer(Modifier.height(24.dp))
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = AbsoluteSmoothCornerShape(28.dp, 60),
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        ) {
+                        if (announcement.publishedAt > 0) {
+                            Spacer(Modifier.height(4.dp))
                             Text(
-                                text = announcement.message,
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(22.dp),
+                                text = DateUtils.getRelativeTimeSpanString(
+                                    announcement.publishedAt,
+                                    System.currentTimeMillis(),
+                                    DateUtils.MINUTE_IN_MILLIS,
+                                ).toString(),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }
-                    // Room so the last lines can scroll above the pinned buttons.
-                    Spacer(Modifier.height(170.dp + bottomInset))
                 }
             }
 
-            // Top bar: soft scrim that appears as content scrolls under it, plus the close button.
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(topInset + 72.dp)
-                    .graphicsLayer { alpha = collapse }
-                    .background(Brush.verticalGradient(listOf(surface, surface.copy(alpha = 0.85f), Color.Transparent))),
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                contentAlignment = Alignment.CenterEnd,
-            ) {
-                FilledTonalIconButton(onClick = onDismiss) {
-                    Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.app_announcement_close))
-                }
-            }
-
-            // Actions pinned to the bottom over a gradient, so text scrolls softly behind them.
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, surface.copy(alpha = 0.92f), surface)))
-                    .navigationBarsPadding()
-                    .padding(top = 28.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Column(
+            if (announcement.message.isNotBlank()) {
+                Surface(
                     modifier = Modifier
-                        .widthIn(max = 560.dp)
                         .fillMaxWidth()
-                        .padding(horizontal = 24.dp, vertical = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                        .heightIn(max = 320.dp),
+                    shape = AbsoluteSmoothCornerShape(24.dp, 60),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 ) {
-                    val url = announcement.buttonUrl
-                    val label = announcement.buttonLabel
-                    if (url != null && label != null) {
-                        Button(
-                            onClick = {
-                                openHttpsLink(context, url)
-                                onDismiss()
-                            },
-                            shape = actionShape,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(56.dp),
-                        ) {
-                            Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(20.dp))
-                            Spacer(Modifier.width(10.dp))
-                            Text(label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                    FilledTonalButton(
-                        onClick = onDismiss,
+                    Text(
+                        text = announcement.message,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier
+                            .verticalScroll(rememberScrollState())
+                            .padding(18.dp),
+                    )
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                val url = announcement.buttonUrl
+                val label = announcement.buttonLabel
+                if (url != null && label != null) {
+                    Button(
+                        onClick = {
+                            openHttpsLink(context, url)
+                            onDismiss()
+                        },
                         shape = actionShape,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(56.dp),
                     ) {
-                        Text(stringResource(R.string.app_announcement_close), style = MaterialTheme.typography.titleMedium)
+                        Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Text(label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     }
+                }
+                FilledTonalButton(
+                    onClick = onDismiss,
+                    shape = actionShape,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(56.dp),
+                ) {
+                    Text(stringResource(R.string.app_announcement_close), style = MaterialTheme.typography.titleMedium)
                 }
             }
         }
     }
 }
-
-/** Fades content out over [top] and [bottom] instead of a hard clip. */
-private fun Modifier.fadingEdges(top: androidx.compose.ui.unit.Dp, bottom: androidx.compose.ui.unit.Dp): Modifier =
-    this
-        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-        .drawWithContent {
-            drawContent()
-            val topPx = top.toPx()
-            val bottomPx = bottom.toPx()
-            drawRect(
-                brush = Brush.verticalGradient(
-                    0f to Color.Transparent,
-                    (topPx / size.height).coerceIn(0f, 0.5f) to Color.Black,
-                    (1f - bottomPx / size.height).coerceIn(0.5f, 1f) to Color.Black,
-                    1f to Color.Transparent,
-                ),
-                blendMode = BlendMode.DstIn,
-            )
-        }
 
 /**
  * Material 3 Expressive badge: a slowly turning 12-sided cookie in the tertiary color with a
@@ -284,7 +258,7 @@ private fun Modifier.fadingEdges(top: androidx.compose.ui.unit.Dp, bottom: andro
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun AnnouncementBadge(modifier: Modifier = Modifier) {
+private fun AnnouncementBadge(modifier: Modifier = Modifier, size: Dp = 156.dp) {
     val transition = rememberInfiniteTransition(label = "announcementBadge")
     val spin by transition.animateFloat(
         initialValue = 0f,
@@ -307,10 +281,11 @@ private fun AnnouncementBadge(modifier: Modifier = Modifier) {
     val outer = MaterialShapes.Cookie12Sided.toShape()
     val inner = MaterialShapes.Cookie9Sided.toShape()
 
-    Box(modifier = modifier.size(156.dp), contentAlignment = Alignment.Center) {
+    val scale = size / 156.dp
+    Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
         Box(
             modifier = Modifier
-                .size(156.dp)
+                .size(size)
                 .graphicsLayer { rotationZ = spin }
                 .clip(outer)
                 .background(
@@ -324,7 +299,7 @@ private fun AnnouncementBadge(modifier: Modifier = Modifier) {
         )
         Box(
             modifier = Modifier
-                .size(110.dp)
+                .size(110.dp * scale)
                 .graphicsLayer { scaleX = pulse; scaleY = pulse; rotationZ = -spin * 0.5f }
                 .clip(inner)
                 .background(MaterialTheme.colorScheme.primary),
@@ -334,7 +309,7 @@ private fun AnnouncementBadge(modifier: Modifier = Modifier) {
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onPrimary,
             modifier = Modifier
-                .size(54.dp)
+                .size(54.dp * scale)
                 .graphicsLayer { rotationZ = tilt },
         )
     }
