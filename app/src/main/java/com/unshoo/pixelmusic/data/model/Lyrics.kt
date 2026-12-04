@@ -13,7 +13,9 @@ import kotlinx.serialization.Serializable
 data class Lyrics(
     val plain: List<String>? = null,
     val synced: List<SyncedLine>? = null,
-    val areFromRemote: Boolean = false
+    val areFromRemote: Boolean = false,
+    /** Where the lyrics came from (LRCLIB, BetterLyrics, KuGou, Local file…); shown under them. */
+    val provider: String? = null
 )
 
 @Serializable

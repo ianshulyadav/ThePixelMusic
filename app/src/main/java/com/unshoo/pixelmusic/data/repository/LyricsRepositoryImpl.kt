@@ -61,7 +61,8 @@ private fun Lyrics.isValid(): Boolean = !synced.isNullOrEmpty() || !plain.isNull
 private data class LyricsData(
     val plainLyrics: String?,
     val syncedLyrics: String?,
-    val wordByWordLyrics: String? = null
+    val wordByWordLyrics: String? = null,
+    val provider: String? = null
 ) {
     fun hasLyrics(): Boolean =
         !plainLyrics.isNullOrBlank() ||
@@ -108,6 +109,22 @@ class LyricsRepositoryImpl @Inject constructor(
         private const val LRCLIB_MIN_DELAY = 100L
         private const val MAX_CALLS_PER_MINUTE = 30
         private const val AMLLDB_NCM_LYRICS_BASE_URL = "https://amlldb.bikonoo.com/lyrics/ncm-lyrics/"
+        private const val BETTER_LYRICS_URL = "https://lyrics-api.boidu.dev/getLyrics"
+        private const val KUGOU_BASE_URL = "https://krcs.kugou.com"
+        private const val NETEASE_BASE_URL = "https://music.163.com/api"
+        private const val NETEASE_REFERER = "https://music.163.com"
+        private const val EXTRA_PROVIDER_TIMEOUT_MS = 8_000L
+        private const val REMOTE_SOURCE_PREFIX = "remote:"
+        private const val PROVIDER_LRCLIB = "LRCLIB"
+        private const val PROVIDER_LOCAL_FILE = "Local file"
+        private const val PROVIDER_SONG_FILE = "Song file"
+        private const val PROVIDER_MANUAL = "Added by you"
+        private const val BREAK_MIN_GAP_MS = 3_000L
+        private const val BREAK_MATCH_SLACK_MS = 2_000L
+        private const val BREAK_LAST_WORD_MS = 700L
+        private const val TIER_PLAIN = 1
+        private const val TIER_LINE_SYNCED = 2
+        private const val TIER_WORD_SYNCED = 3
         private const val NETWORK_RETRY_ATTEMPTS = 3
         private const val NETWORK_RETRY_INITIAL_DELAY_MS = 500L
 
@@ -356,7 +373,7 @@ class LyricsRepositoryImpl @Inject constructor(
         // Try each source in order until we find lyrics (early return on success)
         for ((index, fetcher) in sourceFetchers.withIndex()) {
             try {
-                val lyrics = fetcher()
+                var lyrics = fetcher()
                 if (lyrics != null && lyrics.isValid()) {
                     val sourceName = when (index) {
                         0 -> when (sourcePreference) {
@@ -376,6 +393,15 @@ class LyricsRepositoryImpl @Inject constructor(
                         }
                     }
                     Log.d(TAG, "Found lyrics from $sourceName for: ${song.displayArtist} - ${song.title}")
+                    if (lyrics.provider == null) {
+                        lyrics = lyrics.copy(
+                            provider = when (sourceName) {
+                                "Local" -> PROVIDER_LOCAL_FILE
+                                "Embedded" -> PROVIDER_SONG_FILE
+                                else -> null
+                            }
+                        )
+                    }
                     
                     // Cache the result
                     lyricsCache.put(cacheKey, lyrics)
@@ -415,7 +441,7 @@ class LyricsRepositoryImpl @Inject constructor(
             val amlLyrics = fetchFromAmlldb(song)
             if (amlLyrics != null) {
                 Log.d(TAG, "===== LOADED WORD-BY-WORD LYRICS FROM AMLLDB =====")
-                return@withContext amlLyrics
+                return@withContext amlLyrics.copy(provider = amlLyrics.provider ?: "AMLL TTML (NetEase)")
             }
             Log.d(TAG, "AMLLDB unavailable for Netease song, falling back to cache/LRCLIB")
         }
@@ -424,9 +450,298 @@ class LyricsRepositoryImpl @Inject constructor(
         val cachedJson = loadLocalLyricsJson(song)
         if (cachedJson != null) {
             Log.d(TAG, "===== LOADED LYRICS FROM JSON DISK CACHE =====")
-            return@withContext cachedJson
+            return@withContext cachedJson.copy(
+                provider = cachedJson.provider ?: readLyricsJsonCache(song)?.provider ?: PROVIDER_LRCLIB
+            )
         }
 
+        return@withContext fetchFromRemoteProviders(song)
+    }
+
+    /**
+     * Quality tier of a result: word-by-word synced beats line-synced, which beats plain text.
+     * The best tier always wins; inside a tier the provider order below decides.
+     */
+    private fun lyricsQualityTier(lyrics: Lyrics?): Int = when {
+        lyrics == null -> 0
+        lyrics.synced?.any { !it.words.isNullOrEmpty() } == true -> TIER_WORD_SYNCED
+        !lyrics.synced.isNullOrEmpty() -> TIER_LINE_SYNCED
+        !lyrics.plain.isNullOrEmpty() -> TIER_PLAIN
+        else -> 0
+    }
+
+    /**
+     * Asks every online lyrics source at once and keeps the best result.
+     *
+     * Ranking: quality tier first (word-by-word > line-synced > plain), then provider order:
+     * 1. BetterLyrics — Apple Music lyrics, mostly word-by-word, very accurate timing. Its free API
+ *    only answers queries it has cached (others need an API key), so it often has nothing.
+     * 2. LRCLIB — community synced LRC, reviewed matching (duration/title/artist), sometimes word tags.
+     * 3. NetEase Cloud Music — large synced catalog, strong for Asian music; word-by-word from the
+ *    AMLL TTML database when it has the NetEase song.
+     * 4. KuGou — large synced catalog, good fallback.
+     * 5. YouTube Music — plain text only, last resort for YouTube songs.
+     * Results are taken in that order, and the first word-by-word one returns at once, so a fast
+     * top source never waits for slower ones.
+     */
+    private suspend fun fetchFromRemoteProviders(song: Song): Lyrics? = coroutineScope {
+        fun extra(block: suspend () -> ProviderLyrics?) = async {
+            kotlinx.coroutines.withTimeoutOrNull(EXTRA_PROVIDER_TIMEOUT_MS) {
+                runCatching { block() }.getOrNull()
+            }
+        }
+        val betterLyrics = extra { fetchFromBetterLyrics(song) }
+        // LRCLIB saves its own match; it is wrapped so it ranks with the others.
+        val lrcLib = async {
+            fetchFromLrcLib(song)?.let { ProviderLyrics(raw = "", lyrics = it, providerName = "LRCLIB", alreadySaved = true) }
+        }
+        val netease = extra { fetchFromNetease(song) }
+        val kugou = extra { fetchFromKugou(song) }
+        val ranked = listOf(betterLyrics, lrcLib, netease, kugou)
+
+        var best: ProviderLyrics? = null
+        for (candidate in ranked) {
+            val found = candidate.await() ?: continue
+            if (lyricsQualityTier(found.lyrics) > lyricsQualityTier(best?.lyrics)) best = found
+            if (lyricsQualityTier(best?.lyrics) == TIER_WORD_SYNCED) break
+        }
+        // A word-by-word winner from another source usually has no instrumental breaks, while
+        // LRCLIB often marks them with empty lines. Wait a little for LRCLIB and borrow its
+        // breaks, so the gap dots and blur come from real timings instead of a guess.
+        val wordWinner = best
+        if (wordWinner != null && !wordWinner.alreadySaved &&
+            lyricsQualityTier(wordWinner.lyrics) == TIER_WORD_SYNCED &&
+            wordWinner.lyrics.synced?.none { it.line.isBlank() } == true
+        ) {
+            val lrcLibLyrics = kotlinx.coroutines.withTimeoutOrNull(EXTRA_PROVIDER_TIMEOUT_MS) { lrcLib.await() }?.lyrics
+            best = mergeInstrumentalBreaks(wordWinner, lrcLibLyrics)
+        }
+        // Stop the rest; let LRCLIB finish cancelling so its own save cannot land after ours.
+        ranked.forEach { it.cancel() }
+        lrcLib.join()
+
+        if (best == null) {
+            best = kotlinx.coroutines.withTimeoutOrNull(EXTRA_PROVIDER_TIMEOUT_MS) {
+                runCatching { fetchFromYouTubeMusic(song) }.getOrNull()
+            }
+        }
+        val winner = best ?: return@coroutineScope null
+        if (winner.alreadySaved) {
+            Log.d(TAG, "Lyrics chosen from ${winner.providerName} (tier ${lyricsQualityTier(winner.lyrics)})")
+            winner.lyrics.copy(provider = winner.providerName)
+        } else {
+            saveProviderLyrics(song, winner)
+        }
+    }
+
+    /**
+     * Adds the instrumental breaks (empty timed lines) of [breakSource] to [wordLyrics].
+     * The two sources' timings differ a little, so a break is only taken where the word lyrics
+     * themselves have a long enough silence, and it never starts before the previous line is sung.
+     */
+    private fun mergeInstrumentalBreaks(wordLyrics: ProviderLyrics, breakSource: Lyrics?): ProviderLyrics {
+        val lines = wordLyrics.lyrics.synced ?: return wordLyrics
+        val breaks = breakSource?.synced.orEmpty().filter { it.line.isBlank() }.map { it.time.toLong() }
+        if (lines.isEmpty() || breaks.isEmpty()) return wordLyrics
+
+        val taken = lines.mapTo(HashSet()) { it.time }
+        val added = ArrayList<Int>()
+        for (i in lines.indices) {
+            val gapStart = if (i == 0) 0L else sungEndMs(lines[i - 1])
+            val gapEnd = lines[i].time.toLong()
+            if (gapEnd - gapStart < BREAK_MIN_GAP_MS) continue
+            val hit = breaks.firstOrNull { it in (gapStart - BREAK_MATCH_SLACK_MS)..(gapEnd - BREAK_MIN_GAP_MS) }
+                ?: continue
+            var time = maxOf(hit, gapStart).toInt()
+            while (time in taken) time++ // same time as a lyric would read as a translation line
+            taken += time
+            added += time
+        }
+        if (added.isEmpty()) return wordLyrics
+
+        val merged = wordLyrics.lyrics.copy(
+            synced = (lines + added.map { SyncedLine(time = it, line = "") }).sortedBy { it.time }
+        )
+        // Keep the breaks in the stored text too, but only if it still parses the same way.
+        val mergedRaw = wordLyrics.raw.trimEnd() + "\n" + added.joinToString("\n") { "[${lrcTimestamp(it)}]" }
+        val reparsedBreaks = runCatching {
+            LyricsUtils.parseLyrics(mergedRaw).synced?.count { it.line.isBlank() }
+        }.getOrNull()
+        val raw = if (reparsedBreaks == added.size) mergedRaw else wordLyrics.raw
+        Log.d(TAG, "Added ${added.size} instrumental breaks from LRCLIB to ${wordLyrics.providerName} lyrics")
+        return ProviderLyrics(raw, merged, "${wordLyrics.providerName} & $PROVIDER_LRCLIB")
+    }
+
+    /** When a line's singing has ended: its last word plus a short hold, else a length guess. */
+    private fun sungEndMs(line: SyncedLine): Long {
+        val lastWord = line.words?.lastOrNull()
+        if (lastWord != null) return lastWord.time.toLong() + BREAK_LAST_WORD_MS
+        return line.time.toLong() + (line.line.length * 110L).coerceIn(2_500L, 8_000L)
+    }
+
+    private fun lrcTimestamp(ms: Int): String {
+        val minutes = ms / 60_000
+        val seconds = (ms % 60_000) / 1_000
+        val hundredths = (ms % 1_000) / 10
+        return String.format(java.util.Locale.US, "%02d:%02d.%02d", minutes, seconds, hundredths)
+    }
+
+    private class ProviderLyrics(
+        val raw: String,
+        val lyrics: Lyrics,
+        val providerName: String,
+        val alreadySaved: Boolean = false
+    )
+
+    private suspend fun saveProviderLyrics(song: Song, found: ProviderLyrics): Lyrics {
+        Log.d(TAG, "Lyrics found on ${found.providerName} (synced=${!found.lyrics.synced.isNullOrEmpty()})")
+        runCatching {
+            lyricsDao.insert(
+                com.unshoo.pixelmusic.data.database.LyricsEntity(
+                    songId = com.unshoo.pixelmusic.utils.YouTubeIdUtils.safeSongIdToLong(song.id),
+                    content = found.raw,
+                    isSynced = !found.lyrics.synced.isNullOrEmpty(),
+                    source = "$REMOTE_SOURCE_PREFIX${found.providerName}"
+                )
+            )
+        }.onFailure { Log.w(TAG, "Saving ${found.providerName} lyrics failed: ${it.message}") }
+        return found.lyrics.copy(provider = found.providerName)
+    }
+
+    private fun providerTitle(song: Song): String =
+        song.title.trim().replace(Regex("\\(.*?\\)|\\[.*?]"), "")
+            .split(" feat.", " ft.", " featuring").first().trim()
+
+    private fun providerArtist(song: Song): String =
+        song.displayArtist.trim().replace(Regex("\\(.*?\\)"), "")
+            .split(",", "&", " feat.", " ft.", " featuring", " x ").first().trim()
+
+    private fun httpGet(url: String, referer: String? = null): String? {
+        val request = Request.Builder().url(url).get()
+            .header("User-Agent", "Mozilla/5.0 (Android) PixelMusic")
+            .apply { if (referer != null) header("Referer", referer) }
+            .build()
+        return okHttpClient.newCall(request).execute().use { response ->
+            if (response.isSuccessful) response.body.string() else null
+        }
+    }
+
+    private fun enc(value: String): String = java.net.URLEncoder.encode(value, "UTF-8")
+
+    /** Duration check shared by the extra providers: within 3% or 4 s of the song. */
+    private fun durationMatches(song: Song, candidateMs: Long): Boolean {
+        if (song.duration <= 0L || candidateMs <= 0L) return true
+        val tolerance = maxOf(4_000L, song.duration * 3 / 100)
+        return abs(song.duration - candidateMs) <= tolerance
+    }
+
+    private fun parsedProviderLyrics(raw: String?, providerName: String): ProviderLyrics? {
+        if (raw.isNullOrBlank()) return null
+        val parsed = LyricsUtils.parseLyrics(raw).copy(areFromRemote = true)
+        return if (parsed.isValid()) ProviderLyrics(raw, parsed, providerName) else null
+    }
+
+    /** BetterLyrics: Apple Music TTML with word timings, converted to word-tagged LRC. */
+    private fun fetchFromBetterLyrics(song: Song): ProviderLyrics? {
+        val title = providerTitle(song).ifBlank { return null }
+        val artist = providerArtist(song)
+        val durationParam = if (song.duration > 0L) "&d=${song.duration / 1000}" else ""
+        val body = httpGet("$BETTER_LYRICS_URL?s=${enc(title)}&a=${enc(artist)}$durationParam") ?: return null
+        val ttml = runCatching { org.json.JSONObject(body).optString("ttml") }.getOrNull()
+        if (ttml.isNullOrBlank()) return null
+        return parsedProviderLyrics(convertAmlTtmlToLrc(ttml), "BetterLyrics")
+    }
+
+    /** KuGou: search candidates by "artist - title" and duration, download base64 LRC. */
+    private fun fetchFromKugou(song: Song): ProviderLyrics? {
+        val title = providerTitle(song).ifBlank { return null }
+        val artist = providerArtist(song)
+        val keyword = enc(if (artist.isBlank()) title else "$artist - $title")
+        val durationParam = if (song.duration > 0L) "&duration=${song.duration}" else ""
+        val search = httpGet("$KUGOU_BASE_URL/search?ver=1&man=yes&client=mobi&keyword=$keyword$durationParam&hash=")
+            ?: return null
+        val candidates = org.json.JSONObject(search).optJSONArray("candidates") ?: return null
+        val normalizedTitle = normalizeForMatch(title)
+        for (i in 0 until minOf(candidates.length(), 5)) {
+            val candidate = candidates.getJSONObject(i)
+            if (!durationMatches(song, candidate.optLong("duration"))) continue
+            val candidateTitle = normalizeForMatch(candidate.optString("song"))
+            if (normalizedTitle.isNotBlank() && candidateTitle.isNotBlank() &&
+                !candidateTitle.contains(normalizedTitle) && !normalizedTitle.contains(candidateTitle)
+            ) continue
+            val id = candidate.optString("id")
+            val accessKey = candidate.optString("accesskey")
+            if (id.isBlank() || accessKey.isBlank()) continue
+            val download = httpGet(
+                "$KUGOU_BASE_URL/download?ver=1&client=pc&id=$id&accesskey=$accessKey&fmt=lrc&charset=utf8"
+            ) ?: continue
+            val content = org.json.JSONObject(download).optString("content")
+            if (content.isBlank()) continue
+            val lrc = runCatching {
+                String(android.util.Base64.decode(content, android.util.Base64.DEFAULT), Charsets.UTF_8)
+            }.getOrNull() ?: continue
+            parsedProviderLyrics(stripProviderCreditLines(lrc, title), "KuGou")?.let { return it }
+        }
+        return null
+    }
+
+    /** NetEase Cloud Music: public search + LRC endpoint. */
+    private fun fetchFromNetease(song: Song): ProviderLyrics? {
+        val title = providerTitle(song).ifBlank { return null }
+        val artist = providerArtist(song)
+        val query = enc("$title $artist".trim())
+        val search = httpGet("$NETEASE_BASE_URL/search/get?s=$query&type=1&limit=5", NETEASE_REFERER) ?: return null
+        val songs = org.json.JSONObject(search).optJSONObject("result")?.optJSONArray("songs") ?: return null
+        val normalizedTitle = normalizeForMatch(title)
+        for (i in 0 until songs.length()) {
+            val candidate = songs.getJSONObject(i)
+            if (!durationMatches(song, candidate.optLong("duration"))) continue
+            val candidateTitle = normalizeForMatch(candidate.optString("name"))
+            if (normalizedTitle.isNotBlank() && candidateTitle.isNotBlank() &&
+                !candidateTitle.contains(normalizedTitle) && !normalizedTitle.contains(candidateTitle)
+            ) continue
+            val id = candidate.optLong("id").takeIf { it > 0L } ?: continue
+            // AMLL TTML database: word-by-word lyrics keyed by the NetEase id, when it has the song.
+            val amlTtml = runCatching { httpGet("$AMLLDB_NCM_LYRICS_BASE_URL$id") }.getOrNull()
+            if (!amlTtml.isNullOrBlank() && !amlTtml.contains("歌词不存在")) {
+                convertAmlTtmlToLrc(amlTtml)
+                    ?.let { parsedProviderLyrics(it, "AMLL TTML (NetEase)") }
+                    ?.let { return it }
+            }
+            val lyricBody = httpGet("$NETEASE_BASE_URL/song/lyric?id=$id&lv=1&tv=-1", NETEASE_REFERER) ?: continue
+            val lrc = org.json.JSONObject(lyricBody).optJSONObject("lrc")?.optString("lyric")
+            parsedProviderLyrics(lrc?.let { stripProviderCreditLines(it, title) }, "NetEase")?.let { return it }
+        }
+        return null
+    }
+
+    /** YouTube Music's own lyrics tab (plain text) for songs with a YouTube id. */
+    private suspend fun fetchFromYouTubeMusic(song: Song): ProviderLyrics? {
+        val videoId = song.youtubeId?.takeIf { it.isNotBlank() }
+            ?: song.id.takeIf { it.startsWith("youtube_") }?.removePrefix("youtube_")
+            ?: return null
+        val next = unshoo.ianshulyadav.pixelmusic.innertube.YouTube.next(
+            unshoo.ianshulyadav.pixelmusic.innertube.models.WatchEndpoint(videoId = videoId)
+        ).getOrNull() ?: return null
+        val endpoint = next.lyricsEndpoint ?: return null
+        val text = unshoo.ianshulyadav.pixelmusic.innertube.YouTube.lyrics(endpoint).getOrNull()
+        return parsedProviderLyrics(text, "YouTube Music")
+    }
+
+    /** Drops credit lines ("作词 : …", "Title - Artist") that Chinese sources put at the start. */
+    private fun stripProviderCreditLines(lrc: String, title: String): String {
+        val creditRegex = Regex("^\\[[0-9:.]+](\\s*(作词|作曲|编曲|制作人|词|曲|Lyrics by|Composed by)\\s*[:：].*)$")
+        val normalizedTitle = normalizeForMatch(title)
+        return lrc.lines().filterNot { line ->
+            val trimmed = line.trim()
+            creditRegex.matches(trimmed) ||
+                (trimmed.startsWith("[00:00") && trimmed.contains(" - ") &&
+                    normalizeForMatch(trimmed.substringAfter("]")).contains(normalizedTitle))
+        }.joinToString("\n")
+    }
+
+    /** LRCLIB search with several query strategies; saves the match it returns. */
+    private suspend fun fetchFromLrcLib(song: Song): Lyrics? = withContext(Dispatchers.IO) {
         // Apply rate limiting
         val currentTime = System.currentTimeMillis()
         val delayNeeded = calculateApiDelay("lrclib", currentTime)
@@ -519,11 +834,11 @@ class LyricsRepositoryImpl @Inject constructor(
                                 songId = com.unshoo.pixelmusic.utils.YouTubeIdUtils.safeSongIdToLong(song.id),
                                 content = rawLyrics,
                                 isSynced = !bestMatch.syncedLyrics.isNullOrBlank(),
-                                source = "remote"
+                                source = "$REMOTE_SOURCE_PREFIX$PROVIDER_LRCLIB"
                             )
                         )
                         
-                        return@withContext parsedLyrics
+                        return@withContext parsedLyrics.copy(provider = PROVIDER_LRCLIB)
                     }
                 }
             }
@@ -961,7 +1276,8 @@ class LyricsRepositoryImpl @Inject constructor(
             val lyricsData = LyricsData(
                 plainLyrics = lyrics.plain?.joinToString("\n"),
                 syncedLyrics = lyrics.synced?.joinToString("\n") { "[${formatTimestamp(it.time)}]${it.line}" },
-                wordByWordLyrics = wordByWordLyrics
+                wordByWordLyrics = wordByWordLyrics,
+                provider = lyrics.provider
             )
 
             val file = File(lyricsDir, fileName)
@@ -1119,11 +1435,13 @@ class LyricsRepositoryImpl @Inject constructor(
             }
 
         song.id.toLongOrNull()
-            ?.let { lyricsDao.getLyrics(it)?.content }
-            ?.trim()
-            ?.takeIf { it.isNotBlank() }
-            ?.let { rawLyrics ->
-                parseStoredLyrics(rawLyrics)?.let { return@withContext it to rawLyrics }
+            ?.let { lyricsDao.getLyrics(it) }
+            ?.let { entity ->
+                val rawLyrics = entity.content.trim()
+                if (rawLyrics.isNotBlank()) {
+                    parseStoredLyrics(rawLyrics, lyricsProviderFromSource(entity.source))
+                        ?.let { return@withContext it to rawLyrics }
+                }
             }
 
         readLyricsJsonCache(song)
@@ -1131,7 +1449,9 @@ class LyricsRepositoryImpl @Inject constructor(
             ?.let { data ->
                 val rawLyrics = data.wordByWordLyrics ?: data.syncedLyrics ?: data.plainLyrics
                 if (!rawLyrics.isNullOrBlank()) {
-                    parseStoredLyrics(rawLyrics)?.let { return@withContext it to rawLyrics }
+                    // Older cache files were only written for LRCLIB lyrics.
+                    parseStoredLyrics(rawLyrics, data.provider ?: PROVIDER_LRCLIB)
+                        ?.let { return@withContext it to rawLyrics }
                 }
             }
 
@@ -1146,11 +1466,22 @@ class LyricsRepositoryImpl @Inject constructor(
         null
     }
 
-    private fun parseStoredLyrics(rawLyrics: String): Lyrics? {
+    private fun parseStoredLyrics(rawLyrics: String, provider: String? = null): Lyrics? {
         val parsedLyrics = LyricsUtils.parseLyrics(rawLyrics)
         return parsedLyrics
             .takeIf { it.isValid() }
-            ?.copy(areFromRemote = false)
+            ?.copy(areFromRemote = false, provider = provider)
+    }
+
+    /** The provider name saved with stored lyrics ("remote:<provider>"; older rows say "remote"). */
+    private fun lyricsProviderFromSource(source: String?): String? = when {
+        source == null -> null
+        source.startsWith(REMOTE_SOURCE_PREFIX) -> source.removePrefix(REMOTE_SOURCE_PREFIX).ifBlank { null }
+        source == "remote" -> PROVIDER_LRCLIB // before other providers existed, online meant LRCLIB
+        source == "local_file" -> PROVIDER_LOCAL_FILE
+        source == "embedded" -> PROVIDER_SONG_FILE
+        source == "manual" -> PROVIDER_MANUAL
+        else -> null
     }
 
     private fun lyricsToRawContent(lyrics: Lyrics): String? {
@@ -1203,7 +1534,8 @@ class LyricsRepositoryImpl @Inject constructor(
                 val (_, results) = searchResult.getOrThrow()
                 if (results.isNotEmpty()) {
                     // Pick the first result (already sorted by synced priority)
-                    val best = results.first()
+                    val first = results.first()
+                    val best = first.copy(lyrics = first.lyrics.copy(provider = PROVIDER_LRCLIB))
                     val rawLyricsToSave = best.rawLyrics
 
                     lyricsDao.insert(
@@ -1211,7 +1543,7 @@ class LyricsRepositoryImpl @Inject constructor(
                              songId = com.unshoo.pixelmusic.utils.YouTubeIdUtils.safeSongIdToLong(song.id),
                              content = rawLyricsToSave,
                              isSynced = !best.lyrics.synced.isNullOrEmpty(),
-                             source = "remote"
+                             source = "$REMOTE_SOURCE_PREFIX$PROVIDER_LRCLIB"
                          )
                     )
 
@@ -1240,7 +1572,8 @@ class LyricsRepositoryImpl @Inject constructor(
                 val rawLyricsToSave = exactMatch.syncedLyrics ?: exactMatch.plainLyrics
                     ?: return@withContext Result.failure(NoLyricsFoundException())
 
-                val parsedLyrics = LyricsUtils.parseLyrics(rawLyricsToSave).copy(areFromRemote = true)
+                val parsedLyrics = LyricsUtils.parseLyrics(rawLyricsToSave)
+                    .copy(areFromRemote = true, provider = PROVIDER_LRCLIB)
                 if (!parsedLyrics.isValid()) {
                     return@withContext Result.failure(LyricsException("Parsed lyrics are empty"))
                 }
@@ -1250,7 +1583,7 @@ class LyricsRepositoryImpl @Inject constructor(
                         songId = com.unshoo.pixelmusic.utils.YouTubeIdUtils.safeSongIdToLong(song.id),
                         content = rawLyricsToSave,
                         isSynced = !parsedLyrics.synced.isNullOrEmpty(),
-                        source = "remote"
+                        source = "$REMOTE_SOURCE_PREFIX$PROVIDER_LRCLIB"
                     )
                 )
 
@@ -1424,7 +1757,7 @@ class LyricsRepositoryImpl @Inject constructor(
         )
 
         val cacheKey = generateCacheKey(songId.toString())
-        lyricsCache.put(cacheKey, parsedLyrics)
+        lyricsCache.put(cacheKey, parsedLyrics.copy(provider = PROVIDER_MANUAL))
         LogUtils.d(this@LyricsRepositoryImpl, "Updated and cached lyrics for songId: $songId")
     }
 

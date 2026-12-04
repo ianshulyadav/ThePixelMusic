@@ -1175,13 +1175,24 @@ private fun stripFormatCharacters(value: String): String {
     }
 }
 
+/** Website of a lyrics provider by name, for the "Lyrics provided by" link; null if it has none. */
+fun lyricsProviderUrl(provider: String): String? = when {
+    provider.startsWith("AMLL") -> "https://github.com/Steve-xmh/amll-ttml-db"
+    provider.startsWith("NetEase") -> "https://music.163.com/"
+    provider.startsWith("KuGou") -> "https://www.kugou.com/"
+    provider.startsWith("YouTube Music") -> "https://music.youtube.com/"
+    provider.startsWith("LRCLIB") -> "https://lrclib.net/"
+    else -> null
+}
+
 @Composable
 fun ProviderText(
     providerText: String,
-    uri: String,
+    uri: String?,
     modifier: Modifier = Modifier,
     textAlign: TextAlign? = null,
-    accentColor: Color? = null
+    accentColor: Color? = null,
+    providerName: String = "LRCLIB"
 ) {
     val uriHandler = LocalUriHandler.current
     val linkColor = accentColor ?: MaterialTheme.colorScheme.primary
@@ -1190,13 +1201,19 @@ fun ProviderText(
         withStyle(style = SpanStyle(color = textColor)) {
             append(providerText)
         }
-        withLink(
-            LinkAnnotation.Url(
-                url = uri,
-                styles = TextLinkStyles(style = SpanStyle(color = linkColor))
-            )
-        ) {
-            append(" LRCLIB")
+        if (uri != null) {
+            withLink(
+                LinkAnnotation.Url(
+                    url = uri,
+                    styles = TextLinkStyles(style = SpanStyle(color = linkColor))
+                )
+            ) {
+                append(" $providerName")
+            }
+        } else {
+            withStyle(style = SpanStyle(color = linkColor)) {
+                append(" $providerName")
+            }
         }
     }
 
