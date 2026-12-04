@@ -1774,6 +1774,31 @@ class MusicService : MediaLibraryService() {
     private var streamRecoveryAttempts = 0
     private var lastStreamRecoveryMediaId: String? = null
     private var playbackStartedAtMs = 0L
+    private var consecutiveErrorSkips = 0
+    private val maxConsecutiveErrorSkips = 3
+
+    private fun hasUnresolvableStreamCause(error: Throwable?): Boolean {
+        var cur = error
+        while (cur != null) {
+            if (cur is com.unshoo.pixelmusic.data.service.player.UnresolvableStreamException) return true
+            cur = cur.cause
+        }
+        return false
+    }
+
+    private fun skipToNextOrPause(player: Player) {
+        if (player.playWhenReady && player.hasNextMediaItem() &&
+            consecutiveErrorSkips < maxConsecutiveErrorSkips
+        ) {
+            consecutiveErrorSkips++
+            player.seekToNextMediaItem()
+            player.prepare()
+            player.play()
+        } else {
+            consecutiveErrorSkips = 0
+            player.pause()
+        }
+    }
 
     private val playerListener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
@@ -1797,9 +1822,9 @@ class MusicService : MediaLibraryService() {
                 master.seekTo(index, position)
                 master.prepare()
             } else {
-                master.pause()
                 mediaSession?.sendError(SessionError(SessionError.ERROR_NOT_SUPPORTED,
                     getString(R.string.playback_no_playable_audio)))
+                skipToNextOrPause(master)
             }
         }
 
@@ -1818,6 +1843,7 @@ class MusicService : MediaLibraryService() {
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (isPlaying) consecutiveErrorSkips = 0
             val now = android.os.SystemClock.elapsedRealtime()
             if (!isPlaying && playbackStartedAtMs > 0 && now - playbackStartedAtMs >= 30_000L) {
                 lastStreamRecoveryMediaId = null
@@ -2106,18 +2132,25 @@ class MusicService : MediaLibraryService() {
                         val isMidTrack = position > 3_000L
                         val maxAttempts = if (isMidTrack) 6 else 3
 
+                        if (!isMidTrack && hasUnresolvableStreamCause(error) && player.playWhenReady && player.hasNextMediaItem()) {
+                            Timber.tag(TAG).w("Stream unavailable for %s; skipping to next track", mediaId)
+                            withContext(Dispatchers.Main.immediate) {
+                                streamRecoveryAttempts = 0
+                                lastStreamRecoveryMediaId = null
+                                skipToNextOrPause(player)
+                            }
+                            return@launch
+                        }
+
                         if (streamRecoveryAttempts >= maxAttempts) {
                             Timber.tag(TAG).w("Stream recovery exhausted for %s (midTrack=%b); handling gracefully", mediaId, isMidTrack)
                             withContext(Dispatchers.Main.immediate) {
                                 streamRecoveryAttempts = 0
                                 lastStreamRecoveryMediaId = null
-                                if (player.playWhenReady && !isMidTrack && player.hasNextMediaItem()) {
-                                    // Only skip if track failed to start from position 0
-                                    player.seekToNextMediaItem()
-                                    player.prepare()
-                                    player.play()
+                                if (!isMidTrack) {
+                                    skipToNextOrPause(player)
                                 } else {
-                                    // Mid-track: Keep player at current position, do not discard user's song
+                                    // Mid-track: keep player at current position instead of discarding the song
                                     player.pause()
                                 }
                             }
@@ -2194,10 +2227,8 @@ class MusicService : MediaLibraryService() {
                                     Timber.tag(TAG).w("Recovery exhausted after $streamRecoveryAttempts attempts (midTrack=%b); handling gracefully", isMidTrack)
                                     streamRecoveryAttempts = 0
                                     lastStreamRecoveryMediaId = null
-                                    if (player.playWhenReady && !isMidTrack && player.hasNextMediaItem()) {
-                                        player.seekToNextMediaItem()
-                                        player.prepare()
-                                        player.play()
+                                    if (!isMidTrack) {
+                                        skipToNextOrPause(player)
                                     } else {
                                         player.pause()
                                     }
