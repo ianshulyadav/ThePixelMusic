@@ -35,9 +35,10 @@ import com.unshoo.pixelmusic.utils.MediaItemBuilder
 
 object AutoQueueManager {
     private const val TAG = "AutoQueueMgr"
-    private const val REFILL_THRESHOLD = 5
-    private const val TARGET_UPCOMING_COUNT = 25
-    private const val MAX_REFILL_BATCH_ATTEMPTS = 5
+    private const val REFILL_THRESHOLD = 15 
+    private const val REFILL_BATCH_SIZE = 20
+    private const val MAX_EMPTY_RETRIES = 4
+    private const val MAX_REFILL_BATCH_ATTEMPTS = 6
     private const val STARTUP_SAFETY_CHECK_DELAY_MS = 2_500L
     private const val SETTINGS_READ_TIMEOUT_MS = 2_000L
 
@@ -82,6 +83,10 @@ object AutoQueueManager {
     @Volatile private var suppressRefillUntilMs = 0L
     private val manuallyQueuedIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     @Volatile private var lastNonManualSeedId: String? = null
+    @Volatile private var askedFor: String? = null
+    @Volatile private var emptyRetriesFor: Pair<String, Int>? = null
+    @Volatile private var sessionRecentPlayedLoaded = false
+    private val sessionRecentPlayedIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private const val DUPLICATE_CALL_DEBOUNCE_MS = 400L
 
     private fun getActiveScope(): CoroutineScope {
@@ -226,10 +231,36 @@ object AutoQueueManager {
         currentQueue = EmptyQueue
         manuallyQueuedIds.clear()
         lastNonManualSeedId = null
+        askedFor = null
+        emptyRetriesFor = null
         if (sessionQueuedIds.size > 100) {
             val keep = sessionQueuedIds.toList().takeLast(30)
             sessionQueuedIds.clear()
             sessionQueuedIds.addAll(keep)
+        }
+    }
+
+    private fun effectiveSeedId(rawId: String): String {
+        return if (rawId in manuallyQueuedIds && lastNonManualSeedId != null) {
+            lastNonManualSeedId!!
+        } else {
+            lastNonManualSeedId = rawId
+            rawId
+        }
+    }
+
+    private suspend fun loadSessionRecentPlayedOnce() {
+        if (sessionRecentPlayedLoaded) return
+        val dao = engagementDaoRef ?: return
+        runCatching {
+            val recentEngagements = dao.getRecentlyPlayedSongs(50)
+            recentEngagements.forEach {
+                sessionRecentPlayedIds.add(it.songId)
+                sessionRecentPlayedIds.add(it.songId.removePrefix("youtube_"))
+                val ext = YouTubeIdUtils.extractVideoId(it.songId)
+                if (ext.isNotBlank()) sessionRecentPlayedIds.add(ext)
+            }
+            sessionRecentPlayedLoaded = true
         }
     }
 
@@ -435,18 +466,25 @@ object AutoQueueManager {
         }
         if (remaining < 0 || !isPlaying || remaining > REFILL_THRESHOLD) return
 
-        if (currentQueue === EmptyQueue) {
-            val currentId = withContext(Dispatchers.Main) { livePlayer()?.currentMediaItem?.mediaId }
-            if (currentId != null) {
-                val effectiveSeedId = if (currentId in manuallyQueuedIds && lastNonManualSeedId != null) {
-                    lastNonManualSeedId!!
-                } else {
-                    lastNonManualSeedId = currentId
-                    currentId
-                }
-                seedFromMediaId(effectiveSeedId)
-            }
+        val currentRawId = withContext(Dispatchers.Main) { livePlayer()?.currentMediaItem?.mediaId }
+        val activeSeedId = currentRawId?.let(::effectiveSeedId)
+        if (activeSeedId != null && askedFor == activeSeedId) {
+            val retries = emptyRetriesFor?.takeIf { it.first == activeSeedId }?.second ?: MAX_EMPTY_RETRIES
+            if (retries >= MAX_EMPTY_RETRIES) return
         }
+
+        if (currentQueue === EmptyQueue && activeSeedId != null) {
+            seedFromMediaId(activeSeedId)
+        }
+
+        val filterCoverLofi = runCatching { userPreferencesRepository?.filterCoverAndLofiFlow?.first() }.getOrNull() ?: true
+        val filterKeywords = runCatching { userPreferencesRepository?.filterKeywordsFlow?.first() }.getOrNull() ?: ContentFilterUtils.DEFAULT_FILTER_KEYWORDS
+        val pureYtMusic = runCatching { userPreferencesRepository?.pureYtMusicOnlyFlow?.first() }.getOrNull() ?: true
+        val dislikedYtIds = runCatching { musicDaoRef?.getDislikedYoutubeIds()?.toSet() }.getOrNull() ?: emptySet()
+        val dislikedSongIds = runCatching { musicDaoRef?.getDislikedSongIds()?.map { it.toString() }?.toSet() }.getOrNull() ?: emptySet()
+        val notInterestedIds = runCatching { userPreferencesRepository?.notInterestedSongIdsFlow?.first() }.getOrNull() ?: emptySet()
+
+        loadSessionRecentPlayedOnce()
 
         var batchAttempts = 0
         var totalAdded = 0
@@ -454,7 +492,7 @@ object AutoQueueManager {
         val batchedItems = mutableListOf<MediaItem>()
         var firstBatchAdded = false
 
-        while (remaining < TARGET_UPCOMING_COUNT && batchAttempts < MAX_REFILL_BATCH_ATTEMPTS) {
+        while (totalAdded < REFILL_BATCH_SIZE && batchAttempts < MAX_REFILL_BATCH_ATTEMPTS && consecutiveEmptyFetches < MAX_EMPTY_RETRIES) {
             batchAttempts++
             val activeQueue = currentQueue
             if (activeQueue === EmptyQueue) {
@@ -462,7 +500,7 @@ object AutoQueueManager {
                     val p = livePlayer() ?: return@withContext null
                     p.currentMediaItem?.mediaId
                         ?: if (p.mediaItemCount > 0) p.getMediaItemAt(p.mediaItemCount - 1).mediaId else null
-                }
+                }?.let(::effectiveSeedId)
                 if (seedMediaId != null) {
                     seedFromMediaId(seedMediaId)
                 } else {
@@ -510,33 +548,6 @@ object AutoQueueManager {
                 emptyList()
             }
 
-            val filterCoverLofi = runCatching { userPreferencesRepository?.filterCoverAndLofiFlow?.first() }.getOrNull() ?: true
-            val filterKeywords = runCatching { userPreferencesRepository?.filterKeywordsFlow?.first() }.getOrNull() ?: ContentFilterUtils.DEFAULT_FILTER_KEYWORDS
-            val pureYtMusic = runCatching { userPreferencesRepository?.pureYtMusicOnlyFlow?.first() }.getOrNull() ?: true
-            val dislikedYtIds = runCatching { musicDaoRef?.getDislikedYoutubeIds()?.toSet() }.getOrNull() ?: emptySet()
-            val dislikedSongIds = runCatching { musicDaoRef?.getDislikedSongIds()?.map { it.toString() }?.toSet() }.getOrNull() ?: emptySet()
-            val notInterestedIds = runCatching { userPreferencesRepository?.notInterestedSongIdsFlow?.first() }.getOrNull() ?: emptySet()
-
-            // Fetch recently played and over-rotated songs to prevent repetitive tracks in auto-queue
-            val recentPlayedSongIds = HashSet<String>()
-            val highlyRotatedSongIds = HashSet<String>()
-            runCatching {
-                val recentEngagements = engagementDaoRef?.getRecentlyPlayedSongs(40).orEmpty()
-                recentEngagements.forEach {
-                    recentPlayedSongIds.add(it.songId)
-                    recentPlayedSongIds.add(it.songId.removePrefix("youtube_"))
-                    val ext = YouTubeIdUtils.extractVideoId(it.songId)
-                    if (ext.isNotBlank()) recentPlayedSongIds.add(ext)
-                }
-                val topEngagements = engagementDaoRef?.getTopPlayedSongs(25).orEmpty()
-                topEngagements.filter { it.playCount >= 6 }.forEach {
-                    highlyRotatedSongIds.add(it.songId)
-                    highlyRotatedSongIds.add(it.songId.removePrefix("youtube_"))
-                    val ext = YouTubeIdUtils.extractVideoId(it.songId)
-                    if (ext.isNotBlank()) highlyRotatedSongIds.add(ext)
-                }
-            }
-
             val newItems = fetched.filterNot { item ->
                 val ytId = YouTubeIdUtils.extractVideoId(item.mediaId)
                 val itemTitle = item.mediaMetadata.title?.toString()?.trim()?.lowercase()
@@ -552,11 +563,9 @@ object AutoQueueManager {
                 item.mediaId in notInterestedIds ||
                 (ytId.isNotBlank() && ytId in notInterestedIds) ||
                 (ytId.isNotBlank() && ytId in sessionQueuedIds) ||
-                (ytId.isNotBlank() && ytId in recentPlayedSongIds) ||
-                (ytId.isNotBlank() && ytId in highlyRotatedSongIds) ||
+                (ytId.isNotBlank() && ytId in sessionRecentPlayedIds) ||
                 item.mediaId in sessionQueuedIds ||
-                item.mediaId in recentPlayedSongIds ||
-                item.mediaId in highlyRotatedSongIds
+                item.mediaId in sessionRecentPlayedIds
             }.let { items ->
                 var filtered = items
                 if (filterCoverLofi) {
@@ -606,16 +615,13 @@ object AutoQueueManager {
                         val p = livePlayer() ?: return@withContext null
                         p.currentMediaItem?.mediaId
                             ?: if (p.mediaItemCount > 0) p.getMediaItemAt(p.mediaItemCount - 1).mediaId else null
-                    }
+                    }?.let(::effectiveSeedId)
                     if (reseedId != null) {
                         Timber.tag(TAG).d("Reseeding AutoQueue from song: %s", reseedId)
                         seedFromMediaId(reseedId)
                     } else {
                         break
                     }
-                }
-                if (consecutiveEmptyFetches >= 4) {
-                    break
                 }
             }
         }
@@ -626,6 +632,20 @@ object AutoQueueManager {
                 onQueueItemsAddedCallback?.invoke()
             }
             Timber.tag(TAG).d("Committed %d batched items to livePlayer in a single call", batchedItems.size)
+        }
+
+        if (activeSeedId != null) {
+            if (totalAdded > 0) {
+                askedFor = activeSeedId
+                emptyRetriesFor = null
+            } else {
+                val prevRetries = emptyRetriesFor?.takeIf { it.first == activeSeedId }?.second ?: 0
+                val nextRetries = prevRetries + 1
+                emptyRetriesFor = activeSeedId to nextRetries
+                if (nextRetries >= MAX_EMPTY_RETRIES) {
+                    askedFor = activeSeedId
+                }
+            }
         }
 
         if (totalAdded > 0) {

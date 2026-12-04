@@ -78,7 +78,10 @@ class ResilientRadioQueue(
             }
             onlineExhausted = true
         }
-        return fetchLocalFallback()
+        if (online == null) {
+            return fetchLocalFallback()
+        }
+        return emptyList()
     }
 
     fun reseedOnline(videoId: String) {
