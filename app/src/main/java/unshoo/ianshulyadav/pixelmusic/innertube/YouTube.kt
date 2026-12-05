@@ -315,19 +315,27 @@ object YouTube {
         return accountSearch
     }
 
-    suspend fun searchSummary(query: String, accountKey: String? = null): Result<SearchSummaryPage> =
-        withLocaleFallback({ page -> page.summaries.all { it.items.isEmpty() } }) { requestLocale ->
+    suspend fun searchSummary(
+        query: String,
+        accountKey: String? = null,
+        exactQuery: Boolean = false,
+    ): Result<SearchSummaryPage> =
+        if (exactQuery) {
+            runCatching { searchSummaryInternal(query, locale, accountKey, allowCorrectionRetry = false) }
+        } else withLocaleFallback({ page -> page.summaries.all { it.items.isEmpty() } }) { requestLocale ->
             searchSummaryInternal(query, requestLocale, accountKey)
         }
 
-    suspend fun search(query: String, filter: SearchFilter, accountKey: String? = null): Result<SearchResult> =
-        withLocaleFallback({ it.items.isEmpty() }) { requestLocale ->
+    suspend fun search(
+        query: String,
+        filter: SearchFilter,
+        accountKey: String? = null,
+        exactQuery: Boolean = false,
+    ): Result<SearchResult> =
+        if (exactQuery) {
+            runCatching { searchInternal(query, filter.value, locale, accountKey, allowCorrectionRetry = false) }
+        } else withLocaleFallback({ it.items.isEmpty() }) { requestLocale ->
             searchInternal(query, filter.value, requestLocale, accountKey)
-        }
-
-    internal suspend fun searchMore(query: String, params: String, accountKey: String? = null): Result<SearchResult> =
-        withLocaleFallback({ it.items.isEmpty() }) { requestLocale ->
-            searchInternal(query, params, requestLocale, accountKey)
         }
 
     private fun SearchResponse.sections(): List<SectionListRenderer.Content> =
@@ -418,7 +426,6 @@ object YouTube {
         val response = searchClient(accountKey).search(WEB_REMIX, query, requestLocale = requestLocale)
             .body<SearchResponse>()
         val contents = response.sections()
-        val shelves = mutableListOf<MusicShelfRenderer>()
         val topItems = mutableListOf<YTItem>()
         val summaries = mutableListOf<SearchSummary>()
         val correctedQuery = extractCorrectedQuery(contents)
@@ -438,7 +445,6 @@ object YouTube {
                         SearchSummaryPage.fromMusicResponsiveListItemRenderer(renderer)?.let(topItems::add)
                     }
                     item.musicShelfRenderer?.let { shelf ->
-                        shelves += shelf
                         shelf.toSearchSummary()?.let(summaries::add)
                     }
                     item.gridRenderer?.toSearchSummary()?.let(summaries::add)
@@ -447,19 +453,12 @@ object YouTube {
             }
 
             content.musicShelfRenderer?.let { shelf ->
-                shelves += shelf
                 shelf.toSearchSummary()?.let(summaries::add)
             }
             content.musicCarouselShelfRenderer?.toSearchSummary()?.let(summaries::add)
             content.gridRenderer?.toSearchSummary()?.let(summaries::add)
         }
 
-        val sectionContinuation = response.contents?.tabbedSearchResultsRenderer?.tabs?.firstOrNull()
-            ?.tabRenderer?.content?.sectionListRenderer?.continuations?.getContinuation()
-        val continuations = listOfNotNull(sectionContinuation) + shelves.mapNotNull { shelf ->
-            shelf.continuations?.getContinuation() ?: shelf.contents?.getContinuation()
-        }
-        continuations.forEach { rememberContinuation(searchContinuationKey(accountKey, it), requestLocale) }
         val page = SearchSummaryPage(
             summaries =
                 buildList {
@@ -469,12 +468,6 @@ object YouTube {
                         ?.let { add(SearchSummary(title = "Top results", items = it)) }
                     addAll(summaries)
                 },
-            continuations = continuations.distinct(),
-            moreSearches = shelves.mapNotNull { shelf ->
-                val button = shelf.moreContentButton?.buttonRenderer
-                shelf.bottomEndpoint?.searchEndpoint ?: button?.navigationEndpoint?.searchEndpoint
-                    ?: button?.command?.searchEndpoint
-            }.filter { !it.params.isNullOrBlank() }.distinct(),
             correctedQuery = correctedQuery,
         )
 

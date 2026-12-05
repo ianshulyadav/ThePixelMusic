@@ -8,6 +8,7 @@ import com.unshoo.pixelmusic.data.preferences.UserPreferencesRepository
 import com.unshoo.pixelmusic.data.model.Song
 import com.unshoo.pixelmusic.data.remote.saavn.SaavnSong
 import com.unshoo.pixelmusic.data.remote.youtube.YouTubeMusicSearch
+import com.unshoo.pixelmusic.data.remote.youtube.YouTubeMusicSearch.ContentRules
 import com.unshoo.pixelmusic.data.repository.MusicRepository
 import io.mockk.coEvery
 import io.mockk.every
@@ -31,7 +32,6 @@ import org.junit.jupiter.api.Test
 import unshoo.ianshulyadav.pixelmusic.innertube.models.Artist as YtArtist
 import unshoo.ianshulyadav.pixelmusic.innertube.models.ArtistItem as YtArtistItem
 import unshoo.ianshulyadav.pixelmusic.innertube.models.PlaylistItem as YtPlaylistItem
-import unshoo.ianshulyadav.pixelmusic.innertube.models.SearchEndpoint
 import unshoo.ianshulyadav.pixelmusic.innertube.models.SearchSuggestions
 import unshoo.ianshulyadav.pixelmusic.innertube.models.YTItem
 import unshoo.ianshulyadav.pixelmusic.innertube.pages.PlaylistPage
@@ -47,6 +47,7 @@ class SearchStateHolderTest {
     private lateinit var searchSourceFlow: MutableStateFlow<SearchSource>
     private lateinit var pureYtMusicFlow: MutableStateFlow<Boolean>
     private lateinit var hideVideoFlow: MutableStateFlow<Boolean>
+    private lateinit var blockedWords: MutableStateFlow<List<String>>
 
     @BeforeEach
     fun setup() {
@@ -58,11 +59,14 @@ class SearchStateHolderTest {
         searchSourceFlow = MutableStateFlow(SearchSource.ONLINE)
         pureYtMusicFlow = MutableStateFlow(false)
         hideVideoFlow = MutableStateFlow(false)
+        blockedWords = MutableStateFlow(emptyList())
 
         every { prefs.localModeEnabledFlow } returns localModeFlow
         every { prefs.searchSourceFlow } returns searchSourceFlow
         every { prefs.pureYtMusicOnlyFlow } returns pureYtMusicFlow
         every { prefs.hideVideoFlow } returns hideVideoFlow
+        every { prefs.hideExplicitFlow } returns flowOf(false)
+        every { prefs.filterKeywordsFlow } returns blockedWords
         coEvery { musicRepository.searchAllOnce(any(), any()) } returns emptyList()
     }
 
@@ -74,6 +78,60 @@ class SearchStateHolderTest {
     )
 
     private fun page(vararg items: YTItem) = YouTubeMusicSearch.Page(items.toList(), emptyList())
+
+    @Test
+    fun `active All search refreshes when Pure YT Music and blocked words change`() {
+        val dispatcher = StandardTestDispatcher()
+        val scope = TestScope(dispatcher)
+        val remote = FakeRemoteDataSource(firstPageHandler = { _, _ ->
+            Result.success(
+                page(
+                    song("video", "Official Music Video", "Artist"),
+                    song("blocked_artist", "Original", "Studio Tribute"),
+                    song("clean", "Studio version", "Artist"),
+                )
+            )
+        })
+        val holder = SearchStateHolder(appContext, prefs, musicRepository, remote, ioDispatcher = dispatcher)
+        holder.initialize(scope)
+        holder.performSearch("studio")
+        scope.advanceUntilIdle()
+        assertEquals(3, holder.searchResults.value.size)
+
+        pureYtMusicFlow.value = true
+        blockedWords.value = listOf("TRIBUTE")
+        scope.advanceUntilIdle()
+        assertEquals(listOf("Studio version"), holder.searchResults.value.map { (it as SearchResultItem.SongItem).song.title })
+    }
+
+    @Test
+    fun `Songs pagination uses the first page content rules`() {
+        val dispatcher = StandardTestDispatcher()
+        val scope = TestScope(dispatcher)
+        pureYtMusicFlow.value = true
+        blockedWords.value = listOf("tribute")
+        val remote = FakeRemoteDataSource(
+            firstPageHandler = { _, _ ->
+                Result.success(YouTubeMusicSearch.Page(listOf(song("first", "Track one", "Artist")), listOf("next")))
+            },
+            nextPageHandler = {
+                page(
+                    song("video", "Official Music Video", "Artist"),
+                    song("blocked", "Tribute", "Artist"),
+                    song("next", "Track two", "Artist"),
+                )
+            },
+        )
+        val holder = SearchStateHolder(appContext, prefs, musicRepository, remote, ioDispatcher = dispatcher)
+        holder.initialize(scope)
+        holder.updateSearchFilter(SearchFilterType.SONGS)
+        holder.performSearch("track")
+        scope.advanceUntilIdle()
+        holder.loadMoreSearch()
+        scope.advanceUntilIdle()
+
+        assertEquals(listOf("Track one", "Track two"), holder.searchResults.value.map { (it as SearchResultItem.SongItem).song.title })
+    }
 
     @Test
     fun `ALL search shows artists and songs from the YouTube Music page`() {
@@ -109,7 +167,7 @@ class SearchStateHolderTest {
     }
 
     @Test
-    fun `failed YouTube search falls back to library matches`() {
+    fun `failed YouTube Music search does not substitute library matches`() {
         val dispatcher = StandardTestDispatcher()
         val scope = TestScope(dispatcher)
         val librarySong = Song.emptySong().copy(id = "local_1", title = "Tum Hi Ho", artist = "Arijit Singh")
@@ -126,11 +184,11 @@ class SearchStateHolderTest {
         scope.advanceUntilIdle()
 
         assertFalse(holder.isSearching.value)
-        assertEquals(listOf("local_1"), holder.searchResults.value.map { (it as SearchResultItem.SongItem).song.id })
+        assertTrue(holder.searchResults.value.isEmpty())
     }
 
     @Test
-    fun `mistyped query recovers via searchSuggestions when direct search returns empty`() {
+    fun `empty YouTube Music search does not submit or display autocomplete suggestions`() {
         val dispatcher = StandardTestDispatcher()
         val scope = TestScope(dispatcher)
         val fakeRemote = FakeRemoteDataSource(
@@ -145,7 +203,7 @@ class SearchStateHolderTest {
                 Result.success(
                     SearchSuggestions(
                         queries = listOf("Blinding Lights"),
-                        recommendedItems = emptyList(),
+                        recommendedItems = listOf(song("recommended", "Blinding Lights", "The Weeknd")),
                     )
                 )
             }
@@ -157,10 +215,8 @@ class SearchStateHolderTest {
         holder.performSearch("blnding lihgts")
         scope.advanceUntilIdle()
 
-        val results = holder.searchResults.value
-        assertEquals(1, results.size)
-        val song = (results.first() as SearchResultItem.SongItem).song
-        assertEquals("Blinding Lights", song.title)
+        assertTrue(holder.searchResults.value.isEmpty())
+        assertEquals(1, fakeRemote.firstPageCalls)
     }
 
     @Test
@@ -286,6 +342,9 @@ class SearchStateHolderTest {
         private val suggestionsHandler: suspend (String) -> Result<SearchSuggestions> = { Result.success(SearchSuggestions(emptyList(), emptyList())) },
         private val playlistHandler: suspend (String) -> Result<PlaylistPage> = { Result.failure(IllegalStateException("unused")) },
         private val saavnHandler: suspend (String, Int) -> Result<List<SaavnSong>> = { _, _ -> Result.success(emptyList()) },
+        private val nextPageHandler: (List<String>) -> YouTubeMusicSearch.Page = {
+            YouTubeMusicSearch.Page(emptyList(), emptyList())
+        },
     ) : SearchRemoteDataSource {
         var firstPageCalls = 0
             private set
@@ -298,20 +357,23 @@ class SearchStateHolderTest {
         override suspend fun firstPage(
             query: String,
             filter: SearchFilterType,
-            hideVideos: Boolean,
+            rules: ContentRules,
             accountKey: String?,
         ): YouTubeMusicSearch.Page {
             firstPageCalls++
-            return firstPageHandler(query, filter).getOrThrow()
+            val page = firstPageHandler(query, filter).getOrThrow()
+            return page.copy(items = YouTubeMusicSearch.visibleItems(page.items, filter, rules))
         }
 
         override suspend fun nextPage(
             tokens: List<String>,
-            moreSearches: List<SearchEndpoint>,
             filter: SearchFilterType,
-            hideVideos: Boolean,
+            rules: ContentRules,
             accountKey: String?,
-        ): YouTubeMusicSearch.Page = YouTubeMusicSearch.Page(emptyList(), emptyList())
+        ): YouTubeMusicSearch.Page {
+            val page = nextPageHandler(tokens)
+            return page.copy(items = YouTubeMusicSearch.visibleItems(page.items, filter, rules))
+        }
 
         override suspend fun searchYouTubeSuggestions(query: String): Result<SearchSuggestions> =
             suggestionsHandler(query)

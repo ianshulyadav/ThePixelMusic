@@ -2,56 +2,52 @@ package com.unshoo.pixelmusic.data
 
 import com.unshoo.pixelmusic.data.model.SearchFilterType
 import com.unshoo.pixelmusic.data.remote.youtube.YouTubeMusicSearch
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import unshoo.ianshulyadav.pixelmusic.innertube.models.ArtistItem
-import unshoo.ianshulyadav.pixelmusic.innertube.models.SearchEndpoint
 import unshoo.ianshulyadav.pixelmusic.innertube.models.SongItem
-import unshoo.ianshulyadav.pixelmusic.innertube.pages.SearchSummary
-import unshoo.ianshulyadav.pixelmusic.innertube.pages.SearchSummaryPage
 
 class YouTubeMusicSearchTest {
     @Test
-    fun rankedPageFiltersInvalidAndRepeatedIdsInOrder() {
-        val first = song("first")
-        val second = song("second")
-        val page = YouTubeMusicSearch.page(
-            listOf(song(""), first, first.copy(title = "Duplicate"), second),
-            listOf("featured", "", "community", "featured"),
-            SearchFilterType.ALL,
-            hideVideos = true
+    fun hidingVideosAlsoAppliesToDedicatedVideoSearch() = runTest {
+        val page = YouTubeMusicSearch.firstPage(
+            query = "query",
+            filter = SearchFilterType.VIDEOS,
+            rules = YouTubeMusicSearch.ContentRules(hideVideos = true),
+            accountKey = null,
         )
 
-        assertEquals(listOf(first, second), page.items)
-        assertEquals(listOf("featured", "community"), page.continuations)
+        assertEquals(YouTubeMusicSearch.Page(emptyList(), emptyList()), page)
     }
 
     @Test
-    fun hiddenVideosAreExcludedFromSongsAndRetainedInTheVideosTab() {
-        val video = song("video").copy(isVideo = true)
-        val items = listOf(video, song("audio"))
-        val songs = YouTubeMusicSearch.page(items, emptyList(), SearchFilterType.SONGS, hideVideos = true)
-        val videos = YouTubeMusicSearch.page(listOf(video), emptyList(), SearchFilterType.VIDEOS, hideVideos = false)
-
-        assertEquals(listOf("audio"), songs.items.map { it.id })
-        assertEquals(listOf("video"), videos.items.map { it.id })
-    }
-
-    @Test
-    fun allKeepsMixedRankingAndNativePaging() {
+    fun allKeepsTopResultsAndCategoryPreviewsInServerOrder() {
         val artist = ArtistItem(id = "artist", title = "Artist", thumbnail = null, shuffleEndpoint = null, radioEndpoint = null)
-        val more = SearchEndpoint(params = "more-songs", query = "query")
-        val summary = SearchSummaryPage(
-            summaries = listOf(SearchSummary("Top", listOf(artist, song("top"))), SearchSummary("Songs", listOf(song("next")))),
-            continuations = listOf("next-page"),
-            moreSearches = listOf(more),
+        val top = song("top")
+        val next = song("next")
+        val page = YouTubeMusicSearch.allResults(
+            topItems = listOf(artist, top),
+            categoryPreviews = listOf(listOf(top.copy(title = "Duplicate"), next), listOf(artist)),
         )
 
-        val result = YouTubeMusicSearch.rankedPage("query", summary, hideVideos = false)
+        assertEquals(listOf(artist, top, next), page.items)
+        assertEquals(emptyList<String>(), page.continuations)
+    }
 
-        assertEquals(listOf(artist, song("top"), song("next")), result.items)
-        assertEquals(listOf("next-page"), result.continuations)
-        assertEquals(listOf(more), result.moreSearches)
+    @Test
+    fun songsRespectContentSettingsAndKeepServerOrder() {
+        val clean = song("clean")
+        val video = song("video").copy(isVideo = true)
+        val explicit = song("explicit").copy(explicit = true)
+        val last = song("last")
+        val result = YouTubeMusicSearch.visibleItems(
+            listOf(song(""), clean, video, explicit, clean.copy(title = "Duplicate"), last),
+            SearchFilterType.SONGS,
+            YouTubeMusicSearch.ContentRules(hideVideos = true, hideExplicit = true),
+        )
+
+        assertEquals(listOf(clean, last), result)
     }
 
     private fun song(id: String) = SongItem(id = id, title = id, artists = emptyList(), thumbnail = "")

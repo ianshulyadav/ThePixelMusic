@@ -1,124 +1,146 @@
 package com.unshoo.pixelmusic.data.remote.youtube
 
 import com.unshoo.pixelmusic.data.model.SearchFilterType
+import com.unshoo.pixelmusic.utils.ContentFilterUtils
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import unshoo.ianshulyadav.pixelmusic.innertube.YouTube
+import unshoo.ianshulyadav.pixelmusic.innertube.YouTube.SearchFilter
 import unshoo.ianshulyadav.pixelmusic.innertube.models.AlbumItem
 import unshoo.ianshulyadav.pixelmusic.innertube.models.ArtistItem
 import unshoo.ianshulyadav.pixelmusic.innertube.models.PlaylistItem
-import unshoo.ianshulyadav.pixelmusic.innertube.models.SearchEndpoint
 import unshoo.ianshulyadav.pixelmusic.innertube.models.SongItem
 import unshoo.ianshulyadav.pixelmusic.innertube.models.YTItem
-import unshoo.ianshulyadav.pixelmusic.innertube.pages.SearchSummaryPage
+import unshoo.ianshulyadav.pixelmusic.innertube.models.filterExplicit
+import unshoo.ianshulyadav.pixelmusic.innertube.models.filterVideo
 
+/**
+ * Follows ArchiveTune's online search: the first summary shelf supplies Top Results, and
+ * each category supplies its own server-ranked results. PixelMusic renders them in its
+ * existing result list.
+ * Reference: rukamori/ArchiveTune, OnlineSearchViewModel and OnlineSearchResult (GPL-3.0).
+ */
 internal object YouTubeMusicSearch {
-    data class Page(
-        val items: List<YTItem>,
-        val continuations: List<String>,
-        val moreSearches: List<SearchEndpoint> = emptyList(),
+    data class Page(val items: List<YTItem>, val continuations: List<String>)
+
+    data class ContentRules(
+        val hideVideos: Boolean = false,
+        val hideExplicit: Boolean = false,
+        val blockedWords: List<String> = emptyList(),
+    ) {
+        fun blocks(item: YTItem): Boolean = when (item) {
+            is SongItem -> ContentFilterUtils.matchesFilterKeywords(
+                item.title, item.artists.joinToString(", ") { it.name }, item.album?.name, blockedWords,
+            )
+            is AlbumItem -> ContentFilterUtils.matchesFilterKeywords(
+                item.title, item.artists?.joinToString(", ") { it.name }, filterKeywords = blockedWords,
+            )
+            is PlaylistItem -> ContentFilterUtils.matchesFilterKeywords(
+                item.title, item.author?.name, filterKeywords = blockedWords,
+            )
+            is ArtistItem -> ContentFilterUtils.matchesFilterKeywords(item.title, null, filterKeywords = blockedWords)
+        }
+    }
+
+    private val filters = mapOf(
+        SearchFilterType.SONGS to listOf(SearchFilter.FILTER_SONG),
+        SearchFilterType.VIDEOS to listOf(SearchFilter.FILTER_VIDEO),
+        SearchFilterType.ALBUMS to listOf(SearchFilter.FILTER_ALBUM),
+        SearchFilterType.ARTISTS to listOf(SearchFilter.FILTER_ARTIST),
+        SearchFilterType.PLAYLISTS to listOf(
+            SearchFilter.FILTER_COMMUNITY_PLAYLIST,
+            SearchFilter.FILTER_FEATURED_PLAYLIST,
+        ),
     )
 
-    suspend fun firstPage(query: String, filter: SearchFilterType, hideVideos: Boolean, accountKey: String? = null): Page {
-        if (filter == SearchFilterType.ALL) {
-            val summary = YouTube.searchSummary(query, accountKey).getOrNull()
-                ?: if (accountKey != null) YouTube.searchSummary(query, null).getOrNull() else null
-            if (summary != null) rankedPage(query, summary, hideVideos).takeIf { it.items.isNotEmpty() }?.let { return it }
-
-            val songs = YouTube.searchMore(query, YouTube.SearchFilter.FILTER_SONG.value, accountKey).getOrThrow()
-            val songPage = page(songs.items, listOfNotNull(songs.continuation), filter, hideVideos)
-            if (hideVideos || songPage.items.isNotEmpty()) return songPage
-
-            val videos = YouTube.searchMore(query, YouTube.SearchFilter.FILTER_VIDEO.value, accountKey).getOrThrow()
-            return page(videos.items, listOfNotNull(videos.continuation), filter, false)
+    suspend fun firstPage(
+        query: String,
+        filter: SearchFilterType,
+        rules: ContentRules,
+        accountKey: String?,
+    ): Page = coroutineScope {
+        if (rules.hideVideos && filter == SearchFilterType.VIDEOS) {
+            return@coroutineScope Page(emptyList(), emptyList())
+        }
+        val isAll = filter == SearchFilterType.ALL
+        val summary = if (isAll) async {
+            YouTube.searchSummary(query, accountKey, exactQuery = true).rethrowCancellation()
+        } else null
+        val categories = (if (isAll) filters else mapOf(filter to filters.getValue(filter)))
+            .filterKeys { !rules.hideVideos || it != SearchFilterType.VIDEOS }
+            .flatMap { (type, categoryFilters) -> categoryFilters.map { type to it } }
+        val responses = categories.map { (_, category) ->
+            async { YouTube.search(query, category, accountKey, exactQuery = true).rethrowCancellation() }
+        }.awaitAll()
+        val summaryResponse = summary?.await()
+        if (summaryResponse?.isSuccess != true && responses.none { it.isSuccess }) {
+            responses.first().getOrThrow()
         }
 
-        if (filter == SearchFilterType.PLAYLISTS) return coroutineScope {
-            val featured = async { YouTube.search(query, YouTube.SearchFilter.FILTER_FEATURED_PLAYLIST, accountKey) }
-            val community = async { YouTube.search(query, YouTube.SearchFilter.FILTER_COMMUNITY_PLAYLIST, accountKey) }
-            val results = listOf(featured.await(), community.await())
-            val pages = results.mapNotNull { it.getOrNull() }
-            if (pages.isEmpty()) results.first().getOrThrow()
-            page(pages.flatMap { it.items }, pages.mapNotNull { it.continuation }, filter, hideVideos)
+        val categoryItems = categories.zip(responses).mapNotNull { (category, response) ->
+            val page = response.getOrNull() ?: return@mapNotNull null
+            val (type, remoteFilter) = category
+            val items = visibleItems(page.items, type, rules)
+            if (isAll) items.take(previewLimit(remoteFilter)) else items
         }
-
-        val remoteFilter = when (filter) {
-            SearchFilterType.SONGS -> YouTube.SearchFilter.FILTER_SONG
-            SearchFilterType.ARTISTS -> YouTube.SearchFilter.FILTER_ARTIST
-            SearchFilterType.ALBUMS -> YouTube.SearchFilter.FILTER_ALBUM
-            SearchFilterType.VIDEOS -> YouTube.SearchFilter.FILTER_VIDEO
-            SearchFilterType.ALL, SearchFilterType.PLAYLISTS -> error("Handled above")
+        if (!isAll) {
+            var page = Page(
+                categoryItems.flatten().distinctBy { it.id },
+                responses.mapNotNull { it.getOrNull()?.continuation }.distinct(),
+            )
+            val visited = hashSetOf<List<String>>()
+            while (page.items.isEmpty() && page.continuations.isNotEmpty() && visited.add(page.continuations)) {
+                page = nextPage(page.continuations, filter, rules, accountKey)
+            }
+            return@coroutineScope page
         }
-        val result = YouTube.search(query, remoteFilter, accountKey).getOrThrow()
-        return page(result.items, listOfNotNull(result.continuation), filter, hideVideos)
+        val topItems = summaryResponse?.getOrNull()?.summaries.orEmpty()
+            .firstNotNullOfOrNull { summaryShelf ->
+                visibleItems(summaryShelf.items, filter, rules).takeIf { it.isNotEmpty() }
+            }.orEmpty()
+        allResults(topItems, categoryItems)
     }
 
-    internal fun rankedPage(query: String, summary: SearchSummaryPage, hideVideos: Boolean): Page {
-        val ranked = page(summary.summaries.flatMap { it.items }, summary.continuations, SearchFilterType.ALL, hideVideos)
-        val more = summary.moreSearches.ifEmpty {
-            if (ranked.continuations.isEmpty()) defaultSearches(query, hideVideos) else emptyList()
-        }
-        return ranked.copy(moreSearches = more)
+    private fun previewLimit(category: SearchFilter): Int = when (category) {
+        SearchFilter.FILTER_SONG, SearchFilter.FILTER_VIDEO -> 4
+        else -> 12
     }
 
-    private fun defaultSearches(query: String, hideVideos: Boolean): List<SearchEndpoint> = buildList {
-        add(YouTube.SearchFilter.FILTER_SONG)
-        if (!hideVideos) add(YouTube.SearchFilter.FILTER_VIDEO)
-        add(YouTube.SearchFilter.FILTER_ALBUM)
-        add(YouTube.SearchFilter.FILTER_ARTIST)
-        add(YouTube.SearchFilter.FILTER_FEATURED_PLAYLIST)
-        add(YouTube.SearchFilter.FILTER_COMMUNITY_PLAYLIST)
-    }.map { SearchEndpoint(params = it.value, query = query) }
+    internal fun allResults(topItems: List<YTItem>, categoryPreviews: List<List<YTItem>>): Page =
+        Page((topItems.take(5) + categoryPreviews.flatten()).distinctBy { it.id }, emptyList())
 
     suspend fun nextPage(
         tokens: List<String>,
-        moreSearches: List<SearchEndpoint>,
         filter: SearchFilterType,
-        hideVideos: Boolean,
-        accountKey: String? = null,
+        rules: ContentRules,
+        accountKey: String?,
     ): Page = coroutineScope {
-        if (tokens.isEmpty()) {
-            val responses = moreSearches.map { endpoint ->
-                async { endpoint to YouTube.searchMore(endpoint.query, requireNotNull(endpoint.params), accountKey) }
-            }.map { it.await() }
-            val pages = responses.mapNotNull { (_, result) -> result.getOrNull() }
-            return@coroutineScope page(pages.flatMap { it.items }, pages.mapNotNull { it.continuation }, filter, hideVideos)
-                .copy(moreSearches = responses.filter { (_, result) -> result.isFailure }.map { (endpoint, _) -> endpoint })
+        val responses = tokens.map { token ->
+            async { YouTube.searchContinuation(token, accountKey).rethrowCancellation() }
+        }.awaitAll()
+        val pages = responses.mapNotNull { it.getOrNull() }
+        val nextTokens = tokens.zip(responses).mapNotNull { (token, response) ->
+            if (response.isFailure) token else response.getOrThrow().continuation?.takeUnless { it in tokens }
         }
-
-        val requests = tokens.map { token -> async { token to YouTube.searchContinuation(token, accountKey) } }
-        val items = mutableListOf<YTItem>()
-        val nextTokens = mutableListOf<String>()
-        for (request in requests) {
-            val (token, response) = request.await()
-            val result = response.getOrNull()
-            if (result != null) {
-                items += result.items
-                result.continuation?.takeUnless { it in tokens }?.let(nextTokens::add)
-            } else {
-                // Retry only the failed result stream the next time the user loads more.
-                nextTokens += token
-            }
-        }
-        page(items, nextTokens, filter, hideVideos).copy(moreSearches = moreSearches)
+        Page(visibleItems(pages.flatMap { it.items }, filter, rules), nextTokens.distinct())
     }
 
-    internal fun page(
+    internal fun visibleItems(
         items: List<YTItem>,
-        continuations: List<String>,
         filter: SearchFilterType,
-        hideVideos: Boolean
-    ): Page = Page(
-        items.filter { item ->
-            item.id.isNotBlank() && when (filter) {
-                SearchFilterType.ALL -> item !is SongItem || !hideVideos || !item.isMusicVideo
-                SearchFilterType.SONGS -> item is SongItem && (!hideVideos || !item.isMusicVideo)
-                SearchFilterType.VIDEOS -> item is SongItem
-                SearchFilterType.ARTISTS -> item is ArtistItem
-                SearchFilterType.ALBUMS -> item is AlbumItem
-                SearchFilterType.PLAYLISTS -> item is PlaylistItem
-            }
-        }.distinctBy { it::class to it.id },
-        continuations.filter { it.isNotBlank() }.distinct()
-    )
+        rules: ContentRules,
+    ): List<YTItem> = items.filter { item ->
+        item.id.isNotBlank() && when (filter) {
+            SearchFilterType.ALL -> true
+            SearchFilterType.SONGS, SearchFilterType.VIDEOS -> item is SongItem
+            SearchFilterType.ALBUMS -> item is AlbumItem
+            SearchFilterType.ARTISTS -> item is ArtistItem
+            SearchFilterType.PLAYLISTS -> item is PlaylistItem
+        }
+    }.filterExplicit(rules.hideExplicit).filterVideo(rules.hideVideos).filterNot(rules::blocks).distinctBy { it.id }
+
+    private fun <T> Result<T>.rethrowCancellation(): Result<T> =
+        onFailure { if (it is CancellationException) throw it }
 }
