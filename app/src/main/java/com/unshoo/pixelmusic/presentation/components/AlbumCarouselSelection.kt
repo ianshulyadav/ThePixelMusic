@@ -71,12 +71,15 @@ fun AlbumCarouselSection(
                     song.albumArtUriString, song.id, song.youtubeId
                 ) ?: song.albumArtUriString
             }
-            OptimizedAlbumArt(
-                uri = artModel,
-                title = song.title,
-                modifier = modifier.clip(RoundedCornerShape(18.dp)),
-                targetSize = targetSize
-            )
+            Box(modifier.clip(RoundedCornerShape(18.dp))) {
+                OptimizedAlbumArt(
+                    uri = artModel,
+                    title = song.title,
+                    modifier = Modifier.fillMaxSize(),
+                    targetSize = targetSize
+                )
+                CarouselCanvasOverlay(song)
+            }
         }
         return
     }
@@ -231,6 +234,12 @@ fun AlbumCarouselSection(
                              "${song.albumArtUriString}?quality=thumb"
                         } else null
                     )
+                    // Experimental canvas video, only on the page of the song that is playing.
+                    if (isFocusedItem && currentSong != null &&
+                        song.id.removePrefix("song:") == currentSong.id.removePrefix("song:")
+                    ) {
+                        CarouselCanvasOverlay(song)
+                    }
                 }
             }
         )
@@ -262,3 +271,17 @@ private fun resolveCurrentQueueIndex(
 
 /** How long the focused cover stays low-quality when playback has not started yet. */
 private const val HIGH_QUALITY_ART_GRACE_MS = 700L
+
+/** Fades the song's canvas video in over its cover when the setting is on and one exists. */
+@Composable
+private fun CarouselCanvasOverlay(song: Song) {
+    val canvasVideoUrl = com.unshoo.pixelmusic.presentation.components.player.rememberCanvasVideoUrl(song)
+    if (canvasVideoUrl != null) {
+        androidx.compose.runtime.key(canvasVideoUrl) {
+            com.unshoo.pixelmusic.presentation.components.player.CanvasVideoLayer(
+                videoUrl = canvasVideoUrl,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+    }
+}

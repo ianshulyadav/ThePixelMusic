@@ -49,7 +49,9 @@ internal fun ImmersiveCoverBackdrop(
     visibleProvider: () -> Boolean,
     modifier: Modifier = Modifier,
     /** How far below the top edge the artwork starts (it still fills the full width). */
-    topOffset: androidx.compose.ui.unit.Dp = 0.dp
+    topOffset: androidx.compose.ui.unit.Dp = 0.dp,
+    /** Optional looping canvas video drawn over the cover once its first frame is ready. */
+    canvasVideoUrl: String? = null
 ) {
     val context = LocalContext.current
     val targetSize = remember(albumArtQuality) {
@@ -144,6 +146,11 @@ internal fun ImmersiveCoverBackdrop(
                         onState = { fullCoverReady = it is AsyncImagePainter.State.Success },
                         modifier = Modifier.fillMaxSize().graphicsLayer { alpha = reveal.value },
                     )
+                }
+            }
+            if (!canvasVideoUrl.isNullOrBlank()) {
+                key(canvasVideoUrl) {
+                    CanvasVideoLayer(videoUrl = canvasVideoUrl, modifier = Modifier.fillMaxSize())
                 }
             }
         }

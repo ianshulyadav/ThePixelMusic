@@ -1132,6 +1132,7 @@ internal fun ExpressiveFullPlayerContent(
                         )
                     },
                     albumArtQuality = albumArtQuality,
+                    canvasVideoUrl = rememberCanvasVideoUrl(song),
                     onSwipeNext = onNextWithOptimisticCarousel,
                     onSwipePrevious = onPreviousWithOptimisticCarousel,
                     albumCoverSection = albumCoverSection,
@@ -2259,6 +2260,7 @@ private fun FullPlayerPortraitContent(
     paddingValues: PaddingValues,
     artworkModel: String?,
     albumArtQuality: AlbumArtQuality,
+    canvasVideoUrl: String? = null,
     onSwipeNext: () -> Unit,
     onSwipePrevious: () -> Unit,
     albumCoverSection: @Composable (Modifier) -> Unit,
@@ -2303,6 +2305,7 @@ private fun FullPlayerPortraitContent(
             artworkModel = artworkModel,
             albumArtQuality = albumArtQuality,
             visibleProvider = { true },
+            canvasVideoUrl = canvasVideoUrl,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(coverHeight)

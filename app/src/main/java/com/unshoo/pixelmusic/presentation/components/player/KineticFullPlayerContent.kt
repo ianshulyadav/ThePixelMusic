@@ -411,6 +411,23 @@ private fun KineticArtwork(song: Song, isPlaying: Boolean, modifier: Modifier = 
                     clip = true
                 }
         )
+        // Experimental canvas video: fades in over the cover, in the same rounded shape.
+        val canvasVideoUrl = rememberCanvasVideoUrl(song)
+        if (canvasVideoUrl != null) {
+            androidx.compose.runtime.key(canvasVideoUrl) {
+                CanvasVideoLayer(
+                    videoUrl = canvasVideoUrl,
+                    modifier = Modifier
+                        .fillMaxSize(0.82f)
+                        .graphicsLayer {
+                            scaleX = playScale
+                            scaleY = playScale
+                            shape = artShape
+                            clip = true
+                        }
+                )
+            }
+        }
     }
 }
 
