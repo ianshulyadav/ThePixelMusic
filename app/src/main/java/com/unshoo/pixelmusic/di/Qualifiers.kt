@@ -29,3 +29,10 @@ annotation class BackupGson
 @Qualifier
 @Retention(AnnotationRetention.BINARY)
 annotation class AppScope
+
+/**
+ * Qualifier for the Retrofit instance that talks to the unofficial canvas lookup service.
+ */
+@Qualifier
+@Retention(AnnotationRetention.BINARY)
+annotation class CanvasRetrofit

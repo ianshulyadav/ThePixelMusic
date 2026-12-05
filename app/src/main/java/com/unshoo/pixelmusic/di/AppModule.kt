@@ -604,6 +604,25 @@ object AppModule {
             .build()
     }
 
+    @Provides
+    @Singleton
+    @CanvasRetrofit
+    fun provideCanvasRetrofit(@FastOkHttpClient okHttpClient: OkHttpClient): Retrofit {
+        return Retrofit.Builder()
+            .baseUrl(com.unshoo.pixelmusic.data.network.canvas.CanvasApiService.BASE_URL)
+            .client(okHttpClient)
+            .addConverterFactory(GsonConverterFactory.create())
+            .build()
+    }
+
+    @Provides
+    @Singleton
+    fun provideCanvasApiService(
+        @CanvasRetrofit retrofit: Retrofit
+    ): com.unshoo.pixelmusic.data.network.canvas.CanvasApiService {
+        return retrofit.create(com.unshoo.pixelmusic.data.network.canvas.CanvasApiService::class.java)
+    }
+
     /**
      * Provee el servicio de la API de Deezer.
      */
