@@ -1791,6 +1791,9 @@ class MusicService : MediaLibraryService() {
     // Prevent infinite re-resolve loops on permanent stream failures.
     private var streamRecoveryAttempts = 0
     private var lastStreamRecoveryMediaId: String? = null
+
+    /** Song whose lossless stream failed and that now plays a fallback; if that fails too, skip it. */
+    private var losslessFallbackMediaId: String? = null
     private var playbackStartedAtMs = 0L
     private var consecutiveErrorSkips = 0
     private val maxConsecutiveErrorSkips = 3
@@ -2139,12 +2142,19 @@ class MusicService : MediaLibraryService() {
                     com.unshoo.pixelmusic.data.remote.youtube.YoutubeHelper.invalidateStreamCache(youtubeVideoId)
                     if (isLosslessStream) {
                         val reasonSuffix = httpStatusCode?.let { " HTTP $it" }.orEmpty()
-                        // Exclude ONLY the failing addon/source first so retry steps down the unified chain before falling back to YouTube
-                        com.unshoo.pixelmusic.data.lossless.LosslessStreamResolver.markCurrentSourceFailedForTrack(
-                            mediaId = youtubeVideoId,
-                            reason = "Playback error ${error.errorCodeName}$reasonSuffix",
-                            failingUri = effectiveResolvedUri,
-                        )
+                        if (player.currentPosition > 3_000L) {
+                            // Mid-song: fall back to YouTube right away instead of resolving and
+                            // buffering another lossless source while the song sits stopped.
+                            com.unshoo.pixelmusic.data.lossless.LosslessStreamResolver.markFailedForTrack(youtubeVideoId)
+                        } else {
+                            // Exclude ONLY the failing addon/source first so retry steps down the unified chain before falling back to YouTube
+                            com.unshoo.pixelmusic.data.lossless.LosslessStreamResolver.markCurrentSourceFailedForTrack(
+                                mediaId = youtubeVideoId,
+                                reason = "Playback error ${error.errorCodeName}$reasonSuffix",
+                                failingUri = effectiveResolvedUri,
+                            )
+                        }
+                        losslessFallbackMediaId = mediaId
                     }
                     if (effectiveAttempt >= 1 && !isLosslessStream) {
                         serviceScope.launch {
@@ -2174,6 +2184,18 @@ class MusicService : MediaLibraryService() {
                         val isMidTrack = position > 3_000L
                         val maxAttempts = if (isMidTrack) 6 else 3
 
+                        if (!isLosslessStream && mediaId != null && mediaId == losslessFallbackMediaId) {
+                            // Lossless already failed for this song and now its fallback failed too.
+                            Timber.tag(TAG).w("Fallback stream also failed for %s; skipping to next track", mediaId)
+                            withContext(Dispatchers.Main.immediate) {
+                                streamRecoveryAttempts = 0
+                                lastStreamRecoveryMediaId = null
+                                losslessFallbackMediaId = null
+                                skipToNextOrPause(player)
+                            }
+                            return@launch
+                        }
+
                         if (!isMidTrack && hasUnresolvableStreamCause(error) && player.playWhenReady && player.hasNextMediaItem()) {
                             Timber.tag(TAG).w("Stream unavailable for %s; skipping to next track", mediaId)
                             withContext(Dispatchers.Main.immediate) {
@@ -2189,12 +2211,8 @@ class MusicService : MediaLibraryService() {
                             withContext(Dispatchers.Main.immediate) {
                                 streamRecoveryAttempts = 0
                                 lastStreamRecoveryMediaId = null
-                                if (!isMidTrack) {
-                                    skipToNextOrPause(player)
-                                } else {
-                                    // Mid-track: keep player at current position instead of discarding the song
-                                    player.pause()
-                                }
+                                // No working stream for this song: move on instead of pausing.
+                                skipToNextOrPause(player)
                             }
                             return@launch
                         }
@@ -2267,15 +2285,13 @@ class MusicService : MediaLibraryService() {
                                 val position = player.currentPosition.coerceAtLeast(0L)
                                 val isMidTrack = position > 3_000L
                                 val maxAttempts = if (isMidTrack) 5 else 2
-                                if (streamRecoveryAttempts >= maxAttempts) {
-                                    Timber.tag(TAG).w("Recovery exhausted after $streamRecoveryAttempts attempts (midTrack=%b); handling gracefully", isMidTrack)
+                                val fallbackFailed = isLosslessStream || mediaId == losslessFallbackMediaId
+                                if (streamRecoveryAttempts >= maxAttempts || fallbackFailed) {
+                                    Timber.tag(TAG).w("Recovery exhausted after $streamRecoveryAttempts attempts (midTrack=%b, fallbackFailed=%b); skipping", isMidTrack, fallbackFailed)
                                     streamRecoveryAttempts = 0
                                     lastStreamRecoveryMediaId = null
-                                    if (!isMidTrack) {
-                                        skipToNextOrPause(player)
-                                    } else {
-                                        player.pause()
-                                    }
+                                    losslessFallbackMediaId = null
+                                    skipToNextOrPause(player)
                                 } else {
                                     Timber.tag(TAG).w("Recovery attempt $streamRecoveryAttempts failed; preparing for retry (midTrack=%b)", isMidTrack)
                                     player.prepare()
@@ -2291,9 +2307,9 @@ class MusicService : MediaLibraryService() {
                 if (effectiveAttempt == 0 && player.playWhenReady) {
                     player.prepare()
                 } else {
-                    Timber.tag(TAG).w("Playback recovery stopped for %s (code=%s)", mediaId, error.errorCode)
-                    player.pause()
+                    Timber.tag(TAG).w("Playback recovery stopped for %s (code=%s); skipping", mediaId, error.errorCode)
                     lastStreamRecoveryMediaId = null
+                    skipToNextOrPause(player)
                 }
             }
         }
@@ -2307,6 +2323,7 @@ class MusicService : MediaLibraryService() {
             streamRecoveryAttempts = 0
             lastStreamRecoveryMediaId = null
         }
+        if (mediaItem?.mediaId != losslessFallbackMediaId) losslessFallbackMediaId = null
         
         val durationMs = if (player.duration != androidx.media3.common.C.TIME_UNSET && player.duration > 0) {
             player.duration

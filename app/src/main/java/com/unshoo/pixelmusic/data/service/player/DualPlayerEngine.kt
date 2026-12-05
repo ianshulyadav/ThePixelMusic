@@ -109,10 +109,13 @@ class DualPlayerEngine @Inject constructor(
     private companion object {
         private const val LOSSLESS_STALL_FALLBACK_TIMEOUT_MS = 4_000L
         /**
-         * Monochrome's track server takes 3-7 s to send a first byte when busy and its parallel
-         * downloader restarts hung pieces after 6 s, so 4 s gave up on streams that were recovering.
+         * Monochrome's track server can take a few seconds to answer; ParallelRangeDataSource
+         * hedges slow ranges within ~1.5-2 s, so a stream still stuck after 8 s is not recovering
+         * and the song falls back to YouTube instead of loading on.
          */
-        private const val MONOCHROME_STALL_FALLBACK_TIMEOUT_MS = 12_000L
+        private const val MONOCHROME_STALL_FALLBACK_TIMEOUT_MS = 8_000L
+        /** Past this position a lossless failure falls back to YouTube without trying other lossless sources. */
+        private const val MID_SONG_THRESHOLD_MS = 3_000L
         private const val DUCK_FACTOR = 0.2f
         /** Manual skip: short fade-out so a tap never feels laggy (Mochy caps it at 1.5 s). */
         private const val SKIP_FADE_OUT_MS = 450L
@@ -1669,7 +1672,16 @@ class DualPlayerEngine @Inject constructor(
                 timeoutMs / 1000,
                 watchedMediaId
             )
-            failoverLosslessToYoutube(currentItem, player, "Playback stall >${timeoutMs / 1000}s")
+            // Mid-song, go straight to YouTube: trying another lossless source there means
+            // another resolve and another buffer-up while the song is already stopped.
+            val midSong = player.currentPosition > MID_SONG_THRESHOLD_MS
+            if (midSong) youtubeIdOf(currentItem)?.let(LosslessStreamResolver::markFailedForTrack)
+            failoverLosslessToYoutube(
+                currentItem,
+                player,
+                "Playback stall >${timeoutMs / 1000}s",
+                stepDownOverride = if (midSong) false else null,
+            )
         }
     }
 
@@ -1735,6 +1747,7 @@ class DualPlayerEngine @Inject constructor(
                 )
                 if (ytUrl.isBlank()) {
                     Timber.tag("DualPlayerEngine").e("failoverLosslessToYoutube: fallback URL resolution returned blank for %s", videoId)
+                    skipPastUnplayable(player, mediaItem.mediaId)
                     return@launch
                 }
 
@@ -1794,9 +1807,32 @@ class DualPlayerEngine @Inject constructor(
                         Timber.tag("DualPlayerEngine").i("Source Failover COMPLETE: queued item %s replaced with YouTube at index %d", videoId, targetIdx)
                     }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Timber.tag("DualPlayerEngine").e(e, "failoverLosslessToYoutube failed for %s", videoId)
+                skipPastUnplayable(player, mediaItem.mediaId)
             }
+        }
+    }
+
+    /**
+     * No source could play [mediaId] (lossless failed and so did its fallback): when it is still
+     * the master player's current song, move on to the next song instead of leaving it loading.
+     */
+    private suspend fun skipPastUnplayable(player: ExoPlayer, mediaId: String) {
+        withContext(Dispatchers.Main.immediate) {
+            if (isReleased || player !== playerA) return@withContext
+            if (player.currentMediaItem?.mediaId != mediaId) return@withContext
+            if (player.isPlaying) return@withContext
+            if (!player.hasNextMediaItem()) {
+                player.pause()
+                return@withContext
+            }
+            Timber.tag("DualPlayerEngine").w("No playable source for %s; skipping to next song", mediaId)
+            player.seekToNextMediaItem()
+            player.prepare()
+            player.play()
         }
     }
 
@@ -2232,12 +2268,12 @@ class DualPlayerEngine @Inject constructor(
         // capture on top so replays stay offline.
         // HTTP/1.1 so every range gets its own TCP connection: over HTTP/2 OkHttp would multiplex
         // them onto one connection and they would share that connection's throttle.
-        // The read timeout covers the server's slow first byte (3-7 s when busy); pieces that hang
-        // after that are restarted by ParallelRangeDataSource itself.
+        // Slow ranges are hedged by ParallelRangeDataSource itself after ~1.5-2 s; the read
+        // timeout only frees connections that went silent, matching the 8 s lossless stall limit.
         val parallelRangeClient = playbackHttpClient.newBuilder()
             .protocols(listOf(okhttp3.Protocol.HTTP_1_1))
             .connectionPool(okhttp3.ConnectionPool(8, 1, java.util.concurrent.TimeUnit.MINUTES))
-            .readTimeout(12, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
             .build()
         val monochromeCachingFactory = LosslessCachingDataSource.Factory(
