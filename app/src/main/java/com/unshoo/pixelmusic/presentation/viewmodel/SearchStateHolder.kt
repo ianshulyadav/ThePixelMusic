@@ -242,8 +242,8 @@ class SearchStateHolder internal constructor(
                     val source = if (isLocalMode) SearchSource.LOCAL else userPreferencesRepository.searchSourceFlow.first()
                     val pureYtMusic = userPreferencesRepository.pureYtMusicOnlyFlow.first()
                     val hideVideo = userPreferencesRepository.hideVideoFlow.first()
-                    val isOnlineAll = source == SearchSource.ONLINE && currentFilter == SearchFilterType.ALL
-                    val accountKey = if (isOnlineAll) remoteDataSource.currentAccountKey() else null
+                    val isOnlineSearch = source == SearchSource.ONLINE
+                    val accountKey = if (isOnlineSearch) remoteDataSource.currentAccountKey() else null
                     val key = cacheKey(query, currentFilter, source, pureYtMusic, hideVideo, accountKey)
                     if (request.requestId != latestSearchRequestId.get()) return@collectLatest
                     val cached = if (!request.bypassCache && source != SearchSource.LOCAL) searchResultCache.get(key) else null
@@ -321,14 +321,18 @@ class SearchStateHolder internal constructor(
                         return@collectLatest
                     }
 
-                    val shouldHideVideos = currentFilter != SearchFilterType.VIDEOS && (pureYtMusic || hideVideo)
+                    val shouldHideVideos = when (currentFilter) {
+                        SearchFilterType.VIDEOS -> false
+                        SearchFilterType.ALL -> hideVideo
+                        else -> pureYtMusic || hideVideo
+                    }
                     try {
                         val cachedPage = youtubePageCache.get(key).takeIf { accountKey == null && !request.bypassCache }
                         val page = cachedPage ?: withContext(ioDispatcher) {
                             fetchYoutubePage(query, currentFilter, shouldHideVideos, accountKey)
                         }
                         if (request.requestId != latestSearchRequestId.get()) return@collectLatest
-                        if (isOnlineAll && accountKey != remoteDataSource.currentAccountKey()) return@collectLatest
+                        if (isOnlineSearch && accountKey != remoteDataSource.currentAccountKey()) return@collectLatest
                         val hydratedPage = page.copy(items = applyCachedPlaylistCounts(page.items))
                         if (accountKey == null && hydratedPage.items.isNotEmpty()) youtubePageCache.put(key, hydratedPage)
                         cursor = SearchCursor(request.requestId, currentFilter, shouldHideVideos, page.continuations, page.moreSearches, accountKey)

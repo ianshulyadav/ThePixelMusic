@@ -22,6 +22,7 @@ internal object YouTubeMusicSearch {
     suspend fun firstPage(query: String, filter: SearchFilterType, hideVideos: Boolean, accountKey: String? = null): Page {
         if (filter == SearchFilterType.ALL) {
             val summary = YouTube.searchSummary(query, accountKey).getOrNull()
+                ?: if (accountKey != null) YouTube.searchSummary(query, null).getOrNull() else null
             if (summary != null) rankedPage(query, summary, hideVideos).takeIf { it.items.isNotEmpty() }?.let { return it }
 
             val songs = YouTube.searchMore(query, YouTube.SearchFilter.FILTER_SONG.value, accountKey).getOrThrow()
@@ -33,8 +34,8 @@ internal object YouTubeMusicSearch {
         }
 
         if (filter == SearchFilterType.PLAYLISTS) return coroutineScope {
-            val featured = async { YouTube.search(query, YouTube.SearchFilter.FILTER_FEATURED_PLAYLIST) }
-            val community = async { YouTube.search(query, YouTube.SearchFilter.FILTER_COMMUNITY_PLAYLIST) }
+            val featured = async { YouTube.search(query, YouTube.SearchFilter.FILTER_FEATURED_PLAYLIST, accountKey) }
+            val community = async { YouTube.search(query, YouTube.SearchFilter.FILTER_COMMUNITY_PLAYLIST, accountKey) }
             val results = listOf(featured.await(), community.await())
             val pages = results.mapNotNull { it.getOrNull() }
             if (pages.isEmpty()) results.first().getOrThrow()
@@ -48,7 +49,7 @@ internal object YouTubeMusicSearch {
             SearchFilterType.VIDEOS -> YouTube.SearchFilter.FILTER_VIDEO
             SearchFilterType.ALL, SearchFilterType.PLAYLISTS -> error("Handled above")
         }
-        val result = YouTube.search(query, remoteFilter).getOrThrow()
+        val result = YouTube.search(query, remoteFilter, accountKey).getOrThrow()
         return page(result.items, listOfNotNull(result.continuation), filter, hideVideos)
     }
 

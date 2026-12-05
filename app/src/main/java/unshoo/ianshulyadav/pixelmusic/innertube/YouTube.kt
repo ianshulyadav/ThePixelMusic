@@ -320,9 +320,9 @@ object YouTube {
             searchSummaryInternal(query, requestLocale, accountKey)
         }
 
-    suspend fun search(query: String, filter: SearchFilter): Result<SearchResult> =
+    suspend fun search(query: String, filter: SearchFilter, accountKey: String? = null): Result<SearchResult> =
         withLocaleFallback({ it.items.isEmpty() }) { requestLocale ->
-            searchInternal(query, filter.value, requestLocale)
+            searchInternal(query, filter.value, requestLocale, accountKey)
         }
 
     internal suspend fun searchMore(query: String, params: String, accountKey: String? = null): Result<SearchResult> =
