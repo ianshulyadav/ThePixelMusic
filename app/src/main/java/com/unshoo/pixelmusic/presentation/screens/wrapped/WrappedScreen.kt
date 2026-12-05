@@ -2,6 +2,7 @@
 
 package com.unshoo.pixelmusic.presentation.screens.wrapped
 
+import kotlin.math.roundToInt
 import android.util.Log
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -1350,19 +1351,52 @@ private fun BoxScope.GenresSlide(data: WrappedData, palette: SlidePalette) {
     }
 }
 
-@Composable
-private fun clockTitle(hour: Int): String = stringResource(
-    when (hour) {
-        in 5..11 -> R.string.wrapped_clock_morning
-        in 12..16 -> R.string.wrapped_clock_afternoon
-        in 17..21 -> R.string.wrapped_clock_evening
-        else -> R.string.wrapped_clock_night
-    },
-)
+/** The time of day a listener belongs to, from the busiest stretch of their day. */
+private enum class ListeningTime(val title: Int, val type: Int) {
+    SUNRISE(R.string.wrapped_clock_sunrise, R.string.wrapped_clock_sunrise_type),
+    MORNING(R.string.wrapped_clock_morning, R.string.wrapped_clock_morning_type),
+    AFTERNOON(R.string.wrapped_clock_afternoon, R.string.wrapped_clock_afternoon_type),
+    EVENING(R.string.wrapped_clock_evening, R.string.wrapped_clock_evening_type),
+    NIGHT(R.string.wrapped_clock_night, R.string.wrapped_clock_night_type),
+    LATE(R.string.wrapped_clock_late, R.string.wrapped_clock_late_type),
+}
+
+/**
+ * The listener type, from the part of the day with the most listening (the same split the
+ * slide shows), narrowed by which half of that part was busier.
+ */
+private fun listeningTimeOf(hourly: List<Long>): ListeningTime {
+    fun sum(hours: IntRange) = hours.sumOf { hourly.getOrElse(it % 24) { 0L } }
+    val morning = sum(5..11)
+    val afternoon = sum(12..16)
+    val evening = sum(17..20)
+    val night = sum(21..28)
+    return when (maxOf(morning, afternoon, evening, night)) {
+        night -> if (sum(0..4) > sum(21..23)) ListeningTime.LATE else ListeningTime.NIGHT
+        morning -> if (sum(5..8) > sum(9..11)) ListeningTime.SUNRISE else ListeningTime.MORNING
+        afternoon -> ListeningTime.AFTERNOON
+        else -> ListeningTime.EVENING
+    }
+}
+
+/** Share of listening per part of the day: morning 5–12, afternoon 12–17, evening 17–21, night 21–5. */
+private fun dayParts(hourly: List<Long>): List<Pair<Int, Float>> {
+    val total = hourly.sum().coerceAtLeast(1L).toFloat()
+    fun share(hours: IntRange) = hours.sumOf { hourly.getOrElse(it % 24) { 0L } } * 100f / total
+    return listOf(
+        R.string.wrapped_daypart_morning to share(5..11),
+        R.string.wrapped_daypart_afternoon to share(12..16),
+        R.string.wrapped_daypart_evening to share(17..20),
+        R.string.wrapped_daypart_night to share(21..28),
+    )
+}
 
 @Composable
 private fun BoxScope.ClockSlide(data: WrappedData, palette: SlidePalette) {
     val peak = data.peakHour ?: 0
+    val time = remember(data.hourly) { listeningTimeOf(data.hourly) }
+    val parts = remember(data.hourly) { dayParts(data.hourly) }
+    val topPart = parts.maxByOrNull { it.second }?.first
     val grow = remember { Animatable(0f) }
     LaunchedEffect(Unit) { delay(200); grow.animateTo(1f, tween(1400, easing = FastOutSlowInEasing)) }
     val max = data.hourly.maxOrNull()?.coerceAtLeast(1L) ?: 1L
@@ -1382,15 +1416,15 @@ private fun BoxScope.ClockSlide(data: WrappedData, palette: SlidePalette) {
         ) {
             Icon(Icons.Rounded.Schedule, null, tint = palette.content, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
-            Text(stringResource(R.string.wrapped_label_clock), color = palette.content, style = MaterialTheme.typography.labelLarge)
+            Text(stringResource(time.type), color = palette.content, style = MaterialTheme.typography.labelLarge)
         }
+        Spacer(Modifier.height(14.dp))
+        SlideTitle(stringResource(time.title), palette.content, Modifier.enter(80), center = true)
         Spacer(Modifier.height(16.dp))
-        SlideTitle(clockTitle(peak), palette.content, Modifier.enter(80), center = true)
-        Spacer(Modifier.height(28.dp))
         Box(
             modifier = Modifier
                 .enter(160)
-                .size(300.dp),
+                .size(250.dp),
             contentAlignment = Alignment.Center,
         ) {
             val accent = palette.accent
@@ -1411,14 +1445,14 @@ private fun BoxScope.ClockSlide(data: WrappedData, palette: SlidePalette) {
                         color = if (hour == peak) accent else dim,
                         start = start,
                         end = end,
-                        strokeWidth = if (hour == peak) 14.dp.toPx() else 8.dp.toPx(),
+                        strokeWidth = if (hour == peak) 12.dp.toPx() else 7.dp.toPx(),
                         cap = StrokeCap.Round,
                     )
                 }
             }
             Box(
                 Modifier
-                    .size(120.dp)
+                    .size(104.dp)
                     .clip(MaterialShapes.Cookie9Sided.toShape())
                     .background(palette.accent),
                 contentAlignment = Alignment.Center,
@@ -1429,22 +1463,61 @@ private fun BoxScope.ClockSlide(data: WrappedData, palette: SlidePalette) {
                         color = palette.onAccent,
                         fontFamily = GoogleSansRounded,
                         fontWeight = FontWeight.Black,
-                        fontSize = 26.sp,
+                        fontSize = 22.sp,
+                        maxLines = 1,
                     )
                     Text(stringResource(R.string.wrapped_clock_peak), color = palette.onAccent, style = MaterialTheme.typography.labelSmall)
                 }
             }
         }
-        data.loudestDay?.let { day ->
-            Spacer(Modifier.height(20.dp))
-            Text(
-                stringResource(R.string.wrapped_clock_loudest_day, day.getDisplayName(JavaTextStyle.FULL, Locale.getDefault())),
-                color = palette.content.copy(alpha = 0.8f),
-                style = MaterialTheme.typography.bodyLarge,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.enter(400),
-            )
+        Spacer(Modifier.height(16.dp))
+        // How the day split up: the busiest part stands out.
+        Row(
+            modifier = Modifier
+                .enter(320)
+                .fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            parts.forEach { (label, percent) ->
+                val top = label == topPart
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(if (top) palette.accent else palette.content.copy(alpha = 0.1f))
+                        .padding(vertical = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        "${percent.roundToInt()}%",
+                        color = if (top) palette.onAccent else palette.content,
+                        fontFamily = GoogleSansRounded,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 18.sp,
+                    )
+                    Text(
+                        stringResource(label),
+                        color = (if (top) palette.onAccent else palette.content).copy(alpha = 0.85f),
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                    )
+                }
+            }
         }
+        Spacer(Modifier.height(14.dp))
+        Text(
+            buildString {
+                append(stringResource(R.string.wrapped_clock_peak_line, WrappedViewModel.hourLabel(peak)))
+                append(". ")
+                data.loudestDay?.let {
+                    append(stringResource(R.string.wrapped_clock_loudest_day, it.getDisplayName(JavaTextStyle.FULL, Locale.getDefault())))
+                }
+            }.trim(),
+            color = palette.content.copy(alpha = 0.8f),
+            style = MaterialTheme.typography.bodyMedium,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.enter(400),
+        )
     }
 }
 

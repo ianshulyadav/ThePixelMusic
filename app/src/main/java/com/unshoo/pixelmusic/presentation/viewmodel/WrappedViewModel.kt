@@ -459,6 +459,11 @@ class WrappedViewModel @Inject constructor(
         private const val SOUNDTRACK_TRIES = 5
         private const val ARTIST_IMAGE_TIMEOUT_MS = 6_000L
 
-        fun hourLabel(hour: Int): String = String.format(Locale.getDefault(), "%02d:00", hour)
+        /** An hour as people say it, such as "11 AM" (or "11:00" where the 24-hour clock is used). */
+        fun hourLabel(hour: Int): String {
+            val pattern = android.text.format.DateFormat.getBestDateTimePattern(Locale.getDefault(), "h a")
+            return java.time.LocalTime.of(hour.coerceIn(0, 23), 0)
+                .format(java.time.format.DateTimeFormatter.ofPattern(pattern, Locale.getDefault()))
+        }
     }
 }

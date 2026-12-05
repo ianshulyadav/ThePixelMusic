@@ -67,11 +67,7 @@
     <string name="wrapped_albums_title">Albums on heavy rotation</string>
     <string name="wrapped_genres_title">Your sound was %1$s</string>
     <string name="wrapped_clock_peak">peak hour</string>
-    <string name="wrapped_clock_loudest_day">%1$s was your loudest day of the week.</string>
-    <string name="wrapped_clock_night">You\'re a late-night listener</string>
-    <string name="wrapped_clock_morning">You\'re an early riser</string>
-    <string name="wrapped_clock_afternoon">You\'re an afternoon groover</string>
-    <string name="wrapped_clock_evening">You\'re an evening unwinder</string>
+    <string name="wrapped_clock_loudest_day">And %1$ss? Those were your loudest days.</string>
     <string name="wrapped_habits_title">How you listened</string>
     <string name="wrapped_habits_active_days">active days of %1$d</string>
     <string name="wrapped_habits_streak">day streak</string>
@@ -80,6 +76,23 @@
     <string name="wrapped_minutes_compact">%1$dm</string>
     <string name="wrapped_hours_compact">%1$dh %2$dm</string>
     <string name="wrapped_streak_chip">%1$d-day streak</string>
+    <string name="wrapped_clock_sunrise">Your music woke up with the sun</string>
+    <string name="wrapped_clock_sunrise_type">Sunrise Starter</string>
+    <string name="wrapped_clock_morning">Mornings came with a soundtrack</string>
+    <string name="wrapped_clock_morning_type">Morning Mover</string>
+    <string name="wrapped_clock_afternoon">Afternoons were your main stage</string>
+    <string name="wrapped_clock_afternoon_type">Afternoon Groover</string>
+    <string name="wrapped_clock_evening">Golden hour hit different</string>
+    <string name="wrapped_clock_evening_type">Golden Hour Listener</string>
+    <string name="wrapped_clock_night">The night belonged to you</string>
+    <string name="wrapped_clock_night_type">Night Owl</string>
+    <string name="wrapped_clock_late">You kept the music going after midnight</string>
+    <string name="wrapped_clock_late_type">After-Hours Dreamer</string>
+    <string name="wrapped_clock_peak_line">Your listening peaked around %1$s</string>
+    <string name="wrapped_daypart_morning">Morning</string>
+    <string name="wrapped_daypart_afternoon">Afternoon</string>
+    <string name="wrapped_daypart_evening">Evening</string>
+    <string name="wrapped_daypart_night">Night</string>
 
     <!-- Personalities -->
     <string name="wrapped_personality_loyalist">The Loyalist</string>
