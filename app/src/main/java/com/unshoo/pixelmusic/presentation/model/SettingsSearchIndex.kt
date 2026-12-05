@@ -55,6 +55,7 @@ object SettingsSearchIndex {
         SettingsSearchEntry(SettingsCategory.APPEARANCE, R.string.setcat_navbar_style_label, R.string.setcat_navbar_style_desc),
         SettingsSearchEntry(SettingsCategory.APPEARANCE, R.string.setcat_compact_mode_title, R.string.setcat_compact_mode_subtitle),
         SettingsSearchEntry(SettingsCategory.APPEARANCE, R.string.setcat_navbar_corner_title, R.string.setcat_navbar_corner_subtitle),
+        SettingsSearchEntry(SettingsCategory.APPEARANCE, R.string.setcat_animated_canvas_title, R.string.setcat_animated_canvas_subtitle),
         SettingsSearchEntry(SettingsCategory.APPEARANCE, R.string.setcat_immersive_lyrics_title, R.string.setcat_immersive_lyrics_subtitle),
         SettingsSearchEntry(SettingsCategory.APPEARANCE, R.string.setcat_auto_hide_delay_label, R.string.setcat_auto_hide_delay_desc),
         SettingsSearchEntry(SettingsCategory.APPEARANCE, R.string.settings_kanji_dict_title, null),

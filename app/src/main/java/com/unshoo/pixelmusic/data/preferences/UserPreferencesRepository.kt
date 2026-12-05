@@ -43,6 +43,9 @@ import java.util.Locale
 
 val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
 private val Context.queueHistoryStore: DataStore<Preferences> by preferencesDataStore(name = "queue_history")
+const val CANVAS_ORDER_APPLE_FIRST = "apple_first"
+const val CANVAS_ORDER_SPOTIFY_FIRST = "spotify_first"
+
 private val QueueHistoryEntriesKey = stringPreferencesKey("entries")
 private const val QueueHistoryLimit = 12
 
@@ -362,6 +365,8 @@ constructor(
         val TAP_BACKGROUND_CLOSES_PLAYER = booleanPreferencesKey("tap_background_closes_player")
         val HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
         val IMMERSIVE_LYRICS_ENABLED = booleanPreferencesKey("immersive_lyrics_enabled")
+        val ANIMATED_CANVAS_ENABLED = booleanPreferencesKey("animated_canvas_enabled")
+        val CANVAS_SOURCE_ORDER = stringPreferencesKey("canvas_source_order")
         val IMMERSIVE_LYRICS_TIMEOUT = longPreferencesKey("immersive_lyrics_timeout")
         val USE_ANIMATED_LYRICS = booleanPreferencesKey("use_animated_lyrics")
         val ANIMATED_LYRICS_BLUR_ENABLED = booleanPreferencesKey("animated_lyrics_blur_enabled")
@@ -1095,6 +1100,30 @@ constructor(
     suspend fun setAutoScanLrcFiles(enabled: Boolean) {
         dataStore.edit { preferences ->
             preferences[PreferencesKeys.AUTO_SCAN_LRC_FILES] = enabled
+        }
+    }
+
+    /** Experimental: play the track's looping canvas video behind the player cover. Off by default. */
+    val animatedCanvasEnabledFlow: Flow<Boolean> =
+            dataStore.data.map { preferences ->
+                preferences[PreferencesKeys.ANIMATED_CANVAS_ENABLED] ?: false
+            }
+
+    /** Which animated-artwork source to try first: [CANVAS_ORDER_APPLE_FIRST] (default) or Spotify. */
+    val canvasSourceOrderFlow: Flow<String> =
+            dataStore.data.map { preferences ->
+                preferences[PreferencesKeys.CANVAS_SOURCE_ORDER] ?: CANVAS_ORDER_APPLE_FIRST
+            }
+
+    suspend fun setCanvasSourceOrder(order: String) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.CANVAS_SOURCE_ORDER] = order
+        }
+    }
+
+    suspend fun setAnimatedCanvasEnabled(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.ANIMATED_CANVAS_ENABLED] = enabled
         }
     }
 

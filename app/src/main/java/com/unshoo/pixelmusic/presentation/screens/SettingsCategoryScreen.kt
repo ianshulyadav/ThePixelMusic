@@ -107,6 +107,8 @@ import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.MovieFilter
+import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.Public
@@ -1060,6 +1062,31 @@ fun SettingsCategoryScreen(
                                     trailingIcon = { Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
                                     onClick = { navController.navigateSafely("nav_bar_corner_radius") }
                                 )
+                            }
+
+                            SettingsSubsection(title = stringResource(R.string.setcat_animated_canvas_section)) {
+                                val animatedCanvasEnabled by settingsViewModel.animatedCanvasEnabled.collectAsStateWithLifecycle()
+                                SwitchSettingItem(
+                                    title = stringResource(R.string.setcat_animated_canvas_title),
+                                    subtitle = stringResource(R.string.setcat_animated_canvas_subtitle),
+                                    checked = animatedCanvasEnabled,
+                                    onCheckedChange = { settingsViewModel.setAnimatedCanvasEnabled(it) },
+                                    leadingIcon = { Icon(Icons.Rounded.MovieFilter, null, tint = MaterialTheme.colorScheme.secondary) }
+                                )
+                                if (animatedCanvasEnabled) {
+                                    val canvasSourceOrder by settingsViewModel.canvasSourceOrder.collectAsStateWithLifecycle()
+                                    ThemeSelectorItem(
+                                        label = stringResource(R.string.setcat_canvas_source_order_label),
+                                        description = stringResource(R.string.setcat_canvas_source_order_desc),
+                                        options = mapOf(
+                                            com.unshoo.pixelmusic.data.preferences.CANVAS_ORDER_APPLE_FIRST to stringResource(R.string.setcat_canvas_order_apple_first),
+                                            com.unshoo.pixelmusic.data.preferences.CANVAS_ORDER_SPOTIFY_FIRST to stringResource(R.string.setcat_canvas_order_spotify_first)
+                                        ),
+                                        selectedKey = canvasSourceOrder,
+                                        onSelectionChanged = { settingsViewModel.setCanvasSourceOrder(it) },
+                                        leadingIcon = { Icon(Icons.Rounded.SwapVert, null, tint = MaterialTheme.colorScheme.secondary) }
+                                    )
+                                }
                             }
 
                             SettingsSubsection(title = stringResource(R.string.setcat_lyrics_screen)) {

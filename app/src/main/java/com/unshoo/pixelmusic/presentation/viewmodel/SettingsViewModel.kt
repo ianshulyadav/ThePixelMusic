@@ -1854,6 +1854,24 @@ fun setBeta05CleanInstallDisclaimerDismissed(dismissed: Boolean) {
         }
     }
 
+    val animatedCanvasEnabled: StateFlow<Boolean> = userPreferencesRepository.animatedCanvasEnabledFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    val canvasSourceOrder: StateFlow<String> = userPreferencesRepository.canvasSourceOrderFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), com.unshoo.pixelmusic.data.preferences.CANVAS_ORDER_APPLE_FIRST)
+
+    fun setCanvasSourceOrder(order: String) {
+        viewModelScope.launch {
+            userPreferencesRepository.setCanvasSourceOrder(order)
+        }
+    }
+
+    fun setAnimatedCanvasEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setAnimatedCanvasEnabled(enabled)
+        }
+    }
+
     fun setImmersiveLyricsEnabled(enabled: Boolean) {
         viewModelScope.launch {
             userPreferencesRepository.setImmersiveLyricsEnabled(enabled)

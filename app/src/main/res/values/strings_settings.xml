@@ -186,6 +186,13 @@
     <string name="setcat_navbar_corner_subtitle">Adjust the corner radius of the navigation bar.</string>
     <string name="setcat_navbar_height_adjustment">NavBar Height Adjustment</string>
     <string name="setcat_lyrics_screen">Lyrics Screen</string>
+    <string name="setcat_animated_canvas_section">Animated artwork</string>
+    <string name="setcat_canvas_source_order_label">Source priority</string>
+    <string name="setcat_canvas_source_order_desc">Which source to try first.</string>
+    <string name="setcat_canvas_order_apple_first">Apple Music first</string>
+    <string name="setcat_canvas_order_spotify_first">Spotify first</string>
+    <string name="setcat_animated_canvas_title">Canvas videos</string>
+    <string name="setcat_animated_canvas_subtitle">Animated covers from Spotify &amp; Apple Music (experimental).</string>
     <string name="setcat_immersive_lyrics_title">Immersive Lyrics</string>
     <string name="setcat_immersive_lyrics_subtitle">Auto-hide controls and enlarge text.</string>
     <string name="setcat_auto_hide_delay_label">Auto-hide Delay</string>
