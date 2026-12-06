@@ -334,11 +334,30 @@ class StorageSenseRepository @Inject constructor(
      * Returns total bytes freed.
      */
     suspend fun emptyTrash(): Long = withContext(Dispatchers.IO) {
-        val currentTrash = getTrashItems()
+        val freed = deleteForGood(getTrashItems())
+        saveTrash(emptyList())
+        freed
+    }
+
+    /**
+     * Deletes for good the trash items kept longer than [retentionDays] and returns the bytes
+     * freed. Newer items stay recoverable.
+     */
+    suspend fun purgeExpiredTrash(retentionDays: Int): Long = withContext(Dispatchers.IO) {
+        if (retentionDays <= 0) return@withContext 0L
+        val cutoff = System.currentTimeMillis() - retentionDays * 24L * 60 * 60 * 1000
+        val (expired, kept) = getTrashItems().partition { it.deletedAt < cutoff }
+        if (expired.isEmpty()) return@withContext 0L
+        val freed = deleteForGood(expired)
+        saveTrash(kept)
+        freed
+    }
+
+    private suspend fun deleteForGood(items: List<StorageTrashItem>): Long {
         var freedBytes = 0L
         val songIdsToDelete = mutableListOf<Long>()
 
-        for (item in currentTrash) {
+        for (item in items) {
             freedBytes += item.fileSizeBytes
             // Delete actual file
             runCatching {
@@ -352,9 +371,7 @@ class StorageSenseRepository @Inject constructor(
         if (songIdsToDelete.isNotEmpty()) {
             musicDao.deleteSongsAndRelatedData(songIdsToDelete)
         }
-
-        saveTrash(emptyList())
-        freedBytes
+        return freedBytes
     }
 
     private fun saveTrash(items: List<StorageTrashItem>) {

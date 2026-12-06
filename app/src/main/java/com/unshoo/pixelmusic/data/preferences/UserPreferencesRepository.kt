@@ -514,6 +514,7 @@ constructor(
         val SMART_STORAGE_MIN_FILE_SIZE_MB = intPreferencesKey("smart_storage_min_file_size_mb")
         val SMART_STORAGE_NEVER_SUGGEST_FAVORITES = booleanPreferencesKey("smart_storage_never_suggest_favorites")
         val SMART_STORAGE_IGNORE_RECENT_DAYS = intPreferencesKey("smart_storage_ignore_recent_days")
+        val SMART_STORAGE_TRASH_RETENTION_DAYS = intPreferencesKey("smart_storage_trash_retention_days")
     }
 
     val useBlurEffectsFlow: Flow<Boolean> =
@@ -3325,6 +3326,18 @@ constructor(
     suspend fun setSmartStorageIgnoreRecentDays(days: Int) {
         dataStore.edit { preferences ->
             preferences[PreferencesKeys.SMART_STORAGE_IGNORE_RECENT_DAYS] = days
+        }
+    }
+
+    /** How long Smart Storage trash stays recoverable before it is deleted for good. */
+    val smartStorageTrashRetentionDaysFlow: Flow<Int> =
+        dataStore.data.map { preferences ->
+            preferences[PreferencesKeys.SMART_STORAGE_TRASH_RETENTION_DAYS] ?: 30
+        }.distinctUntilChanged()
+
+    suspend fun setSmartStorageTrashRetentionDays(days: Int) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.SMART_STORAGE_TRASH_RETENTION_DAYS] = days
         }
     }
 

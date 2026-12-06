@@ -39,6 +39,7 @@ data class StorageSenseUiState(
     val minFileSizeMb: Int = 0,
     val neverSuggestFavorites: Boolean = true,
     val ignoreRecentDays: Int = 14,
+    val trashRetentionDays: Int = 30,
     val streamCacheTtlDays: Int = 7,
     val streamCacheMaxSizeMb: Int = 1024,
     val autoPruneSearchHistory: Boolean = true,
@@ -115,6 +116,11 @@ class StorageSenseViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
+            userPreferencesRepository.smartStorageTrashRetentionDaysFlow.collect { days ->
+                _uiState.update { it.copy(trashRetentionDays = days) }
+            }
+        }
+        viewModelScope.launch {
             userPreferencesRepository.streamCacheTtlDaysFlow.collect { ttl ->
                 _uiState.update { it.copy(streamCacheTtlDays = ttl) }
             }
@@ -141,6 +147,14 @@ class StorageSenseViewModel @Inject constructor(
             _uiState.update { it.copy(isLoading = true) }
             val info = storageSenseRepository.getStorageSpaceInfo()
             val candidates = storageSenseRepository.getForgottenSongCandidates()
+            // Tracks kept in trash past the chosen window are deleted for good.
+            if (userPreferencesRepository.smartStorageEnabledFlow.first()) {
+                runCatching {
+                    storageSenseRepository.purgeExpiredTrash(
+                        userPreferencesRepository.smartStorageTrashRetentionDaysFlow.first()
+                    )
+                }.onFailure { timber.log.Timber.w(it, "Could not purge expired trash") }
+            }
             val trash = storageSenseRepository.getTrashItems()
             val invalid = storageSenseRepository.findInvalidSongs()
             val duplicates = storageSenseRepository.findDuplicateSongGroups()
@@ -370,6 +384,13 @@ class StorageSenseViewModel @Inject constructor(
     fun setSmartStorageIgnoreRecentDays(days: Int) {
         viewModelScope.launch {
             userPreferencesRepository.setSmartStorageIgnoreRecentDays(days)
+            refreshAll()
+        }
+    }
+
+    fun setSmartStorageTrashRetentionDays(days: Int) {
+        viewModelScope.launch {
+            userPreferencesRepository.setSmartStorageTrashRetentionDays(days)
             refreshAll()
         }
     }
