@@ -272,13 +272,13 @@ private fun SmartMixConfigurator(
 
             // 2. Mode items — same expressive list style as Settings
             val modes = listOf(
-                ModeItemData("top",             "Top Tracks",       "Your most played tracks of all time",      Icons.Rounded.Leaderboard),
+                ModeItemData("top",             "Top Tracks",       "Your most played tracks for a chosen period",      Icons.Rounded.Leaderboard),
                 ModeItemData("recent",          "Recent Tracks",    "What you've been listening to lately",     Icons.Rounded.History),
                 ModeItemData("similar-tracks",  "Similar Tracks",   "Tracks similar to one you love",           Icons.Rounded.MusicNote),
                 ModeItemData("similar-artists", "Similar Artists",  "Discover artists like your favourites",    Icons.Rounded.People),
                 ModeItemData("tag",             "By Tag / Genre",   "Browse by genre like rock, lofi, jazz",    Icons.Rounded.Sell),
                 ModeItemData("mix",             "My Mix",           "Smart blend of top, recent & similar",     Icons.Rounded.Shuffle),
-                ModeItemData("recommendations", "My Recommendations","30 fresh tracks tailored for you",       Icons.Rounded.AutoAwesome),
+                ModeItemData("recommendations", "My Recommendations","Fresh tracks tailored for you",       Icons.Rounded.AutoAwesome),
                 ModeItemData("library",         "My Library",       "Re-discover the sounds of your past",      Icons.Rounded.LibraryMusic)
             )
 
@@ -797,8 +797,7 @@ private fun SimilarTracksInputs(
                         title = track.name,
                         subtitle = track.artist,
                         onClick = {
-                            viewModel.setSeedTrackName(track.name)
-                            viewModel.setSeedArtistName(track.artist)
+                            viewModel.selectSeedTrack(track)
                         },
                         colors = colors
                     )
@@ -818,8 +817,7 @@ private fun SimilarTracksInputs(
                         title = track.name,
                         subtitle = track.artist,
                         onClick = {
-                            viewModel.setSeedTrackName(track.name)
-                            viewModel.setSeedArtistName(track.artist)
+                            viewModel.selectSeedTrack(track)
                         },
                         colors = colors
                     )

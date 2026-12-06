@@ -96,6 +96,7 @@ fun AiPlaylistSheet(
         timePeriod: String,
         seedTrackName: String,
         seedArtistName: String,
+        seedTrackMbid: String?,
         seedArtistInput: String,
         tagInput: String
     ) -> Unit,
@@ -121,6 +122,8 @@ fun AiPlaylistSheet(
 
     var seedTrackName by remember { mutableStateOf("") }
     var seedArtistName by remember { mutableStateOf("") }
+    // MBID of a seed picked from the lists below; dropped when the name is typed by hand.
+    var seedTrackMbid by remember { mutableStateOf<String?>(null) }
     var seedArtistInput by remember { mutableStateOf("") }
     var tagInput by remember { mutableStateOf("") }
     var timePeriod by remember { mutableStateOf("overall") }
@@ -489,7 +492,7 @@ fun AiPlaylistSheet(
                 ) {
                     OutlinedTextField(
                         value = seedTrackName,
-                        onValueChange = { seedTrackName = it },
+                        onValueChange = { seedTrackName = it; seedTrackMbid = null },
                         label = { Text("Seed Track Name") },
                         placeholder = { Text("e.g. Blinding Lights") },
                         trailingIcon = {
@@ -506,7 +509,7 @@ fun AiPlaylistSheet(
                     )
                     OutlinedTextField(
                         value = seedArtistName,
-                        onValueChange = { seedArtistName = it },
+                        onValueChange = { seedArtistName = it; seedTrackMbid = null },
                         label = { Text("Seed Artist Name") },
                         placeholder = { Text("e.g. The Weeknd") },
                         modifier = Modifier.fillMaxWidth(),
@@ -556,6 +559,7 @@ fun AiPlaylistSheet(
                                     onClick = {
                                         seedTrackName = track.name
                                         seedArtistName = track.artist
+                                        seedTrackMbid = track.recordingMbid
                                     },
                                     colors = colors.primaryContainer to colors.primary
                                 )
@@ -577,6 +581,7 @@ fun AiPlaylistSheet(
                                     onClick = {
                                         seedTrackName = track.name
                                         seedArtistName = track.artist
+                                        seedTrackMbid = track.recordingMbid
                                     },
                                     colors = colors.primaryContainer to colors.primary
                                 )
@@ -853,7 +858,7 @@ fun AiPlaylistSheet(
                                     isPressed = true
                                     tryAwaitRelease()
                                     isPressed = false
-                                    onGenerateClick(selectedMode, trackCount, timePeriod, seedTrackName, seedArtistName, seedArtistInput, tagInput)
+                                    onGenerateClick(selectedMode, trackCount, timePeriod, seedTrackName, seedArtistName, seedTrackMbid, seedArtistInput, tagInput)
                                 }
                             }
                         )

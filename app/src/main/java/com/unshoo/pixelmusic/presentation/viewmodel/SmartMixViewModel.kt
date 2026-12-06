@@ -42,6 +42,8 @@ data class SmartMixUiState(
     val trackCount: Int = 25,
     val timePeriod: String = "overall", // overall, 12month, 6month, 3month, 1month, 7day
     val seedTrackName: String = "",
+    /** MBID of a seed picked from search or top tracks; cleared when the name is typed by hand. */
+    val seedTrackMbid: String? = null,
     val seedArtistName: String = "",
     val seedArtistInput: String = "",
     val tagInput: String = "",
@@ -106,11 +108,18 @@ class SmartMixViewModel @Inject constructor(
     }
 
     fun setSeedTrackName(name: String) {
-        _uiState.update { it.copy(seedTrackName = name) }
+        _uiState.update { it.copy(seedTrackName = name, seedTrackMbid = null) }
     }
 
     fun setSeedArtistName(name: String) {
-        _uiState.update { it.copy(seedArtistName = name) }
+        _uiState.update { it.copy(seedArtistName = name, seedTrackMbid = null) }
+    }
+
+    /** Uses a track picked from search results or top tracks as the seed, keeping its MBID. */
+    fun selectSeedTrack(track: MixTrack) {
+        _uiState.update {
+            it.copy(seedTrackName = track.name, seedArtistName = track.artist, seedTrackMbid = track.recordingMbid)
+        }
     }
 
     fun setSeedArtistInput(name: String) {
@@ -224,7 +233,7 @@ class SmartMixViewModel @Inject constructor(
                             if (state.seedTrackName.isBlank() || state.seedArtistName.isBlank()) {
                                 throw IllegalArgumentException("Enter a seed track and artist")
                             }
-                            fetchSimilarTracks(state.seedTrackName, state.seedArtistName, limit)
+                            fetchSimilarTracks(state.seedTrackName, state.seedArtistName, state.seedTrackMbid, limit)
                         }
                         "similar-artists" -> {
                             if (state.seedArtistInput.isBlank()) {
@@ -262,28 +271,11 @@ class SmartMixViewModel @Inject constructor(
 
                 _uiState.update { it.copy(generationProgress = "Resolving streamable tracks on YouTube Music (0/${candidateTracks.size})...") }
 
-                val resolvedSongs = mutableListOf<Song>()
-                val semaphore = Semaphore(3) // parallel resolution with concurrency limit
-                val deferreds = candidateTracks.mapIndexed { index, track ->
-                    async(Dispatchers.IO) {
-                        semaphore.withPermit {
-                            val song = resolveTrackToYoutubeSong(track)
-                            if (song != null) {
-                                synchronized(resolvedSongs) {
-                                    val ytId = song.youtubeId
-                                    if (ytId != null && 
-                                        resolvedSongs.none { it.youtubeId == ytId }) {
-                                        resolvedSongs.add(song)
-                                    }
-                                    _uiState.update { it.copy(generationProgress = "Resolving streamable tracks on YouTube Music (${resolvedSongs.size}/${candidateTracks.size})...") }
-                                }
-                            }
-                        }
-                    }
+                val resolvedSongs = resolveInOrder(candidateTracks, limit) { done ->
+                    _uiState.update { it.copy(generationProgress = "Resolving streamable tracks on YouTube Music ($done/${candidateTracks.size})...") }
                 }
-                deferreds.awaitAll()
 
-                val finalSongs = resolvedSongs.take(limit)
+                val finalSongs = resolvedSongs
 
                 if (finalSongs.isEmpty()) {
                     throw Exception("Could not find playable matches on YouTube Music for any generated tracks.")
@@ -329,6 +321,30 @@ class SmartMixViewModel @Inject constructor(
                 }
             }
         }
+    }
+
+    /**
+     * Matches [candidates] on YouTube Music a few at a time and returns up to [limit] songs in
+     * the candidates' own order (so ranked modes keep their ranking), without repeating a video.
+     */
+    private suspend fun resolveInOrder(
+        candidates: List<MixTrack>,
+        limit: Int,
+        onProgress: (Int) -> Unit,
+    ): List<Song> = coroutineScope {
+        val semaphore = Semaphore(3)
+        val done = java.util.concurrent.atomic.AtomicInteger(0)
+        val matches = candidates.map { track ->
+            async(Dispatchers.IO) {
+                semaphore.withPermit {
+                    resolveTrackToYoutubeSong(track).also { onProgress(done.incrementAndGet()) }
+                }
+            }
+        }.awaitAll()
+        val seen = HashSet<String>()
+        matches.filterNotNull()
+            .filter { song -> song.youtubeId?.let(seen::add) == true }
+            .take(limit)
     }
 
     private suspend fun resolveTrackToYoutubeSong(track: MixTrack): Song? {
@@ -432,8 +448,8 @@ class SmartMixViewModel @Inject constructor(
             ?.takeIf { it.isNotEmpty() }
             ?: ListenBrainz.similarRecordings(seed.name, seed.artist, count)
 
-    private suspend fun fetchSimilarTracks(track: String, artist: String, limit: Int): List<MixTrack> =
-        ListenBrainz.similarRecordings(track, artist, (limit * 4).coerceAtMost(100)).shuffled()
+    private suspend fun fetchSimilarTracks(track: String, artist: String, mbid: String?, limit: Int): List<MixTrack> =
+        similarTo(MixTrack(track, artist, recordingMbid = mbid), (limit * 4).coerceAtMost(100)).shuffled()
 
     private suspend fun fetchSimilarArtistTracks(artist: String, limit: Int): List<MixTrack> {
         val artists = ListenBrainz.similarArtists(artist, 20).shuffled().take(8)
@@ -527,7 +543,7 @@ class SmartMixViewModel @Inject constructor(
             val count = artistCount[ak] ?: 0
             artistCount[ak] = count + 1
             count < 2
-        }.take(total)
+        }.take(total * 2) // spare candidates for songs YouTube Music can't match
     }
 
     private suspend fun fetchRecommendations(user: String, total: Int): List<MixTrack> {
@@ -654,7 +670,7 @@ class SmartMixViewModel @Inject constructor(
             val count = artistCount[ak] ?: 0
             artistCount[ak] = count + 1
             count < 2
-        }.take(total)
+        }.take(total * 2) // best `total` first; the rest stand in for songs YouTube Music can't match
     }
 
     private fun scoreTrack(
@@ -708,6 +724,7 @@ class SmartMixViewModel @Inject constructor(
         timePeriod: String = "overall",
         seedTrackName: String = "",
         seedArtistName: String = "",
+        seedTrackMbid: String? = null,
         seedArtistInput: String = "",
         tagInput: String = ""
     ) {
@@ -734,7 +751,7 @@ class SmartMixViewModel @Inject constructor(
                             if (seedTrackName.isBlank() || seedArtistName.isBlank()) {
                                 throw IllegalArgumentException("Enter a seed track and artist")
                             }
-                            fetchSimilarTracks(seedTrackName, seedArtistName, trackCount)
+                            fetchSimilarTracks(seedTrackName, seedArtistName, seedTrackMbid, trackCount)
                         }
                         "similar-artists" -> {
                             if (seedArtistInput.isBlank()) {
@@ -761,22 +778,9 @@ class SmartMixViewModel @Inject constructor(
                 _dailyMixGenProgress.value = "Resolving tracks on YouTube Music (0/${candidateTracks.size})..."
 
                 // Step 2: Resolve tracks to YouTube Music IDs
-                val resolvedSongs = mutableListOf<Song>()
-                val semaphore = Semaphore(3) // parallel resolution with concurrency limit
-                val deferreds = candidateTracks.mapIndexed { index, track ->
-                    async(Dispatchers.IO) {
-                        semaphore.withPermit {
-                            val song = resolveTrackToYoutubeSong(track)
-                            if (song != null) {
-                                synchronized(resolvedSongs) {
-                                    resolvedSongs.add(song)
-                                    _dailyMixGenProgress.value = "Resolving tracks on YouTube Music (${resolvedSongs.size}/${candidateTracks.size})..."
-                                }
-                            }
-                        }
-                    }
+                val resolvedSongs = resolveInOrder(candidateTracks, trackCount) { done ->
+                    _dailyMixGenProgress.value = "Resolving tracks on YouTube Music ($done/${candidateTracks.size})..."
                 }
-                deferreds.awaitAll()
 
                 if (resolvedSongs.isEmpty()) {
                     throw Exception("Could not find playable matches on YouTube Music.")
