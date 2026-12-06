@@ -186,6 +186,7 @@ private const val ENABLE_FOLDERS_SOURCE_SWITCHING = true
 private const val MAX_ALBUM_BATCH_SELECTION = 6
 private const val SONG_ID_QUERY_CHUNK_SIZE = 900
 private const val HOME_MIX_PREVIEW_LIMIT = 48
+private const val RECENTLY_ADDED_LIMIT = 20
 private const val OPTIMISTIC_RESOLVE_BUDGET_MS = 1_500L
 
 private fun List<Song>.toPlaybackQueue(): ImmutableList<Song> = when (this) {
@@ -1660,6 +1661,15 @@ class PlayerViewModel @Inject constructor(
 
     val homeMixPreviewSongs: StateFlow<ImmutableList<Song>> = musicRepository.getHomeMixPreviewSongs(
         limit = HOME_MIX_PREVIEW_LIMIT
+    ).map { it.toImmutableList() }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = persistentListOf()
+        )
+
+    val recentlyAddedSongs: StateFlow<ImmutableList<Song>> = musicRepository.getRecentlyAddedSongs(
+        limit = RECENTLY_ADDED_LIMIT
     ).map { it.toImmutableList() }
         .stateIn(
             scope = viewModelScope,

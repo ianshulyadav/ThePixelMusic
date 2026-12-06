@@ -795,6 +795,58 @@ interface MusicDao {
         applyDirectoryFilter: Boolean
     ): Flow<List<SongEntity>>
 
+    /**
+     * Home "Recently added": local and cloud songs by when they were added, merged with
+     * YouTube songs you liked, newest like first.
+     *
+     * YouTube never says when a song was liked. The liked-songs sync stamps each like with the
+     * time it was first seen, one millisecond apart to keep YouTube's newest-first order; likes
+     * made in the app carry their exact time. The first sync stamps the whole liked list at
+     * once (likes sharing a second with more than five others), so for those the song's own
+     * date_added, when the app first saved the song, is used for both order and date instead
+     * of a misleading "Today" on all of them.
+     *
+     * MediaStore reports date_added in seconds while like timestamps are in milliseconds, so
+     * both are normalized to milliseconds before ordering.
+     */
+    @Query("""
+        SELECT id, title, artist_name, artist_id, album_artist, album_name, album_id,
+            content_uri_string, album_art_uri_string, duration, genre, file_path,
+            parent_directory_path, is_favorite, NULL AS lyrics, track_number, disc_number,
+            year, added_ms AS date_added, mime_type,
+            bitrate, sample_rate, telegram_chat_id, telegram_file_id, artists_json, source_type,
+            album_browse_id, is_disliked
+        FROM (
+            SELECT """ + SONG_LIST_QUALIFIED_PROJECTION + """,
+                CASE
+                    WHEN songs.source_type = 7 AND fav.songId IS NULL THEN 0
+                    WHEN songs.source_type = 7 AND fav.bulk = 0 THEN fav.timestamp
+                    WHEN songs.date_added > 0 AND songs.date_added < 100000000000 THEN songs.date_added * 1000
+                    ELSE songs.date_added
+                END AS added_ms
+            FROM songs
+            LEFT JOIN (
+                SELECT songId, timestamp,
+                    CASE WHEN timestamp / 1000 IN (
+                        SELECT timestamp / 1000 FROM favorites WHERE isFavorite = 1
+                        GROUP BY timestamp / 1000 HAVING COUNT(*) > 5
+                    ) THEN 1 ELSE 0 END AS bulk
+                FROM favorites
+                WHERE isFavorite = 1
+            ) fav ON fav.songId = songs.id
+            WHERE songs.is_disliked = 0
+              AND (:applyDirectoryFilter = 0 OR songs.id < 0 OR songs.parent_directory_path IN (:allowedParentDirs))
+        )
+        WHERE added_ms > 0
+        ORDER BY added_ms DESC, id DESC
+        LIMIT :limit
+    """)
+    fun getRecentlyAddedSongs(
+        limit: Int,
+        allowedParentDirs: List<String>,
+        applyDirectoryFilter: Boolean
+    ): Flow<List<SongEntity>>
+
     @Query("""
         SELECT id, parent_directory_path, title, album_art_uri_string, date_added, file_path, source_type FROM songs
         WHERE (:applyDirectoryFilter = 0 OR id < 0 OR parent_directory_path IN (:allowedParentDirs))

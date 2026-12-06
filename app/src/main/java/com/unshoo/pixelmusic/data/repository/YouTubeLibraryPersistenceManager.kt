@@ -146,8 +146,14 @@ class YouTubeLibraryPersistenceManager @Inject constructor(
             // 1. Insert into unified MusicRepository
             musicRepository.insertYoutubeSongs(likedSongs)
 
-            // 2. Insert into favoritesDao
+            // 2. Insert into favoritesDao. YouTube gives no "liked at" time, so a like keeps the
+            // time it was first seen: songs already liked keep their timestamp across syncs and
+            // only new likes get "now" (one ms apart, keeping YouTube's newest-first order).
+            // Home "Recently added" orders liked songs by this timestamp.
             val baseTimestamp = System.currentTimeMillis()
+            val knownLikeTimes = favoritesDao.getAllFavoritesOnce()
+                .filter { it.isFavorite }
+                .associate { it.songId to it.timestamp }
             val favoriteEntities = likedSongs.mapIndexedNotNull { index, song ->
                 val rawYt = song.youtubeId ?: song.id
                 val numericId = YouTubeIdUtils.safeSongIdToLong(rawYt)
@@ -155,7 +161,7 @@ class YouTubeLibraryPersistenceManager @Inject constructor(
                 FavoritesEntity(
                     songId = numericId,
                     isFavorite = true,
-                    timestamp = baseTimestamp - index
+                    timestamp = knownLikeTimes[numericId] ?: (baseTimestamp - index)
                 )
             }
 

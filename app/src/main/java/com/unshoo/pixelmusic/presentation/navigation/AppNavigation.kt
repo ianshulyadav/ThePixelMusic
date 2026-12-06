@@ -510,6 +510,30 @@ fun AppNavigation(
                 }
             }
             composable(
+                route = Screen.MostListened.route,
+                arguments = listOf(
+                    navArgument("kind") { type = NavType.IntType; defaultValue = 0 },
+                    navArgument("range") { type = NavType.StringType; defaultValue = "WEEK" }
+                ),
+                enterTransition = { enterTransition() },
+                exitTransition = { exitTransition() },
+                popEnterTransition = { popEnterTransition() },
+                popExitTransition = { popExitTransition() },
+            ) { backStackEntry ->
+                val kind = backStackEntry.arguments?.getInt("kind") ?: 0
+                val range = backStackEntry.arguments?.getString("range")
+                    ?.let { name -> com.unshoo.pixelmusic.data.stats.StatsTimeRange.entries.firstOrNull { it.name == name } }
+                    ?: com.unshoo.pixelmusic.data.stats.StatsTimeRange.WEEK
+                ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
+                    com.unshoo.pixelmusic.presentation.screens.MostListenedScreen(
+                        navController = navController,
+                        playerViewModel = playerViewModel,
+                        initialKind = kind,
+                        range = range
+                    )
+                }
+            }
+            composable(
                 Screen.WrappedHub.route,
                 enterTransition = { enterTransition() },
                 exitTransition = { exitTransition() },

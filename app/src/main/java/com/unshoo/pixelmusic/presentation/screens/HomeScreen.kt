@@ -352,16 +352,15 @@ fun HomeScreen(
     val homeLayout by remember(context) {
         com.unshoo.pixelmusic.data.preferences.HomeLayoutPreferences.configFlow(context)
     }.collectAsStateWithLifecycle(initialValue = com.unshoo.pixelmusic.data.preferences.HomeLayoutConfig())
-    LaunchedEffect(homeLayout.mostListenedRange) {
-        statsViewModel.loadMostListened(
-            when (homeLayout.mostListenedRange) {
-                com.unshoo.pixelmusic.data.preferences.MostListenedRange.TODAY -> com.unshoo.pixelmusic.data.stats.StatsTimeRange.DAY
-                com.unshoo.pixelmusic.data.preferences.MostListenedRange.WEEK -> com.unshoo.pixelmusic.data.stats.StatsTimeRange.WEEK
-                com.unshoo.pixelmusic.data.preferences.MostListenedRange.MONTH -> com.unshoo.pixelmusic.data.stats.StatsTimeRange.MONTH
-                com.unshoo.pixelmusic.data.preferences.MostListenedRange.YEAR -> com.unshoo.pixelmusic.data.stats.StatsTimeRange.YEAR
-                com.unshoo.pixelmusic.data.preferences.MostListenedRange.ALL_TIME -> com.unshoo.pixelmusic.data.stats.StatsTimeRange.ALL
-            }
-        )
+    val mostListenedStatsRange = when (homeLayout.mostListenedRange) {
+        com.unshoo.pixelmusic.data.preferences.MostListenedRange.TODAY -> com.unshoo.pixelmusic.data.stats.StatsTimeRange.DAY
+        com.unshoo.pixelmusic.data.preferences.MostListenedRange.WEEK -> com.unshoo.pixelmusic.data.stats.StatsTimeRange.WEEK
+        com.unshoo.pixelmusic.data.preferences.MostListenedRange.MONTH -> com.unshoo.pixelmusic.data.stats.StatsTimeRange.MONTH
+        com.unshoo.pixelmusic.data.preferences.MostListenedRange.YEAR -> com.unshoo.pixelmusic.data.stats.StatsTimeRange.YEAR
+        com.unshoo.pixelmusic.data.preferences.MostListenedRange.ALL_TIME -> com.unshoo.pixelmusic.data.stats.StatsTimeRange.ALL
+    }
+    LaunchedEffect(mostListenedStatsRange) {
+        statsViewModel.loadMostListened(mostListenedStatsRange)
     }
     val mostListenedOverview by statsViewModel.mostListenedOverview.collectAsStateWithLifecycle()
     val mostListenedRangeLabel = stringResource(
@@ -374,9 +373,7 @@ fun HomeScreen(
         }
     )
     val queueHistory by playerViewModel.queueHistory.collectAsStateWithLifecycle()
-    val recentlyAddedSongs = remember(homeMixPreviewSongs) {
-        homeMixPreviewSongs.take(20).toImmutableList()
-    }
+    val recentlyAddedSongs by playerViewModel.recentlyAddedSongs.collectAsStateWithLifecycle()
     val mostPlayedArtistImages by statsViewModel.artistImages.collectAsStateWithLifecycle()
     val mostListenedScope = rememberCoroutineScope()
     val quickPicksRaw by quickPicksViewModel.quickPicks.collectAsStateWithLifecycle()
@@ -824,6 +821,11 @@ fun HomeScreen(
                                                                     if (artistId != null) Screen.ArtistDetail.createRoute(artistId) else Screen.Stats.route
                                                                 )
                                                             }
+                                                        },
+                                                        onOpenRanking = { tab ->
+                                                            navController.navigateSafely(
+                                                                Screen.MostListened.createRoute(tab, mostListenedStatsRange.name)
+                                                            )
                                                         },
                                                         modifier = Modifier.padding(vertical = 8.dp)
                                                     )

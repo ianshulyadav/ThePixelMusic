@@ -217,6 +217,7 @@ class PlayerViewModelTest {
         every { mockMusicRepository.getAudioFiles() } returns flowOf(emptyList())
         every { mockMusicRepository.getDistinctAlbumArtSongs() } returns flowOf(emptyList())
         every { mockMusicRepository.getHomeMixPreviewSongs(any()) } returns flowOf(emptyList())
+        every { mockMusicRepository.getRecentlyAddedSongs(any()) } returns flowOf(emptyList())
         every { mockMusicRepository.getSongCountFlow() } returns flowOf(0)
         every { mockMusicRepository.getCloudSongCountFlow() } returns flowOf(0)
         every { mockMusicRepository.searchSongs(any(), any()) } returns flowOf(emptyList())

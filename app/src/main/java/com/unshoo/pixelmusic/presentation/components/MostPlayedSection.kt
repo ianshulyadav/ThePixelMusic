@@ -78,6 +78,11 @@ fun MostPlayedSection(
     onAlbumClick: ((album: String) -> Unit)? = null,
     /** Tap on an artist card: open that artist. */
     onArtistClick: ((artist: String) -> Unit)? = null,
+    /**
+     * When set, the arrow and every card open the full Most listened ranking on the tab
+     * that is showing, instead of acting on the card itself.
+     */
+    onOpenRanking: ((tab: Int) -> Unit)? = null,
 ) {
     var tab by rememberSaveable(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
 
@@ -137,7 +142,7 @@ fun MostPlayedSection(
                     .width(64.dp)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                    .clickable(onClick = onSeeAllClick),
+                    .clickable { onOpenRanking?.invoke(tab) ?: onSeeAllClick() },
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -191,8 +196,12 @@ fun MostPlayedSection(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 itemsIndexed(items, key = { _, item -> item.key }) { index, item ->
-                    // Cards act on what they show; only the arrow opens the listening history.
+                    // Cards open the full ranking when the host asks for it; otherwise they act
+                    // on what they show and only the arrow opens the listening history.
                     val cardClick: () -> Unit = when {
+                        onOpenRanking != null -> {
+                            { onOpenRanking(selected) }
+                        }
                         item.key.startsWith("s_") && onSongClick != null -> {
                             { onSongClick(item.key.removePrefix("s_"), songs.map { it.key.removePrefix("s_") }) }
                         }
@@ -262,7 +271,7 @@ private fun MostPlayedTab(
  * stays rich but soft (fixed lightness, capped saturation) and readable in light/dark themes.
  */
 @Composable
-private fun rememberArtworkCardColor(imageUrl: String?, fallback: Color, isDark: Boolean): Color {
+internal fun rememberArtworkCardColor(imageUrl: String?, fallback: Color, isDark: Boolean): Color {
     val context = androidx.compose.ui.platform.LocalContext.current
     // Start from the already-extracted colour when we have it: cards scrolling back into
     // view must not flash the fallback colour and animate again (that animation ran on
@@ -335,39 +344,13 @@ private fun MostPlayedCard(rank: Int, item: RankedItem, onClick: () -> Unit) {
     }
 
     if (!item.circular) {
-        // Songs / albums: artwork fills the whole card edge to edge and fades softly into the
-        // colour picked from it, with the title on the faded part.
-        Box(
-            modifier = Modifier
-                .width(186.dp)
-                .height(226.dp)
-                .clip(cardShape)
-                .background(container)
-                .clickable(onClick = onClick)
-        ) {
-            SmartImage(
-                model = item.imageModel,
-                contentDescription = item.title,
-                targetSize = MostPlayedCardImageSize,
-                crossfadeDurationMillis = 0,
-                modifier = Modifier.fillMaxSize()
-            )
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .drawWithCache {
-                        val fade = androidx.compose.ui.graphics.Brush.verticalGradient(
-                            0f to Color.Transparent,
-                            0.42f to Color.Transparent,
-                            0.72f to container.copy(alpha = 0.78f),
-                            1f to container
-                        )
-                        onDrawBehind { drawRect(fade) }
-                    }
-            )
-            badge(Modifier.align(Alignment.TopStart).padding(12.dp))
-            texts(Modifier.align(Alignment.BottomStart).padding(start = 16.dp, end = 12.dp, bottom = 16.dp))
-        }
+        ArtworkFadeCard(
+            title = item.title,
+            subtitle = stringResource(R.string.presentation_batch_g_stats_n_plays, item.playCount),
+            imageModel = item.imageModel,
+            onClick = onClick,
+            topStart = { badge(Modifier.padding(12.dp)) }
+        )
     } else {
         // Artists: round photo on a card coloured from the photo itself.
         Column(
@@ -399,3 +382,75 @@ private fun MostPlayedCard(rank: Int, item: RankedItem, onClick: () -> Unit) {
 
 /** Cards are 186 dp wide: decode artwork once at a bounded size instead of full resolution. */
 private val MostPlayedCardImageSize = coil.size.Size(480, 480)
+
+/**
+ * Song / album card: artwork fills the card edge to edge and fades softly into a colour picked
+ * from it, with the title and subtitle on the faded part. Used by Most listened (with a rank
+ * badge in [topStart]) and by the Quick Picks multi-browse carousel (artist as subtitle, no badge).
+ */
+@Composable
+internal fun ArtworkFadeCard(
+    title: String,
+    subtitle: String?,
+    imageModel: Any?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    topStart: @Composable () -> Unit = {},
+    topEnd: @Composable () -> Unit = {}
+) {
+    val scheme = MaterialTheme.colorScheme
+    val isDark = com.unshoo.pixelmusic.ui.theme.LocalPixelMusicDarkTheme.current
+    val container = rememberArtworkCardColor(imageModel as? String, scheme.surfaceContainerHigh, isDark)
+    val lightContainer = container.luminance() > 0.45f
+    val content = if (lightContainer) Color(0xFF1B1B1F) else Color(0xFFF6F2FA)
+    Box(
+        modifier = modifier
+            .width(186.dp)
+            .height(226.dp)
+            .clip(RoundedCornerShape(30.dp))
+            .background(container)
+            .clickable(onClick = onClick)
+    ) {
+        SmartImage(
+            model = imageModel,
+            contentDescription = title,
+            targetSize = MostPlayedCardImageSize,
+            crossfadeDurationMillis = 0,
+            modifier = Modifier.fillMaxSize()
+        )
+        Box(
+            Modifier
+                .fillMaxSize()
+                .drawWithCache {
+                    val fade = androidx.compose.ui.graphics.Brush.verticalGradient(
+                        0f to Color.Transparent,
+                        0.42f to Color.Transparent,
+                        0.72f to container.copy(alpha = 0.78f),
+                        1f to container
+                    )
+                    onDrawBehind { drawRect(fade) }
+                }
+        )
+        Box(Modifier.align(Alignment.TopStart)) { topStart() }
+        Box(Modifier.align(Alignment.TopEnd)) { topEnd() }
+        Column(Modifier.align(Alignment.BottomStart).padding(start = 16.dp, end = 12.dp, bottom = 16.dp)) {
+            Text(
+                text = title,
+                color = content,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    color = content.copy(alpha = 0.80f),
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}

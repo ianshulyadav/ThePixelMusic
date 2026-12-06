@@ -196,6 +196,9 @@ interface MusicRepository {
      */
     fun getHomeMixPreviewSongs(limit: Int): Flow<List<Song>>
 
+    /** Newest local songs merged with liked YouTube songs (newest like first). */
+    fun getRecentlyAddedSongs(limit: Int): Flow<List<Song>>
+
     /**
      * Obtiene la lista completa de álbumes una sola vez.
      * @return Lista de objetos Album.

@@ -219,11 +219,51 @@ fun QuickPicksSection(
             }
         }
         
-        if (displayMode == QuickPicksDisplayMode.M3_MULTI_BROWSE || displayMode == QuickPicksDisplayMode.M3_HERO) {
+        if (displayMode == QuickPicksDisplayMode.M3_MULTI_BROWSE) {
+            // Multi-browse: the Most listened song cards (artwork fading into its own colour),
+            // with the artist instead of a play count and no rank badge. The playing song shows
+            // an equalizer in the corner.
+            val limitSongs = remember(songs) { songs.take(20) }
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items(
+                    count = limitSongs.size,
+                    key = { limitSongs[it].id },
+                    contentType = { "quick_pick_artwork_card" }
+                ) { index ->
+                    val song = limitSongs[index]
+                    ArtworkFadeCard(
+                        title = song.title,
+                        subtitle = song.displayArtist,
+                        imageModel = song.albumArtUriString,
+                        onClick = { onSongClick(song) },
+                        topStart = {
+                            if (song.id == activePlayingSongId) {
+                                Box(
+                                    modifier = Modifier
+                                        .padding(12.dp)
+                                        .size(40.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.primaryContainer),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    EqualizerAnimation(
+                                        modifier = Modifier.size(width = 18.dp, height = 16.dp),
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                }
+                            }
+                        }
+                    )
+                }
+            }
+        } else if (displayMode == QuickPicksDisplayMode.M3_HERO) {
             val limitSongs = remember(songs) { songs.take(20) }
             QuickPicksM3Carousel(
                 songs = limitSongs,
-                style = if (displayMode == QuickPicksDisplayMode.M3_MULTI_BROWSE) QuickPicksM3CarouselStyle.MULTI_BROWSE else QuickPicksM3CarouselStyle.HERO,
+                style = QuickPicksM3CarouselStyle.HERO,
                 activePlayingSongId = activePlayingSongId,
                 onSongClick = onSongClick,
                 onPlayNext = handlePlayNext,
