@@ -151,6 +151,10 @@
     <string name="wrapped_sticker_top_songs">My top songs</string>
     <string name="wrapped_minutes_value">%1$s minutes</string>
     <string name="wrapped_shuffle_style">Try another style</string>
+    <string name="wrapped_style_pass">Pass</string>
+    <string name="wrapped_style_aura">Aura</string>
+    <string name="wrapped_style_stack">Stack</string>
+    <string name="wrapped_style_spotlight">Spotlight</string>
     <string name="wrapped_footer_brand" translatable="false">PixelMusic</string>
     <string name="wrapped_site_lower" translatable="false">pixelmusic.me/wrapped</string>
 </resources>

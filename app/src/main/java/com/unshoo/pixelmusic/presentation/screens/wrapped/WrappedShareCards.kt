@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -42,12 +43,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -153,12 +156,13 @@ internal fun formatPercent(value: Float): String =
 // ------------------------------------------------------------------ styles
 
 /**
- * The looks a share card can take; each card gets one at random and can be reshuffled.
+ * The looks a share card can take; the person picks one and can shuffle between them.
+ * - PASS: a tilted pass card with the artwork, the stats and a "year Wrapped" side strip.
  * - AURA: soft floating colour glows behind the artwork.
  * - STACK: bold colour blocks and big ranked lists.
  * - SPOTLIGHT: a sticker title, the artwork in an expressive shape and one big number.
  */
-internal enum class ShareStyle { AURA, STACK, SPOTLIGHT }
+internal enum class ShareStyle { PASS, AURA, STACK, SPOTLIGHT }
 
 internal fun WrappedCardType.stylesAvailable(): List<ShareStyle> =
     if (this == WrappedCardType.SUMMARY) listOf(ShareStyle.AURA, ShareStyle.STACK) else ShareStyle.entries
@@ -180,6 +184,7 @@ internal fun ShareCanvas(
     ) {
         when {
             type == WrappedCardType.SUMMARY -> SummaryCanvas(data, style, sc)
+            style == ShareStyle.PASS -> PassCanvas(data, type, content, sc)
             style == ShareStyle.STACK -> StackCanvas(data, type, content, sc)
             style == ShareStyle.SPOTLIGHT -> SpotlightCanvas(data, type, content, sc)
             else -> AuraCanvas(data, type, content, sc)
@@ -430,6 +435,252 @@ private fun AuraCanvas(data: WrappedData, type: WrappedCardType, content: CardCo
         Spacer(Modifier.weight(1f))
         ShareFooter(sc.ink)
     } }
+}
+
+// ------------------------------------------------------------------ PASS
+
+@Composable
+private fun PassCanvas(data: WrappedData, type: WrappedCardType, content: CardContent, sc: ShareColors) {
+    ArtworkVibe(data.artworkFor(type), sc, type.ordinal + 2) { Column(
+        Modifier
+            .fillMaxSize()
+            .padding(horizontal = 22.dp, vertical = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            cardTitle(type),
+            color = sc.ink,
+            fontFamily = GoogleSansRounded,
+            fontWeight = FontWeight.Bold,
+            fontSize = 24.sp,
+            maxLines = 1,
+        )
+        Spacer(Modifier.weight(1f))
+        PassCard(
+            data = data,
+            type = type,
+            content = content,
+            sc = sc,
+            modifier = Modifier
+                .fillMaxWidth(0.88f)
+                .rotate(-5f),
+        )
+        Spacer(Modifier.weight(1f))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(sc.chip),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painterResource(R.drawable.ic_pixelmusic_logo_monochrome),
+                    contentDescription = null,
+                    tint = sc.onChip,
+                    modifier = Modifier.size(26.dp),
+                )
+            }
+            Spacer(Modifier.weight(1f))
+            Text(
+                stringResource(R.string.wrapped_site),
+                color = sc.ink,
+                fontFamily = GoogleSansRounded,
+                fontWeight = FontWeight.Black,
+                fontSize = 15.sp,
+                letterSpacing = 0.04.em,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+    } }
+}
+
+/** The tilted card itself: hero, name and stats on the left, a vertical "Wrapped" strip on the right. */
+@Composable
+private fun PassCard(
+    data: WrappedData,
+    type: WrappedCardType,
+    content: CardContent,
+    sc: ShareColors,
+    modifier: Modifier,
+) {
+    val shape = RoundedCornerShape(26.dp)
+    val ink = sc.onBlock
+    Row(
+        modifier
+            .aspectRatio(0.76f)
+            .border(4.dp, ink.copy(alpha = 0.3f), shape)
+            .clip(shape)
+            .background(sc.block)
+            .background(
+                // A soft sheen across the card, like laminated plastic.
+                Brush.linearGradient(
+                    0f to Color.White.copy(alpha = if (sc.isDark) 0.1f else 0.18f),
+                    0.5f to Color.Transparent,
+                    1f to Color.Black.copy(alpha = if (sc.isDark) 0.18f else 0.08f),
+                ),
+            ),
+    ) {
+        Column(
+            Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .padding(start = 16.dp, end = 12.dp, top = 18.dp, bottom = 16.dp),
+        ) {
+            Box(
+                Modifier
+                    .fillMaxWidth(0.8f)
+                    .align(Alignment.CenterHorizontally),
+                contentAlignment = Alignment.Center,
+            ) {
+                when (type) {
+                    WrappedCardType.MINUTES -> Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(1f)
+                            .clip(CircleShape)
+                            .background(ink.copy(alpha = 0.12f)),
+                        contentAlignment = Alignment.Center,
+                    ) { BigNumber(content.title, ink, 34) }
+                    WrappedCardType.GENRE, WrappedCardType.PERSONALITY ->
+                        HeroShape(data, type, sc, Modifier.fillMaxWidth(), fill = ink, ink = sc.block)
+                    else -> Artwork(
+                        url = data.artworkFor(type),
+                        shape = if (type == WrappedCardType.TOP_ARTIST) CircleShape else RoundedCornerShape(20.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                        ring = ink.copy(alpha = 0.35f),
+                    )
+                }
+                if (type == WrappedCardType.TOP_ARTIST || type == WrappedCardType.TOP_SONG || type == WrappedCardType.GENRE) {
+                    Text(
+                        "#1",
+                        color = sc.onBlockAlt,
+                        fontFamily = GoogleSansRounded,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 15.sp,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .rotate(-10f)
+                            .clip(CircleShape)
+                            .background(sc.blockAlt)
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            val headline = if (type == WrappedCardType.MINUTES) stringResource(R.string.wrapped_summary_minutes) else content.title
+            Text(
+                headline,
+                color = ink,
+                fontFamily = GoogleSansRounded,
+                fontWeight = FontWeight.Black,
+                fontSize = titleSize(headline, 30, 21),
+                lineHeight = titleSize(headline, 32, 24),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(10.dp))
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(2.dp)
+                    .clip(CircleShape)
+                    .background(ink.copy(alpha = 0.3f)),
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                content.stats.take(2).forEach { (value, label) ->
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            label,
+                            color = ink.copy(alpha = 0.75f),
+                            fontFamily = GoogleSansRounded,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 9.sp,
+                            letterSpacing = 0.06.em,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            value,
+                            color = ink,
+                            fontFamily = GoogleSansRounded,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 22.sp,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+        // The side strip, read top to bottom.
+        Column(
+            Modifier
+                .fillMaxHeight()
+                .width(40.dp)
+                .background(ink.copy(alpha = 0.1f))
+                .padding(vertical = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Icon(
+                painterResource(R.drawable.ic_pixelmusic_logo_monochrome),
+                contentDescription = null,
+                tint = ink,
+                modifier = Modifier.size(22.dp),
+            )
+            Spacer(Modifier.height(10.dp))
+            VerticalText(
+                stringResource(R.string.wrapped_card_year_wrapped, data.year),
+                color = ink,
+                fontSize = 15.sp,
+                weight = FontWeight.Black,
+            )
+            Spacer(Modifier.weight(1f))
+            VerticalText(stringResource(passRank(type)), color = ink.copy(alpha = 0.75f), fontSize = 9.sp, weight = FontWeight.Bold)
+            Spacer(Modifier.height(10.dp))
+            VerticalText("'" + (data.year % 100).toString().padStart(2, '0'), color = ink, fontSize = 13.sp, weight = FontWeight.Black)
+        }
+    }
+}
+
+private fun passRank(type: WrappedCardType): Int = when (type) {
+    WrappedCardType.TOP_ARTIST -> R.string.wrapped_card_rank_artist
+    WrappedCardType.TOP_SONG -> R.string.wrapped_card_rank_song
+    WrappedCardType.MINUTES -> R.string.wrapped_card_rank_minutes
+    WrappedCardType.GENRE -> R.string.wrapped_card_rank_genre
+    WrappedCardType.PERSONALITY, WrappedCardType.SUMMARY -> R.string.wrapped_card_rank_personality
+}
+
+/** One line of text turned a quarter clockwise, taking up its rotated size in the layout. */
+@Composable
+private fun VerticalText(text: String, color: Color, fontSize: TextUnit, weight: FontWeight) {
+    Text(
+        text,
+        color = color,
+        fontFamily = GoogleSansRounded,
+        fontWeight = weight,
+        fontSize = fontSize,
+        letterSpacing = 0.08.em,
+        maxLines = 1,
+        softWrap = false,
+        modifier = Modifier
+            .layout { measurable, constraints ->
+                val placeable = measurable.measure(
+                    Constraints(maxWidth = constraints.maxHeight, maxHeight = constraints.maxWidth),
+                )
+                layout(placeable.height, placeable.width) {
+                    placeable.place(
+                        x = (placeable.height - placeable.width) / 2,
+                        y = (placeable.width - placeable.height) / 2,
+                    )
+                }
+            }
+            .rotate(90f),
+    )
 }
 
 // ------------------------------------------------------------------ STACK
