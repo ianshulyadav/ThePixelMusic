@@ -3,6 +3,8 @@
 package com.unshoo.pixelmusic.presentation.screens.wrapped
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,6 +49,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -484,16 +487,20 @@ private fun PassCanvas(data: WrappedData, type: WrappedCardType, content: CardCo
                     modifier = Modifier.size(26.dp),
                 )
             }
-            Spacer(Modifier.weight(1f))
-            Text(
+            Spacer(Modifier.width(10.dp))
+            // Shrinks to fit so the whole address always shows beside the logo.
+            BasicText(
                 stringResource(R.string.wrapped_site),
-                color = sc.ink,
-                fontFamily = GoogleSansRounded,
-                fontWeight = FontWeight.Black,
-                fontSize = 15.sp,
-                letterSpacing = 0.04.em,
+                style = TextStyle(
+                    color = sc.ink,
+                    fontFamily = GoogleSansRounded,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 0.03.em,
+                    textAlign = TextAlign.End,
+                ),
                 maxLines = 1,
-                softWrap = false,
+                autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 15.sp),
+                modifier = Modifier.weight(1f),
             )
         }
     } }
@@ -572,6 +579,15 @@ private fun PassCard(
                 }
             }
             Spacer(Modifier.weight(1f))
+            Text(
+                stringResource(passRank(type)),
+                color = ink.copy(alpha = 0.75f),
+                fontFamily = GoogleSansRounded,
+                fontWeight = FontWeight.Bold,
+                fontSize = 9.sp,
+                letterSpacing = 0.08.em,
+                maxLines = 1,
+            )
             val headline = if (type == WrappedCardType.MINUTES) stringResource(R.string.wrapped_summary_minutes) else content.title
             Text(
                 headline,
@@ -633,16 +649,14 @@ private fun PassCard(
                 modifier = Modifier.size(22.dp),
             )
             Spacer(Modifier.height(10.dp))
-            VerticalText(
-                stringResource(R.string.wrapped_card_year_wrapped, data.year),
-                color = ink,
-                fontSize = 15.sp,
-                weight = FontWeight.Black,
-            )
-            Spacer(Modifier.weight(1f))
-            VerticalText(stringResource(passRank(type)), color = ink.copy(alpha = 0.75f), fontSize = 9.sp, weight = FontWeight.Bold)
-            Spacer(Modifier.height(10.dp))
-            VerticalText("'" + (data.year % 100).toString().padStart(2, '0'), color = ink, fontSize = 13.sp, weight = FontWeight.Black)
+            Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
+                VerticalText(
+                    stringResource(R.string.wrapped_card_year_wrapped, data.year),
+                    color = ink,
+                    maxFontSize = 15.sp,
+                    weight = FontWeight.Black,
+                )
+            }
         }
     }
 }
@@ -655,18 +669,22 @@ private fun passRank(type: WrappedCardType): Int = when (type) {
     WrappedCardType.PERSONALITY, WrappedCardType.SUMMARY -> R.string.wrapped_card_rank_personality
 }
 
-/** One line of text turned a quarter clockwise, taking up its rotated size in the layout. */
+/**
+ * One line of text turned a quarter clockwise, taking up its rotated size in the layout. It
+ * shrinks to fit the height it is given, so it never runs into what sits below it.
+ */
 @Composable
-private fun VerticalText(text: String, color: Color, fontSize: TextUnit, weight: FontWeight) {
-    Text(
+private fun VerticalText(text: String, color: Color, maxFontSize: TextUnit, weight: FontWeight) {
+    BasicText(
         text,
-        color = color,
-        fontFamily = GoogleSansRounded,
-        fontWeight = weight,
-        fontSize = fontSize,
-        letterSpacing = 0.08.em,
+        style = TextStyle(
+            color = color,
+            fontFamily = GoogleSansRounded,
+            fontWeight = weight,
+            letterSpacing = 0.08.em,
+        ),
         maxLines = 1,
-        softWrap = false,
+        autoSize = TextAutoSize.StepBased(minFontSize = 7.sp, maxFontSize = maxFontSize),
         modifier = Modifier
             .layout { measurable, constraints ->
                 val placeable = measurable.measure(
