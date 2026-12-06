@@ -49,6 +49,14 @@ The full text of every license listed here is bundled in `licenses/texts/`.
 | pinyin4j | Li Min and pinyin4j contributors | BSD 3-Clause |
 | JDOM 2 | Jason Hunter & Brett McLaughlin | JDOM License |
 
+## Online services
+
+| Service | Source | License |
+| --- | --- | --- |
+| artwork.boidu.dev (animated album artwork & Canvas lookup) | Boidushya · https://github.com/boidushya/artwork.boidu.dev | No license specified, used only through its public API; no code included |
+| Apple Music animated album covers | Artwork © the respective artists and labels, served by Apple · https://music.apple.com | All rights reserved, shown for display only |
+| Spotify Canvas videos | Videos © the respective artists and labels, served by Spotify · https://canvas.spotify.com | All rights reserved, shown for display only |
+
 ## Bundled fonts
 
 | Asset | Copyright | License |

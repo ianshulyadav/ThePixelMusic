@@ -74,3 +74,18 @@ instance health/cooldown handling), the provider sign-in screens under
 ArchiveTune (2026) with package renames and adaptations to PixelMusic's player pipeline.
 Per GPL-3.0 §4/§5 the original copyright notices are retained in the file headers.
 PixelMusic itself is distributed under the GNU GPL, so the combined work stays GPL-3.0.
+
+-------------------------------------------------------------------------------
+
+## artwork.boidu.dev (animated album artwork & Canvas lookup)
+
+Service: https://artwork.boidu.dev  
+Repository: https://github.com/boidushya/artwork.boidu.dev  
+Author: Boidushya (github.com/boidushya)  
+License: none specified in the repository
+
+PixelMusic's optional "Canvas videos" setting (off by default) calls this service's public
+HTTP endpoints (`/` for Apple Music animated album covers and `/canvas` for Spotify Canvas
+videos) from `data/network/canvas/CanvasApiService.kt`. No code from the repository is
+included in PixelMusic. The videos it points to are served by Apple and Spotify and remain
+the property of the respective artists and labels; PixelMusic only displays them.
