@@ -1,5 +1,7 @@
 package com.unshoo.pixelmusic.presentation.viewmodel
 
+import android.content.Context
+import android.net.Uri
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -16,6 +18,8 @@ import com.unshoo.pixelmusic.data.stats.WrappedGenreResolver
 import com.unshoo.pixelmusic.utils.YouTubeIdUtils
 import unshoo.ianshulyadav.pixelmusic.innertube.YouTube as InnerTubeYouTube
 import unshoo.ianshulyadav.pixelmusic.innertube.models.ArtistItem
+import unshoo.ianshulyadav.pixelmusic.innertube.models.SongItem
+import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -131,6 +135,7 @@ class WrappedViewModel @Inject constructor(
     private val artistImageRepository: ArtistImageRepository,
     private val playlistPreferencesRepository: PlaylistPreferencesRepository,
     private val genreResolver: WrappedGenreResolver,
+    @ApplicationContext private val appContext: Context,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow<WrappedUiState>(WrappedUiState.Loading)
@@ -180,8 +185,12 @@ class WrappedViewModel @Inject constructor(
         allSongSummaries = summary.songs.ifEmpty { summary.topSongs }
         val total = summary.totalDurationMs.coerceAtLeast(1L)
 
-        val topSongs = summary.topSongs.take(TOP_COUNT).map {
-            WrappedSong(it.songId, it.title, it.artist, it.albumArtUri, it.totalDurationMs.toMinutes(), it.playCount)
+        val topSongSummaries = summary.topSongs.take(TOP_COUNT)
+        val songArt = coroutineScope {
+            topSongSummaries.map { song -> async { songArtFor(song) } }.awaitAll()
+        }
+        val topSongs = topSongSummaries.mapIndexed { index, it ->
+            WrappedSong(it.songId, it.title, it.artist, songArt[index], it.totalDurationMs.toMinutes(), it.playCount)
         }
 
         val artistSummaries = summary.topArtists.take(TOP_COUNT)
@@ -258,6 +267,44 @@ class WrappedViewModel @Inject constructor(
         )
         soundtrack = buildSoundtrack(data)
         return data
+    }
+
+    /**
+     * A cover that really loads: the song's own art when it opens, else the art of the
+     * best YouTube Music match for its title and artist.
+     */
+    private suspend fun songArtFor(song: SongPlaybackSummary): String? {
+        val own = song.albumArtUri?.takeIf { it.isNotBlank() }
+        if (own != null && artOpens(own)) return own
+        val videoId = YouTubeIdUtils.extractVideoId(song.songId)
+        val fromSearch = runCatching {
+            withTimeoutOrNull(ARTIST_IMAGE_TIMEOUT_MS) {
+                InnerTubeYouTube.search("${song.title} ${song.artist}", InnerTubeYouTube.SearchFilter.FILTER_SONG)
+                    .getOrNull()
+                    ?.items
+                    ?.filterIsInstance<SongItem>()
+                    ?.let { items -> items.firstOrNull { it.id == videoId } ?: items.firstOrNull() }
+                    ?.thumbnail
+                    ?.replace(Regex("""=w\d+-h\d+"""), "=w544-h544")
+            }
+        }.getOrNull()
+        if (!fromSearch.isNullOrBlank()) return fromSearch
+        if (videoId.length == 11 && !song.songId.startsWith("-") && song.songId.any { it.isLetter() }) {
+            return "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
+        }
+        return own
+    }
+
+    /** Local covers (content:// and file paths) exist only when the file has embedded art. */
+    private fun artOpens(uri: String): Boolean {
+        val parsed = Uri.parse(uri)
+        return when (parsed.scheme) {
+            "content", "file", "android.resource" -> runCatching {
+                appContext.contentResolver.openInputStream(parsed)?.use { it.read() >= 0 } == true
+            }.getOrDefault(false)
+            null -> runCatching { java.io.File(uri).let { it.isFile && it.length() > 0 } }.getOrDefault(false)
+            else -> true
+        }
     }
 
     /**

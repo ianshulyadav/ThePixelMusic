@@ -2,6 +2,13 @@
 
 package com.unshoo.pixelmusic.presentation.screens.wrapped
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.PaddingValues
@@ -44,6 +51,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.font.Font
@@ -182,6 +190,26 @@ fun WrappedBanner(
     val year = remember { LocalDate.now().year }
     val container = c.primaryContainer
     val ink = c.onPrimaryContainer
+    // The background shapes turn slowly and breathe, so the banner feels alive.
+    val motion = rememberInfiniteTransition(label = "bannerShapes")
+    val spin by motion.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(24_000, easing = LinearEasing), RepeatMode.Restart),
+        label = "bannerSpin",
+    )
+    val breathe by motion.animateFloat(
+        initialValue = 0.92f,
+        targetValue = 1.08f,
+        animationSpec = infiniteRepeatable(tween(3_200, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "bannerBreathe",
+    )
+    val bob by motion.animateFloat(
+        initialValue = -8f,
+        targetValue = 8f,
+        animationSpec = infiniteRepeatable(tween(4_200, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "bannerBob",
+    )
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -194,14 +222,47 @@ fun WrappedBanner(
                 .size(230.dp)
                 .align(Alignment.TopEnd)
                 .offset(x = 70.dp, y = (-10).dp)
+                .graphicsLayer {
+                    rotationZ = spin
+                    scaleX = breathe
+                    scaleY = breathe
+                }
                 .clip(MaterialShapes.Clover4Leaf.toShape())
                 .background(ink.copy(alpha = 0.08f)),
+        )
+        Box(
+            Modifier
+                .size(44.dp)
+                .align(Alignment.TopEnd)
+                .offset(x = (-40).dp, y = 36.dp)
+                .graphicsLayer {
+                    translationY = bob * density
+                    rotationZ = -spin * 1.5f
+                }
+                .clip(MaterialShapes.Sunny.toShape())
+                .background(ink.copy(alpha = 0.14f)),
+        )
+        Box(
+            Modifier
+                .size(26.dp)
+                .align(Alignment.CenterEnd)
+                .offset(x = (-110).dp, y = 10.dp)
+                .graphicsLayer {
+                    translationY = -bob * density
+                    rotationZ = spin * 2f
+                }
+                .clip(MaterialShapes.Gem.toShape())
+                .background(ink.copy(alpha = 0.12f)),
         )
         Box(
             Modifier
                 .size(150.dp)
                 .align(Alignment.BottomEnd)
                 .offset(x = 10.dp, y = 50.dp)
+                .graphicsLayer {
+                    rotationZ = -spin
+                    translationY = bob * density
+                }
                 .clip(MaterialShapes.SoftBurst.toShape())
                 .background(ink.copy(alpha = 0.08f)),
         )

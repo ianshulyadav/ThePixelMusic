@@ -84,6 +84,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
@@ -200,10 +201,16 @@ internal fun WrappedShareOverlay(
     val pager = rememberPagerState(initialPage = types.indexOf(initialCard).coerceAtLeast(0)) { types.size }
     val layers = remember { mutableStateMapOf<Int, GraphicsLayer>() }
     // Every card opens on its first look (the pass card); the chips or the shuffle button change it.
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val styles = remember(types) {
         mutableStateMapOf<WrappedCardType, ShareStyle>().apply {
-            types.forEach { put(it, it.stylesAvailable().first()) }
+            types.forEach { put(it, it.stylesAvailable(isDark).first()) }
         }
+    }
+    // A style the current theme does not offer (Stack after a switch to dark) falls back.
+    fun styleOf(type: WrappedCardType): ShareStyle {
+        val available = type.stylesAvailable(isDark)
+        return styles[type]?.takeIf { it in available } ?: available.first()
     }
     var busy by remember { mutableStateOf(false) }
     val savedMsg = stringResource(R.string.wrapped_saved_image)
@@ -256,8 +263,8 @@ internal fun WrappedShareOverlay(
             )
             FilledTonalIconButton(onClick = {
                 val type = types[pager.currentPage]
-                val options = type.stylesAvailable().filter { it != styles[type] }
-                styles[type] = options.random()
+                val options = type.stylesAvailable(isDark).filter { it != styleOf(type) }
+                if (options.isNotEmpty()) styles[type] = options.random()
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             }) {
                 Icon(Icons.Rounded.Shuffle, contentDescription = stringResource(R.string.wrapped_shuffle_style))
@@ -271,7 +278,7 @@ internal fun WrappedShareOverlay(
         }
         HorizontalPager(
             state = pager,
-            contentPadding = PaddingValues(horizontal = 40.dp),
+            contentPadding = PaddingValues(horizontal = 32.dp),
             pageSpacing = 16.dp,
             modifier = Modifier
                 .weight(1f)
@@ -283,8 +290,11 @@ internal fun WrappedShareOverlay(
                 ShareCanvas(
                     data = data,
                     type = types[page],
-                    style = styles[types[page]] ?: ShareStyle.AURA,
-                    modifier = Modifier.drawWithContent {
+                    style = styleOf(types[page]),
+                    // Rounded only on screen: the recorded picture stays full bleed.
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(28.dp))
+                        .drawWithContent {
                         layer.record { this@drawWithContent.drawContent() }
                         drawLayer(layer)
                     },
@@ -300,11 +310,11 @@ internal fun WrappedShareOverlay(
                 .padding(horizontal = 24.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            currentType.stylesAvailable().forEach { style ->
+            currentType.stylesAvailable(isDark).forEach { style ->
                 FilterChip(
-                    selected = styles[currentType] == style,
+                    selected = styleOf(currentType) == style,
                     onClick = {
-                        if (styles[currentType] != style) {
+                        if (styleOf(currentType) != style) {
                             styles[currentType] = style
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         }

@@ -9,6 +9,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -30,16 +31,36 @@ import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.toShape
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.graphics.shapes.RoundedPolygon
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.min
+import kotlin.math.PI
+import kotlin.math.sin
+import kotlin.random.Random
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -61,7 +82,6 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.unshoo.pixelmusic.R
 import com.unshoo.pixelmusic.presentation.components.SmartImage
-import com.unshoo.pixelmusic.presentation.utils.rememberDominantCardColor
 import com.unshoo.pixelmusic.presentation.viewmodel.WrappedData
 import com.unshoo.pixelmusic.presentation.viewmodel.WrappedViewModel
 import com.unshoo.pixelmusic.ui.theme.GoogleSansRounded
@@ -70,13 +90,13 @@ import java.util.Locale
 // ------------------------------------------------------------------ colours
 
 /**
- * The share card's colours. They come from the app's own colour scheme (primary, secondary
- * and tertiary), lightly tinted by the artwork, and follow the app's light or dark theme.
+ * The share card's colours: the app's own Material 3 Expressive colour scheme (primary,
+ * secondary, tertiary and their containers), following the app's light or dark theme.
  */
 @Immutable
 private data class ShareColors(
     val base: Color,
-    /** The floating colour glows. */
+    /** The big solid background shapes. */
     val glowA: Color,
     val glowB: Color,
     val glowC: Color,
@@ -92,58 +112,124 @@ private data class ShareColors(
     val chip: Color,
     val onChip: Color,
     val isDark: Boolean,
-    /** The artwork's own colour, for the gradient at the top of the card. */
-    val art: Color = Color.Unspecified,
+    /** Solid tiles for stats and facts. */
+    val tile: Color,
+    /** Small accent shapes. */
+    val accentA: Color,
+    val accentB: Color,
+    val accentC: Color,
 )
 
+/**
+ * The card colours from the app's own theme, light or dark as the app is: used by every style
+ * except Stack.
+ */
 @Composable
-private fun rememberShareColors(artworkUrl: String?): ShareColors {
+private fun rememberShareColors(): ShareColors {
     val c = MaterialTheme.colorScheme
     val isDark = c.surface.luminance() < 0.5f
-    val art = rememberDominantCardColor(
-        imageUrl = artworkUrl,
-        baseColor = c.primary,
-        isDarkTheme = isDark,
-        lightBlendFraction = 1f,
-    )
-    return remember(c, art, isDark) {
-        // A light tint of the artwork over the theme colours, so cards stay on-theme.
-        fun tint(color: Color, amount: Float = 0.3f) = lerp(color, art, amount)
+    return remember(c, isDark) {
         if (isDark) {
             ShareColors(
-                base = tint(c.surfaceContainerLowest, 0.12f),
-                glowA = tint(c.primary, 0.6f),
-                glowB = tint(c.tertiary, 0.45f),
-                glowC = tint(c.secondary, 0.55f),
-                block = tint(c.primaryContainer, 0.35f),
+                base = c.surfaceContainer,
+                glowA = c.primaryContainer,
+                glowB = c.tertiaryContainer,
+                glowC = c.secondaryContainer,
+                block = c.primaryContainer,
                 onBlock = c.onPrimaryContainer,
-                blockAlt = tint(c.tertiaryContainer, 0.2f),
+                blockAlt = c.tertiaryContainer,
                 onBlockAlt = c.onTertiaryContainer,
                 ink = c.onSurface,
                 inkSoft = c.onSurface.copy(alpha = 0.72f),
                 chip = c.primary,
                 onChip = c.onPrimary,
                 isDark = true,
-                art = art,
+                tile = c.surfaceContainerHighest,
+                accentA = c.primary,
+                accentB = c.tertiary,
+                accentC = c.secondary,
             )
         } else {
             ShareColors(
-                base = tint(c.surfaceContainerLow, 0.12f),
-                glowA = tint(c.primaryContainer, 0.55f),
-                glowB = tint(c.tertiaryContainer, 0.4f),
-                glowC = tint(c.secondaryContainer, 0.5f),
-                block = tint(c.primary, 0.35f),
+                base = c.surfaceContainerLow,
+                glowA = c.primaryContainer,
+                glowB = c.tertiaryContainer,
+                glowC = c.secondaryContainer,
+                block = c.primary,
                 onBlock = c.onPrimary,
-                blockAlt = tint(c.tertiary, 0.2f),
+                blockAlt = c.tertiary,
                 onBlockAlt = c.onTertiary,
                 ink = c.onSurface,
                 inkSoft = c.onSurface.copy(alpha = 0.7f),
                 chip = c.onSurface,
                 onChip = c.surface,
                 isDark = false,
-                art = art,
+                tile = c.surfaceContainerHighest,
+                accentA = c.primary,
+                accentB = c.tertiary,
+                accentC = c.secondary,
             )
         }
+    }
+}
+
+/**
+ * The Stack style only: always the light, bright tones of the theme (its primary, secondary and tertiary containers,
+ * about tone 90) with dark ink, whether the app is in light or dark mode, so a card never
+ * comes out dark and muddy. In dark mode the containers are dark, so the light tones come
+ * from the light accent colours instead.
+ */
+@Composable
+private fun rememberLightShareColors(): ShareColors {
+    val c = MaterialTheme.colorScheme
+    val isDark = c.surface.luminance() < 0.5f
+    return remember(c, isDark) {
+        val white = Color.White
+        val black = Color.Black
+        // Tone ~90 fills and tone ~60 accents of each colour role.
+        val primary: Color
+        val secondary: Color
+        val tertiary: Color
+        val primaryAccent: Color
+        val secondaryAccent: Color
+        val tertiaryAccent: Color
+        val ink: Color
+        if (isDark) {
+            primary = lerp(c.primary, white, 0.4f)
+            secondary = lerp(c.secondary, white, 0.4f)
+            tertiary = lerp(c.tertiary, white, 0.4f)
+            primaryAccent = c.primary
+            secondaryAccent = c.secondary
+            tertiaryAccent = c.tertiary
+            ink = lerp(c.onPrimary, black, 0.45f)
+        } else {
+            primary = c.primaryContainer
+            secondary = c.secondaryContainer
+            tertiary = c.tertiaryContainer
+            primaryAccent = lerp(c.primary, white, 0.3f)
+            secondaryAccent = lerp(c.secondary, white, 0.3f)
+            tertiaryAccent = lerp(c.tertiary, white, 0.3f)
+            ink = lerp(c.onPrimaryContainer, black, 0.2f)
+        }
+        ShareColors(
+            base = lerp(primary, white, 0.6f),
+            glowA = secondary,
+            glowB = tertiary,
+            glowC = primary,
+            block = primary,
+            onBlock = ink,
+            blockAlt = tertiary,
+            onBlockAlt = ink,
+            ink = ink,
+            inkSoft = ink.copy(alpha = 0.72f),
+            chip = tertiary,
+            onChip = ink,
+            isDark = false,
+            tile = lerp(primary, white, 0.25f),
+            accentA = primaryAccent,
+            accentB = tertiaryAccent,
+            accentC = secondaryAccent,
+        )
     }
 }
 
@@ -167,10 +253,19 @@ internal fun formatPercent(value: Float): String =
  */
 internal enum class ShareStyle { PASS, AURA, STACK, SPOTLIGHT }
 
-internal fun WrappedCardType.stylesAvailable(): List<ShareStyle> =
-    if (this == WrappedCardType.SUMMARY) listOf(ShareStyle.AURA, ShareStyle.STACK) else ShareStyle.entries
+/** The styles a card offers. Stack is light-only, so it is left out in the dark theme. */
+internal fun WrappedCardType.stylesAvailable(isDark: Boolean): List<ShareStyle> =
+    (if (this == WrappedCardType.SUMMARY) listOf(ShareStyle.AURA, ShareStyle.STACK) else ShareStyle.entries)
+        .filter { !isDark || it != ShareStyle.STACK }
 
-/** The shareable picture (9:16). */
+/** The width the cards are laid out at; they are scaled to whatever size they are shown at. */
+private const val DESIGN_WIDTH_DP = 360f
+
+/**
+ * The shareable picture (9:16), full bleed: no rounded corners, so the saved image fills a
+ * story edge to edge. It is always laid out at 360 x 640 dp and scaled to the space it gets,
+ * with the font scale fixed at 1, so nothing is pushed off or cut on any screen.
+ */
 @Composable
 internal fun ShareCanvas(
     data: WrappedData,
@@ -178,19 +273,24 @@ internal fun ShareCanvas(
     style: ShareStyle,
     modifier: Modifier = Modifier,
 ) {
-    val sc = rememberShareColors(data.artworkFor(type))
+    val themed = rememberShareColors()
+    val light = rememberLightShareColors()
+    val sc = if (style == ShareStyle.STACK) light else themed
     val content = cardContent(data, type)
-    Box(
-        modifier = modifier
-            .aspectRatio(9f / 16f)
-            .clip(RoundedCornerShape(28.dp)),
-    ) {
-        when {
-            type == WrappedCardType.SUMMARY -> SummaryCanvas(data, style, sc)
-            style == ShareStyle.PASS -> PassCanvas(data, type, content, sc)
-            style == ShareStyle.STACK -> StackCanvas(data, type, content, sc)
-            style == ShareStyle.SPOTLIGHT -> SpotlightCanvas(data, type, content, sc)
-            else -> AuraCanvas(data, type, content, sc)
+    BoxWithConstraints(modifier.aspectRatio(9f / 16f)) {
+        val outer = LocalDensity.current
+        val px = with(outer) { maxWidth.toPx() }
+        val design = Density(density = px / DESIGN_WIDTH_DP, fontScale = 1f)
+        CompositionLocalProvider(LocalDensity provides design) {
+            Box(Modifier.fillMaxSize()) {
+                when {
+                    type == WrappedCardType.SUMMARY -> SummaryCanvas(data, style, sc)
+                    style == ShareStyle.PASS -> PassCanvas(data, type, content, sc)
+                    style == ShareStyle.STACK -> StackCanvas(data, type, content, sc)
+                    style == ShareStyle.SPOTLIGHT -> SpotlightCanvas(data, type, content, sc)
+                    else -> AuraCanvas(data, type, content, sc)
+                }
+            }
         }
     }
 }
@@ -291,89 +391,149 @@ private fun titleSize(text: String, large: Int, small: Int): TextUnit {
 
 // ------------------------------------------------------------------ AURA
 
-/** Big soft glows of colour, drifting off the edges of the card. */
-private fun Modifier.floatingColors(sc: ShareColors, variant: Int, drawBase: Boolean = true): Modifier = drawBehind {
-    if (drawBase) drawRect(sc.base)
-    val w = size.width
-    val h = size.height
-    val spots = when (variant % 3) {
-        0 -> listOf(
-            Triple(Offset(w * 0.05f, h * 0.12f), w * 0.85f, sc.glowA),
-            Triple(Offset(w * 1.0f, h * 0.45f), w * 0.8f, sc.glowB),
-            Triple(Offset(w * 0.2f, h * 0.95f), w * 0.9f, sc.glowC),
-        )
-        1 -> listOf(
-            Triple(Offset(w * 0.95f, h * 0.05f), w * 0.9f, sc.glowB),
-            Triple(Offset(w * 0.0f, h * 0.55f), w * 0.8f, sc.glowA),
-            Triple(Offset(w * 0.9f, h * 1.0f), w * 0.85f, sc.glowC),
-        )
-        else -> listOf(
-            Triple(Offset(w * 0.5f, h * 0.0f), w * 0.9f, sc.glowC),
-            Triple(Offset(w * 0.0f, h * 0.7f), w * 0.75f, sc.glowB),
-            Triple(Offset(w * 1.0f, h * 0.8f), w * 0.8f, sc.glowA),
-        )
-    }
-    val strength = (if (sc.isDark) 0.75f else 0.95f) * (if (drawBase) 1f else 0.8f)
-    spots.forEach { (center, radius, color) ->
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(color.copy(alpha = strength), color.copy(alpha = strength * 0.45f), Color.Transparent),
-                center = center,
-                radius = radius,
-            ),
-            radius = radius,
-            center = center,
-        )
-    }
-}
-
 /**
- * The card's backdrop: the theme base, a soft blurred wash of the artwork for its mood, and
- * the floating colour glows on top.
+ * The card's backdrop in the Material 3 Expressive style: a flat surface colour, two solid
+ * theme shapes peeking in from corners that hold no text, and a few small accent shapes in the
+ * side margins. No blur, glow or gradient, and nothing behind the words.
  */
 @Composable
-private fun ArtworkVibe(url: String?, sc: ShareColors, variant: Int, content: @Composable () -> Unit) {
+private fun ThemeBackdrop(
+    sc: ShareColors,
+    variant: Int,
+    corners: Pair<Alignment, Alignment> = Alignment.TopEnd to Alignment.BottomStart,
+    content: @Composable () -> Unit,
+) {
     Box(
         Modifier
             .fillMaxSize()
             .background(sc.base),
     ) {
-        SmartImage(
-            model = url,
-            contentDescription = null,
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    scaleX = 1.5f
-                    scaleY = 1.5f
-                    alpha = if (sc.isDark) 0.4f else 0.35f
-                }
-                .blur(48.dp),
-        )
-        // A gradient of the artwork's colour, strongest at the top and fading down the card.
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0f to sc.art.copy(alpha = if (sc.isDark) 0.6f else 0.5f),
-                        0.55f to sc.art.copy(alpha = 0.15f),
-                        1f to Color.Transparent,
-                    ),
-                ),
-        )
-        Box(
-            Modifier
-                .fillMaxSize()
-                .floatingColors(sc, variant, drawBase = false),
+        val (first, second) = when (variant % 3) {
+            0 -> MaterialShapes.Cookie12Sided to MaterialShapes.Flower
+            1 -> MaterialShapes.SoftBurst to MaterialShapes.Clover4Leaf
+            else -> MaterialShapes.Flower to MaterialShapes.Cookie9Sided
+        }
+        CornerShape(first.toShape(), sc.glowA, corners.first)
+        CornerShape(second.toShape(), sc.glowB, corners.second, reverse = true)
+        ShapeParticles(
+            colors = listOf(sc.accentA, sc.accentB, sc.accentC),
+            seed = variant,
         )
         content()
     }
 }
 
+/** A solid shape mostly off the card, so only about a third of it shows in the [corner]. */
+@Composable
+private fun BoxScope.CornerShape(shape: Shape, color: Color, corner: Alignment, reverse: Boolean = false) {
+    val push = 120.dp
+    val x = when (corner) {
+        Alignment.TopStart, Alignment.BottomStart, Alignment.CenterStart -> -push
+        Alignment.TopEnd, Alignment.BottomEnd, Alignment.CenterEnd -> push
+        else -> 0.dp
+    }
+    val y = when (corner) {
+        Alignment.TopStart, Alignment.TopEnd, Alignment.TopCenter -> -push
+        Alignment.BottomStart, Alignment.BottomEnd, Alignment.BottomCenter -> push
+        else -> 0.dp
+    }
+    SpinningShape(shape, color, 190.dp, corner, x, y, 0f, reverse = reverse)
+}
+
+// ------------------------------------------------------------------ particles
+
+private val ParticleShapes: List<RoundedPolygon> = listOf(
+    MaterialShapes.Sunny,
+    MaterialShapes.Cookie4Sided,
+    MaterialShapes.Clover4Leaf,
+    MaterialShapes.Heart,
+    MaterialShapes.Gem,
+    MaterialShapes.Pill,
+    MaterialShapes.Triangle,
+    MaterialShapes.SoftBurst,
+    MaterialShapes.Flower,
+    MaterialShapes.Diamond,
+    MaterialShapes.Cookie6Sided,
+    MaterialShapes.Circle,
+)
+
+private class Particle(
+    val shape: Shape,
+    val x: Float,
+    val y: Float,
+    val sizeDp: Float,
+    val color: Color,
+    val phase: Float,
+    val drift: Float,
+    val spin: Float,
+    val startAngle: Float,
+)
+
+/**
+ * Small Material shapes scattered over the card, drifting up and down and turning slowly.
+ * The positions come from [seed], so a card keeps its look; only the motion changes.
+ */
+@Composable
+private fun ShapeParticles(colors: List<Color>, seed: Int, count: Int = 8, modifier: Modifier = Modifier.fillMaxSize()) {
+    val shapes = ParticleShapes.map { it.toShape() }
+    val particles = remember(colors, seed, count, shapes) {
+        val r = Random(seed * 7919 + 17)
+        val perSide = (count + 1) / 2
+        List(count) { i ->
+            // Only in the side margins, outside the 22 dp padding the text keeps to, and only
+            // in the middle band (18%-82% of the height) so they never touch the corner shapes.
+            // The two sides are staggered by half a slot, and each slot is far taller than a
+            // shape plus its drift, so no two shapes ever meet.
+            val left = i % 2 == 0
+            val slot = i / 2
+            val x = if (left) 0.03f else 0.97f
+            val y = 0.18f + (slot + if (left) 0.25f else 0.75f) / perSide * 0.64f
+            Particle(
+                shape = shapes[(i + seed) % shapes.size],
+                x = x,
+                y = y,
+                sizeDp = 9f + r.nextFloat() * 6f,
+                color = colors[i % colors.size],
+                phase = r.nextFloat(),
+                drift = 3f + r.nextFloat() * 3f,
+                spin = (if (r.nextBoolean()) 1f else -1f) * (90f + r.nextFloat() * 180f),
+                startAngle = r.nextFloat() * 360f,
+            )
+        }
+    }
+    val transition = rememberInfiniteTransition(label = "particles")
+    val t by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(18_000, easing = LinearEasing), RepeatMode.Restart),
+        label = "particleTime",
+    )
+    Box(
+        modifier.drawWithCache {
+            val outlines = particles.map { p ->
+                val side = p.sizeDp * density
+                p.shape.createOutline(Size(side, side), layoutDirection, this)
+            }
+            onDrawBehind {
+                particles.forEachIndexed { i, p ->
+                    val side = p.sizeDp * density
+                    val wave = sin(2 * PI * (t + p.phase)).toFloat()
+                    val left = p.x * size.width - side / 2
+                    val top = p.y * size.height - side / 2 + wave * p.drift * density
+                    translate(left, top) {
+                        rotate(p.startAngle + t * p.spin, pivot = Offset(side / 2, side / 2)) {
+                            drawOutline(outlines[i], p.color)
+                        }
+                    }
+                }
+            }
+        },
+    )
+}
+
 @Composable
 private fun AuraCanvas(data: WrappedData, type: WrappedCardType, content: CardContent, sc: ShareColors) {
-    ArtworkVibe(data.artworkFor(type), sc, type.ordinal) { Column(
+    ThemeBackdrop(sc, type.ordinal) { Column(
         modifier = Modifier
             .fillMaxSize()
             .padding(22.dp),
@@ -387,7 +547,9 @@ private fun AuraCanvas(data: WrappedData, type: WrappedCardType, content: CardCo
             else -> Artwork(
                 url = data.artworkFor(type),
                 shape = if (type == WrappedCardType.TOP_ARTIST) CircleShape else RoundedCornerShape(24.dp),
-                modifier = Modifier.fillMaxWidth(0.68f),
+                modifier = Modifier
+                    .fillMaxWidth(0.68f)
+                    .floating(rock = 2f, bob = 5f),
                 ring = sc.ink.copy(alpha = 0.18f),
             )
         }
@@ -444,7 +606,7 @@ private fun AuraCanvas(data: WrappedData, type: WrappedCardType, content: CardCo
 
 @Composable
 private fun PassCanvas(data: WrappedData, type: WrappedCardType, content: CardContent, sc: ShareColors) {
-    ArtworkVibe(data.artworkFor(type), sc, type.ordinal + 2) { Column(
+    ThemeBackdrop(sc, type.ordinal + 2, corners = Alignment.TopStart to Alignment.TopEnd) { Column(
         Modifier
             .fillMaxSize()
             .padding(horizontal = 22.dp, vertical = 24.dp),
@@ -466,7 +628,7 @@ private fun PassCanvas(data: WrappedData, type: WrappedCardType, content: CardCo
             sc = sc,
             modifier = Modifier
                 .fillMaxWidth(0.88f)
-                .rotate(-5f),
+                .floating(baseAngle = -5f, rock = 1.5f, bob = 5f),
         )
         Spacer(Modifier.weight(1f))
         Row(
@@ -520,17 +682,8 @@ private fun PassCard(
     Row(
         modifier
             .aspectRatio(0.76f)
-            .border(4.dp, ink.copy(alpha = 0.3f), shape)
             .clip(shape)
-            .background(sc.block)
-            .background(
-                // A soft sheen across the card, like laminated plastic.
-                Brush.linearGradient(
-                    0f to Color.White.copy(alpha = if (sc.isDark) 0.1f else 0.18f),
-                    0.5f to Color.Transparent,
-                    1f to Color.Black.copy(alpha = if (sc.isDark) 0.18f else 0.08f),
-                ),
-            ),
+            .background(sc.block),
     ) {
         Column(
             Modifier
@@ -538,12 +691,15 @@ private fun PassCard(
                 .fillMaxHeight()
                 .padding(start = 16.dp, end = 12.dp, top = 18.dp, bottom = 16.dp),
         ) {
-            Box(
+            // The hero takes whatever height is left, so the name and stats below always fit.
+            BoxWithConstraints(
                 Modifier
-                    .fillMaxWidth(0.8f)
-                    .align(Alignment.CenterHorizontally),
+                    .fillMaxWidth()
+                    .weight(1f),
                 contentAlignment = Alignment.Center,
             ) {
+                val side = min(maxWidth * 0.8f, maxHeight)
+                Box(Modifier.size(side), contentAlignment = Alignment.Center) {
                 when (type) {
                     WrappedCardType.MINUTES -> Box(
                         Modifier
@@ -577,8 +733,9 @@ private fun PassCard(
                             .padding(horizontal = 10.dp, vertical = 4.dp),
                     )
                 }
+                }
             }
-            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.height(10.dp))
             Text(
                 stringResource(passRank(type)),
                 color = ink.copy(alpha = 0.75f),
@@ -638,7 +795,7 @@ private fun PassCard(
             Modifier
                 .fillMaxHeight()
                 .width(40.dp)
-                .background(ink.copy(alpha = 0.1f))
+                .background(lerp(sc.block, ink, 0.14f))
                 .padding(vertical = 14.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -711,24 +868,18 @@ private fun StackCanvas(data: WrappedData, type: WrappedCardType, content: CardC
             .background(sc.block),
     ) {
         // Two big shapes floating off the edges, like cut paper.
-        FloatingShape(MaterialShapes.Cookie9Sided.toShape(), sc.blockAlt, 260.dp, Alignment.TopEnd, 110.dp, (-90).dp, 12f) {
-            SmartImage(
-                model = data.artworkFor(type),
-                contentDescription = null,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer { alpha = 0.45f }
-                    .blur(24.dp),
-            )
-        }
-        FloatingShape(MaterialShapes.Clover4Leaf.toShape(), sc.onBlock.copy(alpha = 0.08f), 240.dp, Alignment.BottomStart, (-120).dp, 60.dp, -18f)
+        CornerShape(MaterialShapes.Cookie9Sided.toShape(), sc.blockAlt, Alignment.TopEnd)
+        ShapeParticles(
+            colors = listOf(sc.accentA, sc.accentB, sc.accentC),
+            seed = type.ordinal + 5,
+        )
 
         Column(
             Modifier
                 .fillMaxSize()
                 .padding(22.dp),
         ) {
-            YearPill(data, sc, chip = sc.onBlock, onChip = sc.block)
+            YearPill(data, sc, chip = sc.blockAlt, onChip = sc.onBlockAlt)
             Spacer(Modifier.height(18.dp))
             if (content.ranked.size >= 3) {
                 Artwork(
@@ -814,7 +965,7 @@ private fun StackCanvas(data: WrappedData, type: WrappedCardType, content: CardC
                 }
             }
             Spacer(Modifier.weight(1f))
-            StatRow(content.stats, sc, ink = sc.onBlock, tile = sc.onBlock.copy(alpha = 0.1f))
+            StatRow(content.stats, sc, ink = sc.onBlock, tile = lerp(sc.block, sc.onBlock, 0.12f))
             Spacer(Modifier.height(14.dp))
             ShareFooter(sc.onBlock)
         }
@@ -825,7 +976,7 @@ private fun StackCanvas(data: WrappedData, type: WrappedCardType, content: CardC
 
 @Composable
 private fun SpotlightCanvas(data: WrappedData, type: WrappedCardType, content: CardContent, sc: ShareColors) {
-    ArtworkVibe(data.artworkFor(type), sc, type.ordinal + 1) { Column(
+    ThemeBackdrop(sc, type.ordinal + 1) { Column(
         Modifier
             .fillMaxSize()
             .padding(22.dp),
@@ -844,7 +995,7 @@ private fun SpotlightCanvas(data: WrappedData, type: WrappedCardType, content: C
             Box(
                 Modifier
                     .fillMaxSize()
-                    .rotate(14f)
+                    .spinning(periodMs = 26_000, startAngle = 14f, breathe = 0.05f)
                     .clip(MaterialShapes.Cookie12Sided.toShape())
                     .background(sc.block),
             )
@@ -910,11 +1061,16 @@ private fun RankBadge(type: WrappedCardType, sc: ShareColors, modifier: Modifier
     Box(
         modifier
             .size(64.dp)
-            .rotate(-12f)
-            .clip(MaterialShapes.Sunny.toShape())
-            .background(sc.blockAlt),
+            .floating(baseAngle = -12f, rock = 4f, bob = 3f),
         contentAlignment = Alignment.Center,
     ) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .spinning(periodMs = 12_000)
+                .clip(MaterialShapes.Sunny.toShape())
+                .background(sc.blockAlt),
+        )
         Text("#1", color = sc.onBlockAlt, fontFamily = GoogleSansRounded, fontWeight = FontWeight.Black, fontSize = 20.sp)
     }
 }
@@ -929,29 +1085,24 @@ private fun SummaryCanvas(data: WrappedData, style: ShareStyle, sc: ShareColors)
         if (stacked) {
             Box(Modifier.fillMaxSize().background(sc.block)) { inner() }
         } else {
-            ArtworkVibe(data.topSongs.firstOrNull()?.artUri, sc, 2, inner)
+            ThemeBackdrop(sc, 2, content = inner)
         }
     }
     backdrop {
     Box(Modifier.fillMaxSize()) {
         if (stacked) {
-            FloatingShape(MaterialShapes.Flower.toShape(), sc.blockAlt, 230.dp, Alignment.TopEnd, 90.dp, (-80).dp, 0f) {
-                SmartImage(
-                    model = data.topSongs.firstOrNull()?.artUri,
-                    contentDescription = null,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer { alpha = 0.45f }
-                        .blur(24.dp),
-                )
-            }
+            CornerShape(MaterialShapes.Flower.toShape(), sc.blockAlt, Alignment.TopEnd)
+            ShapeParticles(
+                colors = listOf(sc.accentA, sc.accentB, sc.accentC),
+                seed = 11,
+            )
         }
         Column(
             Modifier
                 .fillMaxSize()
                 .padding(22.dp),
         ) {
-            YearPill(data, sc, chip = if (stacked) sc.onBlock else sc.chip, onChip = if (stacked) sc.block else sc.onChip)
+            YearPill(data, sc, chip = if (stacked) sc.blockAlt else sc.chip, onChip = if (stacked) sc.onBlockAlt else sc.onChip)
             Spacer(Modifier.height(16.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Artwork(
@@ -988,7 +1139,7 @@ private fun SummaryCanvas(data: WrappedData, style: ShareStyle, sc: ShareColors)
             }
             Spacer(Modifier.weight(1f, fill = false))
             Spacer(Modifier.height(12.dp))
-            val tile = ink.copy(alpha = 0.1f)
+            val tile = if (stacked) lerp(sc.block, sc.onBlock, 0.12f) else sc.tile
             SummaryFact(stringResource(R.string.wrapped_summary_top_genre), data.topGenres.firstOrNull()?.name ?: "—", ink, tile)
             Spacer(Modifier.height(8.dp))
             SummaryFact(stringResource(R.string.wrapped_summary_personality), stringResource(personalityInfo(data.personality).title), ink, tile)
@@ -1107,7 +1258,7 @@ private fun Sticker(text: String, sc: ShareColors) {
         maxLines = 1,
         softWrap = false,
         modifier = Modifier
-            .rotate(-4f)
+            .floating(baseAngle = -4f, rock = 2f, bob = 3f)
             .clip(CircleShape)
             .background(sc.chip)
             .border(3.dp, sc.onChip.copy(alpha = 0.9f), CircleShape)
@@ -1141,12 +1292,16 @@ private fun HeroShape(
     val info = personalityInfo(data.personality)
     val shape = if (type == WrappedCardType.GENRE) MaterialShapes.Flower else info.shape
     Box(
-        modifier
-            .aspectRatio(1f)
-            .clip(shape.toShape())
-            .background(fill),
+        modifier.aspectRatio(1f),
         contentAlignment = Alignment.Center,
     ) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .spinning(periodMs = 20_000, breathe = 0.04f)
+                .clip(shape.toShape())
+                .background(fill),
+        )
         if (type == WrappedCardType.GENRE) {
             Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = ink, modifier = Modifier.fillMaxSize(0.46f))
         } else {
@@ -1173,7 +1328,7 @@ private fun StatRow(
     stats: List<Pair<String, String>>,
     sc: ShareColors,
     ink: Color = sc.ink,
-    tile: Color = sc.ink.copy(alpha = 0.08f),
+    tile: Color = sc.tile,
 ) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         stats.forEach { (value, label) ->
@@ -1207,8 +1362,55 @@ private fun StatRow(
     }
 }
 
+/** Turns slowly and forever, optionally breathing in and out a little. */
 @Composable
-private fun BoxScope.FloatingShape(
+private fun Modifier.spinning(periodMs: Int, startAngle: Float = 0f, breathe: Float = 0f, reverse: Boolean = false): Modifier {
+    val transition = rememberInfiniteTransition(label = "spinning")
+    val angle by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = if (reverse) -360f else 360f,
+        animationSpec = infiniteRepeatable(tween(periodMs, easing = LinearEasing), RepeatMode.Restart),
+        label = "spinningAngle",
+    )
+    val pulse by transition.animateFloat(
+        initialValue = -1f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(2_800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "spinningPulse",
+    )
+    return graphicsLayer {
+        rotationZ = startAngle + angle
+        val scale = 1f + breathe * pulse
+        scaleX = scale
+        scaleY = scale
+    }
+}
+
+/** Bobs up and down and rocks gently around [baseAngle]. */
+@Composable
+private fun Modifier.floating(baseAngle: Float = 0f, rock: Float = 2f, bob: Float = 4f): Modifier {
+    val transition = rememberInfiniteTransition(label = "floating")
+    val wave by transition.animateFloat(
+        initialValue = -1f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(3_400, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "floatingWave",
+    )
+    val tilt by transition.animateFloat(
+        initialValue = -1f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(4_600, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "floatingTilt",
+    )
+    return graphicsLayer {
+        rotationZ = baseAngle + rock * tilt
+        translationY = bob * wave * density
+    }
+}
+
+/** A big background shape that turns slowly. */
+@Composable
+private fun BoxScope.SpinningShape(
     shape: Shape,
     color: Color,
     size: Dp,
@@ -1216,17 +1418,23 @@ private fun BoxScope.FloatingShape(
     x: Dp,
     y: Dp,
     rotation: Float,
-    content: @Composable BoxScope.() -> Unit = {},
+    reverse: Boolean = false,
 ) {
+    val transition = rememberInfiniteTransition(label = "spin")
+    val angle by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = if (reverse) -360f else 360f,
+        animationSpec = infiniteRepeatable(tween(40_000, easing = LinearEasing), RepeatMode.Restart),
+        label = "spinAngle",
+    )
     Box(
         Modifier
             .align(alignment)
             .offset(x = x, y = y)
             .size(size)
-            .rotate(rotation)
+            .graphicsLayer { rotationZ = rotation + angle }
             .clip(shape)
             .background(color),
-        content = content,
     )
 }
 
