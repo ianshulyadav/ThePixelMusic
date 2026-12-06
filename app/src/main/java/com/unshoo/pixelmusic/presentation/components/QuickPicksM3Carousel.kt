@@ -1,5 +1,6 @@
 package com.unshoo.pixelmusic.presentation.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -11,7 +12,17 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -30,13 +41,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.size.Size
+import com.unshoo.pixelmusic.R
 import com.unshoo.pixelmusic.data.model.Song
+import com.unshoo.pixelmusic.ui.theme.GoogleSansRounded
 
 /** The two Material 3 carousel layouts offered for Quick Picks. */
 enum class QuickPicksM3CarouselStyle {
@@ -75,16 +92,22 @@ fun QuickPicksM3Carousel(
         val contentPadding = PaddingValues(horizontal = 16.dp)
         val itemWidth = cardSize.coerceAtMost((maxWidth - 32.dp).coerceAtLeast(1.dp))
         when (style) {
-            QuickPicksM3CarouselStyle.MULTI_BROWSE -> HorizontalMultiBrowseCarousel(
-                state = state,
-                preferredItemWidth = itemWidth,
-                itemSpacing = QuickPicksM3ItemSpacing,
-                contentPadding = contentPadding,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(itemWidth),
-            ) { index ->
-                QuickPicksM3Item(songs[index], songs[index].id == activePlayingSongId, onSongClick, onPlayNext, onAddToQueue, onDownload)
+            QuickPicksM3CarouselStyle.MULTI_BROWSE -> {
+                // The framed card needs room for the title row, so its large item is a bit wider.
+                val framedWidth = itemWidth
+                    .coerceAtLeast(QuickPicksFramedMinWidth)
+                    .coerceAtMost((maxWidth - 32.dp).coerceAtLeast(1.dp))
+                HorizontalMultiBrowseCarousel(
+                    state = state,
+                    preferredItemWidth = framedWidth,
+                    itemSpacing = QuickPicksM3ItemSpacing,
+                    contentPadding = contentPadding,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(framedWidth + QuickPicksFramedFooterHeight),
+                ) { index ->
+                    QuickPicksFramedItem(songs[index], songs[index].id == activePlayingSongId, onSongClick, onPlayNext, onAddToQueue, onDownload)
+                }
             }
 
             QuickPicksM3CarouselStyle.HERO -> HorizontalCenteredHeroCarousel(
@@ -100,6 +123,140 @@ fun QuickPicksM3Carousel(
                     .height(itemWidth),
             ) { index ->
                 QuickPicksM3Item(songs[index], songs[index].id == activePlayingSongId, onSongClick, onPlayNext, onAddToQueue, onDownload)
+            }
+        }
+    }
+}
+
+private val QuickPicksFramedMinWidth = 232.dp
+private val QuickPicksFramedFooterHeight = 76.dp
+
+/**
+ * A framed Quick Picks card for the multi-browse carousel: the artwork inset in a container
+ * tinted by the artwork's colour, an options button on the artwork, and the title, artist and a
+ * play button underneath. Small (side) items show only the artwork; the rest fades in as an
+ * item grows to its large size.
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@Composable
+private fun CarouselItemScope.QuickPicksFramedItem(
+    song: Song,
+    isPlaying: Boolean,
+    onSongClick: (Song) -> Unit,
+    onPlayNext: (Song) -> Unit,
+    onAddToQueue: (Song) -> Unit,
+    onDownload: (Song) -> Unit,
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
+    val isDark = colors.surface.luminance() < 0.5f
+    val album = rememberAlbumVibrantColor(song.albumArtUriString, colors.primary)
+    val container = remember(album, isDark, colors) {
+        if (isDark) lerp(colors.surfaceContainerHigh, album, 0.3f) else lerp(colors.surfaceContainer, album, 0.32f)
+    }
+    val playBg = remember(album, isDark) {
+        if (isDark) lerp(album, Color.White, 0.72f) else lerp(album, Color.Black, 0.58f)
+    }
+    val playFg = remember(album, isDark) {
+        if (isDark) lerp(album, Color.Black, 0.78f) else Color.White
+    }
+    val shape = MaterialTheme.shapes.extraLarge
+    val revealed: () -> Float = {
+        val info = carouselItemDrawInfo
+        val range = (info.maxSize - info.minSize).coerceAtLeast(1f)
+        ((info.size - info.minSize) / range).coerceIn(0f, 1f)
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .maskClip(shape)
+            .maskBorder(BorderStroke(1.dp, album.copy(alpha = if (isDark) 0.35f else 0.28f)), shape)
+            .background(container)
+            .combinedClickable(
+                onClick = { onSongClick(song) },
+                onLongClick = { menuOpen = true },
+            )
+    ) {
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(start = 10.dp, end = 10.dp, top = 10.dp)
+                .clip(RoundedCornerShape(22.dp))
+        ) {
+            SmartImage(
+                model = song.albumArtUriString,
+                contentDescription = song.title,
+                targetSize = Size(1024, 1024),
+                isThumbnail = false,
+                modifier = Modifier.fillMaxSize(),
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(10.dp)
+                    .graphicsLayer { alpha = revealed() }
+            ) {
+                FilledIconButton(
+                    onClick = { menuOpen = true },
+                    modifier = Modifier.size(38.dp),
+                    colors = IconButtonDefaults.filledIconButtonColors(
+                        containerColor = lerp(album, Color.Black, 0.55f).copy(alpha = 0.82f),
+                        contentColor = Color.White,
+                    ),
+                ) {
+                    Icon(Icons.Rounded.MoreVert, contentDescription = stringResource(R.string.cd_player_more_options), modifier = Modifier.size(20.dp))
+                }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(text = { Text("Play next") }, onClick = { menuOpen = false; onPlayNext(song) })
+                    DropdownMenuItem(text = { Text("Add to queue") }, onClick = { menuOpen = false; onAddToQueue(song) })
+                    DropdownMenuItem(text = { Text("Download") }, onClick = { menuOpen = false; onDownload(song) })
+                }
+            }
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(QuickPicksFramedFooterHeight)
+                .graphicsLayer { alpha = revealed() }
+                .padding(start = 16.dp, end = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = song.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontFamily = GoogleSansRounded,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = song.displayArtist,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            FilledIconButton(
+                onClick = { onSongClick(song) },
+                modifier = Modifier.size(50.dp),
+                colors = IconButtonDefaults.filledIconButtonColors(containerColor = playBg, contentColor = playFg),
+            ) {
+                if (isPlaying) {
+                    EqualizerAnimation(
+                        modifier = Modifier
+                            .width(18.dp)
+                            .height(15.dp),
+                        color = playFg,
+                        barCount = 3,
+                    )
+                } else {
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = stringResource(R.string.cd_play), modifier = Modifier.size(26.dp))
+                }
             }
         }
     }
