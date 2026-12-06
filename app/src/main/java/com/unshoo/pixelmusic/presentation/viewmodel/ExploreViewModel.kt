@@ -800,7 +800,7 @@ class ExploreViewModel @Inject constructor(
 
     private suspend fun loadContentFilter(): ExploreContentFilter = ExploreContentFilter(
         pureYtMusicOnly = runCatching { userPreferencesRepository.pureYtMusicOnlyFlow.first() }.getOrDefault(false),
-        filterCoverAndLofi = runCatching { userPreferencesRepository.filterCoverAndLofiFlow.first() }.getOrDefault(true),
+        filterCoverAndLofi = runCatching { userPreferencesRepository.filterCoverAndLofiFlow.first() }.getOrDefault(false),
         keywords = runCatching { userPreferencesRepository.filterKeywordsFlow.first() }
             .getOrDefault(ContentFilterUtils.DEFAULT_FILTER_KEYWORDS.toList()),
         blockedReleaseIds = runCatching { userPreferencesRepository.blockedReleaseIdsFlow.first() }.getOrDefault(emptySet()),

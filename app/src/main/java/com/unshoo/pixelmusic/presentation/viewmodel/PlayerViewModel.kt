@@ -3195,7 +3195,7 @@ class PlayerViewModel @Inject constructor(
                         artistCounts[tArtistNorm] = count + 1
                     }
 
-                    val filterCoverAndLofi = runCatching { userPreferencesRepository.filterCoverAndLofiFlow.first() }.getOrDefault(true)
+                    val filterCoverAndLofi = runCatching { userPreferencesRepository.filterCoverAndLofiFlow.first() }.getOrDefault(false)
                     val filterKeywords = runCatching { userPreferencesRepository.filterKeywordsFlow.first() }.getOrDefault(ContentFilterUtils.DEFAULT_FILTER_KEYWORDS)
                     if (filterCoverAndLofi) {
                         filteredTracks.removeAll { ContentFilterUtils.isCoverOrLofi(it.name, it.artist, filterKeywords = filterKeywords) }
@@ -4007,7 +4007,7 @@ class PlayerViewModel @Inject constructor(
 
             result.onSuccess { nextResult ->
                 var relatedSongs = nextResult.items.map { it.toNativeSong() }
-                val filterCoverAndLofi = runCatching { userPreferencesRepository.filterCoverAndLofiFlow.first() }.getOrDefault(true)
+                val filterCoverAndLofi = runCatching { userPreferencesRepository.filterCoverAndLofiFlow.first() }.getOrDefault(false)
                 val filterKeywords = runCatching { userPreferencesRepository.filterKeywordsFlow.first() }.getOrDefault(ContentFilterUtils.DEFAULT_FILTER_KEYWORDS)
                 if (filterCoverAndLofi) {
                     relatedSongs = relatedSongs.filterNot { ContentFilterUtils.isCoverOrLofi(it, filterKeywords) }
@@ -6232,7 +6232,7 @@ class PlayerViewModel @Inject constructor(
             return
         }
         val filterCoverAndLofi = !useLibrarySelection &&
-            runCatching { userPreferencesRepository.filterCoverAndLofiFlow.first() }.getOrDefault(true)
+            runCatching { userPreferencesRepository.filterCoverAndLofiFlow.first() }.getOrDefault(false)
         val coverFilteredSongs = if (filterCoverAndLofi && songsToPlay.size > 1) {
             val filterKeywords = runCatching { userPreferencesRepository.filterKeywordsFlow.first() }
                 .getOrDefault(ContentFilterUtils.DEFAULT_FILTER_KEYWORDS)

@@ -2916,7 +2916,7 @@ constructor(
 
     val filterCoverAndLofiFlow: Flow<Boolean> =
         dataStore.data.map { preferences ->
-            preferences[PreferencesKeys.FILTER_COVER_AND_LOFI] ?: true
+            preferences[PreferencesKeys.FILTER_COVER_AND_LOFI] ?: false
         }.distinctUntilChanged()
 
     suspend fun setFilterCoverAndLofi(enabled: Boolean) {
