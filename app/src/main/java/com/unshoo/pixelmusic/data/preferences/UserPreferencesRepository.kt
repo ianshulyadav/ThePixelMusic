@@ -222,8 +222,16 @@ constructor(
         "tidalLastProbeTrack",
         "qobuzVerifiedInstances",
         "qobuzVerifiedTokens",
-        "qobuzLastProbeTrack"
+        "qobuzLastProbeTrack",
+        // Secrets: backup files are plain JSON that users share and store anywhere, so personal
+        // tokens and passwords stay on the device (restore also leaves the current ones alone).
+        "listenbrainz_token",
+        "proxy_password"
     )
+
+    /** AI provider keys are stored as "<provider>_api_key"; they are never written to backups. */
+    private fun isBackupExcludedKey(name: String): Boolean =
+        name in backupExcludedKeyNames || name.endsWith("_api_key")
 
     private object PreferencesKeys {
         val ADVANCED_PERFORMANCE_DIAGNOSTICS_ENABLED =
@@ -2461,7 +2469,7 @@ constructor(
         if (keyNames.isEmpty()) return
         dataStore.edit { preferences ->
             preferences.asMap().keys
-                .filter { key -> key.name in keyNames && key.name !in backupExcludedKeyNames }
+                .filter { key -> key.name in keyNames && !isBackupExcludedKey(key.name) }
                 .forEach { key ->
                     @Suppress("UNCHECKED_CAST")
                     preferences.remove(key as Preferences.Key<Any>)
@@ -2470,10 +2478,9 @@ constructor(
     }
 
     suspend fun clearPreferencesExceptKeys(excludedKeyNames: Set<String>) {
-        val protectedKeyNames = excludedKeyNames + backupExcludedKeyNames
         dataStore.edit { preferences ->
             preferences.asMap().keys
-                .filterNot { key -> key.name in protectedKeyNames }
+                .filterNot { key -> key.name in excludedKeyNames || isBackupExcludedKey(key.name) }
                 .forEach { key ->
                     @Suppress("UNCHECKED_CAST")
                     preferences.remove(key as Preferences.Key<Any>)
@@ -2485,7 +2492,7 @@ constructor(
         val snapshot = dataStore.data.first().asMap()
         return snapshot.mapNotNull { (key, value) ->
             val keyName = key.name
-            if (keyName in backupExcludedKeyNames) {
+            if (isBackupExcludedKey(keyName)) {
                 return@mapNotNull null
             }
             when (value) {
@@ -2539,7 +2546,7 @@ constructor(
         dataStore.edit { preferences ->
             if (clearExisting) {
                 preferences.asMap().keys
-                    .filterNot { key -> key.name in backupExcludedKeyNames }
+                    .filterNot { key -> isBackupExcludedKey(key.name) }
                     .forEach { key ->
                         @Suppress("UNCHECKED_CAST")
                         preferences.remove(key as Preferences.Key<Any>)
@@ -2547,7 +2554,7 @@ constructor(
             }
 
             entries.forEach { entry ->
-                if (entry.key in backupExcludedKeyNames) {
+                if (isBackupExcludedKey(entry.key)) {
                     return@forEach
                 }
                 when (entry.type) {

@@ -485,7 +485,9 @@ fun AppUpdateBottomSheet(
                 label = "download_action_content"
             ) { state ->
                 val openGitHub = {
-                    val webUrl = release.htmlUrl.ifEmpty { "https://github.com/ianshulyadav/PixelMusicApp/releases" }
+                    val webUrl = release.htmlUrl
+                        .takeIf { com.unshoo.pixelmusic.data.update.AppUpdateDownloadManager.isTrustedReleasePageUrl(it) }
+                        ?: "https://github.com/ianshulyadav/PixelMusicApp/releases"
                     val intent = Intent(Intent.ACTION_VIEW, Uri.parse(webUrl))
                     try { context.startActivity(intent) } catch (_: ActivityNotFoundException) {}
                 }
@@ -728,9 +730,16 @@ fun AppUpdateBottomSheet(
 
                                 Button(
                                     onClick = {
-                                        val downloadUrl = targetAsset?.downloadUrl ?: release.htmlUrl
-                                        val fileName = targetAsset?.name ?: "PixelMusic-${release.tagName}.apk"
-                                        downloadManager.startDownload(downloadUrl, fileName)
+                                        // No APK asset (or an untrusted one): open the release page instead of
+                                        // "installing" an HTML page.
+                                        val asset = targetAsset?.takeIf {
+                                            com.unshoo.pixelmusic.data.update.AppUpdateDownloadManager.isTrustedReleaseDownloadUrl(it.downloadUrl)
+                                        }
+                                        if (asset == null) {
+                                            openGitHub()
+                                        } else {
+                                            downloadManager.startDownload(asset.downloadUrl, asset.name.ifBlank { "PixelMusic-${release.tagName}.apk" })
+                                        }
                                     },
                                     modifier = Modifier
                                         .weight(1f)
@@ -783,9 +792,16 @@ fun AppUpdateBottomSheet(
 
                             Button(
                                 onClick = {
-                                    val downloadUrl = targetAsset?.downloadUrl ?: release.htmlUrl
-                                    val fileName = targetAsset?.name ?: "PixelMusic-${release.tagName}.apk"
-                                    downloadManager.startDownload(downloadUrl, fileName)
+                                    // No APK asset (or an untrusted one): open the release page instead of
+                                    // "installing" an HTML page.
+                                    val asset = targetAsset?.takeIf {
+                                        com.unshoo.pixelmusic.data.update.AppUpdateDownloadManager.isTrustedReleaseDownloadUrl(it.downloadUrl)
+                                    }
+                                    if (asset == null) {
+                                        openGitHub()
+                                    } else {
+                                        downloadManager.startDownload(asset.downloadUrl, asset.name.ifBlank { "PixelMusic-${release.tagName}.apk" })
+                                    }
                                 },
                                 modifier = Modifier
                                     .weight(1f)

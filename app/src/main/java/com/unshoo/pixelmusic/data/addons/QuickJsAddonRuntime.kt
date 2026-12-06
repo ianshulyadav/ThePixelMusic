@@ -25,6 +25,9 @@ import java.util.Base64
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
+/** Caps native heap per addon engine so one script cannot exhaust device memory. */
+private const val ADDON_JS_MEMORY_LIMIT_BYTES = 192L * 1024 * 1024
+
 /**
  * ES2020+ JavaScript module runtime powered by QuickJS (`com.dokar.quickjs.QuickJs`).
  *
@@ -88,7 +91,7 @@ class QuickJsAddonRuntime(
         withTimeout(timeoutMs) {
             val tempId = "inspect-${System.nanoTime()}"
             val timers = ConcurrentHashMap<String, CompletableDeferred<Unit>>()
-            val qjs = QuickJs.create(jobDispatcher = Dispatchers.IO)
+            val qjs = QuickJs.create(jobDispatcher = Dispatchers.IO).apply { memoryLimit = ADDON_JS_MEMORY_LIMIT_BYTES }
             try {
                 installHostBindings(qjs, tempId, originUrl, timers)
                 loadModuleIntoGlobal(qjs, scriptSource)
@@ -308,7 +311,7 @@ class QuickJsAddonRuntime(
 
     private suspend fun ensureEngine(session: ModuleSession, scriptSource: String): QuickJs {
         session.quickJs?.let { return it }
-        val qjs = QuickJs.create(jobDispatcher = Dispatchers.IO)
+        val qjs = QuickJs.create(jobDispatcher = Dispatchers.IO).apply { memoryLimit = ADDON_JS_MEMORY_LIMIT_BYTES }
         installHostBindings(qjs, session.addonId, session.originUrl, session.activeTimers)
         loadModuleIntoGlobal(qjs, scriptSource)
         session.quickJs = qjs
@@ -416,6 +419,26 @@ class QuickJsAddonRuntime(
         qjs.evaluate<Any?>(wrapper)
     }
 
+    /**
+     * Addon `fetch` must not reach services on this device (the Cast media server, local stream
+     * proxies). Checked as a network interceptor so it also covers redirects and DNS names that
+     * resolve to a loopback address. LAN hosts stay allowed for self-hosted addon servers.
+     */
+    private val sandboxedFetchClient: OkHttpClient by lazy {
+        httpClient.newBuilder()
+            .addNetworkInterceptor { chain ->
+                val host = chain.request().url.host.lowercase(Locale.ROOT)
+                val connectedAddress = chain.connection()?.route()?.socketAddress?.address
+                val loopbackHost = host == "localhost" || host.endsWith(".localhost") ||
+                    host == "0.0.0.0" || host == "::1" || host.startsWith("127.")
+                if (loopbackHost || connectedAddress?.isLoopbackAddress == true || connectedAddress?.isAnyLocalAddress == true) {
+                    throw java.io.IOException("Addon requests to this device are not allowed")
+                }
+                chain.proceed(chain.request())
+            }
+            .build()
+    }
+
     private fun executeHostFetch(reqJson: JSONObject, originUrl: String): String {
         val rawUrl = reqJson.optString("url").trim()
         val resolvedUrl = resolveAgainstOrigin(rawUrl, originUrl)
@@ -451,7 +474,7 @@ class QuickJsAddonRuntime(
         }
         reqBuilder.method(method, requestBody)
 
-        httpClient.newCall(reqBuilder.build()).execute().use { resp ->
+        sandboxedFetchClient.newCall(reqBuilder.build()).execute().use { resp ->
             val bytes = resp.body?.bytes() ?: ByteArray(0)
             val respHeaders = JSONObject()
             for (name in resp.headers.names()) {

@@ -397,8 +397,10 @@ fun AppleMusicLoginScreen(onBack: () -> Unit) {
         factory = { ctx ->
             WebView(ctx).apply {
                 webView = this
+                val pageGuard = AuthWebViewPageGuard("apple.com")
                 addJavascriptInterface(
                     AppleLoginBridge { name, value ->
+                        if (!pageGuard.isTrustedPage()) return@AppleLoginBridge
                         when (name) {
                             "authorization" -> {
                                 val token = value.removePrefix("Bearer ").removePrefix("bearer ").trim()
@@ -419,6 +421,7 @@ fun AppleMusicLoginScreen(onBack: () -> Unit) {
                 webViewClient =
                     object : WebViewClient() {
                         override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                            pageGuard.onPage(url)
                             super.onPageStarted(view, url, favicon)
                             view.evaluateJavascript(HOOK_JS, null)
                         }
@@ -427,6 +430,7 @@ fun AppleMusicLoginScreen(onBack: () -> Unit) {
                             view: WebView,
                             url: String?,
                         ) {
+                            pageGuard.onPage(url)
                             view.evaluateJavascript(HOOK_JS, null)
                             probeForToken(view)
                         }

@@ -35,6 +35,22 @@ class AddonInstaller(
     companion object {
         private const val MAX_PACKAGE_BYTES = 5 * 1024 * 1024
         private const val MAX_SCRIPT_BYTES = 3 * 1024 * 1024
+        private const val MAX_ARCHIVE_ENTRIES = 256
+        private const val MAX_ARCHIVE_TOTAL_BYTES = 24 * 1024 * 1024
+
+        /**
+         * Saved settings (often API keys or account tokens) only carry over to a re-install when
+         * it comes from the same host as the installed addon; an addon from elsewhere that reuses
+         * the id starts with empty settings.
+         */
+        internal fun isSameAddonOrigin(previous: String?, next: String?): Boolean {
+            fun hostOf(url: String?): String? = url?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                runCatching { java.net.URI(it).host }.getOrNull()
+                    ?.lowercase(Locale.ROOT)
+                    ?.removePrefix("www.")
+            }
+            return hostOf(previous) == hostOf(next)
+        }
         private const val USER_AGENT = "PixelMusic/2.0 (Android; AddonInstaller)"
 
         fun normalizeInputUrl(rawInput: String): String {
@@ -165,8 +181,8 @@ class AddonInstaller(
                         sourceUrl = url.trimEnd('/'),
                         manifestUrl = "",
                         enabled = prior?.enabled ?: true,
-                        settingsValues = prior?.settingsValues.orEmpty(),
-                        mobileSettingsValues = prior?.mobileSettingsValues.orEmpty(),
+                        settingsValues = prior?.takeIf { isSameAddonOrigin(it.sourceUrl, url.trimEnd('/')) }?.settingsValues.orEmpty(),
+                        mobileSettingsValues = prior?.takeIf { isSameAddonOrigin(it.sourceUrl, url.trimEnd('/')) }?.mobileSettingsValues.orEmpty(),
                         installedAtMs = prior?.installedAtMs ?: System.currentTimeMillis(),
                     )
                     return@withContext AddonDiscoverResult.Installed(addon, updatedExisting = prior != null)
@@ -468,8 +484,8 @@ class AddonInstaller(
             checkValidLossless = checkValidLossless,
             noStreamCache = json.optBoolean("noStreamCache", false),
             settingsSchema = settingsSchema,
-            settingsValues = prior?.settingsValues.orEmpty(),
-            mobileSettingsValues = prior?.mobileSettingsValues.orEmpty(),
+            settingsValues = prior?.takeIf { isSameAddonOrigin(it.sourceUrl, baseUrl) }?.settingsValues.orEmpty(),
+            mobileSettingsValues = prior?.takeIf { isSameAddonOrigin(it.sourceUrl, baseUrl) }?.mobileSettingsValues.orEmpty(),
             installedAtMs = prior?.installedAtMs ?: System.currentTimeMillis(),
             updatedAtMs = System.currentTimeMillis(),
         )
@@ -481,6 +497,8 @@ class AddonInstaller(
         existingById: Map<String, InstalledAddon>,
     ): InstalledAddon {
         val entries = LinkedHashMap<String, ByteArray>()
+        var entryCount = 0
+        var archiveTotal = 0L
         ZipInputStream(bytes.inputStream()).use { zis ->
             while (true) {
                 val entry = zis.nextEntry ?: break
@@ -490,6 +508,8 @@ class AddonInstaller(
                 }
                 val cleanName = entry.name.replace('\\', '/').trimStart('/')
                 if (cleanName.contains("..")) throw SecurityException("Unsafe archive path: $cleanName")
+                entryCount++
+                if (entryCount > MAX_ARCHIVE_ENTRIES) throw IllegalArgumentException("Archive has too many entries")
                 val buf = ByteArrayOutputStream()
                 val chunk = ByteArray(8192)
                 var total = 0
@@ -498,6 +518,8 @@ class AddonInstaller(
                     if (read <= 0) break
                     total += read
                     if (total > MAX_SCRIPT_BYTES) throw IllegalArgumentException("Archive entry too large: $cleanName")
+                    archiveTotal += read
+                    if (archiveTotal > MAX_ARCHIVE_TOTAL_BYTES) throw IllegalArgumentException("Archive is too large when extracted")
                     buf.write(chunk, 0, read)
                 }
                 entries[cleanName.substringAfterLast('/')] = buf.toByteArray()
@@ -625,8 +647,8 @@ class AddonInstaller(
             checkValidLossless = false,
             noStreamCache = inspected.noStreamCache,
             settingsSchema = inspected.settingsSchema,
-            settingsValues = prior?.settingsValues.orEmpty(),
-            mobileSettingsValues = prior?.mobileSettingsValues.orEmpty(),
+            settingsValues = prior?.takeIf { isSameAddonOrigin(it.sourceUrl, sourceUrl) }?.settingsValues.orEmpty(),
+            mobileSettingsValues = prior?.takeIf { isSameAddonOrigin(it.sourceUrl, sourceUrl) }?.mobileSettingsValues.orEmpty(),
             scriptFileName = scriptFileName,
             installedAtMs = prior?.installedAtMs ?: System.currentTimeMillis(),
             updatedAtMs = System.currentTimeMillis(),

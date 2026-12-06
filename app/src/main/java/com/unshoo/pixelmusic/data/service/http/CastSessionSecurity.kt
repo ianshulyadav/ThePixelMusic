@@ -79,8 +79,17 @@ internal object CastSessionSecurity {
     ): Boolean {
         val normalizedSongId = requestedSongId?.trim()?.takeIf { it.isNotEmpty() } ?: return false
         val authToken = policy.authToken ?: return false
-        if (providedToken != authToken) return false
+        if (!tokensMatch(providedToken, authToken)) return false
         return normalizedSongId in policy.allowedSongIds
+    }
+
+    /** Constant-time comparison so response timing does not leak how much of a token matched. */
+    fun tokensMatch(provided: String?, expected: String?): Boolean {
+        if (provided.isNullOrEmpty() || expected.isNullOrEmpty()) return false
+        return java.security.MessageDigest.isEqual(
+            provided.toByteArray(Charsets.UTF_8),
+            expected.toByteArray(Charsets.UTF_8)
+        )
     }
 
     fun buildSongUrl(

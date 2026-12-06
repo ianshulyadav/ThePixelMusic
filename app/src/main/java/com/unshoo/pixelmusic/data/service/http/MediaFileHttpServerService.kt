@@ -1006,7 +1006,8 @@ class MediaFileHttpServerService : Service() {
 
         val providedToken = request.queryParameters[CastSessionSecurity.AUTH_QUERY_PARAMETER]
         if (!CastSessionSecurity.isAuthorizedSongRequest(providedToken, songId, policy)) {
-            val hasValidToken = !policy.authToken.isNullOrBlank() && providedToken == policy.authToken
+            val hasValidToken = !policy.authToken.isNullOrBlank() &&
+                CastSessionSecurity.tokensMatch(providedToken, policy.authToken)
             if (!hasValidToken) {
                 Timber.tag(castHttpLogTag).w(
                     "Rejected Cast media request with invalid token client=%s songId=%s",

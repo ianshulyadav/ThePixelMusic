@@ -45,6 +45,39 @@ class AppUpdateDownloadManager @Inject constructor(
     private var downloadJob: Job? = null
     private val scope = CoroutineScope(Dispatchers.IO)
 
+    companion object {
+        private const val RELEASE_OWNER_PATH = "/ianshulyadav/"
+        private val releaseDownloadPath = Regex("^/ianshulyadav/[A-Za-z0-9_.-]+/releases/download/.+")
+
+        /** Only APKs attached to this project's GitHub releases may be downloaded and installed. */
+        fun isTrustedReleaseDownloadUrl(url: String?): Boolean {
+            val uri = url?.trim()?.takeIf { it.isNotEmpty() }?.let { runCatching { Uri.parse(it) }.getOrNull() }
+                ?: return false
+            return uri.scheme.equals("https", ignoreCase = true) &&
+                uri.host.equals("github.com", ignoreCase = true) &&
+                releaseDownloadPath.matches(uri.path.orEmpty())
+        }
+
+        /** Release pages opened in the browser must belong to this project on GitHub. */
+        fun isTrustedReleasePageUrl(url: String?): Boolean {
+            val uri = url?.trim()?.takeIf { it.isNotEmpty() }?.let { runCatching { Uri.parse(it) }.getOrNull() }
+                ?: return false
+            return uri.scheme.equals("https", ignoreCase = true) &&
+                uri.host.equals("github.com", ignoreCase = true) &&
+                uri.path.orEmpty().startsWith(RELEASE_OWNER_PATH)
+        }
+
+        /** Keeps only a plain file name, so a release asset name can never point outside updates/. */
+        fun sanitizeApkFileName(rawName: String?): String {
+            val base = rawName.orEmpty().substringAfterLast('/').substringAfterLast('\\')
+                .replace(Regex("[^A-Za-z0-9._-]"), "_")
+                .trimStart('.')
+                .take(100)
+            val named = base.ifBlank { "PixelMusic-update" }
+            return if (named.endsWith(".apk", ignoreCase = true)) named else "$named.apk"
+        }
+    }
+
     /**
      * Downloads the APK file from [downloadUrl] and launches installation.
      */
@@ -60,14 +93,14 @@ class AppUpdateDownloadManager @Inject constructor(
                 _downloadState.value = UpdateDownloadState.Downloading(0f, 0L, 0L)
 
                 val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
-                val targetFile = File(updatesDir, fileName)
+                val targetFile = File(updatesDir, sanitizeApkFileName(fileName))
 
                 if (targetFile.exists()) {
                     targetFile.delete()
                 }
 
                 // Validate URL
-                if (!downloadUrl.startsWith("http://") && !downloadUrl.startsWith("https://")) {
+                if (!isTrustedReleaseDownloadUrl(downloadUrl)) {
                     Timber.e("Invalid download URL: $downloadUrl")
                     _downloadState.value = UpdateDownloadState.Error("Invalid download URL")
                     return@launch
@@ -115,6 +148,13 @@ class AppUpdateDownloadManager @Inject constructor(
                     }
                 }
 
+                if (!isExpectedApk(targetFile)) {
+                    Timber.e("Downloaded file is not a PixelMusic APK; refusing to install")
+                    targetFile.delete()
+                    _downloadState.value = UpdateDownloadState.Error("Downloaded file is not a valid PixelMusic update")
+                    return@launch
+                }
+
                 Timber.i("APK downloaded successfully: ${targetFile.absolutePath} (${targetFile.length()} bytes)")
                 _downloadState.value = UpdateDownloadState.ReadyToInstall(targetFile)
 
@@ -127,6 +167,22 @@ class AppUpdateDownloadManager @Inject constructor(
                 _downloadState.value = UpdateDownloadState.Error(e.localizedMessage ?: "Download failed")
             }
         }
+    }
+
+    /**
+     * The archive must parse as an APK for this app. The system installer already refuses an
+     * update signed with a different key, so the package name is what keeps an unrelated app out.
+     */
+    private fun isExpectedApk(apkFile: File): Boolean {
+        val info = runCatching {
+            context.packageManager.getPackageArchiveInfo(apkFile.absolutePath, 0)
+        }.getOrNull() ?: return false
+        val allowed = setOf(
+            context.packageName,
+            context.packageName.removeSuffix(".debug"),
+            "com.unshoo.pixelmusic"
+        )
+        return info.packageName in allowed
     }
 
     /**

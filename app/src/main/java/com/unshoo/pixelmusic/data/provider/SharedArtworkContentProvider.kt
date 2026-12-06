@@ -20,7 +20,15 @@ import java.util.concurrent.TimeUnit
 
 class SharedArtworkContentProvider : ContentProvider() {
 
-    override fun onCreate(): Boolean = true
+    override fun onCreate(): Boolean {
+        // Runs in the app process before Application.onCreate(), so URIs built anywhere in the
+        // app are signed from the first one on.
+        context?.applicationContext?.let { ctx ->
+            runCatching { initSigningKey(ctx) }
+                .onFailure { android.util.Log.w("SharedArtworkProvider", "Signing key unavailable", it) }
+        }
+        return true
+    }
 
     override fun query(
         uri: Uri,
@@ -93,23 +101,63 @@ class SharedArtworkContentProvider : ContentProvider() {
             path.startsWith("/$PATH_REMOTE") -> {
                 val rawUrl = uri.getQueryParameter("url")
                     ?: path.removePrefix("/$PATH_REMOTE/").takeIf { it.isNotBlank() }
-                if (!rawUrl.isNullOrBlank()) {
-                    return resolveRemoteArtwork(appContext, rawUrl)
+                if (!rawUrl.isNullOrBlank() && isHttpUrl(rawUrl)) {
+                    // Only URIs this app built (signed) may trigger a network download; anything
+                    // else (other apps, or URIs from before signing) is served from cache only.
+                    val signed = isValidSignature(rawUrl, uri.getQueryParameter(SIG_PARAM))
+                    return resolveRemoteArtwork(appContext, rawUrl, allowDownload = signed)
                 }
             }
             path.startsWith("/$PATH_FILE") -> {
                 val rawPath = uri.getQueryParameter("path")
                     ?: path.removePrefix("/$PATH_FILE/").takeIf { it.isNotBlank() }
                 if (!rawPath.isNullOrBlank()) {
-                    val file = File(rawPath)
-                    if (file.exists() && file.isFile && file.canRead()) return file
+                    return resolveLocalArtworkFile(
+                        appContext = appContext,
+                        rawPath = rawPath,
+                        signed = isValidSignature(rawPath, uri.getQueryParameter(SIG_PARAM))
+                    )
                 }
             }
         }
         return null
     }
 
-    private fun resolveRemoteArtwork(appContext: Context, rawUrl: String): File? {
+    /**
+     * The provider is exported (launchers, widgets and car hosts read artwork through it), so a
+     * `file` URI must never become a way to read the app's private data. A signed URI was built
+     * by this app and is served as-is; an unsigned one is only served when it resolves inside the
+     * app's own cache/files dirs, outside credential/database stores, and is really an image.
+     */
+    private fun resolveLocalArtworkFile(appContext: Context, rawPath: String, signed: Boolean): File? {
+        val file = runCatching { File(rawPath).canonicalFile }.getOrNull() ?: return null
+        if (!file.exists() || !file.isFile || !file.canRead()) return null
+        if (signed) return file
+
+        val canonicalPath = file.path
+        val allowedRoots = listOfNotNull(appContext.cacheDir, appContext.filesDir)
+            .mapNotNull { runCatching { it.canonicalPath }.getOrNull() }
+        if (allowedRoots.none { root -> canonicalPath.startsWith(root + File.separator) }) return null
+
+        val dataDir = runCatching { File(appContext.applicationInfo.dataDir).canonicalPath }.getOrNull()
+        val filesDir = runCatching { appContext.filesDir.canonicalPath }.getOrNull()
+        val blockedRoots = buildList {
+            dataDir?.let {
+                add("$it/shared_prefs")
+                add("$it/databases")
+                add("$it/no_backup")
+            }
+            filesDir?.let {
+                add("$it/datastore")
+                add("$it/addons")
+            }
+        }
+        if (blockedRoots.any { root -> canonicalPath == root || canonicalPath.startsWith("$root/") }) return null
+
+        return file.takeIf(::looksLikeImage)
+    }
+
+    private fun resolveRemoteArtwork(appContext: Context, rawUrl: String, allowDownload: Boolean): File? {
         val cacheDir = getArtworkCacheDir(appContext)
         val hash = rawUrl.hashCode().toString() + "_" + rawUrl.takeLast(12).filter { it.isLetterOrDigit() } + ".jpg"
         val targetFile = File(cacheDir, hash)
@@ -128,7 +176,9 @@ class SharedArtworkContentProvider : ContentProvider() {
         } catch (_: Throwable) {}
 
         // Prevent synchronous network calls on IPC Binder thread: enqueue async background download and return null immediately
-        enqueueAsyncArtworkDownload(rawUrl, targetFile)
+        if (allowDownload) {
+            enqueueAsyncArtworkDownload(rawUrl, targetFile)
+        }
         return null
     }
 
@@ -148,8 +198,21 @@ class SharedArtworkContentProvider : ContentProvider() {
                     response.use { resp ->
                         if (!resp.isSuccessful) return
                         val body = resp.body ?: return
+                        if (body.contentLength() > MAX_REMOTE_ARTWORK_BYTES) return
                         tempFile.outputStream().use { out ->
-                            body.byteStream().copyTo(out)
+                            body.byteStream().use { input ->
+                                val buffer = ByteArray(16 * 1024)
+                                var total = 0L
+                                while (true) {
+                                    val read = input.read(buffer)
+                                    if (read < 0) break
+                                    total += read
+                                    if (total > MAX_REMOTE_ARTWORK_BYTES) {
+                                        throw java.io.IOException("Artwork exceeds size limit")
+                                    }
+                                    out.write(buffer, 0, read)
+                                }
+                            }
                         }
                     }
                     if (tempFile.exists() && tempFile.length() > 0L) {
@@ -174,6 +237,67 @@ class SharedArtworkContentProvider : ContentProvider() {
         const val PATH_REMOTE = "remote"
         private const val PATH_FILE = "file"
         private const val DEFAULT_CONTENT_TYPE = "image/jpeg"
+        private const val SIG_PARAM = "sig"
+        private const val SIGNING_KEY_FILE = "artwork_uri_key"
+        private const val MAX_REMOTE_ARTWORK_BYTES = 15L * 1024 * 1024
+
+        @Volatile
+        private var signingKey: ByteArray? = null
+
+        /** Loads (or creates once) the per-install key used to sign file/remote artwork URIs. */
+        @Synchronized
+        internal fun initSigningKey(context: Context) {
+            if (signingKey != null) return
+            val keyFile = File(context.noBackupFilesDir, SIGNING_KEY_FILE)
+            val existing = runCatching { keyFile.readBytes() }.getOrNull()
+            if (existing != null && existing.size == 32) {
+                signingKey = existing
+                return
+            }
+            val fresh = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
+            runCatching {
+                keyFile.parentFile?.mkdirs()
+                keyFile.writeBytes(fresh)
+            }
+            signingKey = fresh
+        }
+
+        private fun sign(value: String): String? {
+            val key = signingKey ?: return null
+            return runCatching {
+                val mac = javax.crypto.Mac.getInstance("HmacSHA256")
+                mac.init(javax.crypto.spec.SecretKeySpec(key, "HmacSHA256"))
+                mac.doFinal(value.toByteArray(Charsets.UTF_8))
+                    .take(16)
+                    .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+            }.getOrNull()
+        }
+
+        private fun isValidSignature(value: String, provided: String?): Boolean {
+            if (provided.isNullOrBlank()) return false
+            val expected = sign(value) ?: return false
+            return java.security.MessageDigest.isEqual(
+                expected.toByteArray(Charsets.UTF_8),
+                provided.toByteArray(Charsets.UTF_8)
+            )
+        }
+
+        private fun isHttpUrl(value: String): Boolean =
+            value.startsWith("https://", ignoreCase = true) || value.startsWith("http://", ignoreCase = true)
+
+        private fun looksLikeImage(file: File): Boolean {
+            val header = ByteArray(12)
+            val read = runCatching { file.inputStream().use { it.read(header) } }.getOrDefault(-1)
+            if (read < 4) return false
+            fun b(i: Int) = header[i].toInt() and 0xff
+            return (b(0) == 0xFF && b(1) == 0xD8 && b(2) == 0xFF) || // JPEG
+                (b(0) == 0x89 && b(1) == 0x50 && b(2) == 0x4E && b(3) == 0x47) || // PNG
+                (b(0) == 0x47 && b(1) == 0x49 && b(2) == 0x46) || // GIF
+                (b(0) == 0x42 && b(1) == 0x4D) || // BMP
+                (read >= 12 && b(0) == 0x52 && b(1) == 0x49 && b(2) == 0x46 && b(3) == 0x46 &&
+                    b(8) == 0x57 && b(9) == 0x45 && b(10) == 0x42 && b(11) == 0x50) || // WEBP
+                (read >= 12 && b(4) == 0x66 && b(5) == 0x74 && b(6) == 0x79 && b(7) == 0x70) // HEIF/AVIF
+        }
 
         private val artworkHttpClient: OkHttpClient by lazy {
             OkHttpClient.Builder()
@@ -220,14 +344,17 @@ class SharedArtworkContentProvider : ContentProvider() {
             packageName: String,
             remoteUrl: String
         ): Uri {
-            return Uri.parse("content://${authority(packageName)}/$PATH_REMOTE?url=${Uri.encode(remoteUrl)}")
+            val sig = sign(remoteUrl)?.let { "&$SIG_PARAM=$it" }.orEmpty()
+            return Uri.parse("content://${authority(packageName)}/$PATH_REMOTE?url=${Uri.encode(remoteUrl)}$sig")
         }
 
         fun buildFileUri(
             packageName: String,
             file: File
         ): Uri {
-            return Uri.parse("content://${authority(packageName)}/$PATH_FILE?path=${Uri.encode(file.absolutePath)}")
+            val path = file.absolutePath
+            val sig = sign(path)?.let { "&$SIG_PARAM=$it" }.orEmpty()
+            return Uri.parse("content://${authority(packageName)}/$PATH_FILE?path=${Uri.encode(path)}$sig")
         }
 
         fun unwrapRemoteUrl(uriString: String?): String? {

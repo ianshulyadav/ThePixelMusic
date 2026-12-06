@@ -68,6 +68,11 @@ object AddonManager {
     private val SaavnEnabledPrefKey = booleanPreferencesKey("enable_saavn_streaming")
 
     private val initialized = AtomicBoolean(false)
+
+    /** Completes once the first disk load has finished (successfully or not). */
+    private val initialLoadDone = kotlinx.coroutines.CompletableDeferred<Unit>()
+    private const val INITIAL_LOAD_WAIT_MS = 5_000L
+    private const val MAX_IMPORT_FILE_BYTES = 6 * 1024 * 1024
     private val diskMutex = Mutex()
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -113,8 +118,12 @@ object AddonManager {
         appDirRoot = appCtx.filesDir
         if (!initialized.compareAndSet(false, true)) return
         scope.launch(Dispatchers.IO) {
-            runCatching { loadInstalledFromDisk(appCtx) }
-                .onFailure { Timber.tag(TAG).w(it, "Failed to load installed addons") }
+            try {
+                runCatching { loadInstalledFromDisk(appCtx) }
+                    .onFailure { Timber.tag(TAG).w(it, "Failed to load installed addons") }
+            } finally {
+                initialLoadDone.complete(Unit)
+            }
         }
     }
 
@@ -122,8 +131,21 @@ object AddonManager {
         val appCtx = context.applicationContext
         if (appDirRoot == null) appDirRoot = appCtx.filesDir
         if (initialized.compareAndSet(false, true)) {
+            try {
+                runCatching {
+                    kotlinx.coroutines.runBlocking(Dispatchers.IO) { loadInstalledFromDisk(appCtx) }
+                }
+            } finally {
+                initialLoadDone.complete(Unit)
+            }
+        } else if (!initialLoadDone.isCompleted) {
+            // initialize() started the load in the background: wait for it (bounded) instead of
+            // returning the still-empty list, which made addon sources vanish right after a cold
+            // start and let a quick install be overwritten by the late disk load.
             runCatching {
-                kotlinx.coroutines.runBlocking(Dispatchers.IO) { loadInstalledFromDisk(appCtx) }
+                kotlinx.coroutines.runBlocking {
+                    kotlinx.coroutines.withTimeoutOrNull(INITIAL_LOAD_WAIT_MS) { initialLoadDone.await() }
+                }
             }
         }
         return _installedAddons.value
@@ -291,8 +313,21 @@ object AddonManager {
         fallbackFileName: String = "module.arch",
     ): AddonDiscoverResult = withContext(Dispatchers.IO) {
         ensureLoadedBlocking(context)
-        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-            ?: throw IllegalArgumentException("Could not open selected file")
+        val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
+            val out = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(16 * 1024)
+            var total = 0
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                total += read
+                if (total > MAX_IMPORT_FILE_BYTES) {
+                    throw IllegalArgumentException("Addon package exceeds 5 MB limit")
+                }
+                out.write(buffer, 0, read)
+            }
+            out.toByteArray()
+        } ?: throw IllegalArgumentException("Could not open selected file")
         val existingMap = _installedAddons.value.associateBy { it.id }
         val result = installer.importFromBytes(bytes, fallbackFileName, "", existingMap)
         if (result is AddonDiscoverResult.Installed) {

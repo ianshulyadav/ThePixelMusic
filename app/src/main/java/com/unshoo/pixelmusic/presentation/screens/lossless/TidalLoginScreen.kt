@@ -157,6 +157,7 @@ fun TidalLoginScreen(onBack: () -> Unit) {
         onBack = onBack,
         factory = { ctx ->
             WebView(ctx).apply {
+                val pageGuard = AuthWebViewPageGuard("tidal.com")
                 webViewClient =
                     object : WebViewClient() {
                         override fun onPageStarted(
@@ -164,6 +165,7 @@ fun TidalLoginScreen(onBack: () -> Unit) {
                             url: String?,
                             favicon: Bitmap?,
                         ) {
+                            pageGuard.onPage(url)
                             handleRedirect(view, url)
                         }
 
@@ -177,6 +179,7 @@ fun TidalLoginScreen(onBack: () -> Unit) {
                             view: WebView,
                             url: String?,
                         ) {
+                            pageGuard.onPage(url)
                             if (url?.contains("tidal.com", ignoreCase = true) == true &&
                                 url.contains("listen", ignoreCase = true)
                             ) {
@@ -196,6 +199,7 @@ fun TidalLoginScreen(onBack: () -> Unit) {
                         @JavascriptInterface
                         fun onBearer(bearer: String?) {
                             if (bearer.isNullOrBlank()) return
+                            if (!pageGuard.isTrustedPage()) return
                             if (!handled.compareAndSet(false, true)) return
                             scope.launch {
                                 val token =

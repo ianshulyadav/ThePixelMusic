@@ -547,9 +547,17 @@ class MainActivity : ComponentActivity() {
                 val tagName = intent.getStringExtra(com.unshoo.pixelmusic.data.notification.AppUpdateNotificationManager.EXTRA_UPDATE_TAG) ?: ""
                 val title = intent.getStringExtra(com.unshoo.pixelmusic.data.notification.AppUpdateNotificationManager.EXTRA_UPDATE_TITLE) ?: tagName
                 val body = intent.getStringExtra(com.unshoo.pixelmusic.data.notification.AppUpdateNotificationManager.EXTRA_UPDATE_BODY) ?: ""
-                val htmlUrl = intent.getStringExtra(com.unshoo.pixelmusic.data.notification.AppUpdateNotificationManager.EXTRA_UPDATE_HTML_URL) ?: ""
-                val downloadUrl = intent.getStringExtra(com.unshoo.pixelmusic.data.notification.AppUpdateNotificationManager.EXTRA_UPDATE_DOWNLOAD_URL) ?: ""
-                val assetName = intent.getStringExtra(com.unshoo.pixelmusic.data.notification.AppUpdateNotificationManager.EXTRA_UPDATE_ASSET_NAME) ?: ""
+                // MainActivity is exported, so these extras may come from any app: only keep
+                // links that point at this project's GitHub releases.
+                val htmlUrl = (intent.getStringExtra(com.unshoo.pixelmusic.data.notification.AppUpdateNotificationManager.EXTRA_UPDATE_HTML_URL) ?: "")
+                    .takeIf { it.isEmpty() || com.unshoo.pixelmusic.data.update.AppUpdateDownloadManager.isTrustedReleasePageUrl(it) }
+                    .orEmpty()
+                val downloadUrl = (intent.getStringExtra(com.unshoo.pixelmusic.data.notification.AppUpdateNotificationManager.EXTRA_UPDATE_DOWNLOAD_URL) ?: "")
+                    .takeIf { com.unshoo.pixelmusic.data.update.AppUpdateDownloadManager.isTrustedReleaseDownloadUrl(it) }
+                    .orEmpty()
+                val assetName = com.unshoo.pixelmusic.data.update.AppUpdateDownloadManager.sanitizeApkFileName(
+                    intent.getStringExtra(com.unshoo.pixelmusic.data.notification.AppUpdateNotificationManager.EXTRA_UPDATE_ASSET_NAME)
+                )
                 val assetSize = intent.getLongExtra(com.unshoo.pixelmusic.data.notification.AppUpdateNotificationManager.EXTRA_UPDATE_ASSET_SIZE, 0L)
                 val assetArch = intent.getStringExtra(com.unshoo.pixelmusic.data.notification.AppUpdateNotificationManager.EXTRA_UPDATE_ASSET_ARCH) ?: ""
 

@@ -172,9 +172,16 @@ fun QobuzLoginScreen(onBack: () -> Unit) {
         onBack = onBack,
         factory = { ctx ->
             WebView(ctx).apply {
+                val pageGuard = AuthWebViewPageGuard("qobuz.com")
                 webViewClient =
                     object : WebViewClient() {
+                        override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                            pageGuard.onPage(url)
+                            super.onPageStarted(view, url, favicon)
+                        }
+
                         override fun onPageFinished(view: WebView, url: String?) {
+                            pageGuard.onPage(url)
                             if (url?.contains("qobuz.com", ignoreCase = true) == true) {
                                 view.loadUrl(QOBUZ_HOOK_JS)
                             }
@@ -192,6 +199,7 @@ fun QobuzLoginScreen(onBack: () -> Unit) {
                         @JavascriptInterface
                         fun onCredentials(token: String?, appId: String?) {
                             if (token.isNullOrBlank() || appId.isNullOrBlank()) return
+                            if (!pageGuard.isTrustedPage()) return
                             if (!credentialHandled.compareAndSet(false, true)) return
                             scope.launch { onCredentialsReceived(token, appId) }
                         }
@@ -199,6 +207,7 @@ fun QobuzLoginScreen(onBack: () -> Unit) {
                         @JavascriptInterface
                         fun onSecret(secret: String?) {
                             if (secret.isNullOrBlank() || secret.length != 32) return
+                            if (!pageGuard.isTrustedPage()) return
                             scope.launch { onSecretReceived(secret) }
                         }
                     },
