@@ -42,7 +42,7 @@ It supports high-resolution local audio formats including FLAC, ALAC, WAV, APE, 
 <tr><td><b>Sources</b></td><td>Local files, YouTube Music, Telegram, Spotify & YouTube playlist import, Google Drive (WIP)</td></tr>
 <tr><td><b>Lyrics</b></td><td>LRCLIB synced lyrics with timing offset, translation and romanization</td></tr>
 <tr><td><b>Design</b></td><td>Jetpack Compose, Material 3 Expressive and dynamic color</td></tr>
-<tr><td><b>Ecosystem</b></td><td>Android Auto, Chromecast, Wear OS, Last.fm & ListenBrainz scrobbling</td></tr>
+<tr><td><b>Ecosystem</b></td><td>Android Auto, Chromecast, Wear OS, ListenBrainz scrobbling</td></tr>
 <tr><td><b>License</b></td><td>GNU GPL v3.0</td></tr>
 </tbody></table>
 
@@ -111,7 +111,7 @@ How PixelMusic compares to other music apps
 * Audio: Uses Media3 ExoPlayer with FFmpeg decoding and a 10 band equalizer.
 * Lyrics: Loads synchronized lyrics with time sync, offline storage, and manual search.
 * AI Playlists: Creates smart playlists using Gemini, DeepSeek, or OpenAI prompts.
-* Ecosystem: Works with Android Auto, Chromecast, Wear OS, Last.fm, and ListenBrainz.
+* Ecosystem: Works with Android Auto, Chromecast, Wear OS, and ListenBrainz.
 * License: Fully free and open source under GPL 3.0.
 
 <h3 id="audio"><picture><source media="(prefers-color-scheme: dark) and (max-width: 640px)" srcset="assets/readme/dark/hm-audio.svg"><source media="(prefers-color-scheme: dark)" srcset="assets/readme/dark/h-audio.svg"><source media="(max-width: 640px)" srcset="assets/readme/light/hm-audio.svg"><img src="assets/readme/light/h-audio.svg" alt="Audio engine: Lossless playback, EQ and loudness" width="100%"></picture></h3>
@@ -150,7 +150,7 @@ How PixelMusic compares to other music apps
 <table width="100%"><thead><tr><th align="left" width="28%">Feature</th><th align="left">Details</th></tr></thead><tbody>
 <tr><td><b>AI Music Assistant</b></td><td>Generates tailored listening queues and curated tracklists based on natural language prompts.</td></tr>
 <tr><td><b>Supported Models</b></td><td>Gemini · DeepSeek · OpenAI · Custom OpenAI-compatible proxy endpoints.</td></tr>
-<tr><td><b>Smart Mix</b></td><td>Last.fm-powered smart playlist recommendation engine with 8 distinct curated modes.</td></tr>
+<tr><td><b>Smart Mix</b></td><td>ListenBrainz-powered smart playlist recommendation engine with 8 distinct curated modes.</td></tr>
 <tr><td><b>Retention Rules</b></td><td>Custom expiration settings: keep mixes for 24 hours, 7 days, 30 days, or permanently.</td></tr>
 <tr><td><b>Overwrite Mode</b></td><td>Easily refresh and overwrite existing AI queues in place without cluttering your library.</td></tr>
 <tr><td><b>Autoplay</b></td><td>Continuously queues similar tracks when your playlist ends so the music never stops.</td></tr>
@@ -171,7 +171,7 @@ How PixelMusic compares to other music apps
 <tr><td><b>Android Auto</b></td><td>Fully compliant Media3 <code>MediaLibraryService</code> interface for automotive touchscreens and steering controls.</td></tr>
 <tr><td><b>Chromecast</b></td><td>Stream audio seamlessly to Smart TVs, Google Cast dongles, and Nest smart speakers.</td></tr>
 <tr><td><b>Wear OS</b></td><td>Standalone companion app supporting wrist playback controls, queue management, and offline sync.</td></tr>
-<tr><td><b>Scrobbling</b></td><td>Automatic background track scrobbling to Last.fm and ListenBrainz profiles.</td></tr>
+<tr><td><b>Scrobbling</b></td><td>Automatic background track scrobbling to your ListenBrainz profile.</td></tr>
 </tbody></table>
 
 <h3 id="performance"><picture><source media="(prefers-color-scheme: dark) and (max-width: 640px)" srcset="assets/readme/dark/hm-performance.svg"><source media="(prefers-color-scheme: dark)" srcset="assets/readme/dark/h-performance.svg"><source media="(max-width: 640px)" srcset="assets/readme/light/hm-performance.svg"><img src="assets/readme/light/h-performance.svg" alt="Performance: Smooth with huge libraries" width="100%"></picture></h3>

@@ -80,7 +80,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.unshoo.pixelmusic.R
-import com.unshoo.pixelmusic.presentation.viewmodel.LastFmTrack
+import com.unshoo.pixelmusic.data.listenbrainz.MixTrack
 import com.unshoo.pixelmusic.ui.theme.ExpTitleTypography
 import com.unshoo.pixelmusic.ui.theme.GoogleSansRounded
 import com.unshoo.pixelmusic.ui.theme.fastSpatial
@@ -104,9 +104,9 @@ fun AiPlaylistSheet(
     status: String?,
     error: String?,
     onRetry: () -> Unit,
-    topTracks: List<LastFmTrack> = emptyList(),
+    topTracks: List<MixTrack> = emptyList(),
     topArtists: List<String> = emptyList(),
-    searchTrackResults: List<LastFmTrack> = emptyList(),
+    searchTrackResults: List<MixTrack> = emptyList(),
     searchArtistResults: List<String> = emptyList(),
     isSearchingSeeds: Boolean = false,
     isSearchingTopSeeds: Boolean = false,
@@ -283,7 +283,7 @@ fun AiPlaylistSheet(
                         color = if (isSuccess) colors.tertiary else colors.primary
                     )
                     Text(
-                        text = if (isSuccess) "Your sonic journey is ready" else "Based on your Last.fm history",
+                        text = if (isSuccess) "Your sonic journey is ready" else "Based on your ListenBrainz history",
                         style = MaterialTheme.typography.titleMedium,
                         fontFamily = GoogleSansRounded,
                         color = if (isSuccess) colors.tertiary else colors.onSurfaceVariant
@@ -293,7 +293,7 @@ fun AiPlaylistSheet(
 
             // Description text
             Text(
-                text = "Generate a tailored mix based on your Last.fm profile directly into your Daily Mix.",
+                text = "Generate a tailored mix based on your ListenBrainz profile directly into your Daily Mix.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.onSurfaceVariant,
                 modifier = Modifier.fillMaxWidth()

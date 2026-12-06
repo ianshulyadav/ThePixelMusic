@@ -414,28 +414,34 @@
     <string name="setcat_prefer_telegram_alternative_title">Prefer Alternatives (Local &amp; Telegram)</string>
     <string name="setcat_prefer_telegram_alternative_desc">Play matching local audio first, then Telegram, falling back to YouTube.</string>
 
-    <!-- Last.fm Integration -->
-    <string name="lastfm_integration">Last.fm Integration</string>
-    <string name="lastfm_integration_desc">Configure Last.fm scrobbling, now playing updates, and threshold parameters</string>
-    <string name="lastfm_not_logged_in">Not logged in</string>
-    <string name="lastfm_action_login">Log In</string>
-    <string name="lastfm_action_logout">Log Out</string>
-    <string name="lastfm_enable_scrobbling">Enable Scrobbling</string>
-    <string name="lastfm_enable_scrobbling_desc">Scrobble played songs to your Last.fm profile</string>
-    <string name="lastfm_now_playing">Update Now Playing</string>
-    <string name="lastfm_now_playing_desc">Update your Last.fm status with the current track</string>
-    <string name="lastfm_scrobbling_configuration">Scrobbling Configuration</string>
-    <string name="lastfm_scrobble_min_track_duration">Minimum Track Duration: %1$ds</string>
-    <string name="lastfm_scrobble_delay_percent">Scrobble Threshold Percentage: %1$d%%</string>
-    <string name="lastfm_scrobble_delay_seconds">Max Scrobble Threshold Duration: %1$ds</string>
-    <string name="lastfm_username">Username</string>
-    <string name="lastfm_password">Password</string>
-    <string name="lastfm_logging_in">Logging in…</string>
-    <string name="lastfm_login_failed">Login failed: %1$s</string>
-    <string name="lastfm_login_success">Logged in successfully!</string>
-    <string name="lastfm_logged_in_as">Logged in as %1$s</string>
-    <string name="lastfm_login_dialog_title">Link Last.fm Account</string>
-    <string name="lastfm_login_dialog_desc">Enter your Last.fm account credentials to authorize scrobbling.</string>
+    <!-- ListenBrainz Integration -->
+    <string name="listenbrainz_integration">ListenBrainz Integration</string>
+    <string name="listenbrainz_integration_desc">Link your account, send listens and tune when a song counts</string>
+    <string name="listenbrainz_not_logged_in">Not logged in</string>
+    <string name="listenbrainz_action_login">Log In</string>
+    <string name="listenbrainz_action_logout">Log Out</string>
+    <string name="listenbrainz_enable_scrobbling">Enable Scrobbling</string>
+    <string name="listenbrainz_enable_scrobbling_desc">Scrobble played songs to your ListenBrainz profile</string>
+    <string name="listenbrainz_now_playing">Update Now Playing</string>
+    <string name="listenbrainz_now_playing_desc">Update your ListenBrainz status with the current track</string>
+    <string name="listenbrainz_scrobbling_configuration">Scrobbling Configuration</string>
+    <string name="listenbrainz_scrobble_min_track_duration">Minimum Track Duration: %1$ds</string>
+    <string name="listenbrainz_scrobble_delay_percent">Scrobble Threshold Percentage: %1$d%%</string>
+    <string name="listenbrainz_scrobble_delay_seconds">Max Scrobble Threshold Duration: %1$ds</string>
+    <string name="listenbrainz_token">User token</string>
+    <string name="listenbrainz_get_token">Get your token</string>
+    <string name="listenbrainz_checking_token">Checking token…</string>
+    <string name="listenbrainz_token_required">Paste your ListenBrainz user token</string>
+    <string name="listenbrainz_logged_out">Unlinked from ListenBrainz</string>
+    <string name="listenbrainz_tap_to_unlink">Tap to unlink</string>
+    <string name="listenbrainz_tap_to_link">Tap to link your account and send listens</string>
+    <string name="listenbrainz_token_url" translatable="false">https://listenbrainz.org/settings/</string>
+    <string name="listenbrainz_logging_in">Logging in…</string>
+    <string name="listenbrainz_login_failed">Login failed: %1$s</string>
+    <string name="listenbrainz_login_success">Logged in successfully!</string>
+    <string name="listenbrainz_logged_in_as">Logged in as %1$s</string>
+    <string name="listenbrainz_login_dialog_title">Link ListenBrainz Account</string>
+    <string name="listenbrainz_login_dialog_desc">Paste the user token from your ListenBrainz settings page. It lets PixelMusic send your listens and read your stats.</string>
     <string name="setcat_telegram_artwork_title">Use online artwork for Telegram songs</string>
     <string name="setcat_telegram_artwork_desc">Match Telegram tracks with YouTube Music to use high-quality cover art.</string>
     <string name="setcat_playback_client_title">Playback Client</string>

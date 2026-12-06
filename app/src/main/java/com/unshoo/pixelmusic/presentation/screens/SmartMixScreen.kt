@@ -49,7 +49,7 @@ import com.unshoo.pixelmusic.presentation.viewmodel.PlayerViewModel
 import com.unshoo.pixelmusic.presentation.navigation.navigateSafelyReplacing
 import com.unshoo.pixelmusic.presentation.viewmodel.SmartMixViewModel
 import com.unshoo.pixelmusic.presentation.viewmodel.SmartMixUiState
-import com.unshoo.pixelmusic.presentation.viewmodel.LastFmTrack
+import com.unshoo.pixelmusic.data.listenbrainz.MixTrack
 import com.unshoo.pixelmusic.presentation.utils.itemsUnique
 import com.unshoo.pixelmusic.ui.theme.GoogleSansRounded
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
@@ -123,8 +123,8 @@ fun SmartMixScreen(
                 .background(backgroundBrush)
                 .padding(innerPadding)
         ) {
-            if (!uiState.isLastfmLoggedIn) {
-                LastfmLoggedOutState(
+            if (!uiState.isListenBrainzLoggedIn) {
+                ListenBrainzLoggedOutState(
                     onConnectClick = {
                         navController.navigate(Screen.Accounts.route)
                     }
@@ -145,7 +145,7 @@ fun SmartMixScreen(
 }
 
 @Composable
-private fun LastfmLoggedOutState(
+private fun ListenBrainzLoggedOutState(
     onConnectClick: () -> Unit
 ) {
     Column(
@@ -175,14 +175,14 @@ private fun LastfmLoggedOutState(
                 )
                 Spacer(modifier = Modifier.height(16.dp))
                 Text(
-                    text = "Connect Last.fm Account",
+                    text = "Connect ListenBrainz Account",
                     style = MaterialTheme.typography.titleLarge.copy(fontFamily = GoogleSansRounded, fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onSurface,
                     textAlign = TextAlign.Center
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "Smart Mix uses your Last.fm scrobble history, top tracks, recent listens, and favorite genres to build highly personalized discovery mixes for you.",
+                    text = "Smart Mix uses your ListenBrainz listening history, top tracks, recent listens, and favorite genres to build highly personalized discovery mixes for you.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
@@ -447,7 +447,7 @@ private fun SmartMixConfigurator(
                                             colors = colors
                                         )
                                         "recent" -> Text(
-                                            text = "Fetches what you have scrobbled recently on Last.fm.",
+                                            text = "Fetches what you have listened to recently, as recorded on ListenBrainz.",
                                             style = MaterialTheme.typography.bodyMedium,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -472,7 +472,7 @@ private fun SmartMixConfigurator(
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                         "recommendations" -> Text(
-                                            text = "Uses your Last.fm profile to score, filter, and balance familiar sounds with new discoveries.",
+                                            text = "Uses your ListenBrainz profile to score, filter, and balance familiar sounds with new discoveries.",
                                             style = MaterialTheme.typography.bodyMedium,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )

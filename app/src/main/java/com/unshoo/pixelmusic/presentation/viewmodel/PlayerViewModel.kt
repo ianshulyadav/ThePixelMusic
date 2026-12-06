@@ -167,7 +167,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
-import com.unshoo.pixelmusic.data.lastfm.LastFM
+import com.unshoo.pixelmusic.data.listenbrainz.ListenBrainz
+import com.unshoo.pixelmusic.data.listenbrainz.MixTrack
 import unshoo.ianshulyadav.pixelmusic.innertube.YouTube
 import unshoo.ianshulyadav.pixelmusic.innertube.models.filterVideo
 import timber.log.Timber
@@ -3065,40 +3066,7 @@ class PlayerViewModel @Inject constructor(
         showAndPlaySong(song, listOf(song), "Library")
     }
 
-    private fun parseLastFmTracksForMix(res: String): List<LastFmTrack> {
-        return try {
-            val json = Json { isLenient = true; ignoreUnknownKeys = true }
-            val root = json.parseToJsonElement(res).jsonObject
-            val trackArray = when {
-                "similartracks" in root -> root["similartracks"]?.jsonObject?.get("track")
-                else -> null
-            } ?: return emptyList()
-
-            val elements = if (trackArray is JsonArray) {
-                trackArray
-            } else {
-                buildJsonArray { add(trackArray) }
-            }
-
-            elements.mapNotNull { element ->
-                val obj = element.jsonObject
-                val name = obj["name"]?.jsonPrimitive?.content ?: return@mapNotNull null
-                val artistElement = obj["artist"]
-                val artist = when (artistElement) {
-                    is JsonPrimitive -> artistElement.content
-                    is JsonObject -> artistElement["name"]?.jsonPrimitive?.content
-                        ?: artistElement["#text"]?.jsonPrimitive?.content
-                        ?: ""
-                    else -> ""
-                }
-                LastFmTrack(name, artist)
-            }
-        } catch (e: Exception) {
-            emptyList()
-        }
-    }
-
-    private suspend fun resolveTrackToYoutubeSongForMix(track: LastFmTrack): Song? {
+    private suspend fun resolveTrackToYoutubeSongForMix(track: MixTrack): Song? {
         return try {
             val query = "${track.name} ${track.artist}"
             val result = YouTube.search(query, YouTube.SearchFilter.FILTER_SONG).getOrNull()
@@ -3135,7 +3103,7 @@ class PlayerViewModel @Inject constructor(
                 ?: return null
 
             // Keep YouTube's native metadata (title, artist, artwork, videoId) as-is.
-            // Overwriting with Last.fm strings was the original bug: it hid wrong videos
+            // Overwriting with ListenBrainz strings was the original bug: it hid wrong videos
             // behind the correct-looking name while the audio was completely different.
             val native = songItem.toNativeSong()
             native.copy(
@@ -3146,7 +3114,7 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
-    private fun cleanForLastFm(text: String): String {
+    private fun cleanForMixLookup(text: String): String {
         return text
             .replace(Regex("\\s*[(\\[](Official|Music|Video|Audio|Lyric|Lyrics|Live|Remastered|Remaster|HD|HQ).*?[)\\]]", RegexOption.IGNORE_CASE), "")
             .replace(Regex("\\s*-\\s*(Official|Video|Audio|Lyric|Lyrics|Live|Remastered|Remaster|HD|HQ).*", RegexOption.IGNORE_CASE), "")
@@ -3154,13 +3122,13 @@ class PlayerViewModel @Inject constructor(
             .trim()
     }
 
-    private var lastFmMixJob: Job? = null
-    private var lastFmMixToken: Long = 0L
+    private var similarMixJob: Job? = null
+    private var similarMixToken: Long = 0L
 
     fun startMixFromSong(song: Song) {
-        lastFmMixJob?.cancel()
-        lastFmMixToken += 1L
-        val requestToken = lastFmMixToken
+        similarMixJob?.cancel()
+        similarMixToken += 1L
+        val requestToken = similarMixToken
 
         val currentMediaId = dualPlayerEngine.masterPlayer.currentMediaItem?.mediaId
         val isAlreadyPlaying = (currentMediaId != null && (
@@ -3169,64 +3137,34 @@ class PlayerViewModel @Inject constructor(
             currentMediaId.removePrefix("youtube_") == song.id.removePrefix("youtube_")
         ))
 
-        lastFmMixJob = viewModelScope.launch {
-            val isSmartMixEnabled = runCatching { userPreferencesRepository.lastfmSmartMixEnabledFlow.first() }.getOrDefault(true)
+        similarMixJob = viewModelScope.launch {
+            val isSmartMixEnabled = runCatching { userPreferencesRepository.listenBrainzSmartMixEnabledFlow.first() }.getOrDefault(true)
             if (!isSmartMixEnabled) {
-                sendToast("Last.fm Smart Mix disabled. Starting YouTube Music mix...")
+                sendToast("ListenBrainz Smart Mix disabled. Starting YouTube Music mix...")
                 playWithArchiveTuneQueueBuilder(song, "Mix: ${song.title}")
                 return@launch
             }
 
-            if (!LastFM.isInitialized()) {
-                sendToast("Last.fm not configured. Starting YouTube Music mix...")
-                playWithArchiveTuneQueueBuilder(song, "Mix: ${song.title}")
-                return@launch
-            }
+            sendToast("Generating ListenBrainz mix for '${song.title}'...")
 
-            sendToast("Generating Last.fm mix for '${song.title}'...")
-
-            var lastfmFailed = false
-            var lastfmFailReason = ""
+            var similarFailed = false
+            var similarFailReason = ""
 
             val songs = withContext(Dispatchers.IO) {
                 try {
-                    val cleanTitle = cleanForLastFm(song.title)
-                    val cleanArtist = cleanForLastFm(song.artist)
-                    val res = LastFM.get(
-                        "track.getsimilar",
-                        mapOf("track" to cleanTitle, "artist" to cleanArtist, "limit" to "100")
-                    ).getOrNull()
+                    val cleanTitle = cleanForMixLookup(song.title)
+                    val cleanArtist = cleanForMixLookup(song.artist)
+                    val rawTracks = ListenBrainz.similarRecordings(cleanTitle, cleanArtist, 100)
 
-                    if (requestToken != lastFmMixToken) return@withContext emptyList<Song>()
+                    if (requestToken != similarMixToken) return@withContext emptyList<Song>()
 
-                    if (res.isNullOrBlank()) {
-                        lastfmFailed = true
-                        lastfmFailReason = "Empty response"
-                        return@withContext emptyList<Song>()
-                    }
-
-                    // Check if response is actually a Last.fm error JSON
-                    if (res.contains("\"error\"") && res.contains("\"message\"")) {
-                        lastfmFailed = true
-                        try {
-                            val json = Json { isLenient = true; ignoreUnknownKeys = true }
-                            val root = json.parseToJsonElement(res).jsonObject
-                            val errorMsg = root["message"]?.jsonPrimitive?.content ?: "Track not found"
-                            lastfmFailReason = errorMsg
-                        } catch (e: Exception) {
-                            lastfmFailReason = "Track not found"
-                        }
-                        return@withContext emptyList<Song>()
-                    }
-
-                    val rawTracks = parseLastFmTracksForMix(res)
                     if (rawTracks.isEmpty()) {
-                        lastfmFailed = true
-                        lastfmFailReason = "No similar tracks found"
+                        similarFailed = true
+                        similarFailReason = "No similar tracks found"
                         return@withContext emptyList<Song>()
                     }
 
-                    val filteredTracks = mutableListOf<LastFmTrack>()
+                    val filteredTracks = mutableListOf<MixTrack>()
                     val artistCounts = mutableMapOf<String, Int>()
 
                     val seedArtistNorm = song.artist.trim().lowercase()
@@ -3260,7 +3198,7 @@ class PlayerViewModel @Inject constructor(
                     val deferreds = candidates.map { track ->
                         async {
                             semaphore.withPermit {
-                                if (requestToken != lastFmMixToken) return@withPermit
+                                if (requestToken != similarMixToken) return@withPermit
                                 val resolvedSong = resolveTrackToYoutubeSongForMix(track)
                                 if (resolvedSong != null) {
                                     resolvedSongs.add(resolvedSong)
@@ -3270,30 +3208,30 @@ class PlayerViewModel @Inject constructor(
                     }
                     deferreds.awaitAll()
 
-                    if (requestToken != lastFmMixToken) return@withContext emptyList<Song>()
+                    if (requestToken != similarMixToken) return@withContext emptyList<Song>()
 
                     if (resolvedSongs.isNotEmpty()) {
                         musicRepository.insertYoutubeSongs(resolvedSongs)
                     } else {
-                        lastfmFailed = true
-                        lastfmFailReason = "Could not resolve tracks on YouTube"
+                        similarFailed = true
+                        similarFailReason = "Could not resolve tracks on YouTube"
                     }
 
                     resolvedSongs.toList()
                 } catch (e: Exception) {
                     Timber.e(e, "Error generating similar mix")
-                    lastfmFailed = true
-                    lastfmFailReason = e.localizedMessage ?: "Unknown error"
+                    similarFailed = true
+                    similarFailReason = e.localizedMessage ?: "Unknown error"
                     emptyList<Song>()
                 }
             }
 
-            if (requestToken != lastFmMixToken) return@launch
+            if (requestToken != similarMixToken) return@launch
 
             if (songs.isNotEmpty()) {
                 val player = dualPlayerEngine.masterPlayer
                 withContext(Dispatchers.Main.immediate) {
-                    if (requestToken != lastFmMixToken) return@withContext
+                    if (requestToken != similarMixToken) return@withContext
                     val activeIndex = player.currentMediaItemIndex
                     val activeItem = player.currentMediaItem
                     val currentSongForQueue: Song = if (activeItem != null) {
@@ -3324,13 +3262,13 @@ class PlayerViewModel @Inject constructor(
                         )
                     }
                 }
-                sendToast("Last.fm mix ready — ${songs.size} tracks queued")
+                sendToast("ListenBrainz mix ready — ${songs.size} tracks queued")
             } else {
-                if (requestToken == lastFmMixToken) {
-                    if (lastfmFailed) {
-                        sendToast("Last.fm mix failed ($lastfmFailReason). Starting YouTube Music mix...")
+                if (requestToken == similarMixToken) {
+                    if (similarFailed) {
+                        sendToast("ListenBrainz mix failed ($similarFailReason). Starting YouTube Music mix...")
                     } else {
-                        sendToast("Last.fm mix failed. Starting YouTube Music mix...")
+                        sendToast("ListenBrainz mix failed. Starting YouTube Music mix...")
                     }
                     playWithArchiveTuneQueueBuilder(song, "Mix: ${song.title}")
                 }
@@ -3531,53 +3469,33 @@ class PlayerViewModel @Inject constructor(
                 }
                 mixTracks.addAll(localSongs)
                 
-                // 2. Try Last.fm if initialized
-                var lastFmSuccess = false
-                if (LastFM.isInitialized()) {
-                    val similarRes = withContext(Dispatchers.IO) {
-                        LastFM.get("artist.getsimilar", mapOf("artist" to cleanArtistName, "limit" to "12"))
-                            .getOrNull()
-                    }
-                    if (!similarRes.isNullOrBlank() && !similarRes.contains("\"error\"")) {
-                        val similarArtists = parseLastFmSimilarArtists(similarRes)
-                        if (similarArtists.isNotEmpty()) {
-                            lastFmSuccess = true
-                            
-                            // Fetch top tracks in parallel
-                            val deferredTracks = coroutineScope {
-                                val mainArtistTracksDeferred = async(Dispatchers.IO) {
-                                    fetchLastFmArtistTopTracks(cleanArtistName, limit = 15)
-                                }
-                                val similarArtistsTracksDeferred = similarArtists.take(8).map { similarArtist ->
-                                    async(Dispatchers.IO) {
-                                        fetchLastFmArtistTopTracks(similarArtist, limit = 3)
-                                    }
-                                }
-                                mainArtistTracksDeferred to similarArtistsTracksDeferred
-                            }
-                            
-                            val rawTracksList = mutableListOf<LastFmTrack>()
-                            rawTracksList.addAll(deferredTracks.first.await())
-                            deferredTracks.second.forEach {
-                                rawTracksList.addAll(it.await())
-                            }
-                            
-                            val shuffledRaw = rawTracksList.distinctBy { "${it.name.lowercase()} - ${it.artist.lowercase()}" }.shuffled()
-                            
-                            // Resolve top 25 tracks to YouTube songs in parallel
-                            val resolvedSongs = withContext(Dispatchers.IO) {
-                                shuffledRaw.take(25).map { track ->
-                                    async {
-                                        resolveTrackToYoutubeSongForMix(track)
-                                    }
-                                }.awaitAll().filterNotNull()
-                            }
-                            
-                            mixTracks.addAll(resolvedSongs)
-                        }
-                    }
+                // 2. Top songs of the artist and of similar artists, from ListenBrainz
+                val similarArtists = withContext(Dispatchers.IO) {
+                    runCatching { ListenBrainz.similarArtists(cleanArtistName, 12) }.getOrDefault(emptyList())
                 }
-                
+                if (similarArtists.isNotEmpty()) {
+                    val rawTracksList = withContext(Dispatchers.IO) {
+                        val main = async { ListenBrainz.artistTopRecordings(cleanArtistName, 15) }
+                        val others = similarArtists.take(8).map { similarArtist ->
+                            async { ListenBrainz.artistTopRecordings(similarArtist, 10).shuffled().take(3) }
+                        }
+                        main.await() + others.awaitAll().flatten()
+                    }
+
+                    val shuffledRaw = rawTracksList.distinctBy { "${it.name.lowercase()} - ${it.artist.lowercase()}" }.shuffled()
+
+                    // Resolve up to 25 tracks to YouTube songs in parallel
+                    val resolvedSongs = withContext(Dispatchers.IO) {
+                        shuffledRaw.take(25).map { track ->
+                            async {
+                                resolveTrackToYoutubeSongForMix(track)
+                            }
+                        }.awaitAll().filterNotNull()
+                    }
+
+                    mixTracks.addAll(resolvedSongs)
+                }
+
                 // 3. Fallback/Enrichment using YouTube Music recommendations
                 val hasEnoughSongs = mixTracks.distinctBy { it.youtubeId ?: it.id }.size >= 15
                 if (!hasEnoughSongs) {
@@ -3656,57 +3574,6 @@ class PlayerViewModel @Inject constructor(
             } finally {
                 _playerUiState.update { it.copy(isLoadingInitialSongs = false) }
             }
-        }
-    }
-
-    private fun parseLastFmSimilarArtists(res: String): List<String> {
-        return try {
-            val json = Json { isLenient = true; ignoreUnknownKeys = true }
-            val root = json.parseToJsonElement(res).jsonObject
-            val artistArray = root["similarartists"]?.jsonObject?.get("artist") ?: return emptyList()
-            
-            val elements = if (artistArray is JsonArray) {
-                artistArray
-            } else {
-                buildJsonArray { add(artistArray) }
-            }
-            
-            elements.mapNotNull { element ->
-                element.jsonObject["name"]?.jsonPrimitive?.content
-            }
-        } catch (e: Exception) {
-            emptyList()
-        }
-    }
-
-    private suspend fun fetchLastFmArtistTopTracks(artistName: String, limit: Int): List<LastFmTrack> {
-        return try {
-            val res = LastFM.get("artist.gettoptracks", mapOf("artist" to artistName, "limit" to limit.toString())).getOrNull()
-            if (res.isNullOrBlank() || res.contains("\"error\"")) return emptyList()
-            
-            val json = Json { isLenient = true; ignoreUnknownKeys = true }
-            val root = json.parseToJsonElement(res).jsonObject
-            val trackArray = root["toptracks"]?.jsonObject?.get("track") ?: return emptyList()
-            
-            val elements = if (trackArray is JsonArray) {
-                trackArray
-            } else {
-                buildJsonArray { add(trackArray) }
-            }
-            
-            elements.mapNotNull { element ->
-                val obj = element.jsonObject
-                val name = obj["name"]?.jsonPrimitive?.content ?: return@mapNotNull null
-                val artistElement = obj["artist"]
-                val artist = when (artistElement) {
-                    is JsonPrimitive -> artistElement.content
-                    is JsonObject -> artistElement["name"]?.jsonPrimitive?.content ?: artistElement["#text"]?.jsonPrimitive?.content ?: ""
-                    else -> ""
-                }
-                LastFmTrack(name, if (artist.isNotBlank()) artist else artistName)
-            }
-        } catch (e: Exception) {
-            emptyList()
         }
     }
 

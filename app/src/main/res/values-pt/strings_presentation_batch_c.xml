@@ -28,12 +28,12 @@
     <string name="song_picker_filter_favorites">Gostei</string>
     <string name="song_picker_error_load_failed">Falha ao carregar músicas</string>
     <string name="song_picker_load_more">Carregue mais</string>
-    <string name="cd_ai">Last.fm</string>
+    <string name="cd_ai">ListenBrainz</string>
     <string name="ai_playlist_headline_perfect">Perfeitamente Curadoria</string>
     <string name="ai_playlist_headline_daily_mix">Mistura Diária</string>
     <string name="ai_playlist_subtitle_journey_ready">Sua jornada sonora está pronta</string>
     <string name="ai_playlist_subtitle_generator">Gerador de Mix Diário</string>
-    <string name="ai_playlist_description">Gere um mix personalizado com base no seu perfil Last.fm diretamente no seu Daily Mix.</string>
+    <string name="ai_playlist_description">Gere um mix personalizado com base no seu perfil ListenBrainz diretamente no seu Daily Mix.</string>
     <string name="ai_playlist_section_size">Tamanho da lista de reprodução</string>
     <string name="ai_playlist_min_songs">Músicas mínimas</string>
     <string name="ai_playlist_max_songs">Máximo de músicas</string>

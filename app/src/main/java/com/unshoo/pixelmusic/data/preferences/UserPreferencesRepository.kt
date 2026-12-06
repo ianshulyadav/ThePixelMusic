@@ -433,12 +433,21 @@ constructor(
         val PREFER_TELEGRAM_ALTERNATIVE = booleanPreferencesKey("prefer_telegram_alternative")
         val TELEGRAM_USE_ONLINE_ALBUM_ART = booleanPreferencesKey("telegram_use_online_album_art")
         val USE_DEVICE_LIBRARY_MATCHES = booleanPreferencesKey("use_device_library_matches")
-        val LASTFM_SESSION = stringPreferencesKey("lastfm_session")
-        val LASTFM_USERNAME = stringPreferencesKey("lastfm_username")
-        val LASTFM_API_KEY = stringPreferencesKey("lastfm_api_key_v1")
-        val LASTFM_API_SECRET = stringPreferencesKey("lastfm_api_secret_v1")
-        val LASTFM_SCROBBLING_ENABLED = booleanPreferencesKey("lastfm_scrobbling_enabled")
-        val LASTFM_USE_NOW_PLAYING = booleanPreferencesKey("lastfm_use_now_playing")
+        val LISTENBRAINZ_TOKEN = stringPreferencesKey("listenbrainz_token")
+        val LISTENBRAINZ_USERNAME = stringPreferencesKey("listenbrainz_username")
+        val LISTENBRAINZ_SCROBBLING_ENABLED = booleanPreferencesKey("listenbrainz_scrobbling_enabled")
+        val LISTENBRAINZ_USE_NOW_PLAYING = booleanPreferencesKey("listenbrainz_use_now_playing")
+        /** Last.fm keys from before the move to ListenBrainz, removed on start-up. */
+        val LEGACY_LASTFM_KEYS = listOf(
+            stringPreferencesKey("lastfm_session"),
+            stringPreferencesKey("lastfm_username"),
+            stringPreferencesKey("lastfm_api_key_v1"),
+            stringPreferencesKey("lastfm_api_secret_v1"),
+            booleanPreferencesKey("lastfm_scrobbling_enabled"),
+            booleanPreferencesKey("lastfm_use_now_playing"),
+            booleanPreferencesKey("lastfm_smart_mix_enabled"),
+            booleanPreferencesKey("explore_lastfm_enabled"),
+        )
         val SCROBBLE_DELAY_PERCENT = androidx.datastore.preferences.core.floatPreferencesKey("scrobble_delay_percent")
         val SCROBBLE_MIN_SONG_DURATION = intPreferencesKey("scrobble_min_song_duration")
         val SCROBBLE_DELAY_SECONDS = intPreferencesKey("scrobble_delay_seconds")
@@ -446,8 +455,8 @@ constructor(
         val YOUTUBE_PLAYLIST_UPLOAD_SYNC_ENABLED = booleanPreferencesKey("youtube_playlist_upload_sync_enabled")
         val SHOW_SMART_MIX_PLAYLISTS = booleanPreferencesKey("show_smart_mix_playlists")
         val ARTIST_LIBRARY_FILTER = stringPreferencesKey("artist_library_filter")
-        val LASTFM_SMART_MIX_ENABLED = booleanPreferencesKey("lastfm_smart_mix_enabled")
-        val EXPLORE_LASTFM_ENABLED = booleanPreferencesKey("explore_lastfm_enabled")
+        val LISTENBRAINZ_SMART_MIX_ENABLED = booleanPreferencesKey("listenbrainz_smart_mix_enabled")
+        val EXPLORE_LISTENBRAINZ_ENABLED = booleanPreferencesKey("explore_listenbrainz_enabled")
         val FILTER_COVER_AND_LOFI = booleanPreferencesKey("filter_cover_and_lofi")
         val FILTER_KEYWORDS = stringPreferencesKey("filter_keywords")
         val DOWNLOAD_AUDIO_QUALITY = stringPreferencesKey("download_audio_quality")
@@ -2792,95 +2801,74 @@ constructor(
         }
     }
 
-    val lastfmSessionFlow: Flow<String> =
+    val listenBrainzTokenFlow: Flow<String> =
         dataStore.data.map { preferences ->
-            preferences[PreferencesKeys.LASTFM_SESSION] ?: ""
+            preferences[PreferencesKeys.LISTENBRAINZ_TOKEN] ?: ""
         }.distinctUntilChanged()
 
-    suspend fun setLastfmSession(session: String) {
+    val listenBrainzUsernameFlow: Flow<String> =
+        dataStore.data.map { preferences ->
+            preferences[PreferencesKeys.LISTENBRAINZ_USERNAME] ?: ""
+        }.distinctUntilChanged()
+
+    /** Saves (or, with blank values, removes) the linked ListenBrainz account. */
+    suspend fun setListenBrainzAccount(token: String, username: String) {
         dataStore.edit { preferences ->
-            preferences[PreferencesKeys.LASTFM_SESSION] = session
+            preferences[PreferencesKeys.LISTENBRAINZ_TOKEN] = token
+            preferences[PreferencesKeys.LISTENBRAINZ_USERNAME] = username
         }
     }
 
-    val lastfmUsernameFlow: Flow<String> =
+    val listenBrainzScrobblingEnabledFlow: Flow<Boolean> =
         dataStore.data.map { preferences ->
-            preferences[PreferencesKeys.LASTFM_USERNAME] ?: ""
+            preferences[PreferencesKeys.LISTENBRAINZ_SCROBBLING_ENABLED] ?: false
         }.distinctUntilChanged()
 
-    suspend fun setLastfmUsername(username: String) {
+    suspend fun setListenBrainzScrobblingEnabled(enabled: Boolean) {
         dataStore.edit { preferences ->
-            preferences[PreferencesKeys.LASTFM_USERNAME] = username
+            preferences[PreferencesKeys.LISTENBRAINZ_SCROBBLING_ENABLED] = enabled
         }
     }
 
-    val lastfmApiKeyFlow: Flow<String> =
+    val listenBrainzUseNowPlayingFlow: Flow<Boolean> =
         dataStore.data.map { preferences ->
-            preferences[PreferencesKeys.LASTFM_API_KEY] ?: ""
+            preferences[PreferencesKeys.LISTENBRAINZ_USE_NOW_PLAYING] ?: false
         }.distinctUntilChanged()
 
-    suspend fun setLastfmApiKey(apiKey: String) {
+    suspend fun setListenBrainzUseNowPlaying(enabled: Boolean) {
         dataStore.edit { preferences ->
-            preferences[PreferencesKeys.LASTFM_API_KEY] = apiKey
+            preferences[PreferencesKeys.LISTENBRAINZ_USE_NOW_PLAYING] = enabled
         }
     }
 
-    val lastfmApiSecretFlow: Flow<String> =
+    val listenBrainzSmartMixEnabledFlow: Flow<Boolean> =
         dataStore.data.map { preferences ->
-            preferences[PreferencesKeys.LASTFM_API_SECRET] ?: ""
+            preferences[PreferencesKeys.LISTENBRAINZ_SMART_MIX_ENABLED] ?: true
         }.distinctUntilChanged()
 
-    suspend fun setLastfmApiSecret(apiSecret: String) {
+    suspend fun setListenBrainzSmartMixEnabled(enabled: Boolean) {
         dataStore.edit { preferences ->
-            preferences[PreferencesKeys.LASTFM_API_SECRET] = apiSecret
+            preferences[PreferencesKeys.LISTENBRAINZ_SMART_MIX_ENABLED] = enabled
         }
     }
 
-    val lastfmScrobblingEnabledFlow: Flow<Boolean> =
+    val exploreListenBrainzEnabledFlow: Flow<Boolean> =
         dataStore.data.map { preferences ->
-            preferences[PreferencesKeys.LASTFM_SCROBBLING_ENABLED] ?: false
+            preferences[PreferencesKeys.EXPLORE_LISTENBRAINZ_ENABLED] ?: true
         }.distinctUntilChanged()
 
-    suspend fun setLastfmScrobblingEnabled(enabled: Boolean) {
+    suspend fun setExploreListenBrainzEnabled(enabled: Boolean) {
         dataStore.edit { preferences ->
-            preferences[PreferencesKeys.LASTFM_SCROBBLING_ENABLED] = enabled
+            preferences[PreferencesKeys.EXPLORE_LISTENBRAINZ_ENABLED] = enabled
         }
     }
 
-    val lastfmUseNowPlayingFlow: Flow<Boolean> =
-        dataStore.data.map { preferences ->
-            preferences[PreferencesKeys.LASTFM_USE_NOW_PLAYING] ?: false
-        }.distinctUntilChanged()
-
-    suspend fun setLastfmUseNowPlaying(enabled: Boolean) {
+    /** Removes the Last.fm session and keys left from older versions. */
+    suspend fun clearLegacyLastfmData() {
         dataStore.edit { preferences ->
-            preferences[PreferencesKeys.LASTFM_USE_NOW_PLAYING] = enabled
+            PreferencesKeys.LEGACY_LASTFM_KEYS.forEach { preferences.remove(it) }
         }
     }
-
-    val lastfmSmartMixEnabledFlow: Flow<Boolean> =
-        dataStore.data.map { preferences ->
-            preferences[PreferencesKeys.LASTFM_SMART_MIX_ENABLED] ?: true
-        }.distinctUntilChanged()
-
-    suspend fun setLastfmSmartMixEnabled(enabled: Boolean) {
-        dataStore.edit { preferences ->
-            preferences[PreferencesKeys.LASTFM_SMART_MIX_ENABLED] = enabled
-        }
-    }
-
-    val exploreLastfmEnabledFlow: Flow<Boolean> =
-        dataStore.data.map { preferences ->
-            preferences[PreferencesKeys.EXPLORE_LASTFM_ENABLED] ?: true
-        }.distinctUntilChanged()
-
-    suspend fun setExploreLastfmEnabled(enabled: Boolean) {
-        dataStore.edit { preferences ->
-            preferences[PreferencesKeys.EXPLORE_LASTFM_ENABLED] = enabled
-        }
-    }
-
-    suspend fun setExploreLastFmEnabled(enabled: Boolean) = setExploreLastfmEnabled(enabled)
 
     val filterCoverAndLofiFlow: Flow<Boolean> =
         dataStore.data.map { preferences ->
@@ -2982,7 +2970,7 @@ constructor(
 
     val scrobbleDelaySecondsFlow: Flow<Int> =
         dataStore.data.map { preferences ->
-            preferences[PreferencesKeys.SCROBBLE_DELAY_SECONDS] ?: 180
+            preferences[PreferencesKeys.SCROBBLE_DELAY_SECONDS] ?: 240
         }.distinctUntilChanged()
 
     suspend fun setScrobbleDelaySeconds(seconds: Int) {

@@ -270,7 +270,7 @@ fun SettingsScreen(
                     val mainCategories = SettingsCategory.entries.filter {
                         it != SettingsCategory.ABOUT && 
                         it != SettingsCategory.DEVICE_CAPABILITIES &&
-                        it != SettingsCategory.LASTFM &&
+                        it != SettingsCategory.LISTENBRAINZ &&
                         it != SettingsCategory.LOSSLESS_SOURCES
                     }
 
@@ -744,7 +744,7 @@ private fun getCategoryColors(category: SettingsCategory, isDark: Boolean): Pair
             SettingsCategory.EQUALIZER -> Color(0xFF6E4E13) to Color(0xFFFFDEAC) 
             SettingsCategory.DEVICE_CAPABILITIES -> Color(0xFF004D61) to Color(0xFFACEFEE) // Custom teal/cyan mix
             SettingsCategory.ABOUT -> Color(0xFF3F474D) to Color(0xFFDEE3EB) 
-            SettingsCategory.LASTFM -> Color(0xFF6E1B1B) to Color(0xFFFFDAD9)
+            SettingsCategory.LISTENBRAINZ -> Color(0xFF6B2E0E) to Color(0xFFFFDBCB)
             SettingsCategory.LOSSLESS_SOURCES -> Color(0xFF1B4D6E) to Color(0xFFD1ECFF)
             SettingsCategory.STORAGE -> Color(0xFF5E3F00) to Color(0xFFFFDDB3)
         }
@@ -761,7 +761,7 @@ private fun getCategoryColors(category: SettingsCategory, isDark: Boolean): Pair
             SettingsCategory.EQUALIZER -> Color(0xFFFFDEAC) to Color(0xFF281900)
             SettingsCategory.DEVICE_CAPABILITIES -> Color(0xFFACEFEE) to Color(0xFF002022)
             SettingsCategory.ABOUT -> Color(0xFFEFF1F7) to Color(0xFF44474F)
-            SettingsCategory.LASTFM -> Color(0xFFFFDAD9) to Color(0xFF6E1B1B)
+            SettingsCategory.LISTENBRAINZ -> Color(0xFFFFDBCB) to Color(0xFF6B2E0E)
             SettingsCategory.LOSSLESS_SOURCES -> Color(0xFFD1ECFF) to Color(0xFF1B4D6E)
             SettingsCategory.STORAGE -> Color(0xFFFFDDB3) to Color(0xFF2A1800)
         }

@@ -35,8 +35,8 @@ class FeedRepository @Inject constructor(
         onUpdate: (FeedData) -> Unit = {},
     ): FeedData = withContext(Dispatchers.Default) {
         coroutineScope {
-        val exploreLastFmEnabled = runCatching { userPreferencesRepository.exploreLastfmEnabledFlow.first() }.getOrDefault(true)
-        val resolvedUsername = if (!exploreLastFmEnabled) "" else (username ?: runCatching { userPreferencesRepository.lastfmUsernameFlow.first() }.getOrDefault(""))
+        val exploreListenBrainzEnabled = runCatching { userPreferencesRepository.exploreListenBrainzEnabledFlow.first() }.getOrDefault(true)
+        val resolvedUsername = if (!exploreListenBrainzEnabled) "" else (username ?: runCatching { userPreferencesRepository.listenBrainzUsernameFlow.first() }.getOrDefault(""))
         val cookies = runCatching { datastoreRepository.cookies.first() }.getOrNull()
         val rawCookie = cookies?.toRawCookie().orEmpty()
         val isYtConnected = rawCookie.contains("SAPISID=") || rawCookie.contains("__Secure-3PAPISID=")
@@ -94,7 +94,22 @@ class FeedRepository @Inject constructor(
             } else null
         }
 
-        val recentTracksDef = async(Dispatchers.IO) { emptyList<RecentTrack>() }
+        // The user's latest ListenBrainz listens feed "Jump back in" and the taste seeds.
+        val recentTracksDef = async(Dispatchers.IO) {
+            if (resolvedUsername.isBlank()) emptyList()
+            else runCatching {
+                com.unshoo.pixelmusic.data.listenbrainz.ListenBrainz.recentListens(resolvedUsername, 30).map { listen ->
+                    RecentTrack(
+                        name = listen.track.name,
+                        artist = RecentTrackArtistRef(name = listen.track.artist),
+                        album = RecentTrackArtistRef(name = listen.album),
+                        image = listOfNotNull(listen.track.imageUrl.takeIf { it.isNotBlank() }?.let { ImageDto(it, "extralarge") }),
+                        url = "",
+                        date = RecentTrackDate(uts = listen.listenedAt.toString()),
+                    )
+                }
+            }.getOrDefault(emptyList())
+        }
         val friendsDef = async(Dispatchers.IO) { emptyList<FriendEntry>() }
         val tasteProfileDef = async(Dispatchers.IO) {
             runCatching { tasteProfileProvider.get(forceRefresh = forceRefresh) }.getOrNull()
@@ -447,10 +462,10 @@ class FeedRepository @Inject constructor(
                 )
             }
         }
-        val lastFmJumpCandidates = recentTracks.map {
+        val listenBrainzJumpCandidates = recentTracks.map {
             it.copy(artist = RecentTrackArtistRef(name = ArtistHelper.primaryArtist(it.artist.displayName)))
         }
-        val jumpCandidates = blend(ytJumpCandidates, lastFmJumpCandidates)
+        val jumpCandidates = blend(ytJumpCandidates, listenBrainzJumpCandidates)
             .distinctBy { it.artist.displayName.trim().lowercase() to it.name.trim().lowercase() }
         val jumpBackIn = diversify(jumpCandidates.filter(::filterRecent), { it.artist.displayName }, maxPerArtist = 2).take(15)
 

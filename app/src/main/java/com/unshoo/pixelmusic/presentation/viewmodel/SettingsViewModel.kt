@@ -175,20 +175,18 @@ data class SettingsUiState(
     val deduplicateQueueEntries: Boolean = true,
     val preferTelegramAlternative: Boolean = false,
     val telegramUseOnlineAlbumArt: Boolean = false,
-    val lastfmSession: String = "",
-    val lastfmUsername: String = "",
-    val lastfmApiKey: String = "",
-    val lastfmApiSecret: String = "",
-    val lastfmScrobblingEnabled: Boolean = false,
-    val lastfmUseNowPlaying: Boolean = false,
+    val listenBrainzToken: String = "",
+    val listenBrainzUsername: String = "",
+    val listenBrainzScrobblingEnabled: Boolean = false,
+    val listenBrainzUseNowPlaying: Boolean = false,
     val scrobbleDelayPercent: Float = 0.5f,
     val scrobbleMinSongDuration: Int = 30,
     val scrobbleDelaySeconds: Int = 180,
     val generatedPlaylistsRetentionPeriod: String = "permanent",
     val youtubePlaylistUploadSyncEnabled: Boolean = true,
     val showSmartMixPlaylists: Boolean = true,
-    val lastfmSmartMixEnabled: Boolean = true,
-    val exploreLastFmEnabled: Boolean = true,
+    val listenBrainzSmartMixEnabled: Boolean = true,
+    val exploreListenBrainzEnabled: Boolean = true,
     val filterCoverAndLofi: Boolean = true,
     val downloadAudioQuality: DownloadAudioQuality = DownloadAudioQuality.HIGH,
     val proxyEnabled: Boolean = false,
@@ -273,12 +271,10 @@ private sealed interface SettingsUiUpdate {
         val performanceModeEnabled: Boolean,
         val audioOffloadEnabled: Boolean,
         val preferTelegramAlternative: Boolean,
-        val lastfmSession: String,
-        val lastfmUsername: String,
-        val lastfmApiKey: String,
-        val lastfmApiSecret: String,
-        val lastfmScrobblingEnabled: Boolean,
-        val lastfmUseNowPlaying: Boolean,
+        val listenBrainzToken: String,
+        val listenBrainzUsername: String,
+        val listenBrainzScrobblingEnabled: Boolean,
+        val listenBrainzUseNowPlaying: Boolean,
         val scrobbleDelayPercent: Float,
         val scrobbleMinSongDuration: Int,
         val scrobbleDelaySeconds: Int,
@@ -722,12 +718,10 @@ class SettingsViewModel @Inject constructor(
                 userPreferencesRepository.performanceModeEnabledFlow,
                 userPreferencesRepository.audioOffloadEnabledFlow,
                 userPreferencesRepository.preferTelegramAlternativeFlow,
-                userPreferencesRepository.lastfmSessionFlow,
-                userPreferencesRepository.lastfmUsernameFlow,
-                userPreferencesRepository.lastfmApiKeyFlow,
-                userPreferencesRepository.lastfmApiSecretFlow,
-                userPreferencesRepository.lastfmScrobblingEnabledFlow,
-                userPreferencesRepository.lastfmUseNowPlayingFlow,
+                userPreferencesRepository.listenBrainzTokenFlow,
+                userPreferencesRepository.listenBrainzUsernameFlow,
+                userPreferencesRepository.listenBrainzScrobblingEnabledFlow,
+                userPreferencesRepository.listenBrainzUseNowPlayingFlow,
                 userPreferencesRepository.scrobbleDelayPercentFlow,
                 userPreferencesRepository.scrobbleMinSongDurationFlow,
                 userPreferencesRepository.scrobbleDelaySecondsFlow,
@@ -754,16 +748,14 @@ class SettingsViewModel @Inject constructor(
                     performanceModeEnabled = values[17] as Boolean,
                     audioOffloadEnabled = values[18] as Boolean,
                     preferTelegramAlternative = values[19] as Boolean,
-                    lastfmSession = values[20] as String,
-                    lastfmUsername = values[21] as String,
-                    lastfmApiKey = values[22] as String,
-                    lastfmApiSecret = values[23] as String,
-                    lastfmScrobblingEnabled = values[24] as Boolean,
-                    lastfmUseNowPlaying = values[25] as Boolean,
-                    scrobbleDelayPercent = values[26] as Float,
-                    scrobbleMinSongDuration = values[27] as Int,
-                    scrobbleDelaySeconds = values[28] as Int,
-                    dynamicIslandEnabled = values[29] as Boolean
+                    listenBrainzToken = values[20] as String,
+                    listenBrainzUsername = values[21] as String,
+                    listenBrainzScrobblingEnabled = values[22] as Boolean,
+                    listenBrainzUseNowPlaying = values[23] as Boolean,
+                    scrobbleDelayPercent = values[24] as Float,
+                    scrobbleMinSongDuration = values[25] as Int,
+                    scrobbleDelaySeconds = values[26] as Int,
+                    dynamicIslandEnabled = values[27] as Boolean
                 )
             }.collect { update ->
                 _uiState.update { state ->
@@ -788,12 +780,10 @@ class SettingsViewModel @Inject constructor(
                         performanceModeEnabled = update.performanceModeEnabled,
                         audioOffloadEnabled = update.audioOffloadEnabled,
                         preferTelegramAlternative = update.preferTelegramAlternative,
-                        lastfmSession = update.lastfmSession,
-                        lastfmUsername = update.lastfmUsername,
-                        lastfmApiKey = update.lastfmApiKey,
-                        lastfmApiSecret = update.lastfmApiSecret,
-                        lastfmScrobblingEnabled = update.lastfmScrobblingEnabled,
-                        lastfmUseNowPlaying = update.lastfmUseNowPlaying,
+                        listenBrainzToken = update.listenBrainzToken,
+                        listenBrainzUsername = update.listenBrainzUsername,
+                        listenBrainzScrobblingEnabled = update.listenBrainzScrobblingEnabled,
+                        listenBrainzUseNowPlaying = update.listenBrainzUseNowPlaying,
                         scrobbleDelayPercent = update.scrobbleDelayPercent,
                         scrobbleMinSongDuration = update.scrobbleMinSongDuration,
                         scrobbleDelaySeconds = update.scrobbleDelaySeconds,
@@ -915,14 +905,14 @@ class SettingsViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
-            userPreferencesRepository.lastfmSmartMixEnabledFlow.collect { enabled ->
-                _uiState.update { it.copy(lastfmSmartMixEnabled = enabled) }
+            userPreferencesRepository.listenBrainzSmartMixEnabledFlow.collect { enabled ->
+                _uiState.update { it.copy(listenBrainzSmartMixEnabled = enabled) }
             }
         }
 
         viewModelScope.launch {
-            userPreferencesRepository.exploreLastfmEnabledFlow.collect { enabled ->
-                _uiState.update { it.copy(exploreLastFmEnabled = enabled) }
+            userPreferencesRepository.exploreListenBrainzEnabledFlow.collect { enabled ->
+                _uiState.update { it.copy(exploreListenBrainzEnabled = enabled) }
             }
         }
 
@@ -2224,39 +2214,24 @@ fun setBeta05CleanInstallDisclaimerDismissed(dismissed: Boolean) {
         }
     }
 
-    fun setLastfmSession(session: String) {
+    /** Saves the linked ListenBrainz account; blank values unlink it. */
+    fun setListenBrainzAccount(token: String, username: String) {
+        com.unshoo.pixelmusic.data.listenbrainz.ListenBrainz.token = token.ifBlank { null }
+        com.unshoo.pixelmusic.data.listenbrainz.ListenBrainz.username = username.ifBlank { null }
         viewModelScope.launch {
-            userPreferencesRepository.setLastfmSession(session)
+            userPreferencesRepository.setListenBrainzAccount(token, username)
         }
     }
 
-    fun setLastfmUsername(username: String) {
+    fun setListenBrainzScrobblingEnabled(enabled: Boolean) {
         viewModelScope.launch {
-            userPreferencesRepository.setLastfmUsername(username)
+            userPreferencesRepository.setListenBrainzScrobblingEnabled(enabled)
         }
     }
 
-    fun setLastfmApiKey(apiKey: String) {
+    fun setListenBrainzUseNowPlaying(enabled: Boolean) {
         viewModelScope.launch {
-            userPreferencesRepository.setLastfmApiKey(apiKey)
-        }
-    }
-
-    fun setLastfmApiSecret(apiSecret: String) {
-        viewModelScope.launch {
-            userPreferencesRepository.setLastfmApiSecret(apiSecret)
-        }
-    }
-
-    fun setLastfmScrobblingEnabled(enabled: Boolean) {
-        viewModelScope.launch {
-            userPreferencesRepository.setLastfmScrobblingEnabled(enabled)
-        }
-    }
-
-    fun setLastfmUseNowPlaying(enabled: Boolean) {
-        viewModelScope.launch {
-            userPreferencesRepository.setLastfmUseNowPlaying(enabled)
+            userPreferencesRepository.setListenBrainzUseNowPlaying(enabled)
         }
     }
 
@@ -2296,15 +2271,15 @@ fun setBeta05CleanInstallDisclaimerDismissed(dismissed: Boolean) {
         }
     }
 
-    fun setLastfmSmartMixEnabled(enabled: Boolean) {
+    fun setListenBrainzSmartMixEnabled(enabled: Boolean) {
         viewModelScope.launch {
-            userPreferencesRepository.setLastfmSmartMixEnabled(enabled)
+            userPreferencesRepository.setListenBrainzSmartMixEnabled(enabled)
         }
     }
 
-    fun setExploreLastFmEnabled(enabled: Boolean) {
+    fun setExploreListenBrainzEnabled(enabled: Boolean) {
         viewModelScope.launch {
-            userPreferencesRepository.setExploreLastFmEnabled(enabled)
+            userPreferencesRepository.setExploreListenBrainzEnabled(enabled)
         }
     }
 

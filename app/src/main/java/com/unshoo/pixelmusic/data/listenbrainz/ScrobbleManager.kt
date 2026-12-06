@@ -1,15 +1,19 @@
-package com.unshoo.pixelmusic.data.lastfm
+package com.unshoo.pixelmusic.data.listenbrainz
 
 import androidx.media3.common.MediaItem
 import kotlinx.coroutines.*
 import timber.log.Timber
 import kotlin.math.min
 
+/**
+ * Times listens and sends them to ListenBrainz: a song counts once it has played for half its
+ * length or [scrobbleDelaySeconds], whichever comes first, and "playing now" is sent as it starts.
+ */
 class ScrobbleManager(
     private val scope: CoroutineScope,
-    var minSongDuration: Int = 30,
-    var scrobbleDelayPercent: Float = 0.5f,
-    var scrobbleDelaySeconds: Int = 180
+    var minSongDuration: Int = ListenBrainz.DEFAULT_SCROBBLE_MIN_SONG_DURATION,
+    var scrobbleDelayPercent: Float = ListenBrainz.DEFAULT_SCROBBLE_DELAY_PERCENT,
+    var scrobbleDelaySeconds: Int = ListenBrainz.DEFAULT_SCROBBLE_DELAY_SECONDS
 ) {
     private var scrobbleJob: Job? = null
     private var scrobbleRemainingMillis: Long = 0L
@@ -127,28 +131,23 @@ class ScrobbleManager(
         val artist = mediaItem.mediaMetadata.artist?.toString() ?: ""
         val title = mediaItem.mediaMetadata.title?.toString() ?: ""
         val album = mediaItem.mediaMetadata.albumTitle?.toString()
-        val durationSec = (durationMs / 1000).toInt()
+        val listenedAt = songStartedAt
 
         scope.launch {
-            try {
-                if (!LastFM.isInitialized()) {
-                    Timber.tag("ScrobbleManager").e("Last.fm client not initialized")
-                    return@launch
-                }
-                if (LastFM.sessionKey.isNullOrEmpty()) {
-                    Timber.tag("ScrobbleManager").d("No Last.fm session key set; skipping scrobble")
-                    return@launch
-                }
-                LastFM.scrobble(
-                    artist = artist,
-                    track = title,
-                    duration = durationSec,
-                    timestamp = songStartedAt,
-                    album = album
-                )
-                Timber.tag("ScrobbleManager").d("Scrobbled: $title by $artist")
-            } catch (e: Exception) {
-                Timber.tag("ScrobbleManager").e(e, "Failed to scrobble: $title")
+            if (ListenBrainz.token.isNullOrEmpty()) {
+                Timber.tag("ScrobbleManager").d("No ListenBrainz token set; skipping listen")
+                return@launch
+            }
+            ListenBrainz.submitListen(
+                artist = artist,
+                track = title,
+                listenedAt = listenedAt,
+                album = album,
+                durationMs = durationMs,
+            ).onSuccess {
+                Timber.tag("ScrobbleManager").d("Submitted listen: $title by $artist")
+            }.onFailure { e ->
+                Timber.tag("ScrobbleManager").e(e, "Failed to submit listen: $title")
             }
         }
     }
@@ -157,22 +156,16 @@ class ScrobbleManager(
         val artist = mediaItem.mediaMetadata.artist?.toString() ?: ""
         val title = mediaItem.mediaMetadata.title?.toString() ?: ""
         val album = mediaItem.mediaMetadata.albumTitle?.toString()
-        val durationSec = (durationMs / 1000).toInt()
 
         scope.launch {
-            try {
-                if (!LastFM.isInitialized()) return@launch
-                if (LastFM.sessionKey.isNullOrEmpty()) return@launch
-                
-                LastFM.updateNowPlaying(
-                    artist = artist,
-                    track = title,
-                    album = album,
-                    duration = durationSec
-                )
-                Timber.tag("ScrobbleManager").d("Updated now playing: $title")
-            } catch (e: Exception) {
-                Timber.tag("ScrobbleManager").e(e, "Failed to update now playing: $title")
+            if (ListenBrainz.token.isNullOrEmpty()) return@launch
+            ListenBrainz.submitPlayingNow(
+                artist = artist,
+                track = title,
+                album = album,
+                durationMs = durationMs,
+            ).onFailure { e ->
+                Timber.tag("ScrobbleManager").e(e, "Failed to send playing now: $title")
             }
         }
     }

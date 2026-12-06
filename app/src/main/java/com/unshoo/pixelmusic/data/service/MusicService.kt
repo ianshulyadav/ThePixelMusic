@@ -171,7 +171,7 @@ class MusicService : MediaLibraryService() {
     // Telemetry state tracking
     private var lastTelemetryVideoId: String? = null
 
-    private var scrobbleManager: com.unshoo.pixelmusic.data.lastfm.ScrobbleManager? = null
+    private var scrobbleManager: com.unshoo.pixelmusic.data.listenbrainz.ScrobbleManager? = null
     private var discordPresenceListener: Player.Listener? = null
 
     private var replayGainEnabled = false
@@ -539,7 +539,7 @@ class MusicService : MediaLibraryService() {
         telemetryManager = com.unshoo.pixelmusic.data.remote.youtube.YouTubeTelemetryManager()
 
         listeningStatsTracker.initialize(appScope)
-        scrobbleManager = com.unshoo.pixelmusic.data.lastfm.ScrobbleManager(scope = serviceScope)
+        scrobbleManager = com.unshoo.pixelmusic.data.listenbrainz.ScrobbleManager(scope = serviceScope)
 
         // Clear stale in-memory stream caches on service startup/update to avoid long buffering on old/expired URLs
         try {
@@ -707,13 +707,13 @@ class MusicService : MediaLibraryService() {
         }
 
         serviceScope.launch {
-            userPreferencesRepository.lastfmScrobblingEnabledFlow.collect { enabled ->
+            userPreferencesRepository.listenBrainzScrobblingEnabledFlow.collect { enabled ->
                 scrobbleManager?.scrobblingEnabled = enabled
             }
         }
 
         serviceScope.launch {
-            userPreferencesRepository.lastfmUseNowPlayingFlow.collect { enabled ->
+            userPreferencesRepository.listenBrainzUseNowPlayingFlow.collect { enabled ->
                 scrobbleManager?.useNowPlaying = enabled
             }
         }

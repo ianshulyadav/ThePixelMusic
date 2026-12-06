@@ -1913,18 +1913,20 @@ fun SettingsCategoryScreen(
                         SettingsCategory.DEVICE_CAPABILITIES -> {
                              // Device Capabilities has its own screen
                         }
-                        SettingsCategory.LASTFM -> {
+                        SettingsCategory.LISTENBRAINZ -> {
                             var showLoginDialog by remember { mutableStateOf(false) }
 
                             SettingsSubsection(title = stringResource(R.string.settings_accounts_row_title)) {
-                                val isLoggedIn = uiState.lastfmSession.isNotEmpty()
+                                val isLoggedIn = uiState.listenBrainzToken.isNotEmpty()
                                 SettingsItem(
                                     title = if (isLoggedIn) {
-                                        stringResource(R.string.lastfm_logged_in_as, uiState.lastfmUsername)
+                                        stringResource(R.string.listenbrainz_logged_in_as, uiState.listenBrainzUsername)
                                     } else {
-                                        stringResource(R.string.lastfm_not_logged_in)
+                                        stringResource(R.string.listenbrainz_not_logged_in)
                                     },
-                                    subtitle = if (isLoggedIn) "Click to Log Out" else "Click to Log In and authorize scrobbling",
+                                    subtitle = stringResource(
+                                        if (isLoggedIn) R.string.listenbrainz_tap_to_unlink else R.string.listenbrainz_tap_to_link
+                                    ),
                                     leadingIcon = { 
                                         Icon(
                                             imageVector = Icons.Outlined.Person, 
@@ -1941,10 +1943,8 @@ fun SettingsCategoryScreen(
                                     },
                                     onClick = {
                                         if (isLoggedIn) {
-                                            settingsViewModel.setLastfmSession("")
-                                            settingsViewModel.setLastfmUsername("")
-                                            com.unshoo.pixelmusic.data.lastfm.LastFM.sessionKey = null
-                                            Toast.makeText(context, "Logged out from Last.fm", Toast.LENGTH_SHORT).show()
+                                            settingsViewModel.setListenBrainzAccount("", "")
+                                            Toast.makeText(context, context.getString(R.string.listenbrainz_logged_out), Toast.LENGTH_SHORT).show()
                                         } else {
                                             showLoginDialog = true
                                         }
@@ -1954,10 +1954,10 @@ fun SettingsCategoryScreen(
 
                             SettingsSubsection(title = stringResource(R.string.settings_options_section)) {
                                 SwitchSettingItem(
-                                    title = stringResource(R.string.lastfm_enable_scrobbling),
-                                    subtitle = stringResource(R.string.lastfm_enable_scrobbling_desc),
-                                    checked = uiState.lastfmScrobblingEnabled,
-                                    onCheckedChange = { settingsViewModel.setLastfmScrobblingEnabled(it) },
+                                    title = stringResource(R.string.listenbrainz_enable_scrobbling),
+                                    subtitle = stringResource(R.string.listenbrainz_enable_scrobbling_desc),
+                                    checked = uiState.listenBrainzScrobblingEnabled,
+                                    onCheckedChange = { settingsViewModel.setListenBrainzScrobblingEnabled(it) },
                                     leadingIcon = { 
                                         Icon(
                                             imageVector = Icons.Rounded.MusicNote, 
@@ -1967,10 +1967,10 @@ fun SettingsCategoryScreen(
                                     }
                                 )
                                 SwitchSettingItem(
-                                    title = stringResource(R.string.lastfm_now_playing),
-                                    subtitle = stringResource(R.string.lastfm_now_playing_desc),
-                                    checked = uiState.lastfmUseNowPlaying,
-                                    onCheckedChange = { settingsViewModel.setLastfmUseNowPlaying(it) },
+                                    title = stringResource(R.string.listenbrainz_now_playing),
+                                    subtitle = stringResource(R.string.listenbrainz_now_playing_desc),
+                                    checked = uiState.listenBrainzUseNowPlaying,
+                                    onCheckedChange = { settingsViewModel.setListenBrainzUseNowPlaying(it) },
                                     leadingIcon = { 
                                         Icon(
                                             painter = painterResource(R.drawable.rounded_touch_app_24), 
@@ -1980,10 +1980,10 @@ fun SettingsCategoryScreen(
                                     }
                                 )
                                 SwitchSettingItem(
-                                    title = stringResource(R.string.settings_explore_lastfm_title),
-                                    subtitle = stringResource(R.string.settings_explore_lastfm_desc),
-                                    checked = uiState.exploreLastFmEnabled,
-                                    onCheckedChange = { settingsViewModel.setExploreLastFmEnabled(it) },
+                                    title = stringResource(R.string.settings_explore_listenbrainz_title),
+                                    subtitle = stringResource(R.string.settings_explore_listenbrainz_desc),
+                                    checked = uiState.exploreListenBrainzEnabled,
+                                    onCheckedChange = { settingsViewModel.setExploreListenBrainzEnabled(it) },
                                     leadingIcon = { 
                                         Icon(
                                             imageVector = Icons.Outlined.TravelExplore, 
@@ -1996,10 +1996,10 @@ fun SettingsCategoryScreen(
 
                             SettingsSubsection(title = stringResource(R.string.settings_smart_mix_playlists_section)) {
                                 SwitchSettingItem(
-                                    title = stringResource(R.string.settings_lastfm_smart_mix_title),
-                                    subtitle = stringResource(R.string.settings_lastfm_smart_mix_desc),
-                                    checked = uiState.lastfmSmartMixEnabled,
-                                    onCheckedChange = { settingsViewModel.setLastfmSmartMixEnabled(it) },
+                                    title = stringResource(R.string.settings_listenbrainz_smart_mix_title),
+                                    subtitle = stringResource(R.string.settings_listenbrainz_smart_mix_desc),
+                                    checked = uiState.listenBrainzSmartMixEnabled,
+                                    onCheckedChange = { settingsViewModel.setListenBrainzSmartMixEnabled(it) },
                                     leadingIcon = { Icon(Icons.Outlined.AutoAwesome, null, tint = MaterialTheme.colorScheme.secondary) }
                                 )
                                 SwitchSettingItem(
@@ -2039,9 +2039,9 @@ fun SettingsCategoryScreen(
                                 )
                             }
 
-                            SettingsSubsection(title = stringResource(R.string.lastfm_scrobbling_configuration)) {
+                            SettingsSubsection(title = stringResource(R.string.listenbrainz_scrobbling_configuration)) {
                                 SliderSettingsItem(
-                                    label = stringResource(R.string.lastfm_scrobble_min_track_duration, uiState.scrobbleMinSongDuration),
+                                    label = stringResource(R.string.listenbrainz_scrobble_min_track_duration, uiState.scrobbleMinSongDuration),
                                     value = uiState.scrobbleMinSongDuration.toFloat(),
                                     valueRange = 10f..120f,
                                     steps = 11,
@@ -2049,7 +2049,7 @@ fun SettingsCategoryScreen(
                                     valueText = { "${it.toInt()}s" }
                                 )
                                 SliderSettingsItem(
-                                    label = stringResource(R.string.lastfm_scrobble_delay_percent, (uiState.scrobbleDelayPercent * 100).toInt()),
+                                    label = stringResource(R.string.listenbrainz_scrobble_delay_percent, (uiState.scrobbleDelayPercent * 100).toInt()),
                                     value = uiState.scrobbleDelayPercent,
                                     valueRange = 0.3f..0.95f,
                                     steps = 13,
@@ -2057,7 +2057,7 @@ fun SettingsCategoryScreen(
                                     valueText = { "${(it * 100).toInt()}%" }
                                 )
                                 SliderSettingsItem(
-                                    label = stringResource(R.string.lastfm_scrobble_delay_seconds, uiState.scrobbleDelaySeconds),
+                                    label = stringResource(R.string.listenbrainz_scrobble_delay_seconds, uiState.scrobbleDelaySeconds),
                                     value = uiState.scrobbleDelaySeconds.toFloat(),
                                     valueRange = 30f..360f,
                                     steps = 11,
@@ -2067,122 +2067,86 @@ fun SettingsCategoryScreen(
                             }
 
                             if (showLoginDialog) {
-                                 var username by remember { mutableStateOf("") }
-                                 var password by remember { mutableStateOf("") }
-                                 var apiKey by remember { mutableStateOf(uiState.lastfmApiKey) }
-                                 var apiSecret by remember { mutableStateOf(uiState.lastfmApiSecret) }
-                                 var isLoggingIn by remember { mutableStateOf(false) }
-                                 var loginError by remember { mutableStateOf<String?>(null) }
-                                 val coroutineScope = rememberCoroutineScope()
+                                var token by remember { mutableStateOf("") }
+                                var isLoggingIn by remember { mutableStateOf(false) }
+                                var loginError by remember { mutableStateOf<String?>(null) }
+                                val coroutineScope = rememberCoroutineScope()
+                                val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+                                val tokenUrl = stringResource(R.string.listenbrainz_token_url)
+                                val tokenRequired = stringResource(R.string.listenbrainz_token_required)
 
-                                 AlertDialog(
-                                     onDismissRequest = { if (!isLoggingIn) showLoginDialog = false },
-                                     title = { Text(text = stringResource(R.string.lastfm_login_dialog_title)) },
-                                     text = {
-                                         Column(
-                                             verticalArrangement = Arrangement.spacedBy(8.dp),
-                                             modifier = Modifier.fillMaxWidth()
-                                         ) {
-                                             Text(
-                                                 text = stringResource(R.string.lastfm_login_dialog_desc),
-                                                 style = MaterialTheme.typography.bodyMedium,
-                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
-                                             )
-                                             OutlinedTextField(
-                                                 value = username,
-                                                 onValueChange = { username = it },
-                                                 label = { Text(stringResource(R.string.lastfm_username)) },
-                                                 singleLine = true,
-                                                 modifier = Modifier.fillMaxWidth(),
-                                                 enabled = !isLoggingIn
-                                             )
-                                             OutlinedTextField(
-                                                 value = password,
-                                                 onValueChange = { password = it },
-                                                 label = { Text(stringResource(R.string.lastfm_password)) },
-                                                 singleLine = true,
-                                                 visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
-                                                 modifier = Modifier.fillMaxWidth(),
-                                                 enabled = !isLoggingIn
-                                             )
-                                             OutlinedTextField(
-                                                 value = apiKey,
-                                                 onValueChange = { apiKey = it },
-                                                 label = { Text("API Key") },
-                                                 singleLine = true,
-                                                 modifier = Modifier.fillMaxWidth(),
-                                                 enabled = !isLoggingIn
-                                             )
-                                             OutlinedTextField(
-                                                 value = apiSecret,
-                                                 onValueChange = { apiSecret = it },
-                                                 label = { Text("API Secret") },
-                                                 singleLine = true,
-                                                 modifier = Modifier.fillMaxWidth(),
-                                                 enabled = !isLoggingIn
-                                             )
-                                             if (loginError != null) {
-                                                 Text(
-                                                     text = loginError!!,
-                                                     color = MaterialTheme.colorScheme.error,
-                                                     style = MaterialTheme.typography.bodySmall
-                                                 )
-                                             }
-                                         }
-                                     },
-                                     confirmButton = {
-                                         TextButton(
-                                             onClick = {
-                                                 if (username.isBlank() || password.isBlank() || apiKey.isBlank() || apiSecret.isBlank()) {
-                                                     loginError = "All fields (Username, Password, API Key, and API Secret) are required"
-                                                     return@TextButton
-                                                 }
-                                                 isLoggingIn = true
-                                                 loginError = null
-                                                 coroutineScope.launch {
-                                                     val finalApiKey = apiKey.trim()
-                                                     val finalApiSecret = apiSecret.trim()
-                                                     
-                                                     // Initialize client using provided credentials
-                                                     com.unshoo.pixelmusic.data.lastfm.LastFM.initialize(finalApiKey, finalApiSecret)
-                                                     
-                                                     val result = com.unshoo.pixelmusic.data.lastfm.LastFM.getMobileSession(username, password)
-                                                     result.fold(
-                                                         onSuccess = { authSession ->
-                                                             val sk = authSession.session.key
-                                                             val name = authSession.session.name
-                                                             settingsViewModel.setLastfmSession(sk)
-                                                             settingsViewModel.setLastfmUsername(name)
-                                                             settingsViewModel.setLastfmApiKey(finalApiKey)
-                                                             settingsViewModel.setLastfmApiSecret(finalApiSecret)
-                                                             com.unshoo.pixelmusic.data.lastfm.LastFM.sessionKey = sk
-                                                             isLoggingIn = false
-                                                             showLoginDialog = false
-                                                             Toast.makeText(context, context.getString(R.string.lastfm_login_success), Toast.LENGTH_SHORT).show()
-                                                         },
-                                                         onFailure = { throwable ->
-                                                             isLoggingIn = false
-                                                             loginError = throwable.localizedMessage ?: "Unknown authentication error"
-                                                             
-                                                             // Revert client key configuration
-                                                             val savedKey = uiState.lastfmApiKey.ifEmpty { com.unshoo.pixelmusic.BuildConfig.LASTFM_API_KEY }
-                                                             val savedSecret = uiState.lastfmApiSecret.ifEmpty { com.unshoo.pixelmusic.BuildConfig.LASTFM_SECRET }
-                                                             com.unshoo.pixelmusic.data.lastfm.LastFM.initialize(savedKey, savedSecret)
-                                                         }
-                                                     )
-                                                 }
-                                             },
-                                             enabled = !isLoggingIn
-                                         ) {
+                                AlertDialog(
+                                    onDismissRequest = { if (!isLoggingIn) showLoginDialog = false },
+                                    title = { Text(text = stringResource(R.string.listenbrainz_login_dialog_title)) },
+                                    text = {
+                                        Column(
+                                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.listenbrainz_login_dialog_desc),
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            TextButton(onClick = { runCatching { uriHandler.openUri(tokenUrl) } }) {
+                                                Text(stringResource(R.string.listenbrainz_get_token))
+                                            }
+                                            OutlinedTextField(
+                                                value = token,
+                                                onValueChange = { token = it.trim(); loginError = null },
+                                                label = { Text(stringResource(R.string.listenbrainz_token)) },
+                                                singleLine = true,
+                                                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                                                modifier = Modifier.fillMaxWidth(),
+                                                enabled = !isLoggingIn
+                                            )
+                                            if (loginError != null) {
+                                                Text(
+                                                    text = loginError!!,
+                                                    color = MaterialTheme.colorScheme.error,
+                                                    style = MaterialTheme.typography.bodySmall
+                                                )
+                                            }
+                                        }
+                                    },
+                                    confirmButton = {
+                                        TextButton(
+                                            onClick = {
+                                                if (token.isBlank()) {
+                                                    loginError = tokenRequired
+                                                    return@TextButton
+                                                }
+                                                isLoggingIn = true
+                                                loginError = null
+                                                coroutineScope.launch {
+                                                    com.unshoo.pixelmusic.data.listenbrainz.ListenBrainz.validateToken(token).fold(
+                                                        onSuccess = { name ->
+                                                            settingsViewModel.setListenBrainzAccount(token, name)
+                                                            isLoggingIn = false
+                                                            showLoginDialog = false
+                                                            Toast.makeText(context, context.getString(R.string.listenbrainz_login_success), Toast.LENGTH_SHORT).show()
+                                                        },
+                                                        onFailure = { throwable ->
+                                                            isLoggingIn = false
+                                                            loginError = context.getString(
+                                                                R.string.listenbrainz_login_failed,
+                                                                throwable.localizedMessage ?: "Unknown error"
+                                                            )
+                                                        }
+                                                    )
+                                                }
+                                            },
+                                            enabled = !isLoggingIn
+                                        ) {
                                             if (isLoggingIn) {
                                                 CircularProgressIndicator(
                                                     modifier = Modifier.size(16.dp),
                                                     strokeWidth = 2.dp
                                                 )
                                                 Spacer(modifier = Modifier.width(8.dp))
-                                                Text(stringResource(R.string.lastfm_logging_in))
+                                                Text(stringResource(R.string.listenbrainz_checking_token))
                                             } else {
-                                                Text(stringResource(R.string.lastfm_action_login))
+                                                Text(stringResource(R.string.listenbrainz_action_login))
                                             }
                                         }
                                     },
@@ -2191,7 +2155,7 @@ fun SettingsCategoryScreen(
                                             onClick = { showLoginDialog = false },
                                             enabled = !isLoggingIn
                                         ) {
-                                            Text("Cancel")
+                                            Text(stringResource(android.R.string.cancel))
                                         }
                                     }
                                 )

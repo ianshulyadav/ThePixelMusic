@@ -347,8 +347,8 @@ fun AppNavigation(
                         onOpenYoutubeAuth = {
                             navController.navigateSafely(Screen.YoutubeAuth.route)
                         },
-                        onOpenLastfmSettings = {
-                            navController.navigateSafely(Screen.SettingsCategory.createRoute("lastfm"))
+                        onOpenListenBrainzSettings = {
+                            navController.navigateSafely(Screen.SettingsCategory.createRoute("listenbrainz"))
                         }
                     )
                 }

@@ -148,7 +148,7 @@ fun rememberSettingsSearchResults(query: String, localModeEnabled: Boolean): Lis
             )
         }
         (categoryRows + settingRows)
-            .filter { !localModeEnabled || it.category != SettingsCategory.LASTFM }
+            .filter { !localModeEnabled || it.category != SettingsCategory.LISTENBRAINZ }
             .filter { matches(it.title, it.subtitle, it.categoryTitle) }
             .distinctBy { it.category to it.title }
             .sortedBy { if (matches(it.title)) 0 else 1 }

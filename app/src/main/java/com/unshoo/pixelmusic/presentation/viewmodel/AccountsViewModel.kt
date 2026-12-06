@@ -26,7 +26,7 @@ enum class ExternalServiceAccount {
     TELEGRAM,
     GOOGLE_DRIVE,
     YOUTUBE,
-    LASTFM
+    LISTENBRAINZ
 }
 
 data class ExternalAccountUiModel(
@@ -127,10 +127,10 @@ class AccountsViewModel @Inject constructor(
         connected to playlistCount
     }
 
-    private val lastfmStateFlow = combine(
-        userPreferencesRepository.lastfmSessionFlow,
-        userPreferencesRepository.lastfmUsernameFlow,
-        userPreferencesRepository.lastfmScrobblingEnabledFlow
+    private val listenBrainzStateFlow = combine(
+        userPreferencesRepository.listenBrainzTokenFlow,
+        userPreferencesRepository.listenBrainzUsernameFlow,
+        userPreferencesRepository.listenBrainzScrobblingEnabledFlow
     ) { session, username, enabled ->
         Triple(session.isNotEmpty(), username, enabled)
     }
@@ -158,7 +158,7 @@ class AccountsViewModel @Inject constructor(
                 telegramStateFlow,
                 gDriveStateFlow,
                 youtubeStateFlow,
-                lastfmStateFlow
+                listenBrainzStateFlow
             )
         ) { it.toList() },
         loggingOutServices,
@@ -169,10 +169,10 @@ class AccountsViewModel @Inject constructor(
         val (telegramConnected, telegramChannelCount) = (states.getOrNull(0) as? Pair<*, *>)?.let { (it.first as? Boolean ?: false) to (it.second as? Int ?: 0) } ?: (false to 0)
         val (gDriveConnected, gDriveFolderCount) = (states.getOrNull(1) as? Pair<*, *>)?.let { (it.first as? Boolean ?: false) to (it.second as? Int ?: 0) } ?: (false to 0)
         val (youtubeConnected, youtubePlaylistCount) = (states.getOrNull(2) as? Pair<*, *>)?.let { (it.first as? Boolean ?: false) to (it.second as? Int ?: 0) } ?: (false to 0)
-        val lastfmState = states.getOrNull(3) as? Triple<*, *, *>
-        val lastfmConnected = lastfmState?.first as? Boolean ?: false
-        val lastfmUsername = lastfmState?.second as? String ?: ""
-        val lastfmScrobbleEnabled = lastfmState?.third as? Boolean ?: false
+        val listenBrainzState = states.getOrNull(3) as? Triple<*, *, *>
+        val listenBrainzConnected = listenBrainzState?.first as? Boolean ?: false
+        val listenBrainzUsername = listenBrainzState?.second as? String ?: ""
+        val listenBrainzScrobbleEnabled = listenBrainzState?.third as? Boolean ?: false
 
         val calculatedUserName = when {
             gDriveConnected && !gDriveRepository.userDisplayName.isNullOrBlank() -> gDriveRepository.userDisplayName
@@ -232,14 +232,14 @@ class AccountsViewModel @Inject constructor(
                     )
                 )
             }
-            if (lastfmConnected) {
+            if (listenBrainzConnected) {
                 add(
                     ExternalAccountUiModel(
-                        service = ExternalServiceAccount.LASTFM,
-                        title = "Last.fm",
-                        accountLabel = if (lastfmUsername.isNotBlank()) lastfmUsername else "Last.fm session connected",
-                        syncedContentLabel = if (lastfmScrobbleEnabled) "Scrobbling enabled" else "Scrobbling disabled",
-                        isLoggingOut = ExternalServiceAccount.LASTFM in activeLogouts
+                        service = ExternalServiceAccount.LISTENBRAINZ,
+                        title = "ListenBrainz",
+                        accountLabel = if (listenBrainzUsername.isNotBlank()) listenBrainzUsername else "ListenBrainz account linked",
+                        syncedContentLabel = if (listenBrainzScrobbleEnabled) "Scrobbling enabled" else "Scrobbling disabled",
+                        isLoggingOut = ExternalServiceAccount.LISTENBRAINZ in activeLogouts
                     )
                 )
             }
@@ -249,7 +249,7 @@ class AccountsViewModel @Inject constructor(
             if (!telegramConnected) add(ExternalServiceAccount.TELEGRAM)
             if (!gDriveConnected) add(ExternalServiceAccount.GOOGLE_DRIVE)
             if (!youtubeConnected) add(ExternalServiceAccount.YOUTUBE)
-            if (!lastfmConnected) add(ExternalServiceAccount.LASTFM)
+            if (!listenBrainzConnected) add(ExternalServiceAccount.LISTENBRAINZ)
         }
 
         AccountsUiState(
@@ -280,16 +280,10 @@ class AccountsViewModel @Inject constructor(
                             cookieManager.flush()
                             android.webkit.WebStorage.getInstance().deleteAllData()
                         }
-                        ExternalServiceAccount.LASTFM -> {
-                            userPreferencesRepository.setLastfmSession("")
-                            userPreferencesRepository.setLastfmUsername("")
-                            userPreferencesRepository.setLastfmApiKey("")
-                            userPreferencesRepository.setLastfmApiSecret("")
-                            com.unshoo.pixelmusic.data.lastfm.LastFM.sessionKey = null
-                            com.unshoo.pixelmusic.data.lastfm.LastFM.initialize(
-                                apiKey = com.unshoo.pixelmusic.BuildConfig.LASTFM_API_KEY,
-                                secret = com.unshoo.pixelmusic.BuildConfig.LASTFM_SECRET
-                            )
+                        ExternalServiceAccount.LISTENBRAINZ -> {
+                            userPreferencesRepository.setListenBrainzAccount("", "")
+                            com.unshoo.pixelmusic.data.listenbrainz.ListenBrainz.token = null
+                            com.unshoo.pixelmusic.data.listenbrainz.ListenBrainz.username = null
                         }
                     }
                 }

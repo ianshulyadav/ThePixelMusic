@@ -1115,8 +1115,8 @@ class ExploreViewModel @Inject constructor(
                 }
                 val feedDeferred = async {
                     runCatching {
-                        val exploreLastFm = userPreferencesRepository.exploreLastfmEnabledFlow.first()
-                        val username = if (exploreLastFm) userPreferencesRepository.lastfmUsernameFlow.first().takeIf(String::isNotBlank) else null
+                        val exploreListenBrainz = userPreferencesRepository.exploreListenBrainzEnabledFlow.first()
+                        val username = if (exploreListenBrainz) userPreferencesRepository.listenBrainzUsernameFlow.first().takeIf(String::isNotBlank) else null
                         feedRepository.loadFeed(username = username, forceRefresh = !isSilent)
                     }.getOrNull()
                 }

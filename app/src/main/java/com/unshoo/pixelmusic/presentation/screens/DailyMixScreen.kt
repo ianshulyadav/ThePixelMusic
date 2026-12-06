@@ -154,7 +154,7 @@ fun DailyMixScreen(
                 playerViewModel.dismissAiPlaylistSheet()
             },
             onGenerateClick = { mode, count, timePeriod, seedTrack, seedArtist, seedArtistInput, tag ->
-                smartMixViewModel.generateDailyMixLastFm(
+                smartMixViewModel.generateDailyMixListenBrainz(
                     mode = mode,
                     trackCount = count,
                     timePeriod = timePeriod,

@@ -256,22 +256,20 @@ class PixelMusicApplication : Application(), ImageLoaderFactory, Configuration.P
                 Timber.w(e, "NewPipe / CardColorExtractor warm-up failed")
             }
 
-            // Stage 3 (T+1000ms & Idle): Initialize LastFM
+            // Stage 3 (T+1000ms & Idle): ListenBrainz account
             kotlinx.coroutines.delay(1000L)
             awaitMainThreadIdle()
 
             val prefs = userPreferencesRepository.get()
-            val savedApiKey = runCatching { prefs.lastfmApiKeyFlow.first() }.getOrDefault("")
-            val savedSecret = runCatching { prefs.lastfmApiSecretFlow.first() }.getOrDefault("")
-            if (savedApiKey.isNotEmpty() && savedSecret.isNotEmpty()) {
-                com.unshoo.pixelmusic.data.lastfm.LastFM.initialize(
-                    apiKey = savedApiKey,
-                    secret = savedSecret
-                )
-            }
-            val sessionKey = runCatching { prefs.lastfmSessionFlow.first() }.getOrDefault("")
-            if (sessionKey.isNotEmpty()) {
-                com.unshoo.pixelmusic.data.lastfm.LastFM.sessionKey = sessionKey
+            runCatching { prefs.clearLegacyLastfmData() }
+            startupScope.launch {
+                kotlinx.coroutines.flow.combine(
+                    prefs.listenBrainzTokenFlow,
+                    prefs.listenBrainzUsernameFlow
+                ) { token, name -> token to name }.collect { (token, name) ->
+                    com.unshoo.pixelmusic.data.listenbrainz.ListenBrainz.token = token.ifBlank { null }
+                    com.unshoo.pixelmusic.data.listenbrainz.ListenBrainz.username = name.ifBlank { null }
+                }
             }
 
             // Stage 4 (T+5000ms): Legacy cache migration and BotGuard warmup
@@ -309,12 +307,6 @@ class PixelMusicApplication : Application(), ImageLoaderFactory, Configuration.P
                 Timber.w(e, "Scheduled stream cache cleanup failed (non-fatal)")
             }
         }
-
-        // Initialize Last.fm client defaults
-        com.unshoo.pixelmusic.data.lastfm.LastFM.initialize(
-            apiKey = BuildConfig.LASTFM_API_KEY,
-            secret = BuildConfig.LASTFM_SECRET
-        )
 
         // Bind Proxy settings to AppProxyManager (InnerTube/YouTube, NewPipe, ExoPlayer & JVM)
         startupScope.launch {

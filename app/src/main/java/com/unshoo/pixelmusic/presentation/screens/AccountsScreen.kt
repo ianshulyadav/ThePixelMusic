@@ -97,7 +97,7 @@ import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 fun AccountsScreen(
     onBackClick: () -> Unit,
     onOpenYoutubeAuth: () -> Unit = {},
-    onOpenLastfmSettings: () -> Unit = {},
+    onOpenListenBrainzSettings: () -> Unit = {},
     viewModel: AccountsViewModel = hiltViewModel(),
     playlistViewModel: PlaylistViewModel = hiltViewModel()
 ) {
@@ -272,7 +272,7 @@ fun AccountsScreen(
                                 context = context,
                                 service = account.service,
                                 onOpenYoutubeAuth = onOpenYoutubeAuth,
-                                onOpenLastfmSettings = onOpenLastfmSettings
+                                onOpenListenBrainzSettings = onOpenListenBrainzSettings
                             )
                         },
                         onLogout = { viewModel.logout(account.service) },
@@ -302,7 +302,7 @@ fun AccountsScreen(
                                 context = context,
                                 service = service,
                                 onOpenYoutubeAuth = onOpenYoutubeAuth,
-                                onOpenLastfmSettings = onOpenLastfmSettings
+                                onOpenListenBrainzSettings = onOpenListenBrainzSettings
                             )
                         },
                         title = stringResource(R.string.presentation_batch_b_accounts_no_linked_title),
@@ -612,7 +612,7 @@ private fun EmptyAccountsCard(
                     ExternalServiceAccount.TELEGRAM -> painterResource(R.drawable.telegram)
                     ExternalServiceAccount.GOOGLE_DRIVE -> painterResource(R.drawable.rounded_drive_export_24)
                     ExternalServiceAccount.YOUTUBE -> null
-                    ExternalServiceAccount.LASTFM -> null
+                    ExternalServiceAccount.LISTENBRAINZ -> null
                 }
                 FilledTonalButton(
                     onClick = { if (!isComingSoon) onConnect(service) },
@@ -687,13 +687,13 @@ private fun servicePalette(service: ExternalServiceAccount): ServicePalette {
             primaryActionContainer = MaterialTheme.colorScheme.errorContainer,
             primaryActionTint = MaterialTheme.colorScheme.onErrorContainer
         )
-        ExternalServiceAccount.LASTFM -> ServicePalette(
-            iconContainer = Color(0xFFFFDAD9),
-            iconTint = Color(0xFF6E1B1B),
-            statusContainer = Color(0xFFFFDAD9),
-            statusTint = Color(0xFF6E1B1B),
-            primaryActionContainer = Color(0xFF6E1B1B),
-            primaryActionTint = Color(0xFFFFDAD9)
+        ExternalServiceAccount.LISTENBRAINZ -> ServicePalette(
+            iconContainer = Color(0xFFFFDBCB),
+            iconTint = Color(0xFF6B2E0E),
+            statusContainer = Color(0xFFFFDBCB),
+            statusTint = Color(0xFF6B2E0E),
+            primaryActionContainer = Color(0xFF6B2E0E),
+            primaryActionTint = Color(0xFFFFDBCB)
         )
     }
 }
@@ -703,7 +703,7 @@ private fun accountIcon(service: ExternalServiceAccount): ImageVector {
         ExternalServiceAccount.TELEGRAM -> Icons.AutoMirrored.Rounded.Send
         ExternalServiceAccount.GOOGLE_DRIVE -> Icons.Rounded.CloudQueue
         ExternalServiceAccount.YOUTUBE -> Icons.Rounded.MusicNote
-        ExternalServiceAccount.LASTFM -> Icons.Rounded.MusicNote
+        ExternalServiceAccount.LISTENBRAINZ -> Icons.Rounded.MusicNote
     }
 }
 
@@ -723,7 +723,7 @@ private fun serviceDisplayName(service: ExternalServiceAccount): String {
         ExternalServiceAccount.TELEGRAM -> stringResource(R.string.presentation_batch_b_service_telegram)
         ExternalServiceAccount.GOOGLE_DRIVE -> stringResource(R.string.auth_gdrive_title)
         ExternalServiceAccount.YOUTUBE -> "YouTube Client"
-        ExternalServiceAccount.LASTFM -> "Last.fm"
+        ExternalServiceAccount.LISTENBRAINZ -> "ListenBrainz"
     }
 }
 
@@ -731,7 +731,7 @@ private fun openService(
     context: Context,
     service: ExternalServiceAccount,
     onOpenYoutubeAuth: () -> Unit,
-    onOpenLastfmSettings: () -> Unit = {}
+    onOpenListenBrainzSettings: () -> Unit = {}
 ) {
     when (service) {
         ExternalServiceAccount.TELEGRAM -> {
@@ -746,8 +746,8 @@ private fun openService(
         ExternalServiceAccount.YOUTUBE -> {
             onOpenYoutubeAuth()
         }
-        ExternalServiceAccount.LASTFM -> {
-            onOpenLastfmSettings()
+        ExternalServiceAccount.LISTENBRAINZ -> {
+            onOpenListenBrainzSettings()
         }
     }
 }

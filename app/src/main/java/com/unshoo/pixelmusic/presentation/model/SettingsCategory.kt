@@ -94,10 +94,10 @@ enum class SettingsCategory(
         subtitleRes = R.string.settings_category_about_subtitle,
         icon = Icons.Rounded.Info
     ),
-    LASTFM(
-        id = "lastfm",
-        titleRes = R.string.lastfm_integration,
-        subtitleRes = R.string.lastfm_integration_desc,
+    LISTENBRAINZ(
+        id = "listenbrainz",
+        titleRes = R.string.listenbrainz_integration,
+        subtitleRes = R.string.listenbrainz_integration_desc,
         icon = Icons.Rounded.MusicNote
     ),
     LOSSLESS_SOURCES(
