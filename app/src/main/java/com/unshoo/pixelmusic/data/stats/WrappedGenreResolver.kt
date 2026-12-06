@@ -73,6 +73,26 @@ class WrappedGenreResolver @Inject constructor(
             .map { GenreShare(it.key, it.value, it.value * 100f / sum) }
     }
 
+    /**
+     * The real genre of one song: its own tag when that is a genre, otherwise a (cached)
+     * iTunes lookup. Returns null when nothing is found.
+     */
+    suspend fun genreFor(song: Song): String? {
+        song.genre?.let(::normalize)?.let { return it }
+        return withContext(Dispatchers.IO) {
+            lookup(
+                SongPlaybackSummary(
+                    songId = song.id,
+                    title = song.title,
+                    artist = song.displayArtist.ifBlank { song.artist },
+                    albumArtUri = null,
+                    totalDurationMs = 0L,
+                    playCount = 0,
+                ),
+            )
+        }
+    }
+
     private fun cacheKey(song: SongPlaybackSummary) = song.songId
 
     private fun cached(song: SongPlaybackSummary): String? =

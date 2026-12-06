@@ -478,12 +478,12 @@ fun QuickPicksSection(
                     val song = limitSongs[uncontainedIndex]
                     Column(
                         modifier = Modifier
-                            .width(cardSize)
+                            .width(UncontainedCardSize)
                             .clickable { onSongClick(song) }
                     ) {
                         Card(
                             modifier = Modifier
-                                .size(cardSize)
+                                .size(UncontainedCardSize)
                                 .graphicsLayer {
                                     val layoutInfo = lazyListState.layoutInfo
                                     val visibleItems = layoutInfo.visibleItemsInfo
@@ -618,14 +618,13 @@ private fun SquareQuickPickCard(
 ) {
     val scheme = MaterialTheme.colorScheme
     val isDark = com.unshoo.pixelmusic.ui.theme.LocalPixelMusicDarkTheme.current
-    val container = rememberArtworkCardColor(song.albumArtUriString, scheme.surfaceContainerHigh, isDark)
+    // Soft Material tonal colours from the artwork's hue: a muted container and a pastel
+    // play button (tone ~80 in dark) with a dark icon, no outline.
+    val container = rememberArtworkCardColor(song.albumArtUriString, scheme.surfaceContainerHigh, isDark, ::pastelCardContainer)
     val lightContainer = container.luminance() > 0.45f
     val titleColor = if (lightContainer) Color(0xFF1B1B1F) else Color(0xFFF6F2FA)
-    // Both buttons: a solid deep shade of the artwork's own colour, white icons.
-    val vibrant = rememberAlbumVibrantColor(song.albumArtUriString, scheme.primary)
-    val playBg = lerp(vibrant, Color.Black, 0.55f)
-    val playFg = Color.White
-    val outline = if (lightContainer) lerp(container, Color.Black, 0.12f) else lerp(container, Color.White, 0.12f)
+    val playBg = rememberArtworkCardColor(song.albumArtUriString, scheme.primary, isDark, ::pastelCardAccent)
+    val playFg = if (playBg.luminance() > 0.4f) lerp(playBg, Color.Black, 0.82f) else Color.White
     val cardShape = RoundedCornerShape(24.dp)
 
     Column(
@@ -633,7 +632,6 @@ private fun SquareQuickPickCard(
             .width(artSize + 16.dp)
             .clip(cardShape)
             .background(container)
-            .border(BorderStroke(1.dp, outline), cardShape)
             .clickable(onClick = onClick)
             .padding(8.dp)
     ) {
@@ -695,6 +693,9 @@ private fun SquareQuickPickCard(
         }
     }
 }
+
+/** Uncontained Quick Picks card size, the same on Home and Explore. */
+private val UncontainedCardSize = 156.dp
 
 private val EQUALIZER_DURATIONS = intArrayOf(550, 750, 450, 650)
 private val EQUALIZER_DELAYS = intArrayOf(0, 120, 240, 360)

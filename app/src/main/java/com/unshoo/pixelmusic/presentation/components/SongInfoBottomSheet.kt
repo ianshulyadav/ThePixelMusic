@@ -275,6 +275,8 @@ fun SongInfoBottomSheet(
         songInfoViewModel.loadArtistsForSong(song)
         songInfoViewModel.loadDownloadState(song)
     }
+    LaunchedEffect(song.id, song.genre) { songInfoViewModel.loadGenre(song) }
+    val resolvedGenre by songInfoViewModel.genre.collectAsStateWithLifecycle()
 
     val pagerState = androidx.compose.foundation.pager.rememberPagerState(pageCount = { 2 })
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -875,10 +877,12 @@ fun SongInfoBottomSheet(
                                                     shape = infoSegmentItemShape,
                                                 )
 
-                                                if (!song.genre.isNullOrEmpty()) {
+                                                // Source tags like "YouTube" are not genres: show the looked-up one.
+                                                val genreLabel = resolvedGenre
+                                                if (!genreLabel.isNullOrEmpty()) {
                                                     SongInfoSegmentedListItem(
                                                         headline = stringResource(R.string.song_field_genre),
-                                                        supporting = song.genre,
+                                                        supporting = genreLabel,
                                                         icon = Icons.Rounded.MusicNote,
                                                         iconDescription = stringResource(R.string.cd_genre_icon),
                                                         shape = infoSegmentItemShape,

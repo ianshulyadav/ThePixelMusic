@@ -110,9 +110,13 @@ fun QuickPicksM3Carousel(
                 }
             }
 
-            QuickPicksM3CarouselStyle.HERO -> HorizontalCenteredHeroCarousel(
+            QuickPicksM3CarouselStyle.HERO -> {
+                // Hero items read better a little larger than the shared card size.
+                val heroSize = (cardSize * QuickPicksHeroScale)
+                    .coerceAtMost((maxWidth - 32.dp).coerceAtLeast(1.dp))
+                HorizontalCenteredHeroCarousel(
                 state = state,
-                maxItemWidth = itemWidth,
+                maxItemWidth = heroSize,
                 // Side items were 40-56dp slivers; keep them wide enough to read as cards.
                 minSmallItemWidth = 56.dp,
                 maxSmallItemWidth = 72.dp,
@@ -120,14 +124,16 @@ fun QuickPicksM3Carousel(
                 contentPadding = contentPadding,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(itemWidth),
+                    .height(heroSize),
             ) { index ->
                 QuickPicksM3Item(songs[index], songs[index].id == activePlayingSongId, onSongClick, onPlayNext, onAddToQueue, onDownload)
+            }
             }
         }
     }
 }
 
+private const val QuickPicksHeroScale = 1.2f
 private val QuickPicksFramedMinWidth = 232.dp
 private val QuickPicksFramedFooterHeight = 76.dp
 

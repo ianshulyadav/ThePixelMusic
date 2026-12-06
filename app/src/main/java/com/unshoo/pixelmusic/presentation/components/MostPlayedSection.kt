@@ -271,23 +271,28 @@ private fun MostPlayedTab(
  * stays rich but soft (fixed lightness, capped saturation) and readable in light/dark themes.
  */
 @Composable
-internal fun rememberArtworkCardColor(imageUrl: String?, fallback: Color, isDark: Boolean): Color {
+internal fun rememberArtworkCardColor(
+    imageUrl: String?,
+    fallback: Color,
+    isDark: Boolean,
+    retone: (Int, Boolean) -> Color = ::retoneCardColor,
+): Color {
     val context = androidx.compose.ui.platform.LocalContext.current
     // Start from the already-extracted colour when we have it: cards scrolling back into
     // view must not flash the fallback colour and animate again (that animation ran on
     // every card on every scroll and was the main source of the jank).
-    val cached = androidx.compose.runtime.remember(imageUrl, isDark) {
+    val cached = androidx.compose.runtime.remember(imageUrl, isDark, retone) {
         com.unshoo.pixelmusic.presentation.utils.CardColorExtractor.peekColorArgb(imageUrl)
-            ?.let { retoneCardColor(it, isDark) }
+            ?.let { retone(it, isDark) }
     }
-    var target by androidx.compose.runtime.remember(imageUrl, isDark) {
+    var target by androidx.compose.runtime.remember(imageUrl, isDark, retone) {
         androidx.compose.runtime.mutableStateOf(cached ?: fallback)
     }
     if (cached != null) return cached
-    androidx.compose.runtime.LaunchedEffect(imageUrl, isDark) {
+    androidx.compose.runtime.LaunchedEffect(imageUrl, isDark, retone) {
         val argb = com.unshoo.pixelmusic.presentation.utils.CardColorExtractor.extractColorArgb(context, imageUrl)
             ?: return@LaunchedEffect
-        target = retoneCardColor(argb, isDark)
+        target = retone(argb, isDark)
     }
     val animated by androidx.compose.animation.animateColorAsState(target, label = "artCardColor")
     return animated
@@ -298,6 +303,27 @@ private fun retoneCardColor(argb: Int, isDark: Boolean): Color {
     androidx.core.graphics.ColorUtils.colorToHSL(argb, hsl)
     hsl[1] = hsl[1].coerceIn(0.28f, 0.62f)
     hsl[2] = if (isDark) 0.30f else 0.80f
+    return Color(androidx.core.graphics.ColorUtils.HSLToColor(hsl))
+}
+
+/**
+ * Soft Material tonal container from the artwork's hue: low saturation, like an M3
+ * surface-container tinted by the art (tone ~22 in dark, ~90 in light).
+ */
+internal fun pastelCardContainer(argb: Int, isDark: Boolean): Color {
+    val hsl = FloatArray(3)
+    androidx.core.graphics.ColorUtils.colorToHSL(argb, hsl)
+    hsl[1] = hsl[1].coerceIn(0.12f, if (isDark) 0.26f else 0.40f)
+    hsl[2] = if (isDark) 0.22f else 0.90f
+    return Color(androidx.core.graphics.ColorUtils.HSLToColor(hsl))
+}
+
+/** Pastel accent of the artwork's hue (M3 primary-style: tone ~80 in dark, ~40 in light). */
+internal fun pastelCardAccent(argb: Int, isDark: Boolean): Color {
+    val hsl = FloatArray(3)
+    androidx.core.graphics.ColorUtils.colorToHSL(argb, hsl)
+    hsl[1] = hsl[1].coerceIn(0.30f, 0.55f)
+    hsl[2] = if (isDark) 0.80f else 0.40f
     return Color(androidx.core.graphics.ColorUtils.HSLToColor(hsl))
 }
 

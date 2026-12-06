@@ -1740,10 +1740,15 @@ internal fun ExpressiveFullPlayerContent(
                             Surface(
                                 onClick = {
                                     showSongInfoBottomSheet = false
-                                    val artistTarget = song.artists.firstOrNull()?.id?.takeIf { it != 0L && it != -1L }?.toString()
-                                        ?: song.artists.firstOrNull()?.name
-                                        ?: song.artist
-                                    playerViewModel.triggerArtistNavigationFromPlayer(artistTarget)
+                                    if (currentSongArtists.size > 1) {
+                                        // Several artists: let the user pick which one to open.
+                                        showArtistPicker = true
+                                    } else {
+                                        val artistTarget = song.artists.firstOrNull()?.id?.takeIf { it != 0L && it != -1L }?.toString()
+                                            ?: song.artists.firstOrNull()?.name
+                                            ?: song.artist
+                                        playerViewModel.triggerArtistNavigationFromPlayer(artistTarget)
+                                    }
                                 },
                                 shape = AbsoluteSmoothCornerShape(20.dp, 50),
                                 color = LocalMaterialTheme.current.surfaceContainerLow,

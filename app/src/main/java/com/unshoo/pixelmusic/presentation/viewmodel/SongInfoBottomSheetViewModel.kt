@@ -41,7 +41,22 @@ class SongInfoBottomSheetViewModel @Inject constructor(
     private val userPreferencesRepository: com.unshoo.pixelmusic.data.preferences.UserPreferencesRepository,
     private val offlineTrackDao: com.unshoo.pixelmusic.data.database.OfflineTrackDao,
     private val syncManager: com.unshoo.pixelmusic.data.worker.SyncManager,
+    private val genreResolver: com.unshoo.pixelmusic.data.stats.WrappedGenreResolver,
 ) : ViewModel() {
+
+    /** The song's real genre: its own tag when it is one, else looked up (streamed songs only carry "YouTube"). */
+    private val _genre = MutableStateFlow<String?>(null)
+    val genre: StateFlow<String?> = _genre.asStateFlow()
+    private var genreJob: Job? = null
+
+    fun loadGenre(song: Song) {
+        genreJob?.cancel()
+        _genre.value = song.genre?.let(com.unshoo.pixelmusic.data.stats.WrappedGenreResolver::normalize)
+        if (_genre.value != null) return
+        genreJob = viewModelScope.launch {
+            _genre.value = runCatching { genreResolver.genreFor(song) }.getOrNull()
+        }
+    }
 
     data class SongLocationInfo(
         val label: String = "Provider",
