@@ -148,10 +148,9 @@ class SearchStateHolder internal constructor(
         userPreferencesRepository.pureYtMusicOnlyFlow,
         userPreferencesRepository.hideVideoFlow,
         userPreferencesRepository.hideExplicitFlow,
-        userPreferencesRepository.filterCoverAndLofiFlow,
         userPreferencesRepository.filterKeywordsFlow,
-    ) { pureMusic, hideVideo, hideExplicit, filterKeywords, blockedWords ->
-        ContentRules(pureMusic || hideVideo, hideExplicit, if (filterKeywords) blockedWords else emptyList())
+    ) { pureMusic, hideVideo, hideExplicit, blockedWords ->
+        ContentRules(pureMusic || hideVideo, hideExplicit, blockedWords)
     }.distinctUntilChanged()
 
     private data class YoutubeCacheKey(

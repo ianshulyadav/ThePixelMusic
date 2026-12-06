@@ -475,7 +475,7 @@ object AutoQueueManager {
             seedFromMediaId(activeSeedId)
         }
 
-        val filterCoverLofi = runCatching { userPreferencesRepository?.filterCoverAndLofiFlow?.first() }.getOrNull() ?: false
+        val filterCoverLofi = runCatching { userPreferencesRepository?.filterCoverAndLofiFlow?.first() }.getOrNull() ?: true
         val filterKeywords = runCatching { userPreferencesRepository?.filterKeywordsFlow?.first() }.getOrNull() ?: ContentFilterUtils.DEFAULT_FILTER_KEYWORDS
         val pureYtMusic = runCatching { userPreferencesRepository?.pureYtMusicOnlyFlow?.first() }.getOrNull() ?: true
         val dislikedYtIds = runCatching { musicDaoRef?.getDislikedYoutubeIds()?.toSet() }.getOrNull() ?: emptySet()

@@ -66,7 +66,6 @@ class SearchStateHolderTest {
         every { prefs.pureYtMusicOnlyFlow } returns pureYtMusicFlow
         every { prefs.hideVideoFlow } returns hideVideoFlow
         every { prefs.hideExplicitFlow } returns flowOf(false)
-        every { prefs.filterCoverAndLofiFlow } returns flowOf(true)
         every { prefs.filterKeywordsFlow } returns blockedWords
         coEvery { musicRepository.searchAllOnce(any(), any()) } returns emptyList()
     }

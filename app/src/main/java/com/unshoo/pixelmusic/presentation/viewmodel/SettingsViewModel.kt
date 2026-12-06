@@ -187,7 +187,7 @@ data class SettingsUiState(
     val showSmartMixPlaylists: Boolean = true,
     val listenBrainzSmartMixEnabled: Boolean = true,
     val exploreListenBrainzEnabled: Boolean = true,
-    val filterCoverAndLofi: Boolean = false,
+    val filterCoverAndLofi: Boolean = true,
     val downloadAudioQuality: DownloadAudioQuality = DownloadAudioQuality.HIGH,
     val proxyEnabled: Boolean = false,
     val proxyType: ProxyType = ProxyType.HTTP,
