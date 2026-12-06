@@ -29,6 +29,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
@@ -222,24 +224,22 @@ private fun SmartMixConfigurator(
     val bottomBarHeightDp = systemNavBarInset
 
     val fabAreaHeight = 56.dp + 20.dp + (if (isPlayerActive) MiniPlayerHeight else 0.dp) + bottomBarHeightDp
-    val isDark = androidx.compose.foundation.isSystemInDarkTheme()
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
 
-    val playerColorSchemePair by playerViewModel.activePlayerColorSchemePair.collectAsStateWithLifecycle()
-    val activeColorScheme = playerColorSchemePair?.let { if (isDark) it.dark else it.light }
-        ?: MaterialTheme.colorScheme
-
-    val modeColors = remember(activeColorScheme) {
-        mapOf(
-            "top"             to (activeColorScheme.primaryContainer to activeColorScheme.primary),
-            "recent"          to (activeColorScheme.secondaryContainer to activeColorScheme.secondary),
-            "similar-tracks"  to (activeColorScheme.tertiaryContainer to activeColorScheme.tertiary),
-            "similar-artists" to (activeColorScheme.errorContainer to activeColorScheme.error),
-            "tag"             to (activeColorScheme.surfaceVariant to activeColorScheme.onSurfaceVariant),
-            "mix"             to (activeColorScheme.primaryContainer to activeColorScheme.tertiary),
-            "recommendations" to (activeColorScheme.tertiaryContainer to activeColorScheme.primary),
-            "library"         to (activeColorScheme.secondaryContainer to activeColorScheme.primary)
-        )
+    // Each mode gets its own tonal family (container / accent), so the list stays colourful
+    // even when the theme comes from a black-and-white artwork.
+    // Material harmonization: every hue leans up to 15° towards the theme's primary, so the
+    // pastels stay distinct but belong to the current dynamic theme.
+    val primaryArgb = MaterialTheme.colorScheme.primary.toArgb()
+    val primaryHue = remember(primaryArgb) {
+        FloatArray(3).also { androidx.core.graphics.ColorUtils.colorToHSL(primaryArgb, it) }[0]
     }
+    val modeTones = remember(isDark, primaryHue) {
+        SmartMixModeHues.mapValues { (_, hue) -> modeTone(harmonizeHue(hue, primaryHue), isDark) }
+    }
+    val trackCountTone = remember(isDark, primaryHue) { modeTone(primaryHue, isDark) }
+    // The inputs inside a card take (on-accent, accent).
+    val modeColors = remember(modeTones) { modeTones.mapValues { (_, t) -> t.onAccent to t.accent } }
 
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
@@ -252,6 +252,7 @@ private fun SmartMixConfigurator(
             // 1. Slider Card
             item {
                 TrackCountSliderCard(
+                    tone = trackCountTone,
                     count = uiState.trackCount,
                     onCountChange = { viewModel.setTrackCount(it) }
                 )
@@ -287,6 +288,7 @@ private fun SmartMixConfigurator(
                 item(key = mode.id) {
                     val isSelected = uiState.selectedMode == mode.id
                     val colors = modeColors[mode.id]!!
+                    val tone = modeTones[mode.id]!!
 
                     // Dynamic scale bounce micro-interaction on selection
                     val cardScale by animateFloatAsState(
@@ -298,36 +300,25 @@ private fun SmartMixConfigurator(
                         label = "card_scale"
                     )
 
-                    val itemShape = remember { AbsoluteSmoothCornerShape(22.dp, 60) }
-
-                    val cardBgColor = if (isSelected) {
-                        MaterialTheme.colorScheme.surfaceContainerHigh
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerLow
-                    }
-
-                    val borderStroke = if (isSelected) {
-                        BorderStroke(
-                            width = 2.dp,
-                            brush = Brush.linearGradient(
-                                colors = listOf(colors.second, colors.second.copy(alpha = 0.5f))
-                            )
-                        )
-                    } else {
-                        BorderStroke(
-                            width = 1.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-                        )
-                    }
+                    // Expressive shape morph: the card gets rounder when it opens.
+                    val cardCorner by animateDpAsState(
+                        targetValue = if (isSelected) 32.dp else 24.dp,
+                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                        label = "card_corner"
+                    )
+                    val cardBgColor by animateColorAsState(
+                        targetValue = if (isSelected) tone.containerHigh else tone.container,
+                        label = "card_bg"
+                    )
 
                     Surface(
                         onClick = {
                             if (isSelected) viewModel.setSelectedMode(null)
                             else viewModel.setSelectedMode(mode.id)
                         },
-                        shape = itemShape,
+                        shape = AbsoluteSmoothCornerShape(cardCorner, 60),
                         color = cardBgColor,
-                        border = borderStroke,
+                        contentColor = tone.onContainer,
                         modifier = Modifier
                             .fillMaxWidth()
                             .graphicsLayer {
@@ -335,53 +326,34 @@ private fun SmartMixConfigurator(
                                 scaleY = cardScale
                             }
                     ) {
-                        val overlayModifier = if (isSelected) {
-                            Modifier.background(colors.second.copy(alpha = 0.05f))
-                        } else {
-                            Modifier
-                        }
-                        Column(modifier = overlayModifier) {
+                        Column {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(16.dp)
                             ) {
-                                // Premium Squircle Icon Container with dynamic inversion
+                                // Accent icon bubble: a squircle that morphs into a circle when open.
+                                val bubbleCorner by animateDpAsState(
+                                    targetValue = if (isSelected) 26.dp else 16.dp,
+                                    animationSpec = spring(
+                                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                                        stiffness = Spring.StiffnessMediumLow
+                                    ),
+                                    label = "bubble_corner"
+                                )
                                 Box(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier
                                         .size(52.dp)
-                                        .clip(AbsoluteSmoothCornerShape(16.dp, 60))
-                                        .background(
-                                            if (isSelected) {
-                                                Brush.verticalGradient(
-                                                    colors = listOf(
-                                                        colors.second,
-                                                        colors.second.copy(alpha = 0.8f)
-                                                    )
-                                                )
-                                            } else {
-                                                Brush.verticalGradient(
-                                                    colors = listOf(
-                                                        MaterialTheme.colorScheme.surfaceContainerHigh,
-                                                        MaterialTheme.colorScheme.surfaceContainerHigh
-                                                    )
-                                                )
-                                            }
-                                        )
-                                        .border(
-                                            width = 1.dp,
-                                            color = (if (isSelected) colors.first else MaterialTheme.colorScheme.outlineVariant).copy(alpha = 0.2f),
-                                            shape = AbsoluteSmoothCornerShape(16.dp, 60)
-                                        )
+                                        .clip(AbsoluteSmoothCornerShape(bubbleCorner, 60))
+                                        .background(tone.accent)
                                 ) {
                                     Icon(
                                         imageVector = mode.icon,
                                         contentDescription = null,
                                         modifier = Modifier.size(24.dp),
-                                        tint = if (isSelected) colors.first
-                                               else MaterialTheme.colorScheme.onSurfaceVariant
+                                        tint = tone.onAccent
                                     )
                                 }
 
@@ -393,14 +365,14 @@ private fun SmartMixConfigurator(
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
                                         fontFamily = GoogleSansRounded,
-                                        color = MaterialTheme.colorScheme.onSurface,
+                                        color = tone.onContainer,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
                                         text = mode.desc,
                                         style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = tone.onContainer.copy(alpha = 0.78f),
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -420,8 +392,7 @@ private fun SmartMixConfigurator(
                                     modifier = Modifier
                                         .size(22.dp)
                                         .graphicsLayer { rotationZ = iconRotation },
-                                    tint = if (isSelected) colors.second
-                                           else MaterialTheme.colorScheme.onSurfaceVariant
+                                    tint = tone.onContainer.copy(alpha = if (isSelected) 1f else 0.7f)
                                 )
                             }
 
@@ -437,7 +408,7 @@ private fun SmartMixConfigurator(
                                         .padding(start = 20.dp, end = 20.dp, bottom = 20.dp)
                                 ) {
                                     HorizontalDivider(
-                                        color = colors.second.copy(alpha = 0.15f),
+                                        color = tone.onContainer.copy(alpha = 0.12f),
                                         modifier = Modifier.padding(bottom = 16.dp)
                                     )
                                     when (mode.id) {
@@ -569,17 +540,66 @@ private fun SmartMixConfigurator(
     }
 }
 
+/** One tonal colour family, built like an M3 palette from a single hue. */
+private data class ModeTone(
+    val container: Color,
+    val containerHigh: Color,
+    val onContainer: Color,
+    val accent: Color,
+    val onAccent: Color,
+)
+
+private val SmartMixModeHues = mapOf(
+    "top" to 265f,             // violet
+    "recent" to 205f,          // blue
+    "similar-tracks" to 168f,  // teal
+    "similar-artists" to 12f,  // coral
+    "tag" to 38f,              // amber
+    "mix" to 325f,             // pink
+    "recommendations" to 125f, // green
+    "library" to 232f,         // indigo
+)
+/** Rotates [hue] towards [target] by half the gap, at most 15°, like M3 colour harmonization. */
+private fun harmonizeHue(hue: Float, target: Float): Float {
+    val diff = ((target - hue + 540f) % 360f) - 180f
+    val shift = (diff * 0.5f).coerceIn(-15f, 15f)
+    return (hue + shift + 360f) % 360f
+}
+
+private fun hsl(h: Float, s: Float, l: Float): Color =
+    Color(androidx.core.graphics.ColorUtils.HSLToColor(floatArrayOf(h, s, l)))
+
+/** Container tone ~90 / accent tone ~40 in light; container tone ~20 / accent tone ~80 in dark. */
+private fun modeTone(hue: Float, isDark: Boolean): ModeTone = if (isDark) {
+    ModeTone(
+        container = hsl(hue, 0.28f, 0.17f),
+        containerHigh = hsl(hue, 0.32f, 0.21f),
+        onContainer = hsl(hue, 0.55f, 0.90f),
+        accent = hsl(hue, 0.60f, 0.78f),
+        onAccent = hsl(hue, 0.55f, 0.16f),
+    )
+} else {
+    ModeTone(
+        container = hsl(hue, 0.70f, 0.94f),
+        containerHigh = hsl(hue, 0.72f, 0.90f),
+        onContainer = hsl(hue, 0.55f, 0.14f),
+        accent = hsl(hue, 0.48f, 0.42f),
+        onAccent = Color.White,
+    )
+}
+
 @Composable
 private fun TrackCountSliderCard(
+    tone: ModeTone,
     count: Int,
     onCountChange: (Int) -> Unit
 ) {
-    val shape = remember { AbsoluteSmoothCornerShape(22.dp, 60) }
+    val shape = remember { AbsoluteSmoothCornerShape(28.dp, 60) }
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = shape,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+        color = tone.container,
+        contentColor = tone.onContainer
     ) {
         Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp)) {
             Row(
@@ -593,18 +613,18 @@ private fun TrackCountSliderCard(
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         fontFamily = GoogleSansRounded,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = tone.onContainer
                     )
                     Text(
                         text = "How many songs to generate",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = tone.onContainer.copy(alpha = 0.75f)
                     )
                 }
                 
                 Surface(
                     shape = AbsoluteSmoothCornerShape(12.dp, 60),
-                    color = MaterialTheme.colorScheme.primaryContainer,
+                    color = tone.accent,
                     modifier = Modifier.padding(start = 8.dp)
                 ) {
                     Text(
@@ -612,7 +632,7 @@ private fun TrackCountSliderCard(
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.ExtraBold,
                         fontFamily = GoogleSansRounded,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        color = tone.onAccent,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                     )
                 }
@@ -624,9 +644,9 @@ private fun TrackCountSliderCard(
                 valueRange = 5f..35f,
                 steps = 30,
                 colors = SliderDefaults.colors(
-                    thumbColor = MaterialTheme.colorScheme.primary,
-                    activeTrackColor = MaterialTheme.colorScheme.primary,
-                    inactiveTrackColor = MaterialTheme.colorScheme.outlineVariant
+                    thumbColor = tone.accent,
+                    activeTrackColor = tone.accent, activeTickColor = tone.onAccent.copy(alpha = 0.6f), inactiveTickColor = tone.accent,
+                    inactiveTrackColor = tone.accent.copy(alpha = 0.22f)
                 )
             )
             Row(
@@ -637,7 +657,7 @@ private fun TrackCountSliderCard(
                     Text(
                         text = label,
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = tone.onContainer.copy(alpha = 0.75f),
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -725,14 +745,14 @@ private fun SimilarTracksInputs(
             },
             colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = colors.second,
-                unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                unfocusedBorderColor = colors.second.copy(alpha = 0.35f),
                 focusedLabelColor = colors.second,
-                unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                unfocusedLabelColor = colors.second.copy(alpha = 0.8f),
                 cursorColor = colors.second,
                 focusedTextColor = MaterialTheme.colorScheme.onSurface,
                 unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
-                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                focusedContainerColor = colors.second.copy(alpha = 0.10f),
+                unfocusedContainerColor = colors.second.copy(alpha = 0.06f)
             )
         )
 
@@ -746,14 +766,14 @@ private fun SimilarTracksInputs(
             shape = AbsoluteSmoothCornerShape(16.dp, 60),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = colors.second,
-                unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                unfocusedBorderColor = colors.second.copy(alpha = 0.35f),
                 focusedLabelColor = colors.second,
-                unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                unfocusedLabelColor = colors.second.copy(alpha = 0.8f),
                 cursorColor = colors.second,
                 focusedTextColor = MaterialTheme.colorScheme.onSurface,
                 unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
-                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                focusedContainerColor = colors.second.copy(alpha = 0.10f),
+                unfocusedContainerColor = colors.second.copy(alpha = 0.06f)
             )
         )
 
@@ -861,14 +881,14 @@ private fun SimilarArtistsInputs(
             },
             colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = colors.second,
-                unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                unfocusedBorderColor = colors.second.copy(alpha = 0.35f),
                 focusedLabelColor = colors.second,
-                unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                unfocusedLabelColor = colors.second.copy(alpha = 0.8f),
                 cursorColor = colors.second,
                 focusedTextColor = MaterialTheme.colorScheme.onSurface,
                 unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
-                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                focusedContainerColor = colors.second.copy(alpha = 0.10f),
+                unfocusedContainerColor = colors.second.copy(alpha = 0.06f)
             )
         )
 
@@ -967,14 +987,14 @@ private fun TagInputs(
             keyboardActions = KeyboardActions(onDone = { keyboardController?.hide() }),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = colors.second,
-                unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                unfocusedBorderColor = colors.second.copy(alpha = 0.35f),
                 focusedLabelColor = colors.second,
-                unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                unfocusedLabelColor = colors.second.copy(alpha = 0.8f),
                 cursorColor = colors.second,
                 focusedTextColor = MaterialTheme.colorScheme.onSurface,
                 unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
-                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                focusedContainerColor = colors.second.copy(alpha = 0.10f),
+                unfocusedContainerColor = colors.second.copy(alpha = 0.06f)
             )
         )
 
@@ -1111,7 +1131,7 @@ private fun FlowRow(
         content = content,
         modifier = modifier
     ) { measurables, constraints ->
-        val placeables = measurables.map { it.measure(constraints) }
+        val placeables = measurables.map { it.measure(constraints.copy(minWidth = 0)) }
         val layoutWidth = constraints.maxWidth
 
         val rows = mutableListOf<List<androidx.compose.ui.layout.Placeable>>()

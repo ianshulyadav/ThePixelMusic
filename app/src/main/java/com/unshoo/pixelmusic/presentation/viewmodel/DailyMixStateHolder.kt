@@ -5,6 +5,7 @@ import com.unshoo.pixelmusic.data.DailyMixManager
 import com.unshoo.pixelmusic.data.model.Song
 import com.unshoo.pixelmusic.data.preferences.UserPreferencesRepository
 import com.unshoo.pixelmusic.data.repository.MusicRepository
+import com.unshoo.pixelmusic.utils.ContentFilterUtils
 import com.unshoo.pixelmusic.utils.OfflineAudioResolver
 import com.unshoo.pixelmusic.utils.YouTubeIdUtils
 import com.unshoo.pixelmusic.data.remote.youtube.parseDurationStringToMillis
@@ -116,7 +117,31 @@ class DailyMixStateHolder @Inject constructor(
             }
         }
 
-        return (offlinePlayable + librarySongs).distinctBy { it.id }
+        return applyContentFilters((offlinePlayable + librarySongs).distinctBy { it.id })
+    }
+
+    /**
+     * The same filters as Quick Picks: videos (hidden in pure YouTube Music mode or with
+     * "hide videos"), blocked keywords, the cover/lo-fi filter, dislikes and "not interested".
+     */
+    private suspend fun applyContentFilters(songs: List<Song>): List<Song> {
+        if (songs.isEmpty()) return songs
+        val hideVideos = runCatching {
+            userPreferencesRepository.pureYtMusicOnlyFlow.first() || userPreferencesRepository.hideVideoFlow.first()
+        }.getOrDefault(false)
+        val keywords = runCatching { userPreferencesRepository.filterKeywordsFlow.first() }.getOrDefault(emptyList())
+        val filterCoverAndLofi = runCatching { userPreferencesRepository.filterCoverAndLofiFlow.first() }.getOrDefault(false)
+        val disliked = runCatching { musicRepository.getDislikedYoutubeIds() }.getOrDefault(emptySet())
+        val notInterested = runCatching { userPreferencesRepository.notInterestedSongIdsFlow.first() }.getOrDefault(emptySet())
+        return songs.filter { song ->
+            val yId = song.youtubeId ?: song.id.removePrefix("youtube_").takeIf { it != song.id }
+            !song.isDisliked &&
+                !(hideVideos && ContentFilterUtils.isVideoSong(song)) &&
+                !ContentFilterUtils.matchesFilterKeywords(song, keywords) &&
+                !(filterCoverAndLofi && ContentFilterUtils.isCoverOrLofi(song, keywords)) &&
+                (yId == null || (yId !in disliked && yId !in notInterested)) &&
+                song.id !in notInterested
+        }
     }
 
     private fun com.unshoo.pixelmusic.data.model.youtube.Song.toSong(): Song {
@@ -219,7 +244,8 @@ class DailyMixStateHolder @Inject constructor(
                     resolveSongsByIds(dailyMixIds)
                 }
                 if (songs.isNotEmpty()) {
-                    val songMap = songs.associateBy { it.id }
+                    // A mix saved before a filter was turned on must not bring blocked songs back.
+                    val songMap = withContext(Dispatchers.IO) { applyContentFilters(songs) }.associateBy { it.id }
                     _dailyMixSongs.value = dailyMixIds.mapNotNull { songMap[it] }.toImmutableList()
                 }
             }
@@ -233,7 +259,7 @@ class DailyMixStateHolder @Inject constructor(
                     resolveSongsByIds(yourMixIds)
                 }
                 if (songs.isNotEmpty()) {
-                    val songMap = songs.associateBy { it.id }
+                    val songMap = withContext(Dispatchers.IO) { applyContentFilters(songs) }.associateBy { it.id }
                     _yourMixSongs.value = yourMixIds.mapNotNull { songMap[it] }.toImmutableList()
                 }
             }
@@ -308,7 +334,10 @@ class DailyMixStateHolder @Inject constructor(
     fun setDailyMixSongs(songs: List<Song>) {
         _dailyMixSongs.value = songs.toImmutableList()
         scope?.launch {
-            userPreferencesRepository.saveDailyMixSongIds(songs.map { it.id })
+            // AI and ListenBrainz mixes pass through the same content filters.
+            val filtered = withContext(Dispatchers.IO) { applyContentFilters(songs) }
+            if (filtered.size != songs.size) _dailyMixSongs.value = filtered.toImmutableList()
+            userPreferencesRepository.saveDailyMixSongIds(filtered.map { it.id })
             userPreferencesRepository.saveLastDailyMixUpdateTimestamp(System.currentTimeMillis())
         }
     }

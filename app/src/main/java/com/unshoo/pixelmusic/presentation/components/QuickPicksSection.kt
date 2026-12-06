@@ -82,6 +82,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.runtime.key
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import kotlinx.coroutines.launch
@@ -118,11 +120,13 @@ import com.unshoo.pixelmusic.presentation.components.SmartImageCompactListTarget
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
-private val QuickPicksPillHeight = 56.dp
+// Pill sizes match Home's Recently Played pills.
+private val QuickPicksPillHeight = 58.dp
 private val QuickPicksPillSpacing = 8.dp
 private const val QuickPicksPillsPerColumn = 3
 private const val QuickPicksLimit = 48
-private val QuickPicksPillArtSize = 36.dp
+private const val QuickPicksListLimit = 24
+private val QuickPicksPillArtSize = 38.dp
 private val QuickPicksWidthSteps = listOf(148.dp, 166.dp, 184.dp, 202.dp, 220.dp)
 
 private data class QuickPicksPillCell(val song: Song, val width: Dp)
@@ -571,31 +575,35 @@ fun QuickPicksSection(
                 }
             }
         } else {
-            LazyRow(
+            // Same look as Recently Played: three staggered rows, each pill as wide as its
+            // text needs and coloured from its own artwork, scrolled together.
+            val rows = remember(visible) { buildQuickPickRows(visible.take(QuickPicksListLimit)) }
+            val maxRowWidth = remember(rows) { rows.maxOfOrNull { it.contentWidth } ?: 0.dp }
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(sectionHeight),
-                horizontalArrangement = Arrangement.spacedBy(QuickPicksPillSpacing),
-                contentPadding = PaddingValues(horizontal = 8.dp)
+                    .height(sectionHeight)
+                    .horizontalScroll(rememberScrollState())
             ) {
-                items(
-                    items = columns,
-                    key = { it.id },
-                    contentType = { "quick_picks_column" }
-                ) { col ->
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(QuickPicksPillSpacing)
-                    ) {
-                        col.songs.forEachIndexed { rowIdx, song ->
-                            val absoluteIndex = col.colIndex * QuickPicksPillsPerColumn + rowIdx
-                            val loadArtImmediately = absoluteIndex < 3
-                            QuickPickPill(
-                                song = song,
-                                width = col.width,
-                                isPlaying = song.id == activePlayingSongId,
-                                loadArtImmediately = loadArtImmediately,
-                                onClick = { onSongClick(song) }
-                            )
+                Column(
+                    modifier = Modifier
+                        .width(maxRowWidth + 16.dp)
+                        .padding(horizontal = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(QuickPicksPillSpacing)
+                ) {
+                    rows.forEach { row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(QuickPicksPillSpacing)) {
+                            row.pills.forEach { cell ->
+                                key(cell.song.id) {
+                                    QuickPickPill(
+                                        song = cell.song,
+                                        width = cell.width,
+                                        isPlaying = cell.song.id == activePlayingSongId,
+                                        themeStateHolder = playerViewModel.themeStateHolder,
+                                        onClick = { onSongClick(cell.song) }
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -1056,33 +1064,54 @@ private fun QuickPickPill(
     song: Song,
     width: Dp,
     isPlaying: Boolean,
-    loadArtImmediately: Boolean = true,
+    themeStateHolder: com.unshoo.pixelmusic.presentation.viewmodel.ThemeStateHolder,
     onClick: () -> Unit
 ) {
-    val context = LocalContext.current
-    val targetBg = if (isPlaying) MaterialTheme.colorScheme.primaryContainer
-    else MaterialTheme.colorScheme.surfaceContainerHigh
+    // Coloured like the Recently Played pills: the artwork's own Material scheme
+    // (primary container), the playing song squares its corners.
+    val isDark = com.unshoo.pixelmusic.ui.theme.LocalPixelMusicDarkTheme.current
+    val albumSchemeState by remember(song.albumArtUriString, themeStateHolder) {
+        themeStateHolder.getAlbumColorSchemeFlow(song.albumArtUriString.orEmpty())
+    }.collectAsStateWithLifecycle()
+    val albumScheme = remember(albumSchemeState, isDark) {
+        albumSchemeState?.let { if (isDark) it.dark else it.light }
+    }
+    val scheme = MaterialTheme.colorScheme
     val bgColor by animateColorAsState(
-        targetValue = targetBg,
-        animationSpec = tween(durationMillis = 220),
+        targetValue = albumScheme?.primaryContainer
+            ?: if (isPlaying) scheme.primaryContainer else scheme.surfaceContainer,
+        animationSpec = tween(durationMillis = 280),
         label = "QuickPickBg"
     )
+    val fgColor by animateColorAsState(
+        targetValue = albumScheme?.onPrimaryContainer
+            ?: if (isPlaying) scheme.onPrimaryContainer else scheme.onSurface,
+        animationSpec = tween(durationMillis = 280),
+        label = "QuickPickFg"
+    )
+    val corner by animateDpAsState(
+        targetValue = if (isPlaying) 14.dp else QuickPicksPillHeight / 2,
+        animationSpec = tween(durationMillis = 280),
+        label = "QuickPickCorner"
+    )
+    val shape = RoundedCornerShape(corner)
     Card(
         modifier = Modifier
             .width(width)
             .height(QuickPicksPillHeight)
+            .clip(shape)
             .bounceClick(scaleDown = 0.96f) { onClick() },
-        shape = RoundedCornerShape(QuickPicksPillHeight / 2),
-        colors = CardDefaults.cardColors(containerColor = bgColor),
+        shape = shape,
+        colors = CardDefaults.cardColors(containerColor = bgColor, contentColor = fgColor),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .fillMaxHeight()
-                .padding(horizontal = 8.dp),
+                .padding(start = (QuickPicksPillHeight - QuickPicksPillArtSize) / 2, end = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             SmartImage(
                 model = song.albumArtUriString,
@@ -1098,21 +1127,34 @@ private fun QuickPickPill(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = song.title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = fgColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = song.artist,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                    text = song.displayArtist,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = fgColor.copy(alpha = 0.80f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
         }
     }
+}
+
+/** Pill width from the text it holds, in the same steps as Recently Played. */
+private fun quickPickPillWidth(song: Song): Dp {
+    val weighted = song.title.trim().length + song.displayArtist.trim().length * 0.55f
+    val step = when {
+        weighted < 18f -> 0
+        weighted < 28f -> 1
+        weighted < 40f -> 2
+        weighted < 54f -> 3
+        else -> 4
+    }
+    return QuickPicksWidthSteps[step.coerceIn(0, QuickPicksWidthSteps.lastIndex)]
 }
 
 private data class QuickPicksColumnModel(
@@ -1137,10 +1179,8 @@ private fun buildQuickPickColumns(songs: List<Song>): List<QuickPicksColumnModel
 
 private fun buildQuickPickRows(songs: List<Song>): List<QuickPicksPillRow> {
     val groups = songs.chunked(QuickPicksPillsPerColumn).take(QuickPicksLimit / QuickPicksPillsPerColumn)
-    val columns = groups.mapIndexed { colIndex, group ->
-        val widthStep = QuickPicksWidthSteps[colIndex % QuickPicksWidthSteps.size]
-        group.map { QuickPicksPillCell(it, widthStep) }
-    }
+    // Each pill sized to its own text, so the rows stagger like Recently Played.
+    val columns = groups.map { group -> group.map { QuickPicksPillCell(it, quickPickPillWidth(it)) } }
     // Transpose columns -> rows
     val rows = mutableListOf<QuickPicksPillRow>()
     for (rowIdx in 0 until QuickPicksPillsPerColumn) {

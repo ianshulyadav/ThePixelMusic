@@ -933,23 +933,8 @@ fun ExploreScreen(
                             }
                         }
 
-                        // 2. Artist Spotlight Hero Card
-                        spotlight?.let { spot ->
-                            item(key = "feed_spotlight", contentType = "spotlight") {
-                                SpotlightHeroCard(
-                                    spotlight = spot,
-                                    onPlayRadio = {
-                                        exploreViewModel.playArtistRadio(
-                                            FeedArtist(spot.artistName, spot.browseId, spot.artworkUrl),
-                                            playerViewModel
-                                        )
-                                    },
-                                    onOpenArtist = {
-                                        navController.navigateSafely(Screen.ArtistDetail.createRoute(spot.browseId ?: spot.artistName))
-                                    }
-                                )
-                            }
-                        }
+                        // (The Artist Spotlight hero card was removed: it took a lot of space
+                        // and repeated an artist already shown in "Artists for you".)
 
                         // 3. Top Artists Carousel
                         if (artistsForYou.isNotEmpty()) {
