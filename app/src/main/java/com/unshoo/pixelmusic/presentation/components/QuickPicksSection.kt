@@ -11,6 +11,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
@@ -272,40 +273,46 @@ fun QuickPicksSection(
                 cardSize = cardSize,
             )
         } else if (displayMode == QuickPicksDisplayMode.CARD) {
+            // Square Carousel: artwork cards in their own colour, swiped like Uncontained
+            // (the next card peeks in and shrinks towards the edge).
             val limitSongs = remember(songs) { songs.take(20) }
-            val carouselState = rememberCarouselState { limitSongs.size }
-            val animationScope = rememberCoroutineScope()
-            val flingBehavior = CarouselDefaults.singleAdvanceFlingBehavior(
-                state = carouselState,
-                snapAnimationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessLow
-                )
-            )
-
-            HorizontalCenteredHeroCarousel(
-                state = carouselState,
-                maxItemWidth = cardSize,
-                itemSpacing = 8.dp,
-                flingBehavior = flingBehavior,
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(cardSize)
-            ) { page ->
-                val song = limitSongs[page]
-                CenteredHeroCard(
-                    song = song,
-                    isPlaying = song.id == activePlayingSongId,
-                    loadArtImmediately = page < 3,
-                    onClick = {
-                        animationScope.launch { carouselState.animateScrollToItem(page) }
-                        onSongClick(song)
-                    },
-                    onPlayNext = handlePlayNext,
-                    onAddToQueue = handleAddToQueue,
-                    onDownload = handleDownload
-                )
+            val lazyListState = rememberLazyListState()
+            LazyRow(
+                state = lazyListState,
+                contentPadding = PaddingValues(start = 16.dp, end = 64.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                items(
+                    count = limitSongs.size,
+                    key = { limitSongs[it].id },
+                    contentType = { "quick_pick_square_card" }
+                ) { index ->
+                    val song = limitSongs[index]
+                    SquareQuickPickCard(
+                        song = song,
+                        artSize = cardSize - 16.dp,
+                        isPlaying = song.id == activePlayingSongId,
+                        onClick = { onSongClick(song) },
+                        modifier = Modifier.graphicsLayer {
+                            val layoutInfo = lazyListState.layoutInfo
+                            val itemInfo = layoutInfo.visibleItemsInfo.firstOrNull { it.key == song.id }
+                            if (itemInfo != null) {
+                                val viewportWidth = layoutInfo.viewportEndOffset - layoutInfo.viewportStartOffset
+                                val itemCenter = itemInfo.offset + itemInfo.size / 2f
+                                val fraction = (itemCenter / viewportWidth.toFloat()).coerceIn(0f, 1f)
+                                val scale = if (fraction > 0.6f) 1f - (fraction - 0.6f) * 0.3f else 1f
+                                scaleX = scale
+                                scaleY = scale
+                                alpha = 0.7f + 0.3f * scale
+                            } else {
+                                scaleX = 0.88f
+                                scaleY = 0.88f
+                                alpha = 0.7f
+                            }
+                        }
+                    )
+                }
             }
         } else if (displayMode == QuickPicksDisplayMode.CARD_CLASSIC) {
             val limitSongs = remember(songs) { songs.take(20) }
@@ -597,6 +604,98 @@ fun QuickPicksSection(
     }
 }
 
+/**
+ * Square Carousel card: the artwork inset in a card coloured from it, a ⋮ on the
+ * artwork, then the title, artist and a round play button.
+ */
+@Composable
+private fun SquareQuickPickCard(
+    song: Song,
+    artSize: Dp,
+    isPlaying: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val scheme = MaterialTheme.colorScheme
+    val isDark = com.unshoo.pixelmusic.ui.theme.LocalPixelMusicDarkTheme.current
+    val container = rememberArtworkCardColor(song.albumArtUriString, scheme.surfaceContainerHigh, isDark)
+    val lightContainer = container.luminance() > 0.45f
+    val titleColor = if (lightContainer) Color(0xFF1B1B1F) else Color(0xFFF6F2FA)
+    // Both buttons: a solid deep shade of the artwork's own colour, white icons.
+    val vibrant = rememberAlbumVibrantColor(song.albumArtUriString, scheme.primary)
+    val playBg = lerp(vibrant, Color.Black, 0.55f)
+    val playFg = Color.White
+    val outline = if (lightContainer) lerp(container, Color.Black, 0.12f) else lerp(container, Color.White, 0.12f)
+    val cardShape = RoundedCornerShape(24.dp)
+
+    Column(
+        modifier = modifier
+            .width(artSize + 16.dp)
+            .clip(cardShape)
+            .background(container)
+            .border(BorderStroke(1.dp, outline), cardShape)
+            .clickable(onClick = onClick)
+            .padding(8.dp)
+    ) {
+        Box(modifier = Modifier.size(artSize)) {
+            SmartImage(
+                model = song.albumArtUriString,
+                contentDescription = song.title,
+                contentScale = ContentScale.Crop,
+                targetSize = SmartImageCardTargetSize,
+                crossfadeDurationMillis = 0,
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 6.dp, end = 0.dp, top = 8.dp, bottom = 2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = song.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = GoogleSansRounded,
+                    color = titleColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = song.displayArtist,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = titleColor.copy(alpha = 0.72f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(playBg)
+                    .clickable(onClick = onClick),
+                contentAlignment = Alignment.Center
+            ) {
+                if (isPlaying) {
+                    EqualizerAnimation(
+                        modifier = Modifier.size(width = 16.dp, height = 14.dp),
+                        isPlaying = true,
+                        color = playFg,
+                        barCount = 3
+                    )
+                } else {
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = playFg, modifier = Modifier.size(26.dp))
+                }
+            }
+        }
+    }
+}
+
 private val EQUALIZER_DURATIONS = intArrayOf(550, 750, 450, 650)
 private val EQUALIZER_DELAYS = intArrayOf(0, 120, 240, 360)
 
@@ -843,78 +942,14 @@ private fun CarouselItemScope.CenteredHeroCard(
                         )
                     }
 
-                    MaterialTheme(
-                        colorScheme = MaterialTheme.colorScheme.copy(
-                            surface = MaterialTheme.colorScheme.surfaceContainerHigh
-                        )
-                    ) {
-                        DropdownMenu(
-                            expanded = menuExpanded,
-                            onDismissRequest = { menuExpanded = false },
-                            shape = RoundedCornerShape(16.dp)
-                        ) {
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = "Play next",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                },
-                                onClick = {
-                                    menuExpanded = false
-                                    onPlayNext(song)
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = "Add to queue",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                },
-                                onClick = {
-                                    menuExpanded = false
-                                    onAddToQueue(song)
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = "Download",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Download,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                },
-                                onClick = {
-                                    menuExpanded = false
-                                    onDownload(song)
-                                }
-                            )
-                        }
-                    }
+                    QuickPickOptionsMenu(
+                        expanded = menuExpanded,
+                        onDismiss = { menuExpanded = false },
+                        song = song,
+                        onPlayNext = onPlayNext,
+                        onAddToQueue = onAddToQueue,
+                        onDownload = onDownload
+                    )
                 }
             }
 
@@ -1304,6 +1339,90 @@ private fun QuickPickClassicCard(
                     }
                 }
             }
+        }
+    }
+}
+
+/** Quick pick options: play next, add to queue, download. */
+@Composable
+private fun QuickPickOptionsMenu(
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    song: Song,
+    onPlayNext: (Song) -> Unit,
+    onAddToQueue: (Song) -> Unit,
+    onDownload: (Song) -> Unit
+) {
+    MaterialTheme(
+        colorScheme = MaterialTheme.colorScheme.copy(
+            surface = MaterialTheme.colorScheme.surfaceContainerHigh
+        )
+    ) {
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = onDismiss,
+            shape = RoundedCornerShape(16.dp)
+        ) {
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        text = "Play next",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp)
+                    )
+                },
+                onClick = {
+                    onDismiss()
+                    onPlayNext(song)
+                }
+            )
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        text = "Add to queue",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp)
+                    )
+                },
+                onClick = {
+                    onDismiss()
+                    onAddToQueue(song)
+                }
+            )
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        text = "Download",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.Download,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp)
+                    )
+                },
+                onClick = {
+                    onDismiss()
+                    onDownload(song)
+                }
+            )
         }
     }
 }

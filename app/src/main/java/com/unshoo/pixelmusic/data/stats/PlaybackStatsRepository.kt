@@ -85,7 +85,9 @@ class PlaybackStatsRepository @Inject constructor(
         val artist: String,
         val totalDurationMs: Long,
         val playCount: Int,
-        val uniqueSongs: Int
+        val uniqueSongs: Int,
+        /** Ids of the artist's songs played in the range, most played first. */
+        val songIds: List<String> = emptyList()
     )
 
     data class GenrePlaybackSummary(
@@ -100,7 +102,13 @@ class PlaybackStatsRepository @Inject constructor(
         val albumArtUri: String?,
         val totalDurationMs: Long,
         val playCount: Int,
-        val uniqueSongs: Int
+        val uniqueSongs: Int,
+        /** The album's artist (album artist, else the most common track artist), if known. */
+        val artist: String? = null,
+        /** Id of one played song from the album, to find the album page from. */
+        val songId: String? = null,
+        /** Ids of the album's songs played in the range, most played first. */
+        val songIds: List<String> = emptyList()
     )
 
     data class TimelineEntry(
@@ -479,7 +487,11 @@ class PlaybackStatsRepository @Inject constructor(
                     artist = artist,
                     totalDurationMs = flattened.sumOf { it.durationMs },
                     playCount = flattened.size,
-                    uniqueSongs = uniqueSongCount
+                    uniqueSongs = uniqueSongCount,
+                    songIds = artistSongs
+                        .sortedByDescending { it.segments.size }
+                        .map { it.songId }
+                        .distinct()
                 )
             }
             .sortedWith(
@@ -511,12 +523,26 @@ class PlaybackStatsRepository @Inject constructor(
                 val fallbackArt = groupedSongs.asSequence()
                     .mapNotNull { entry -> normalizedEvents.lastOrNull { it.songId == entry.key }?.thumbnail }
                     .firstOrNull()
+                val albumArtist = groupedSongs
+                    .mapNotNull { entry ->
+                        val song = songMap[entry.key]
+                        song?.albumArtist?.takeIf { it.isNotBlank() }
+                            ?: song?.artist?.takeIf { it.isNotBlank() }
+                            ?: normalizedEvents.lastOrNull { it.songId == entry.key }?.artist?.takeIf { it.isNotBlank() }
+                    }
+                    .groupingBy { it }
+                    .eachCount()
+                    .maxByOrNull { it.value }
+                    ?.key
                 AlbumPlaybackSummary(
                     album = album!!,
                     albumArtUri = firstSong?.albumArtUriString ?: fallbackArt,
                     totalDurationMs = flattened.sumOf { it.durationMs },
                     playCount = flattened.size,
-                    uniqueSongs = uniqueSongCount
+                    uniqueSongs = uniqueSongCount,
+                    artist = albumArtist,
+                    songId = groupedSongs.maxByOrNull { it.value.size }?.key,
+                    songIds = groupedSongs.sortedByDescending { it.value.size }.map { it.key }
                 )
             }
             .sortedWith(

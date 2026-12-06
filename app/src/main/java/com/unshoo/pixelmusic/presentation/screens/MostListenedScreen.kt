@@ -38,7 +38,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FilterList
-import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -69,6 +69,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
@@ -87,7 +88,13 @@ import androidx.navigation.NavController
 import com.unshoo.pixelmusic.R
 import com.unshoo.pixelmusic.data.stats.PlaybackStatsRepository
 import com.unshoo.pixelmusic.data.stats.StatsTimeRange
+import com.unshoo.pixelmusic.presentation.components.EqualizerAnimation
 import com.unshoo.pixelmusic.presentation.components.MiniPlayerHeight
+import com.unshoo.pixelmusic.presentation.components.PlaylistBottomSheet
+import com.unshoo.pixelmusic.presentation.components.SongInfoBottomSheet
+import com.unshoo.pixelmusic.presentation.components.resolveNavBarOccupiedHeight
+import com.unshoo.pixelmusic.presentation.viewmodel.PlaylistViewModel
+import com.unshoo.pixelmusic.data.model.Song
 import com.unshoo.pixelmusic.presentation.components.SmartImage
 import com.unshoo.pixelmusic.presentation.components.rememberArtworkCardColor
 import com.unshoo.pixelmusic.presentation.navigation.Screen
@@ -107,11 +114,15 @@ enum class MostListenedKind(val labelRes: Int, val icon: ImageVector) {
 
 private data class RankedEntry(
     val id: String,
+    /** A played song's stats id: albums and artists find their page through it. */
+    val songId: String? = null,
     val title: String,
     val subtitle: String?,
     val playCount: Int,
     val image: String?,
-    val circular: Boolean
+    val circular: Boolean,
+    /** Stats ids of the songs played from this album or artist. */
+    val playedSongIds: List<String> = emptyList()
 )
 
 private const val MAX_ENTRIES = 50
@@ -144,29 +155,46 @@ fun MostListenedScreen(
     val entriesByKind = remember(summary, artistImages) { summary?.let { buildEntries(it, artistImages) } }
     val entries = entriesByKind?.get(kind).orEmpty()
 
+    // Full Song objects for the ranked songs, so ⋮ can open the song options sheet.
+    val songEntries = entriesByKind?.get(MostListenedKind.SONGS).orEmpty()
+    val songsById by androidx.compose.runtime.produceState(emptyMap<String, Song>(), songEntries) {
+        value = loadSongsByStatsId(playerViewModel, songEntries.map { it.id })
+    }
+    var songForOptions by remember { mutableStateOf<Song?>(null) }
+
     val scope = rememberCoroutineScope()
     val onEntryClick: (RankedEntry) -> Unit = { entry ->
         when (kind) {
             MostListenedKind.SONGS -> scope.launch {
-                val ids = entries.map { it.id }
-                val ordered = playerViewModel.getSongs(ids)
-                    .sortedBy { song -> ids.indexOf(song.id).let { if (it < 0) Int.MAX_VALUE else it } }
-                ordered.firstOrNull { it.id == entry.id }?.let { target ->
+                val byId = songsById.ifEmpty { loadSongsByStatsId(playerViewModel, entries.map { it.id }) }
+                val ordered = entries.mapNotNull { byId[it.id] }
+                byId[entry.id]?.let { target ->
                     playerViewModel.showAndPlaySong(target, ordered, "Most listened")
                 }
             }
-            MostListenedKind.ALBUMS -> {
-                playerViewModel.resolveAlbumRouteIdByName(entry.id)?.let {
-                    navController.navigateSafely(Screen.AlbumDetail.createRoute(it))
-                }
-            }
-            MostListenedKind.ARTISTS -> scope.launch {
-                playerViewModel.resolveArtistIdByName(entry.id)?.let {
-                    navController.navigateSafely(Screen.ArtistDetail.createRoute(it))
-                }
-            }
+            MostListenedKind.ALBUMS -> navController.navigateSafely(
+                Screen.ListenedCollection.createRoute(
+                    isArtist = false,
+                    title = entry.title,
+                    subtitle = entry.subtitle,
+                    image = entry.image,
+                    avatar = entry.subtitle?.let { artistImages[it.substringBefore(',').trim().lowercase()] },
+                    songIds = entry.playedSongIds.ifEmpty { listOfNotNull(entry.songId) }
+                )
+            )
+            MostListenedKind.ARTISTS -> navController.navigateSafely(
+                Screen.ListenedCollection.createRoute(
+                    isArtist = true,
+                    title = entry.title,
+                    subtitle = null,
+                    image = entry.image,
+                    avatar = null,
+                    songIds = entry.playedSongIds.ifEmpty { listOfNotNull(entry.songId) }
+                )
+            )
         }
     }
+
 
     val scheme = MaterialTheme.colorScheme
     val isDark = LocalPixelMusicDarkTheme.current
@@ -183,6 +211,14 @@ fun MostListenedScreen(
             else (listState.firstVisibleItemScrollOffset / with(density) { 260.dp.toPx() }).coerceIn(0f, 1f)
         }
     }
+    // The compact bar (solid, with the title) takes over once the big title has
+    // scrolled under it, even when the list is too short to hide the whole header.
+    val showCompactBar by remember {
+        derivedStateOf {
+            listState.firstVisibleItemIndex > 0 ||
+                listState.firstVisibleItemScrollOffset > with(density) { 200.dp.toPx() }
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -193,6 +229,8 @@ fun MostListenedScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(460.dp)
+                // The artwork gradient fades out as the header scrolls away.
+                .graphicsLayer { alpha = 1f - headerProgress }
                 .background(
                     Brush.verticalGradient(
                         0f to heroColor.copy(alpha = 0.85f),
@@ -205,7 +243,7 @@ fun MostListenedScreen(
             state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
-                top = statusBarTop + 64.dp,
+                top = statusBarTop + 64.dp + ListTopGap,
                 bottom = MiniPlayerHeight + navBottom + 112.dp
             ),
             verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -260,18 +298,33 @@ fun MostListenedScreen(
                     rank = index + 1,
                     entry = entry,
                     showChevron = kind != MostListenedKind.SONGS,
-                    isPlaying = kind == MostListenedKind.SONGS && entry.id == currentSongId,
+                    isPlaying = kind == MostListenedKind.SONGS && currentSongId != null &&
+                        (entry.id == currentSongId || songsById[entry.id]?.id == currentSongId),
                     onClick = { onEntryClick(entry) },
+                    onMoreClick = if (kind == MostListenedKind.SONGS) {
+                        songsById[entry.id]?.let { song -> { songForOptions = song } }
+                    } else null,
                     modifier = Modifier
                         .padding(horizontal = 16.dp)
                         .animateItem()
                 )
             }
+            // A short list could not scroll the header away, leaving a gap under the
+            // compact bar: pad it so the rows can always reach the bar.
+            item(key = "fill", contentType = "fill") {
+                val viewportPx = listState.layoutInfo.viewportSize.height
+                val fill = with(density) {
+                    val rows = (RowHeight + 8.dp) * entries.size
+                    val pads = statusBarTop + 64.dp + ListTopGap + MiniPlayerHeight + navBottom + 112.dp
+                    (viewportPx.toDp() - pads - rows).coerceAtLeast(0.dp)
+                }
+                Spacer(Modifier.height(fill))
+            }
         }
 
         // Top bar: back button always, title once the big header has scrolled away.
         val barColor by animateColorAsState(
-            if (headerProgress >= 1f) scheme.surfaceContainer else Color.Transparent,
+            if (showCompactBar) lerp(scheme.surfaceContainer, heroColor, 0.18f) else Color.Transparent,
             label = "mostListenedBar"
         )
         Row(
@@ -286,13 +339,13 @@ fun MostListenedScreen(
             IconButton(
                 onClick = { navController.popBackStack() },
                 colors = IconButtonDefaults.iconButtonColors(
-                    containerColor = scheme.surfaceContainerHighest,
-                    contentColor = scheme.onSurface
+                    containerColor = if (showCompactBar) lerp(heroColor, Color.White, 0.8f) else scheme.surfaceContainerHighest,
+                    contentColor = if (showCompactBar) Color(0xFF1B1B1F) else scheme.onSurface
                 )
             ) {
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.cd_back))
             }
-            AnimatedVisibility(visible = headerProgress >= 1f, enter = fadeIn(), exit = fadeOut()) {
+            AnimatedVisibility(visible = showCompactBar, enter = fadeIn(), exit = fadeOut()) {
                 Text(
                     text = stringResource(R.string.home_most_played_title),
                     style = MaterialTheme.typography.titleLarge,
@@ -340,7 +393,107 @@ fun MostListenedScreen(
                 )
             }
         }
+
+        songForOptions?.let { song ->
+            MostListenedSongOptions(
+                song = song,
+                rankedSongs = songEntries.mapNotNull { songsById[it.id] },
+                navController = navController,
+                playerViewModel = playerViewModel,
+                onDismiss = { songForOptions = null }
+            )
+        }
     }
+}
+
+/**
+ * Looks up library songs for playback-stats song ids. Stats keep YouTube songs as
+ * "youtube_<videoId>" while the library returns them under a numeric id, so a song also
+ * matches through its YouTube id.
+ */
+internal suspend fun loadSongsByStatsId(playerViewModel: PlayerViewModel, statsIds: List<String>): Map<String, Song> {
+    if (statsIds.isEmpty()) return emptyMap()
+    val songs = playerViewModel.getSongs(statsIds)
+    return statsIds.mapNotNull { id ->
+        songs.firstOrNull { song ->
+            song.id == id ||
+                (!song.youtubeId.isNullOrBlank() && id == "youtube_${song.youtubeId}") ||
+                song.contentUriString == "youtube://" + id.removePrefix("youtube_")
+        }?.let { id to it }
+    }.toMap()
+}
+
+/** The song options sheet (as in Search), plus the playlist picker it can open. */
+@Composable
+internal fun MostListenedSongOptions(
+    song: Song,
+    rankedSongs: List<Song>,
+    navController: NavController,
+    playerViewModel: PlayerViewModel,
+    onDismiss: () -> Unit
+) {
+    val playlistViewModel: PlaylistViewModel = hiltViewModel()
+    val playlistUiState by playlistViewModel.uiState.collectAsStateWithLifecycle()
+    val favoriteSongIds by playerViewModel.favoriteSongIds.collectAsStateWithLifecycle()
+    val navBarCompactMode by playerViewModel.navBarCompactMode.collectAsStateWithLifecycle()
+    val systemNavBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    var showPlaylistSheet by remember { mutableStateOf(false) }
+
+    if (showPlaylistSheet) {
+        PlaylistBottomSheet(
+            playlistUiState = playlistUiState,
+            songs = listOf(song),
+            onDismiss = {
+                showPlaylistSheet = false
+                onDismiss()
+            },
+            bottomBarHeight = resolveNavBarOccupiedHeight(systemNavBarInset, navBarCompactMode),
+            playerViewModel = playerViewModel,
+        )
+        return
+    }
+
+    SongInfoBottomSheet(
+        song = song,
+        playerViewModel = playerViewModel,
+        isFavorite = favoriteSongIds.contains(song.id),
+        onToggleFavorite = { playerViewModel.toggleFavoriteSpecificSong(song) },
+        onDismiss = onDismiss,
+        onPlaySong = {
+            playerViewModel.showAndPlaySong(song, rankedSongs.ifEmpty { listOf(song) }, "Most listened")
+            onDismiss()
+        },
+        onAddToQueue = {
+            playerViewModel.addSongToQueue(song)
+            onDismiss()
+        },
+        onAddNextToQueue = {
+            playerViewModel.addSongNextToQueue(song)
+            onDismiss()
+        },
+        onAddToPlayList = { showPlaylistSheet = true },
+        onDeleteFromDevice = playerViewModel::deleteFromDevice,
+        onNavigateToAlbum = {
+            onDismiss()
+            navController.navigateSafely(Screen.AlbumDetail.createRoute(song.albumId))
+        },
+        onNavigateToArtist = {
+            onDismiss()
+            navController.navigateSafely(Screen.ArtistDetail.createRoute(song.artistId))
+        },
+        onNavigateToArtistById = { artistId ->
+            onDismiss()
+            navController.navigateSafely(Screen.ArtistDetail.createRoute(artistId))
+        },
+        onEditSong = { newTitle, newArtist, newAlbum, newAlbumArtist, newComposer, newGenre, newLyrics, newTrackNumber, newDiscNumber, replayGainTrackGainDb, replayGainAlbumGainDb, coverArtUpdate ->
+            playerViewModel.editSongMetadata(
+                song, newTitle, newArtist, newAlbum, newAlbumArtist, newComposer, newGenre, newLyrics,
+                newTrackNumber, newDiscNumber, replayGainTrackGainDb, replayGainAlbumGainDb, coverArtUpdate
+            )
+        },
+        generateAiMetadata = { fields -> playerViewModel.generateAiMetadata(song, fields) },
+        removeFromListTrigger = {}
+    )
 }
 
 private fun buildEntries(
@@ -348,10 +501,10 @@ private fun buildEntries(
     artistImages: Map<String, String>
 ): Map<MostListenedKind, List<RankedEntry>> {
     val songs = summary.topSongs.take(MAX_ENTRIES).map {
-        RankedEntry(it.songId, it.title, it.artist.takeIf(String::isNotBlank), it.playCount, it.albumArtUri, circular = false)
+        RankedEntry(it.songId, it.songId, it.title, it.artist.takeIf(String::isNotBlank), it.playCount, it.albumArtUri, circular = false)
     }
     val albums = summary.topAlbums.take(MAX_ENTRIES).map {
-        RankedEntry(it.album, it.album, null, it.playCount, it.albumArtUri, circular = false)
+        RankedEntry(it.album, it.songId, it.album, it.artist?.takeIf(String::isNotBlank), it.playCount, it.albumArtUri, circular = false, playedSongIds = it.songIds)
     }
     val allSongs = summary.topSongs + summary.songs
     val artists = summary.topArtists
@@ -361,11 +514,12 @@ private fun buildEntries(
         }
         .take(MAX_ENTRIES)
         .map { artist ->
-            val art = artistImages[artist.artist.trim().lowercase()] ?: allSongs.firstOrNull { song ->
+            val artistSong = allSongs.firstOrNull { song ->
                 song.artist.equals(artist.artist, ignoreCase = true) ||
                     song.artist.split(",", "&", " feat.", " ft.").any { it.trim().equals(artist.artist, ignoreCase = true) }
-            }?.albumArtUri
-            RankedEntry(artist.artist, artist.artist, null, artist.playCount, art, circular = true)
+            }
+            val art = artistImages[artist.artist.trim().lowercase()] ?: artistSong?.albumArtUri
+            RankedEntry(artist.artist, artist.songIds.firstOrNull() ?: artistSong?.songId, artist.artist, null, artist.playCount, art, circular = true, playedSongIds = artist.songIds)
         }
     return mapOf(
         MostListenedKind.SONGS to songs,
@@ -396,9 +550,10 @@ private fun Podium(entries: List<RankedEntry>, onClick: (RankedEntry) -> Unit) {
             Box(modifier = Modifier.weight(1f)) {
                 if (entry != null) {
                     val (pillarHeight, imageSize, colors) = when (slot) {
-                        0 -> Triple(112.dp, 88.dp, scheme.primaryContainer to scheme.onPrimaryContainer)
-                        1 -> Triple(92.dp, 72.dp, scheme.secondaryContainer to scheme.onSecondaryContainer)
-                        else -> Triple(76.dp, 72.dp, scheme.tertiaryContainer to scheme.onTertiaryContainer)
+                        // Tall enough that the rank and plays stay clear of the artwork above.
+                        0 -> Triple(132.dp, 88.dp, scheme.primaryContainer to scheme.onPrimaryContainer)
+                        1 -> Triple(112.dp, 72.dp, scheme.secondaryContainer to scheme.onSecondaryContainer)
+                        else -> Triple(104.dp, 72.dp, scheme.tertiaryContainer to scheme.onTertiaryContainer)
                     }
                     PodiumStep(
                         rank = slot + 1,
@@ -407,7 +562,13 @@ private fun Podium(entries: List<RankedEntry>, onClick: (RankedEntry) -> Unit) {
                         imageSize = imageSize,
                         container = colors.first,
                         content = colors.second,
-                        imageShape = if (entry.circular) CircleShape else MaterialShapes.Cookie9Sided.toShape(),
+                        // Each step has its own shape: scalloped for 1st, soft hexagon for 2nd,
+                        // circle for 3rd.
+                        imageShape = when (slot) {
+                            0 -> MaterialShapes.Cookie12Sided.toShape()
+                            1 -> MaterialShapes.Cookie6Sided.toShape()
+                            else -> CircleShape
+                        },
                         onClick = { onClick(entry) }
                     )
                 }
@@ -427,7 +588,7 @@ private fun PodiumStep(
     imageShape: Shape,
     onClick: () -> Unit
 ) {
-    val overlap = 20.dp
+    val overlap = 20.dp + PodiumOutline
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -459,15 +620,23 @@ private fun PodiumStep(
                 maxLines = 1
             )
         }
-        SmartImage(
-            model = entry.image,
-            contentDescription = entry.title,
-            shape = imageShape,
-            targetSize = PodiumImageSize,
+        // Dark outline around the artwork, following its shape.
+        Box(
             modifier = Modifier
                 .zIndex(1f)
-                .size(imageSize)
-        )
+                .size(imageSize + PodiumOutline * 2)
+                .clip(imageShape)
+                .background(MaterialTheme.colorScheme.surfaceContainerLowest)
+                .padding(PodiumOutline)
+        ) {
+            SmartImage(
+                model = entry.image,
+                contentDescription = entry.title,
+                shape = imageShape,
+                targetSize = PodiumImageSize,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
     }
 }
 
@@ -510,39 +679,45 @@ private fun RankedRow(
     showChevron: Boolean,
     isPlaying: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onMoreClick: (() -> Unit)? = null
 ) {
     val scheme = MaterialTheme.colorScheme
     val isDark = LocalPixelMusicDarkTheme.current
     val container = rememberArtworkCardColor(entry.image, scheme.surfaceContainerHigh, isDark)
     val lightContainer = container.luminance() > 0.45f
     val content = if (lightContainer) Color(0xFF1B1B1F) else Color(0xFFF6F2FA)
-    val badgeBg = lerp(container, Color.White, if (lightContainer) 0.45f else 0.62f)
-    val corner by animateDpAsState(if (isPlaying) 40.dp else 22.dp, label = "rowCorner")
+    val rankBg = lerp(container, Color.White, if (lightContainer) 0.45f else 0.62f)
+    val moreBg = lerp(container, if (lightContainer) Color.Black else Color.White, 0.10f)
+    // The playing song's row turns into a full pill with an outline.
+    val corner by animateDpAsState(if (isPlaying) 40.dp else 20.dp, label = "rowCorner")
     val shape = RoundedCornerShape(corner)
+    // Its artwork turns round too.
+    val artCorner by animateDpAsState(if (isPlaying) 27.dp else 12.dp, label = "rowArtCorner")
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(76.dp)
+            .height(RowHeight)
             .clip(shape)
             .background(container)
-            .then(if (isPlaying) Modifier.border(2.dp, content.copy(alpha = 0.85f), shape) else Modifier)
+            .then(if (isPlaying) Modifier.border(2.dp, rankBg, shape) else Modifier)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        // Rank in a tall pill.
         Box(
             modifier = Modifier
-                .size(36.dp)
+                .size(width = 38.dp, height = 48.dp)
                 .clip(CircleShape)
-                .background(badgeBg),
+                .background(rankBg),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = rank.toString(),
                 style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.SemiBold,
                 color = Color(0xFF1B1B1F)
             )
         }
@@ -550,16 +725,16 @@ private fun RankedRow(
         SmartImage(
             model = entry.image,
             contentDescription = entry.title,
-            shape = if (entry.circular) CircleShape else RoundedCornerShape(12.dp),
+            shape = if (entry.circular) CircleShape else RoundedCornerShape(artCorner),
             targetSize = RowImageSize,
-            modifier = Modifier.size(52.dp)
+            modifier = Modifier.size(54.dp)
         )
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = entry.title,
                 style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.SemiBold,
                 color = content,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -573,18 +748,45 @@ private fun RankedRow(
             )
         }
         if (isPlaying) {
-            Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = content, modifier = Modifier.padding(start = 8.dp))
+            EqualizerAnimation(
+                modifier = Modifier
+                    .padding(horizontal = 8.dp)
+                    .size(width = 16.dp, height = 16.dp),
+                color = content
+            )
         }
-        if (showChevron) {
+        if (onMoreClick != null) {
+            // Song options (⋮) in a pill, like the rank.
+            Box(
+                modifier = Modifier
+                    .padding(start = 4.dp)
+                    .size(width = 38.dp, height = 48.dp)
+                    .clip(CircleShape)
+                    .background(moreBg)
+                    .clickable(onClick = onMoreClick),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Rounded.MoreVert,
+                    contentDescription = stringResource(R.string.presentation_batch_g_selection_cd_more),
+                    tint = content
+                )
+            }
+        } else if (showChevron) {
+            // Albums and artists: a plain arrow; the row opens the page.
             Icon(
                 Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                 contentDescription = null,
                 tint = content.copy(alpha = 0.7f),
-                modifier = Modifier.padding(start = 8.dp)
+                modifier = Modifier.padding(start = 8.dp, end = 4.dp)
             )
         }
     }
 }
 
 private val PodiumImageSize = coil.size.Size(256, 256)
+private val PodiumOutline = 3.dp
+private val RowHeight = 80.dp
+/** Space between the compact bar and the first row once scrolled. */
+private val ListTopGap = 12.dp
 private val RowImageSize = coil.size.Size(160, 160)

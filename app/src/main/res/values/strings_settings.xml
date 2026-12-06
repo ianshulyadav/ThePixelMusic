@@ -578,4 +578,9 @@
     <string name="customize_home_greeting_custom_desc">Leave empty for the automatic time-of-day greeting. {name} = your name.</string>
     <string name="customize_home_quick_picks_discover">Quick Picks (Discover)</string>
     <string name="customize_home_quick_picks_last_listen">Last Listen</string>
+    <string name="listened_one_song">1 Song</string>
+    <string name="listened_songs">%1$d Songs</string>
+    <string name="listened_one_album">1 Album</string>
+    <string name="listened_albums">%1$d Albums</string>
+    <string name="listened_count_duration">%1$s · %2$d min</string>
 </resources>

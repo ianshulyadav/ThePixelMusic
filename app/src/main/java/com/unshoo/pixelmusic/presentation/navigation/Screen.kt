@@ -35,6 +35,21 @@ sealed class Screen(val route: String) {
     object MostListened : Screen("most_listened?kind={kind}&range={range}") {
         fun createRoute(kind: Int, range: String) = "most_listened?kind=$kind&range=$range"
     }
+    /** An album or artist from Most listened, showing only the songs played from it. */
+    object ListenedCollection : Screen("listened_collection?artist={artist}&title={title}&subtitle={subtitle}&image={image}&avatar={avatar}&ids={ids}") {
+        fun createRoute(
+            isArtist: Boolean,
+            title: String,
+            subtitle: String?,
+            image: String?,
+            avatar: String?,
+            songIds: List<String>
+        ): String {
+            fun enc(value: String?) = android.net.Uri.encode(value.orEmpty())
+            return "listened_collection?artist=$isArtist&title=${enc(title)}&subtitle=${enc(subtitle)}" +
+                "&image=${enc(image)}&avatar=${enc(avatar)}&ids=${enc(songIds.joinToString(","))}"
+        }
+    }
     object Wrapped : Screen("wrapped")
     object WrappedHub : Screen("wrapped_hub")
     object DJSpace : Screen("dj_space")

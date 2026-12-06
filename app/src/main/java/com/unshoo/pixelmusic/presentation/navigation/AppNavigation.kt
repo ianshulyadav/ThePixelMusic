@@ -534,6 +534,35 @@ fun AppNavigation(
                 }
             }
             composable(
+                route = Screen.ListenedCollection.route,
+                arguments = listOf(
+                    navArgument("artist") { type = NavType.BoolType; defaultValue = false },
+                    navArgument("title") { type = NavType.StringType; defaultValue = "" },
+                    navArgument("subtitle") { type = NavType.StringType; defaultValue = "" },
+                    navArgument("image") { type = NavType.StringType; defaultValue = "" },
+                    navArgument("avatar") { type = NavType.StringType; defaultValue = "" },
+                    navArgument("ids") { type = NavType.StringType; defaultValue = "" }
+                ),
+                enterTransition = { enterTransition() },
+                exitTransition = { exitTransition() },
+                popEnterTransition = { popEnterTransition() },
+                popExitTransition = { popExitTransition() },
+            ) { backStackEntry ->
+                val args = backStackEntry.arguments
+                ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
+                    com.unshoo.pixelmusic.presentation.screens.ListenedCollectionScreen(
+                        navController = navController,
+                        playerViewModel = playerViewModel,
+                        isArtist = args?.getBoolean("artist") ?: false,
+                        title = args?.getString("title").orEmpty(),
+                        subtitle = args?.getString("subtitle")?.takeIf { it.isNotBlank() },
+                        image = args?.getString("image")?.takeIf { it.isNotBlank() },
+                        avatar = args?.getString("avatar")?.takeIf { it.isNotBlank() },
+                        songIds = args?.getString("ids").orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }
+                    )
+                }
+            }
+            composable(
                 Screen.WrappedHub.route,
                 enterTransition = { enterTransition() },
                 exitTransition = { exitTransition() },
