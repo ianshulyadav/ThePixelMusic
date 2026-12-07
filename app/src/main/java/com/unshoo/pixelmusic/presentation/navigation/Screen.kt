@@ -44,6 +44,7 @@ sealed class Screen(val route: String) {
     object RecentlyPlayed : Screen("recently_played")
     object QuickPicksAll : Screen("quick_picks_all")
     object Stats : Screen("stats")
+    object ListeningInsights : Screen("listening_insights")
     object MostListened : Screen("most_listened?kind={kind}&range={range}") {
         fun createRoute(kind: Int, range: String) = "most_listened?kind=$kind&range=$range"
     }

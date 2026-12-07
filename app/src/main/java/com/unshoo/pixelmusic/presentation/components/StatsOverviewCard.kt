@@ -39,6 +39,7 @@ import androidx.compose.ui.res.stringResource
 import com.unshoo.pixelmusic.R
 import com.unshoo.pixelmusic.data.stats.PlaybackStatsRepository
 import com.unshoo.pixelmusic.data.stats.StatsTimeRange
+import com.unshoo.pixelmusic.presentation.stats.PeakSeal
 import com.unshoo.pixelmusic.presentation.stats.displayNameRes
 import com.unshoo.pixelmusic.utils.formatListeningDurationCompact
 import com.unshoo.pixelmusic.utils.formatListeningDurationLong
@@ -235,8 +236,12 @@ private fun MiniListeningTimeline(summary: PlaybackStatsRepository.PlaybackStats
         } else {
             timeline.takeLast(minOf(7, timeline.size))
         }
+        val peakEntry = entries.filterNotNull()
+            .filter { it.totalDurationMs > 0L }
+            .maxByOrNull { it.totalDurationMs }
         entries.forEach { entry ->
             val heightFraction = entry?.let { it.totalDurationMs.toFloat() / maxDuration.toFloat() }?.coerceIn(0f, 1f) ?: 0.1f
+            val isPeak = entry != null && entry === peakEntry
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.Bottom,
@@ -245,18 +250,22 @@ private fun MiniListeningTimeline(summary: PlaybackStatsRepository.PlaybackStats
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height((70.dp * heightFraction).coerceAtLeast(10.dp))
+                        .height((70.dp * heightFraction).coerceAtLeast(if (isPeak) 34.dp else 10.dp))
                         .clip(CircleShape)
                         .background(
-                            color = MaterialTheme.colorScheme.primary
-//                            Brush.verticalGradient(
-//                                listOf(
-//                                    MaterialTheme.colorScheme.primary,
-//                                    MaterialTheme.colorScheme.tertiary
-//                                )
-//                            )
+                            color = if (isPeak) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.primary.copy(alpha = 0.78f)
+                        ),
+                    contentAlignment = Alignment.TopCenter
+                ) {
+                    if (isPeak) {
+                        PeakSeal(
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            size = 22.dp,
+                            modifier = Modifier.padding(top = 6.dp)
                         )
-                )
+                    }
+                }
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
                     text = entry?.label ?: "",

@@ -510,6 +510,19 @@ fun AppNavigation(
                 }
             }
             composable(
+                Screen.ListeningInsights.route,
+                enterTransition = { enterTransition() },
+                exitTransition = { exitTransition() },
+                popEnterTransition = { popEnterTransition() },
+                popExitTransition = { popExitTransition() },
+            ) {
+                ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
+                    com.unshoo.pixelmusic.presentation.screens.ListeningInsightsScreen(
+                        navController = navController
+                    )
+                }
+            }
+            composable(
                 route = Screen.MostListened.route,
                 arguments = listOf(
                     navArgument("kind") { type = NavType.IntType; defaultValue = 0 },

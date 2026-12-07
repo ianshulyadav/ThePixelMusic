@@ -169,6 +169,7 @@ class StatsViewModel @Inject constructor(
                 }
             }
             summary.getOrNull()?.let { loaded ->
+                loadArtistImages(loaded)
                 if (updateWeeklyOverview) {
                     _weeklyOverview.value = loaded
                 }
