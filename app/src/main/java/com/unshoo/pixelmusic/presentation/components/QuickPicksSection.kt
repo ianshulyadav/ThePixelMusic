@@ -146,6 +146,8 @@ fun QuickPicksSection(
     onDownload: ((Song) -> Unit)? = null,
     playerViewModel: PlayerViewModel = hiltViewModel(),
     songInfoViewModel: SongInfoBottomSheetViewModel = hiltViewModel(),
+    /** False when the caller draws its own section header (Explore). */
+    showHeader: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     if (songs.isEmpty()) return
@@ -191,7 +193,7 @@ fun QuickPicksSection(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Row(
+        if (showHeader) Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp),
@@ -240,7 +242,11 @@ fun QuickPicksSection(
                 )
             }
             var menuIndex by remember { mutableStateOf<Int?>(null) }
+            val paletteStyle by playerViewModel.albumArtPaletteStyle.collectAsStateWithLifecycle()
             Box {
+                androidx.compose.runtime.CompositionLocalProvider(
+                    com.unshoo.pixelmusic.presentation.components.explore.LocalExplorePaletteStyle provides paletteStyle
+                ) {
                 com.unshoo.pixelmusic.presentation.components.explore.ExplorePickRail(
                     items = cards,
                     onItemClick = { i ->
@@ -249,6 +255,7 @@ fun QuickPicksSection(
                     },
                     onItemLongClick = { i -> menuIndex = i },
                 )
+                }
                 menuIndex?.let { i ->
                     limitSongs.getOrNull(i)?.let { song ->
                         QuickPickOptionsMenu(

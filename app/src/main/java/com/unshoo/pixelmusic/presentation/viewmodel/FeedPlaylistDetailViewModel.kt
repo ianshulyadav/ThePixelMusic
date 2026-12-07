@@ -247,12 +247,9 @@ class FeedPlaylistDetailViewModel @Inject constructor(
                             }.getOrDefault(emptyList())
                         }
 
-                        // Authenticated direct song releases from user account
-                        val userHomeSongs = withContext(Dispatchers.IO) {
-                            runCatching { innerTube.fetchHomeSongs() }.getOrDefault(emptyList())
-                        }
-
-                        // 2. Direct song releases from home sections (user account based)
+                        // 2. Direct song releases from the home's release sections only. The whole
+                        // home feed (Quick picks, Listen again…) is not added: those are songs you
+                        // already played, not new releases.
                         val directSongs = (homeReleases.filterIsInstance<unshoo.ianshulyadav.pixelmusic.innertube.models.SongItem>()
                             .map { item ->
                                 YouTubeMusicTrack(
@@ -262,7 +259,7 @@ class FeedPlaylistDetailViewModel @Inject constructor(
                                     album = item.album?.name,
                                     artworkUrl = item.thumbnail
                                 )
-                            } + userHomeSongs).filter(::filterTrack)
+                            }).filter(::filterTrack)
 
                         if (directSongs.isNotEmpty()) {
                             coverArt = directSongs.firstOrNull()?.artworkUrl
@@ -283,24 +280,6 @@ class FeedPlaylistDetailViewModel @Inject constructor(
                                     artworkUrl = album.thumbnail
                                 )
                             )
-                        }
-
-                        // Also include user account home albums if available
-                        val userHomeAlbums = withContext(Dispatchers.IO) {
-                            runCatching { innerTube.fetchHomeAlbums(15) }.getOrDefault(emptyList())
-                        }
-                        userHomeAlbums.forEach { a ->
-                            val bId = a.browseId
-                            if (!bId.isNullOrBlank()) {
-                                albumCandidates.add(
-                                    com.unshoo.pixelmusic.data.feed.YouTubePlaylistSummary(
-                                        id = bId,
-                                        title = a.title,
-                                        author = a.artist,
-                                        artworkUrl = a.artworkUrl
-                                    )
-                                )
-                            }
                         }
 
                         // Also include cached user new releases if available
@@ -386,9 +365,8 @@ class FeedPlaylistDetailViewModel @Inject constructor(
                         val finalTracks: List<YouTubeMusicTrack> = if (distinctTracks.isNotEmpty()) {
                             distinctTracks
                         } else {
-                            val searched = innerTube.searchSongs("new releases")
-                            if (searched.isNotEmpty()) searched
-                            else feedRepository.getCachedFeed()?.quickPicks.orEmpty()
+                            // No cached Quick Picks here: an empty page beats old songs labelled new.
+                            innerTube.searchSongs("new releases")
                         }
 
                         YouTubePlaylistResult(

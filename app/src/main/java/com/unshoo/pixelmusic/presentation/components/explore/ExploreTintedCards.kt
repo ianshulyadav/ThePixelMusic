@@ -68,12 +68,12 @@ import com.unshoo.pixelmusic.presentation.screens.podcast.PodcastCardColors
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.lerp as lerpColor
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.lerp
-import com.unshoo.pixelmusic.presentation.components.pastelCardAccent
-import com.unshoo.pixelmusic.presentation.components.pastelCardContainer
+import androidx.compose.runtime.staticCompositionLocalOf
+import com.unshoo.pixelmusic.data.preferences.AlbumArtPaletteStyle
+import com.unshoo.pixelmusic.presentation.viewmodel.ColorSchemePair
+import com.unshoo.pixelmusic.ui.theme.generateColorSchemeFromSeed
 import com.unshoo.pixelmusic.presentation.utils.CardColorExtractor
 import com.unshoo.pixelmusic.ui.theme.LocalPixelMusicDarkTheme
 import com.unshoo.pixelmusic.ui.theme.GoogleSansRounded
@@ -102,7 +102,25 @@ private val RailPadding = PaddingValues(horizontal = 16.dp)
 private fun screenWidth(): Dp = LocalConfiguration.current.screenWidthDp.dp
 
 /**
- * Card colours from the artwork, the same pastel family as the podcast and Quick Picks cards.
+ * The album-art palette style chosen in Settings (the player's colours). Explore provides it so
+ * its cards are coloured the same way as the player and mini player.
+ */
+val LocalExplorePaletteStyle = staticCompositionLocalOf { AlbumArtPaletteStyle.default }
+
+/** Art-seeded schemes are costly to build, so each (colour, style) pair is built once. */
+private val exploreSchemeCache = android.util.LruCache<String, ColorSchemePair>(96)
+
+private fun exploreSchemeFor(argb: Int, style: AlbumArtPaletteStyle): ColorSchemePair {
+    val key = "$argb|${style.name}"
+    return exploreSchemeCache.get(key) ?: generateColorSchemeFromSeed(Color(argb), style).also {
+        exploreSchemeCache.put(key, it)
+    }
+}
+
+/**
+ * Card colours from the artwork, built like the player's: a Material colour scheme seeded by
+ * the art in the palette style from Settings. The card is the scheme's primary container and
+ * the play button its primary, the same pairing as the mini player.
  * One lookup per card and no colour animation: when the colour is already cached (the screen
  * prefetches the feed's colours) the card is composed once with its final colours, and a late
  * colour simply snaps in instead of recomposing the card every frame while you scroll.
@@ -110,6 +128,7 @@ private fun screenWidth(): Dp = LocalConfiguration.current.screenWidthDp.dp
 @Composable
 private fun rememberExploreCardColors(artworkUrl: String?): PodcastCardColors {
     val isDark = LocalPixelMusicDarkTheme.current
+    val style = LocalExplorePaletteStyle.current
     val scheme = MaterialTheme.colorScheme
     val context = LocalContext.current
     var argb by remember(artworkUrl) { mutableStateOf(CardColorExtractor.peekColorArgb(artworkUrl)) }
@@ -118,12 +137,21 @@ private fun rememberExploreCardColors(artworkUrl: String?): PodcastCardColors {
             argb = CardColorExtractor.extractColorArgb(context, artworkUrl)
         }
     }
-    return remember(argb, isDark, scheme.surfaceContainerHigh, scheme.primary) {
-        val container = argb?.let { pastelCardContainer(it, isDark) } ?: scheme.surfaceContainerHigh
-        val accent = argb?.let { pastelCardAccent(it, isDark) } ?: scheme.primary
-        val content = if (container.luminance() > 0.45f) Color(0xFF1B1B1F) else Color(0xFFF6F2FA)
-        val onAccent = if (accent.luminance() > 0.4f) lerpColor(accent, Color.Black, 0.82f) else Color.White
-        PodcastCardColors(container, content, content.copy(alpha = 0.78f), accent, onAccent)
+    return remember(argb, isDark, style, scheme) {
+        val art = argb?.let { exploreSchemeFor(it, style) }?.let { if (isDark) it.dark else it.light }
+        if (art == null) {
+            PodcastCardColors(
+                scheme.surfaceContainerHigh, scheme.onSurface, scheme.onSurfaceVariant, scheme.primary, scheme.onPrimary,
+            )
+        } else {
+            PodcastCardColors(
+                art.primaryContainer,
+                art.onPrimaryContainer,
+                art.onPrimaryContainer.copy(alpha = 0.78f),
+                art.primary,
+                art.onPrimary,
+            )
+        }
     }
 }
 
@@ -155,12 +183,20 @@ private fun rememberCurrentProgress(isCurrent: Boolean): Float {
 /** Small "now playing" badge drawn in a card's corner. */
 @Composable
 private fun NowPlayingBadge(colors: PodcastCardColors, modifier: Modifier = Modifier) {
-    PlayingWaveBars(
-        modifier = modifier.size(width = 30.dp, height = 26.dp),
-        waveColor = colors.onAccent,
-        containerColor = colors.accent,
-        shape = RoundedCornerShape(10.dp),
-    )
+    // Same equalizer as the Library song list, on an accent chip so it reads over artwork.
+    Box(
+        modifier = modifier
+            .size(width = 30.dp, height = 26.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(colors.accent),
+        contentAlignment = Alignment.Center,
+    ) {
+        com.unshoo.pixelmusic.presentation.components.subcomps.PlayingEqIcon(
+            modifier = Modifier.size(width = 14.dp, height = 12.dp),
+            color = colors.onAccent,
+            isPlaying = true,
+        )
+    }
 }
 
 @Composable
@@ -254,14 +290,25 @@ fun ExploreTrackStackRail(
         horizontalArrangement = Arrangement.spacedBy(RailGap),
     ) {
         itemsIndexed(pages, key = { _, page -> "stack_page_${page.first().value.key}" }, contentType = { _, _ -> "stack_page" }) { _, page ->
-            Column(modifier = Modifier.width(pageWidth), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                page.forEachIndexed { rowInPage, (index, item) ->
-                    ExploreStackTrackRow(
-                        item = item,
-                        isFirst = rowInPage == 0,
-                        isLast = rowInPage == page.lastIndex,
+            // Each row is the Library song row itself (same shape, colours, equalizer and ⋮).
+            Column(modifier = Modifier.width(pageWidth), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                page.forEach { (index, item) ->
+                    val song = remember(item.key, item.title, item.subtitle, item.artworkUrl) {
+                        com.unshoo.pixelmusic.data.model.Song.emptySong().copy(
+                            id = item.key,
+                            title = item.title,
+                            artist = item.subtitle,
+                            albumArtUriString = item.artworkUrl,
+                        )
+                    }
+                    com.unshoo.pixelmusic.presentation.components.subcomps.EnhancedSongListItem(
+                        song = song,
+                        isPlaying = item.isPlaying,
+                        isCurrentSong = item.isCurrent,
+                        showMoreOptionsButton = onItemLongClick != null,
+                        onLongPress = { onItemLongClick?.invoke(index) },
+                        onMoreOptionsClick = { onItemLongClick?.invoke(index) },
                         onClick = { onItemClick(index) },
-                        onLongClick = onItemLongClick?.let { { it(index) } },
                     )
                 }
             }
@@ -295,6 +342,7 @@ internal fun ExploreStackTrackRow(
     val top = lerp(if (isFirst) firstCorner else 5.dp, pill, t)
     val bottom = lerp(if (isLast) 22.dp else 5.dp, pill, t)
     val artCorner = if (roundArt) artSize / 2 else lerp(10.dp, artSize / 2, t)
+    val rowFill = background ?: colors.container
     val shape = RoundedCornerShape(topStart = top, topEnd = top, bottomEnd = bottom, bottomStart = bottom)
 
     Row(
@@ -302,7 +350,7 @@ internal fun ExploreStackTrackRow(
             .fillMaxWidth()
             .height(rowHeight)
             .clip(shape)
-            .background(background ?: colors.container)
+            .background(rowFill)
             .bounceClick(
                 scaleDown = 0.97f,
                 onLongClick = onLongClick?.let { action ->
