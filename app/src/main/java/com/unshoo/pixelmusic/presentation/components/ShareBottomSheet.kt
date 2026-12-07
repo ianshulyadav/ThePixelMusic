@@ -736,10 +736,7 @@ fun ShareBottomSheet(
                                 selectedLyrics.remove(line)
                             } else {
                                 if (selectedLyrics.size < 5) {
-                                    // Keep lines in song order regardless of tap order
-                                    val ordered = (selectedLyrics + line).sortedBy { cleanedLyrics.indexOf(it) }
-                                    selectedLyrics.clear()
-                                    selectedLyrics.addAll(ordered)
+                                    selectedLyrics.add(line)
                                 } else {
                                     Toast.makeText(context, "Maximum 5 lines allowed", Toast.LENGTH_SHORT).show()
                                 }
@@ -1237,14 +1234,43 @@ private fun ShareableCard(
                 }
             } else {
                 // ── LYRICS PANEL ─────────────────────────────────────────────
-                LyricsQuotePanel(
-                    song = song,
-                    selectedLyrics = selectedLyrics,
-                    isSolid = useSolidLyricsCard,
-                    isDark = isCardDark,
-                    scheme = activeCardScheme,
-                    modifier = Modifier.fillMaxWidth(0.9f)
-                )
+                val containerColor = if (useSolidLyricsCard) {
+                    lightScheme.surfaceContainerHigh
+                } else {
+                    Color.White.copy(alpha = 0.18f)
+                }
+                val borderColor = if (useSolidLyricsCard) {
+                    Color.White.copy(alpha = 0.25f)
+                } else {
+                    Color.White.copy(alpha = 0.18f)
+                }
+                val borderStrokeWidth = 1.dp
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.92f)
+                        .shadow(
+                            elevation = if (useSolidLyricsCard) 20.dp else 0.dp,
+                            shape = RoundedCornerShape(18.dp),
+                            ambientColor = Color.Black.copy(alpha = 0.4f),
+                            spotColor = primaryColor.copy(alpha = 0.4f)
+                        )
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(containerColor)
+                        .border(
+                            width = borderStrokeWidth,
+                            color = borderColor,
+                            shape = RoundedCornerShape(18.dp)
+                        )
+                        .padding(16.dp)
+                ) {
+                    LyricsGlassPanel(
+                        song = song,
+                        selectedLyrics = selectedLyrics,
+                        isSolid = useSolidLyricsCard,
+                        lightScheme = lightScheme
+                    )
+                }
             }
         }
     }
@@ -1527,160 +1553,96 @@ private fun SongMiniCard(
 
 
 // ────────────────────────────────────────────────────────────────────────────
-// Lyrics Quote Panel — editorial quote card shown on the lyrics share card
-// Layout: quote glyph → auto-sized lyric lines → divider → art + title/artist + app badge
+// Lyrics Glass Panel — content inside the frosted glass box on the lyrics card
+// Layout: thumbnail header → divider → dynamic-font lyric lines
 // ────────────────────────────────────────────────────────────────────────────
 @Composable
-private fun LyricsQuotePanel(
+private fun LyricsGlassPanel(
     song: Song,
     selectedLyrics: List<String>,
-    isSolid: Boolean,
-    isDark: Boolean,
-    scheme: ColorScheme,
-    modifier: Modifier = Modifier,
+    isSolid: Boolean = false,
+    lightScheme: ColorScheme = LightColorScheme
 ) {
-    val panelShape = remember { AbsoluteSmoothCornerShape(22.dp, 60) }
+    val textColor = if (isSolid) lightScheme.onSurface else Color.White
+    val artistColor = if (isSolid) lightScheme.onSurfaceVariant else Color.White.copy(alpha = 0.65f)
+    val dividerColor = if (isSolid) lightScheme.outlineVariant.copy(alpha = 0.5f) else Color.White.copy(alpha = 0.15f)
+    val activeProgressColor = if (isSolid) lightScheme.onPrimaryContainer else Color.White
+    val progressTrackColor = if (isSolid) lightScheme.onPrimaryContainer.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.22f)
 
-    val contentColor: Color
-    val accentColor: Color
-    val panelBrush: Brush
-    val borderBrush: Brush
-    when {
-        isSolid -> {
-            contentColor = scheme.onPrimaryContainer
-            accentColor = scheme.primary
-            panelBrush = Brush.linearGradient(
-                listOf(
-                    scheme.primaryContainer,
-                    lerp(scheme.primaryContainer, scheme.tertiaryContainer, 0.6f)
-                )
-            )
-            borderBrush = Brush.verticalGradient(
-                listOf(Color.White.copy(alpha = if (isDark) 0.18f else 0.55f), Color.Transparent)
-            )
-        }
-        isDark -> {
-            contentColor = Color.White
-            accentColor = scheme.primary
-            panelBrush = Brush.verticalGradient(
-                listOf(Color.White.copy(alpha = 0.16f), Color.White.copy(alpha = 0.06f))
-            )
-            borderBrush = Brush.verticalGradient(
-                listOf(Color.White.copy(alpha = 0.38f), Color.White.copy(alpha = 0.06f))
-            )
-        }
-        else -> {
-            contentColor = scheme.onSurface
-            accentColor = scheme.primary
-            panelBrush = Brush.verticalGradient(
-                listOf(Color.White.copy(alpha = 0.86f), Color.White.copy(alpha = 0.70f))
-            )
-            borderBrush = Brush.verticalGradient(
-                listOf(Color.White, Color.White.copy(alpha = 0.35f))
-            )
-        }
-    }
-    val subtleColor = contentColor.copy(alpha = 0.68f)
-
-    Column(
-        modifier = modifier
-            .shadow(
-                elevation = if (isSolid || !isDark) 18.dp else 0.dp,
-                shape = panelShape,
-                ambientColor = Color.Black.copy(alpha = 0.35f),
-                spotColor = Color.Black.copy(alpha = 0.35f)
-            )
-            .clip(panelShape)
-            .background(panelBrush)
-            .border(1.dp, borderBrush, panelShape)
-            .padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 14.dp)
-    ) {
-        // Opening quote glyph (FormatQuote rotated to read as an opening mark)
-        Icon(
-            imageVector = Icons.Rounded.FormatQuote,
-            contentDescription = null,
-            tint = accentColor,
-            modifier = Modifier
-                .size(30.dp)
-                .offset(x = (-4).dp)
-                .graphicsLayer { rotationZ = 180f }
+    Column(modifier = Modifier.fillMaxWidth()) {
+        // Header: Capsule container with rotating Vinyl CD disc + title & artist
+        val infiniteTransition = rememberInfiniteTransition(label = "vinylSpinTransition")
+        val vinylAngle by infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 6000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "vinylSpinAngle"
         )
-        Spacer(Modifier.height(4.dp))
 
-        if (selectedLyrics.isEmpty()) {
-            Text(
-                text = stringResource(R.string.share_select_lyrics_hint),
-                fontFamily = GoogleSansRounded,
-                fontWeight = FontWeight.Medium,
-                fontSize = 13.sp,
-                color = contentColor.copy(alpha = 0.45f),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 16.dp)
-            )
-        } else {
-            // Size by how much text there is, not just the line count, so short
-            // hooks read big and long verses still fit inside the 9:16 card.
-            val totalChars = selectedLyrics.sumOf { it.length }
-            val fontSize = when {
-                totalChars <= 30 -> 24f
-                totalChars <= 60 -> 21f
-                totalChars <= 110 -> 18f
-                totalChars <= 170 -> 15.5f
-                totalChars <= 240 -> 13.5f
-                else -> 12f
-            }
-            Column(
-                verticalArrangement = Arrangement.spacedBy((fontSize * 0.3f).dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                selectedLyrics.forEach { line ->
-                    Text(
-                        text = line.replace("\"", "").replace("“", "").replace("”", "").trim(),
-                        fontFamily = GoogleSansRounded,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = fontSize.sp,
-                        lineHeight = (fontSize * 1.22f).sp,
-                        letterSpacing = (-0.2).sp,
-                        color = contentColor,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            }
-        }
-
-        Spacer(Modifier.height(18.dp))
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(1.dp)
-                .background(contentColor.copy(alpha = 0.14f))
-        )
-        Spacer(Modifier.height(12.dp))
-
-        // Footer: artwork + title/artist + app badge
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth()
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(CircleShape)
+                .background(
+                    if (isSolid) lightScheme.surfaceContainerHigh.copy(alpha = 0.6f)
+                    else Color.White.copy(alpha = 0.12f)
+                )
+                .border(
+                    width = 1.dp,
+                    color = if (isSolid) lightScheme.outlineVariant.copy(alpha = 0.4f) else Color.White.copy(alpha = 0.18f),
+                    shape = CircleShape
+                )
+                .padding(horizontal = 10.dp, vertical = 6.dp)
         ) {
-            SmartImage(
-                model = song.albumArtUriString,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
+            // Rotating Vinyl CD Capsule Disc
+            Box(
                 modifier = Modifier
-                    .size(36.dp)
-                    .clip(AbsoluteSmoothCornerShape(9.dp, 60))
-                    .background(contentColor.copy(alpha = 0.1f))
-            )
-            Spacer(Modifier.width(10.dp))
+                    .size(38.dp)
+                    .graphicsLayer { rotationZ = vinylAngle }
+                    .shadow(4.dp, CircleShape, clip = true)
+                    .clip(CircleShape)
+                    .background(Color(0xFF111111)),
+                contentAlignment = Alignment.Center
+            ) {
+                // Vinyl outer ridges
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize(0.92f)
+                        .clip(CircleShape)
+                        .border(1.dp, Color.White.copy(alpha = 0.15f), CircleShape)
+                )
+                // Center Album Artwork Label
+                SmartImage(
+                    model = song.albumArtUriString,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize(0.55f)
+                        .clip(CircleShape)
+                )
+                // Center Spindle Hole
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black)
+                        .border(1.dp, Color.White.copy(alpha = 0.4f), CircleShape)
+                )
+            }
+
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = song.title,
                     fontFamily = GoogleSansRounded,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 11.5.sp,
-                    lineHeight = 14.sp,
-                    color = contentColor,
+                    fontSize = 12.sp,
+                    lineHeight = 15.sp,
+                    color = textColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1688,38 +1650,85 @@ private fun LyricsQuotePanel(
                     text = song.displayArtist,
                     fontFamily = GoogleSansRounded,
                     fontWeight = FontWeight.Medium,
-                    fontSize = 9.5.sp,
+                    fontSize = 9.sp,
                     lineHeight = 12.sp,
-                    color = subtleColor,
+                    color = artistColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            Spacer(Modifier.width(8.dp))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
+        }
+
+        Spacer(Modifier.height(12.dp))
+        HorizontalDivider(
+            color = dividerColor,
+            thickness = 1.dp
+        )
+        Spacer(Modifier.height(14.dp))
+
+        // Lyric lines — dynamic font size shrinks as more lines are selected
+        if (selectedLyrics.isEmpty()) {
+            Text(
+                text = stringResource(R.string.share_select_lyrics_hint),
+                fontFamily = GoogleSansRounded,
+                fontWeight = FontWeight.Medium,
+                fontSize = 13.sp,
+                color = textColor.copy(alpha = 0.38f),
+                textAlign = TextAlign.Center,
                 modifier = Modifier
-                    .clip(CircleShape)
-                    .background(accentColor.copy(alpha = 0.16f))
-                    .padding(horizontal = 7.dp, vertical = 4.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.GraphicEq,
-                    contentDescription = null,
-                    tint = accentColor,
-                    modifier = Modifier.size(10.dp)
-                )
-                Spacer(Modifier.width(3.dp))
-                Text(
-                    text = stringResource(R.string.app_name),
-                    fontFamily = GoogleSansRounded,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 8.sp,
-                    lineHeight = 10.sp,
-                    color = accentColor,
-                    maxLines = 1
-                )
+                    .fillMaxWidth()
+                    .padding(vertical = 20.dp)
+            )
+        } else {
+            val fontSize = when (selectedLyrics.size) {
+                1    -> 22.sp
+                2    -> 18.sp
+                3    -> 15.sp
+                4    -> 13.sp
+                else -> 11.sp
             }
+            val lineHeight = when (selectedLyrics.size) {
+                1    -> 28.sp
+                2    -> 24.sp
+                3    -> 20.sp
+                4    -> 17.sp
+                else -> 15.sp
+            }
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                selectedLyrics.forEach { line ->
+                    Text(
+                        text = line.replace("\"", "").replace("“", "").replace("”", "").trim(),
+                        fontFamily = GoogleSansRounded,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = fontSize,
+                        lineHeight = lineHeight,
+                        color = textColor,
+                        textAlign = TextAlign.Start,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(18.dp))
+
+        // Premium Progress Bar
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(3.dp)
+                .clip(CircleShape)
+                .background(progressTrackColor)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(0.42f)
+                    .fillMaxHeight()
+                    .background(activeProgressColor)
+            )
         }
     }
 }
