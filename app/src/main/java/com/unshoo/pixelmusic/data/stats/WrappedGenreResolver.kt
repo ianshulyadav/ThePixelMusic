@@ -166,7 +166,7 @@ class WrappedGenreResolver @Inject constructor(
         private const val TOTAL_BUDGET_MS = 12_000L
 
         private val NON_GENRES = setOf(
-            "youtube", "youtube music", "unknown", "<unknown>", "other", "others", "none",
+            "youtube", "youtube music", "yt music", "ytmusic", "telegram", "local", "unknown", "<unknown>", "other", "others", "none",
             "genre", "saavn", "jiosaavn", "music", "misc", "various", "all",
         )
 
@@ -189,6 +189,14 @@ class WrappedGenreResolver @Inject constructor(
             "singer/songwriter" to "Singer-Songwriter",
             "hip-hop/rap" to "Hip-Hop & Rap",
         )
+
+        /**
+         * The saved genre of [songId] from an earlier lookup (Wrapped, song info or Listening
+         * Stats), or null when it was never looked up or nothing was found.
+         */
+        fun cachedGenre(context: Context, songId: String): String? =
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getString(songId, null)?.takeIf { it != NONE }
 
         /** Cleans a raw genre tag; returns null for tags that are not real genres. */
         fun normalize(raw: String): String? {

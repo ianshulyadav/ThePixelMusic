@@ -27,7 +27,8 @@
     <string name="settings_quick_picks_mode_title">Quick Picks Display Mode</string>
     <string name="settings_quick_picks_mode_desc">Configure Quick Picks visual display layout style</string>
     <string name="settings_quick_picks_mode_square">Square Carousel</string>
-    <string name="settings_quick_picks_mode_classic">Classic Carousel</string>
+    <string name="settings_quick_picks_mode_classic">Classic Cards</string>
+    <string name="settings_quick_picks_mode_legacy">Legacy Carousel</string>
     <string name="settings_quick_picks_mode_list">List Grid</string>
     <string name="settings_quick_picks_mode_uncontained">Uncontained Carousel</string>
     <string name="settings_quick_picks_mode_multi_browse">Multi-browse Carousel</string>

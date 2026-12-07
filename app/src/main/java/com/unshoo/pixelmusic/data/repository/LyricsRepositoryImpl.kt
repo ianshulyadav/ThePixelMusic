@@ -115,6 +115,7 @@ class LyricsRepositoryImpl @Inject constructor(
         private const val NETEASE_REFERER = "https://music.163.com"
         private const val EXTRA_PROVIDER_TIMEOUT_MS = 8_000L
         private const val REMOTE_SOURCE_PREFIX = "remote:"
+        private const val KEY_PROVIDER_ARTIST_PURGE = "provider_artist_purge_v1"
         private const val PROVIDER_LRCLIB = "LRCLIB"
         private const val PROVIDER_LOCAL_FILE = "Local file"
         private const val PROVIDER_SONG_FILE = "Song file"
@@ -324,6 +325,7 @@ class LyricsRepositoryImpl @Inject constructor(
         sourcePreference: LyricsSourcePreference,
         forceRefresh: Boolean
     ): Lyrics? = withContext(Dispatchers.IO) {
+        purgeUnverifiedProviderMatchesOnce()
         val cacheKey = generateCacheKey(song.id)
         val isNeteaseTrack = isNeteaseSong(song)
         
@@ -628,6 +630,22 @@ class LyricsRepositoryImpl @Inject constructor(
 
     private fun enc(value: String): String = java.net.URLEncoder.encode(value, "UTF-8")
 
+    /**
+     * Artist check for providers that search by title: a common title ("Guess It's Love") has
+     * many songs of about the same length, so a candidate must share an artist with the song.
+     * An unknown song artist accepts anything; a candidate without an artist does not.
+     */
+    private fun providerArtistMatches(song: Song, candidateArtist: String): Boolean {
+        val songArtists = buildList {
+            add(song.displayArtist)
+            add(song.artist)
+            addAll(song.artists.map { it.name })
+        }.map { it.replace(Regex("""(?i)\s*-\s*topic$"""), "").trim() }.filter { it.isNotBlank() }.distinct()
+        if (songArtists.isEmpty() || songArtists.all(::isUnknownArtist)) return true
+        if (candidateArtist.isBlank()) return false
+        return songArtists.any { artistMatchScore(it, candidateArtist) != null }
+    }
+
     /** Duration check shared by the extra providers: within 3% or 4 s of the song. */
     private fun durationMatches(song: Song, candidateMs: Long): Boolean {
         if (song.duration <= 0L || candidateMs <= 0L) return true
@@ -665,6 +683,7 @@ class LyricsRepositoryImpl @Inject constructor(
         for (i in 0 until minOf(candidates.length(), 5)) {
             val candidate = candidates.getJSONObject(i)
             if (!durationMatches(song, candidate.optLong("duration"))) continue
+            if (!providerArtistMatches(song, candidate.optString("singer"))) continue
             val candidateTitle = normalizeForMatch(candidate.optString("song"))
             if (normalizedTitle.isNotBlank() && candidateTitle.isNotBlank() &&
                 !candidateTitle.contains(normalizedTitle) && !normalizedTitle.contains(candidateTitle)
@@ -696,6 +715,10 @@ class LyricsRepositoryImpl @Inject constructor(
         for (i in 0 until songs.length()) {
             val candidate = songs.getJSONObject(i)
             if (!durationMatches(song, candidate.optLong("duration"))) continue
+            val candidateArtists = candidate.optJSONArray("artists")?.let { artists ->
+                (0 until artists.length()).mapNotNull { artists.optJSONObject(it)?.optString("name") }
+            }.orEmpty().joinToString(", ")
+            if (!providerArtistMatches(song, candidateArtists)) continue
             val candidateTitle = normalizeForMatch(candidate.optString("name"))
             if (normalizedTitle.isNotBlank() && candidateTitle.isNotBlank() &&
                 !candidateTitle.contains(normalizedTitle) && !normalizedTitle.contains(candidateTitle)
@@ -1898,6 +1921,32 @@ class LyricsRepositoryImpl @Inject constructor(
         
         LogUtils.d(this@LyricsRepositoryImpl, "Bulk scan complete. Updated ${updatedCount.get()} songs.")
         return@withContext updatedCount.get()
+    }
+
+    @Volatile
+    private var providerPurgeChecked = false
+
+    /**
+     * NetEase and KuGou lyrics used to be accepted on title and length alone, so a song could
+     * get another artist's lyrics with the same title. Once, drop those saved results (database
+     * rows and JSON files); they are fetched again with the artist check.
+     */
+    private suspend fun purgeUnverifiedProviderMatchesOnce() {
+        if (providerPurgeChecked) return
+        providerPurgeChecked = true
+        val prefs = context.getSharedPreferences("lyrics_maintenance", Context.MODE_PRIVATE)
+        if (prefs.getBoolean(KEY_PROVIDER_ARTIST_PURGE, false)) return
+        runCatching {
+            val sources = listOf("${REMOTE_SOURCE_PREFIX}NetEase", "${REMOTE_SOURCE_PREFIX}KuGou")
+            lyricsDao.deleteBySource(sources)
+            File(context.filesDir, "lyrics").listFiles()?.forEach { file ->
+                val provider = runCatching { org.json.JSONObject(file.readText()).optString("provider") }.getOrNull()
+                if (provider == "NetEase" || provider == "KuGou") file.delete()
+            }
+            lyricsCache.evictAll()
+            prefs.edit().putBoolean(KEY_PROVIDER_ARTIST_PURGE, true).apply()
+            Log.d(TAG, "Dropped saved NetEase/KuGou lyrics matched without an artist check")
+        }.onFailure { Log.w(TAG, "Lyrics provider purge failed: ${it.message}") }
     }
 
     override fun clearCache() {

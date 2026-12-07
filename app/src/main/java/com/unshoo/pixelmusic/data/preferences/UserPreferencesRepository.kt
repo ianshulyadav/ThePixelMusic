@@ -130,11 +130,16 @@ enum class QuickPicks {
 }
 
 enum class QuickPicksDisplayMode {
-    CARD, CARD_CLASSIC, LIST, UNCONTAINED,
+    CARD,
+    /** Legacy carousel (shown as "Legacy" in settings; the stored name is kept for old installs). */
+    CARD_CLASSIC,
+    LIST, UNCONTAINED,
     /** Material 3 multi-browse carousel (large + medium + small). */
     M3_MULTI_BROWSE,
     /** Material 3 centered hero carousel (small + large + small). */
-    M3_HERO
+    M3_HERO,
+    /** Explore-style Quick Picks cards: text and play button on the left, artwork on the right. */
+    PICK_CARDS
 }
 
 enum class SearchSource {
@@ -1136,10 +1141,10 @@ constructor(
                 preferences[PreferencesKeys.ANIMATED_CANVAS_ENABLED] ?: false
             }
 
-    /** Which animated-artwork source to try first: [CANVAS_ORDER_APPLE_FIRST] (default) or Spotify. */
+    /** Which animated-artwork source to try first: [CANVAS_ORDER_SPOTIFY_FIRST] (default) or Apple Music. */
     val canvasSourceOrderFlow: Flow<String> =
             dataStore.data.map { preferences ->
-                preferences[PreferencesKeys.CANVAS_SOURCE_ORDER] ?: CANVAS_ORDER_APPLE_FIRST
+                preferences[PreferencesKeys.CANVAS_SOURCE_ORDER] ?: CANVAS_ORDER_SPOTIFY_FIRST
             }
 
     suspend fun setCanvasSourceOrder(order: String) {

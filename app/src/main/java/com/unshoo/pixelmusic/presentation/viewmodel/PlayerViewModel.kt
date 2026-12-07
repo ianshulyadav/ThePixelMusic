@@ -4542,30 +4542,29 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun triggerArtistNavigationFromPlayer(artistIdStr: String) {
-        if (artistIdStr.isBlank() || artistIdStr == "0" || artistIdStr == "-1") {
-            return
-        }
-
         val existingJob = artistNavigationJob
         if (existingJob != null && existingJob.isActive) {
             return
         }
 
-        artistNavigationJob?.cancel()
         artistNavigationJob = viewModelScope.launch {
-            var resolvedId = artistIdStr
+            fun isMissing(id: String?) = id.isNullOrBlank() || id == "0" || id == "-1" || id == "null"
+            var resolvedId: String? = artistIdStr.trim()
             val currentSong = playbackStateHolder.stablePlayerState.value.currentSong
-            
-            if (resolvedId == "-1" && currentSong != null) {
-                val idFromName = musicRepository.getArtistIdByName(currentSong.artist)
-                if (idFromName != null) {
-                    resolvedId = idFromName.toString()
-                }
+
+            // Streamed songs often carry no artist id (-1/0). Resolve it from the artist name
+            // instead of silently ignoring the tap; the artist screen also accepts a name.
+            if (isMissing(resolvedId) && currentSong != null) {
+                val primaryName = currentSong.artists.firstOrNull()?.name?.takeIf { it.isNotBlank() }
+                    ?: currentSong.displayArtist.split(",", "&", " feat", " ft.").firstOrNull()?.trim()
+                    ?: currentSong.artist
+                resolvedId = currentSong.artists.firstOrNull { !it.channelId.isNullOrBlank() }?.channelId
+                    ?: primaryName.takeIf { it.isNotBlank() }?.let { name ->
+                        musicRepository.getArtistIdByName(name)?.takeIf { it > 0L }?.toString() ?: name
+                    }
             }
 
-            if (resolvedId == "0" || resolvedId == "-1") {
-                return@launch
-            }
+            if (isMissing(resolvedId)) return@launch
 
             collapsePlayerSheet()
 
@@ -4574,7 +4573,7 @@ class PlayerViewModel @Inject constructor(
                 awaitPlayerCollapse()
             }
 
-            _artistNavigationRequests.emit(resolvedId)
+            _artistNavigationRequests.emit(android.net.Uri.encode(resolvedId!!))
         }
     }
 

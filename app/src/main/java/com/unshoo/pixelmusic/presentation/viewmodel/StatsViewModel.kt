@@ -25,7 +25,8 @@ import timber.log.Timber
 class StatsViewModel @Inject constructor(
     private val playbackStatsRepository: PlaybackStatsRepository,
     private val musicRepository: MusicRepository,
-    private val artistImageRepository: com.unshoo.pixelmusic.data.repository.ArtistImageRepository
+    private val artistImageRepository: com.unshoo.pixelmusic.data.repository.ArtistImageRepository,
+    private val genreResolver: com.unshoo.pixelmusic.data.stats.WrappedGenreResolver,
 ) : ViewModel() {
 
     data class StatsUiState(
@@ -183,6 +184,30 @@ class StatsViewModel @Inject constructor(
                 )
             }
             summary.exceptionOrNull()?.let { Timber.e(it, "Failed to load stats for range %s", range) }
+            summary.getOrNull()?.let { resolveMissingGenres(range, it) }
+        }
+    }
+
+    private var genreJob: kotlinx.coroutines.Job? = null
+
+    /**
+     * Streamed songs have no genre tag, so look up the most played ones (saved on the device,
+     * shared with the song info sheet) and rebuild the summary once new genres are known.
+     */
+    private fun resolveMissingGenres(range: StatsTimeRange, summary: PlaybackStatsSummary) {
+        if (summary.songs.isEmpty()) return
+        genreJob?.cancel()
+        genreJob = viewModelScope.launch(Dispatchers.IO) {
+            val known = summary.topGenres.sumOf { it.playCount }
+            runCatching {
+                val library = loadSongs().associateBy { it.id }
+                genreResolver.resolve(summary.songs, library)
+            }
+            val updated = runCatching { playbackStatsRepository.loadSummary(range, loadSongs()) }.getOrNull()
+                ?: return@launch
+            if (updated.topGenres.sumOf { it.playCount } != known && _uiState.value.selectedRange == range) {
+                _uiState.update { it.copy(summary = updated) }
+            }
         }
     }
 

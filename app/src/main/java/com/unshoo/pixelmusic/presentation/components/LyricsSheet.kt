@@ -761,6 +761,16 @@ fun LyricsSheet(
                 initialFirstVisibleItemIndex = initialSyncedLineIndex
             )
             val staticListState = rememberLazyListState()
+            // A new song's lyrics start from the top (not on first open, where the synced list
+            // aligns to the current line itself).
+            val shownSongId = currentSong?.id
+            var lastSongId by remember { mutableStateOf(shownSongId) }
+            LaunchedEffect(shownSongId) {
+                if (shownSongId == lastSongId) return@LaunchedEffect
+                lastSongId = shownSongId
+                staticListState.scrollToItem(0)
+                syncedListState.scrollToItem(0)
+            }
 
             // Lyrics Content (Weight 1)
             Box(
@@ -1319,8 +1329,17 @@ fun SyncedLyricsList(
         val autoScrollIndex = if (useAnimatedLyrics && !isPreviewSeeking) scrollLineIndex else currentLineIndex
         LaunchedEffect(autoScrollIndex, lines.size, metrics, isPreviewSeeking) {
             if (lines.isEmpty()) return@LaunchedEffect
-            if (autoScrollIndex !in lines.indices) return@LaunchedEffect
             if (listState.layoutInfo.totalItemsCount == 0) return@LaunchedEffect
+            // Before the first line (a new song's intro) start from the top. The list state is
+            // shared between songs, so without this it stayed where the last song ended.
+            if (autoScrollIndex < 0) {
+                if (listState.firstVisibleItemIndex != 0 || listState.firstVisibleItemScrollOffset != 0) {
+                    listState.scrollToItem(0)
+                }
+                lastAutoScrolledLineIndex = -1
+                return@LaunchedEffect
+            }
+            if (autoScrollIndex !in lines.indices) return@LaunchedEffect
 
             if (!hasAlignedInitialLine) {
                 listState.scrollToItem(autoScrollIndex)

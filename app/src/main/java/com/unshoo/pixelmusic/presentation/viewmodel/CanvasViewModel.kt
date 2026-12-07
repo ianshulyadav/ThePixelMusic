@@ -3,7 +3,7 @@ package com.unshoo.pixelmusic.presentation.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.unshoo.pixelmusic.data.model.Song
-import com.unshoo.pixelmusic.data.preferences.CANVAS_ORDER_APPLE_FIRST
+import com.unshoo.pixelmusic.data.preferences.CANVAS_ORDER_SPOTIFY_FIRST
 import com.unshoo.pixelmusic.data.preferences.CANVAS_ORDER_SPOTIFY_FIRST
 import com.unshoo.pixelmusic.data.preferences.UserPreferencesRepository
 import com.unshoo.pixelmusic.data.repository.CanvasRepository
@@ -24,7 +24,7 @@ class CanvasViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     val sourceOrder: StateFlow<String> = userPreferencesRepository.canvasSourceOrderFlow
-        .stateIn(viewModelScope, SharingStarted.Eagerly, CANVAS_ORDER_APPLE_FIRST)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, CANVAS_ORDER_SPOTIFY_FIRST)
 
     suspend fun canvasUrlFor(song: Song, order: String): String? = canvasRepository.findCanvasUrl(
         spotifyFirst = order == CANVAS_ORDER_SPOTIFY_FIRST,

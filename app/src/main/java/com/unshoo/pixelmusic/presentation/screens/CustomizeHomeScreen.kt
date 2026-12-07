@@ -449,7 +449,8 @@ private fun HomeOptionsTab(
                         com.unshoo.pixelmusic.data.preferences.QuickPicksDisplayMode.M3_MULTI_BROWSE to stringResource(R.string.settings_quick_picks_mode_multi_browse),
                         com.unshoo.pixelmusic.data.preferences.QuickPicksDisplayMode.M3_HERO to stringResource(R.string.settings_quick_picks_mode_hero),
                         com.unshoo.pixelmusic.data.preferences.QuickPicksDisplayMode.CARD to stringResource(R.string.settings_quick_picks_mode_square),
-                        com.unshoo.pixelmusic.data.preferences.QuickPicksDisplayMode.CARD_CLASSIC to stringResource(R.string.settings_quick_picks_mode_classic),
+                        com.unshoo.pixelmusic.data.preferences.QuickPicksDisplayMode.PICK_CARDS to stringResource(R.string.settings_quick_picks_mode_classic),
+                        com.unshoo.pixelmusic.data.preferences.QuickPicksDisplayMode.CARD_CLASSIC to stringResource(R.string.settings_quick_picks_mode_legacy),
                         com.unshoo.pixelmusic.data.preferences.QuickPicksDisplayMode.UNCONTAINED to stringResource(R.string.settings_quick_picks_mode_uncontained),
                         com.unshoo.pixelmusic.data.preferences.QuickPicksDisplayMode.LIST to stringResource(R.string.settings_quick_picks_mode_list)
                     ),

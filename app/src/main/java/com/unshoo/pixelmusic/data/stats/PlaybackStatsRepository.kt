@@ -449,10 +449,12 @@ class PlaybackStatsRepository @Inject constructor(
 
         val topGenres = segmentsBySong.entries
             .groupBy { (songId, _) ->
-                // Use stored event genre as fallback when song is no longer in library
-                val genre = songMap[songId]?.genre
-                    ?: normalizedEvents.lastOrNull { it.songId == songId }?.genre
-                if (genre.isNullOrBlank() || genre in UNKNOWN_GENRE_KEYS) null else genre
+                // The song's own tag when it is a real genre (not a source such as "YouTube"),
+                // then the genre stored with its plays, then the genre looked up for it before
+                // (the same lookup the song info sheet uses).
+                songMap[songId]?.genre?.let(WrappedGenreResolver::normalize)
+                    ?: normalizedEvents.lastOrNull { it.songId == songId }?.genre?.let(WrappedGenreResolver::normalize)
+                    ?: WrappedGenreResolver.cachedGenre(context, songId)
             }
             .filterKeys { it != null }
             .map { (genre, groupedSongs) ->

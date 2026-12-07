@@ -98,7 +98,30 @@ val ActualGoogleSansRounded = FontFamily(
     ),
 )
 
-val ExpTitleTypography = Typography(
+/**
+ * Expressive title styles. Every style this does not set itself (headline*, title Large/Small,
+ * body*, label*, displaySmall) is the Material default in the app's font, so screens that use
+ * those (Listening Stats, Insights) do not fall back to the system font.
+ */
+private val ExpTitleBase: Typography = Typography().let { m ->
+    fun TextStyle.app() = copy(fontFamily = ActualGoogleSansRounded)
+    Typography(
+        displaySmall = m.displaySmall.app(),
+        headlineLarge = m.headlineLarge.app(),
+        headlineMedium = m.headlineMedium.app(),
+        headlineSmall = m.headlineSmall.app(),
+        titleLarge = m.titleLarge.app(),
+        titleSmall = m.titleSmall.app(),
+        bodyLarge = m.bodyLarge.app(),
+        bodyMedium = m.bodyMedium.app(),
+        bodySmall = m.bodySmall.app(),
+        labelLarge = m.labelLarge.app(),
+        labelMedium = m.labelMedium.app(),
+        labelSmall = m.labelSmall.app(),
+    )
+}
+
+val ExpTitleTypography = ExpTitleBase.copy(
     displayLarge = TextStyle(
         fontFamily = ActualGoogleSansRounded,
         fontWeight = FontWeight.SemiBold,

@@ -1139,13 +1139,16 @@ private fun ShareableCard(
         )
 
         // ── 2. Foreground Content Column ────────────────────────────────────
+        // Song card: centred. Lyrics card: the v1.6 layout, panel at the bottom with the
+        // PixelMusic pill under it.
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 20.dp, vertical = 20.dp),
-            verticalArrangement = Arrangement.Center,
+                .padding(horizontal = 20.dp, vertical = if (isLyricsMode) 24.dp else 20.dp),
+            verticalArrangement = if (isLyricsMode) Arrangement.Top else Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            if (isLyricsMode) Spacer(Modifier.weight(1f))
             if (!isLyricsMode) {
                 // ── SONG CARD (Full Player Sheet Layout) ──────────────────────
                 Box(
@@ -1269,6 +1272,56 @@ private fun ShareableCard(
                         selectedLyrics = selectedLyrics,
                         isSolid = useSolidLyricsCard,
                         lightScheme = lightScheme
+                    )
+                }
+
+                Spacer(Modifier.height(12.dp))
+
+                // ── PixelMusic pill, under the lyrics panel (v1.6) ──────────────
+                val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color.Black.copy(alpha = 0.35f))
+                            .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(16.dp))
+                            .clickable {
+                                try { uriHandler.openUri(GITHUB_LINK) } catch (_: Exception) { }
+                            }
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Link,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Text(
+                            text = "PixelMusic",
+                            fontFamily = GoogleSansRounded,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.sp,
+                            color = Color.White
+                        )
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = null,
+                            tint = Color.White.copy(alpha = 0.7f),
+                            modifier = Modifier.size(13.dp)
+                        )
+                    }
+                    Text(
+                        text = "pixelmusic.me",
+                        fontFamily = GoogleSansRounded,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 8.sp,
+                        color = Color.White.copy(alpha = 0.38f),
+                        textAlign = TextAlign.Center
                     )
                 }
             }

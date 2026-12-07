@@ -1848,7 +1848,7 @@ fun setBeta05CleanInstallDisclaimerDismissed(dismissed: Boolean) {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     val canvasSourceOrder: StateFlow<String> = userPreferencesRepository.canvasSourceOrderFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), com.unshoo.pixelmusic.data.preferences.CANVAS_ORDER_APPLE_FIRST)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), com.unshoo.pixelmusic.data.preferences.CANVAS_ORDER_SPOTIFY_FIRST)
 
     fun setCanvasSourceOrder(order: String) {
         viewModelScope.launch {

@@ -23,6 +23,9 @@ interface LyricsDao {
     @Query("DELETE FROM lyrics")
     suspend fun deleteAll()
 
+    @Query("DELETE FROM lyrics WHERE source IN (:sources)")
+    suspend fun deleteBySource(sources: List<String>)
+
     @Query("SELECT * FROM lyrics")
     suspend fun getAll(): List<LyricsEntity>
 

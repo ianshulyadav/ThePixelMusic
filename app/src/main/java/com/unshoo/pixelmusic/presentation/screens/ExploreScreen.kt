@@ -196,6 +196,8 @@ import kotlinx.coroutines.awaitAll
 import com.unshoo.pixelmusic.presentation.components.explore.ExploreSpeedDial
 import com.unshoo.pixelmusic.presentation.components.explore.ExploreTintedTileRail
 import com.unshoo.pixelmusic.presentation.components.explore.ExploreTrackStackRail
+import com.unshoo.pixelmusic.presentation.components.explore.ExploreSquareCardRail
+import com.unshoo.pixelmusic.presentation.components.explore.ExploreVideoCardRail
 import com.unshoo.pixelmusic.presentation.components.explore.ExploreVinylMixRail
 import com.unshoo.pixelmusic.presentation.components.SongInfoBottomSheet
 import com.unshoo.pixelmusic.presentation.navigation.Screen
@@ -664,6 +666,10 @@ fun ExploreScreen(
     // Opens a YouTube Music browse id (artist, playlist or album page).
     val openBrowseId: (String) -> Unit = { browseId ->
         when {
+            // YouTube's own "New releases" page: show the app's New releases page, the same
+            // one the first New releases shelf opens (it is not a playlist).
+            browseId.contains("new_releases", ignoreCase = true) ->
+                navController.navigateSafely(Screen.FeedPlaylistDetail.createRoute("new_releases"))
             browseId.startsWith("UC") || browseId.startsWith("FEmusic_artist") ->
                 navController.navigateSafely(Screen.ArtistDetail.createRoute(browseId))
             browseId.startsWith("MPRE") || browseId.startsWith("FEmusic_album") ->
@@ -701,10 +707,21 @@ fun ExploreScreen(
     }
 
     // "From your library": your playlists as tiles (cover, or the first song's artwork).
-    val libraryCards = remember(exploreUiState.libraryPlaylists) {
-        exploreUiState.libraryPlaylists.map { playlist ->
-            val art = playlist.coverImageUri
-                ?: playlist.songIds.firstOrNull()?.let { playerViewModel.findSongById(it)?.albumArtUriString }
+    // A cover that was removed or is blank does not count; Telegram and local playlists
+    // usually have none, so their songs are loaded (not just looked up in memory, which is
+    // empty until the library has loaded) and the first song with artwork is used.
+    val libraryCards by produceState(
+        initialValue = exploreUiState.libraryPlaylists.map { playlist ->
+            val count = playlist.displaySongCount ?: playlist.songIds.size
+            ExploreCardItem(playlist.id, playlist.name, "$count songs", playlist.validCoverUri())
+        },
+        exploreUiState.libraryPlaylists,
+    ) {
+        value = exploreUiState.libraryPlaylists.map { playlist ->
+            val art = playlist.validCoverUri() ?: runCatching {
+                playerViewModel.getSongs(playlist.songIds.take(8))
+                    .firstNotNullOfOrNull { song -> song.albumArtUriString?.takeIf { it.isNotBlank() } }
+            }.getOrNull()
             val count = playlist.displaySongCount ?: playlist.songIds.size
             ExploreCardItem(playlist.id, playlist.name, "$count songs", art)
         }
@@ -958,7 +975,7 @@ fun ExploreScreen(
                             item(key = key, contentType = "tile_shelf") {
                                 ExploreShelfHeader(
                                     title = title,
-                                    action = ExploreHeaderAction.SeeAll(onSeeAll ?: { sheetSpec = ExploreSheetSpec(title, cards, false, onClick) })
+                                    action = ExploreHeaderAction.SeeAll(onSeeAll ?: { sheetSpec = ExploreSheetSpec(title, cards, false, onClick = onClick) })
                                 )
                                 ExploreTintedTileRail(items = cards, onItemClick = onClick, onItemLongClick = onLongClick)
                             }
@@ -969,33 +986,45 @@ fun ExploreScreen(
                             item(key = key, contentType = "mix_shelf") {
                                 ExploreShelfHeader(
                                     title = title,
-                                    action = ExploreHeaderAction.SeeAll(onSeeAll ?: { sheetSpec = ExploreSheetSpec(title, cards, false, onClick) })
+                                    action = ExploreHeaderAction.SeeAll(onSeeAll ?: { sheetSpec = ExploreSheetSpec(title, cards, false, onClick = onClick) })
                                 )
                                 ExploreVinylMixRail(items = cards, onItemClick = onClick)
                             }
                         }
 
-                        fun stackShelf(key: String, title: String, subtitle: String?, cards: List<ExploreCardItem>, onPlayAll: () -> Unit, onClick: (Int) -> Unit, onLongClick: ((Int) -> Unit)?) {
+                        fun stackShelf(
+                            key: String, title: String, subtitle: String?, cards: List<ExploreCardItem>,
+                            onPlayAll: () -> Unit, onClick: (Int) -> Unit, onLongClick: ((Int) -> Unit)?,
+                            style: SongShelfStyle = SongShelfStyle.LIST,
+                        ) {
                             if (cards.isEmpty()) return
-                            item(key = key, contentType = "stack_shelf") {
+                            item(key = key, contentType = "stack_shelf_${style.name}") {
                                 ExploreShelfHeader(title = title, subtitle = subtitle, action = ExploreHeaderAction.PlayAll(onPlayAll))
-                                ExploreTrackStackRail(items = cards, onItemClick = onClick, onItemLongClick = onLongClick)
+                                when (style) {
+                                    SongShelfStyle.LIST -> ExploreTrackStackRail(items = cards, onItemClick = onClick, onItemLongClick = onLongClick)
+                                    SongShelfStyle.SQUARE -> ExploreSquareCardRail(items = cards, onItemClick = onClick, onItemLongClick = onLongClick)
+                                    SongShelfStyle.VIDEO -> ExploreVideoCardRail(items = cards, onItemClick = onClick, onItemLongClick = onLongClick)
+                                }
                             }
                         }
+
+                        // Category feeds show song shelves mostly as square cards; every third
+                        // one stays a list so the page is not all carousels.
+                        var categorySongShelfCount = 0
 
                         fun artistShelf(key: String, title: String, cards: List<ExploreCardItem>, onClick: (Int) -> Unit) {
                             if (cards.isEmpty()) return
                             item(key = key, contentType = "artist_shelf") {
                                 ExploreShelfHeader(
                                     title = title,
-                                    action = ExploreHeaderAction.SeeAll { sheetSpec = ExploreSheetSpec(title, cards, true, onClick) }
+                                    action = ExploreHeaderAction.SeeAll { sheetSpec = ExploreSheetSpec(title, cards, true, onClick = onClick) }
                                 )
                                 ExploreArtistCircleRail(items = cards, onItemClick = onClick)
                             }
                         }
 
                         // A YouTube Music shelf in the reference layout that fits its content.
-                        fun ytShelf(section: HomePage.Section) {
+                        fun ytShelf(section: HomePage.Section, songsAsCards: Boolean = false) {
                             val items = if (section.title.contains("video", ignoreCase = true) && !pureYtMusicOnly) {
                                 section.items
                             } else {
@@ -1003,10 +1032,19 @@ fun ExploreScreen(
                             }
                             if (items.isEmpty()) return
                             val key = "yt_${section.title}"
-                            val seeAll: (() -> Unit)? = section.endpoint?.browseId?.let { browseId -> { openBrowseId(browseId) } }
+                            val seeAll: (() -> Unit)? = if (section.title.contains("new release", ignoreCase = true)) {
+                                { navController.navigateSafely(Screen.FeedPlaylistDetail.createRoute("new_releases")) }
+                            } else {
+                                section.endpoint?.browseId?.let { browseId -> { openBrowseId(browseId) } }
+                            }
                             when (ytShelfKind(section.title, items)) {
                                 YtShelfKind.STACK -> {
                                     val tracks = items.filterIsInstance<SongItem>().map { it.toFeedTrack() }
+                                    val style = when {
+                                        section.title.contains("video", ignoreCase = true) -> SongShelfStyle.VIDEO
+                                        songsAsCards -> if (categorySongShelfCount++ % 3 == 2) SongShelfStyle.LIST else SongShelfStyle.SQUARE
+                                        else -> SongShelfStyle.LIST
+                                    }
                                     stackShelf(
                                         key, section.title, section.label,
                                         tracks.map { trackCard(it.videoId, it.title, it.artist, it.artworkUrl, "youtube_${it.videoId}") },
@@ -1015,7 +1053,8 @@ fun ExploreScreen(
                                         onLongClick = { i ->
                                             playerViewModel.selectSongForInfo(tracks[i].toSong())
                                             showSongInfoBottomSheet = true
-                                        }
+                                        },
+                                        style = style
                                     )
                                 }
                                 YtShelfKind.ARTISTS -> {
@@ -1062,7 +1101,7 @@ fun ExploreScreen(
                         } else if (!selectedCategory.equals("All", ignoreCase = true)) {
                             // Mood / category feed: Quick Picks, then that category's shelves.
                             pickShelf("mood_quick_picks", strQuickPicks, quickPicks, "$selectedCategory Quick Picks")
-                            currentSections.forEach { ytShelf(it) }
+                            currentSections.forEach { ytShelf(it, songsAsCards = true) }
                             if (exploreUiState.isContinuationLoading) {
                                 item(key = "home_continuation_loader_mood", contentType = "loader") {
                                     Box(Modifier.fillMaxWidth().padding(vertical = 20.dp), contentAlignment = Alignment.Center) {
@@ -1072,6 +1111,9 @@ fun ExploreScreen(
                             }
                         } else {
                             // "All": the reference Explore page, in its order.
+                            // Quick Picks lead the page, above Speed Dial.
+                            pickShelf("quick_picks_section", strQuickPicks, allFeed.quickPicks, "Quick Picks")
+
                             // 1. Speed Dial
                             if (speedDialEntries.size >= 3) {
                                 item(key = "feed_speed_dial", contentType = "speed_dial") {
@@ -1090,7 +1132,7 @@ fun ExploreScreen(
                                     ExploreShelfHeader(
                                         title = title,
                                         action = ExploreHeaderAction.SeeAll {
-                                            sheetSpec = ExploreSheetSpec(title, speedDialEntries.map { it.card }, false, onEntryClick)
+                                            sheetSpec = ExploreSheetSpec(title, speedDialEntries.map { it.card }, false, onClick = onEntryClick)
                                         }
                                     )
                                     ExploreSpeedDial(
@@ -1136,7 +1178,11 @@ fun ExploreScreen(
                                             sheetSpec = ExploreSheetSpec(
                                                 title,
                                                 allTracks.map { trackCard(it.videoId, it.title, it.artist, it.artworkUrl, "youtube_${it.videoId}") },
-                                                false
+                                                false,
+                                                onLongClick = { i ->
+                                                    playerViewModel.selectSongForInfo(allTracks[i].toSong())
+                                                    showSongInfoBottomSheet = true
+                                                },
                                             ) { i -> exploreViewModel.playTracksQueue(allTracks, i, playerViewModel, title) }
                                         }
                                     )
@@ -1151,9 +1197,18 @@ fun ExploreScreen(
                                             val c = communityCards[ci]
                                             exploreViewModel.playTracksQueue(c.tracks, 0, playerViewModel, c.playlist.title)
                                         },
+                                        onCardClick = { ci ->
+                                            navController.navigateSafely(Screen.PlaylistDetail.createRoute(communityCards[ci].playlist.id.removePrefix("VL")))
+                                        },
                                         onTrackClick = { ci, ti ->
                                             val c = communityCards[ci]
                                             exploreViewModel.playTracksQueue(c.tracks, ti, playerViewModel, c.playlist.title)
+                                        },
+                                        onTrackMoreClick = { ci, ti ->
+                                            communityCards[ci].tracks.getOrNull(ti)?.let { track ->
+                                                playerViewModel.selectSongForInfo(track.toSong())
+                                                showSongInfoBottomSheet = true
+                                            }
                                         }
                                     )
                                 }
@@ -1164,9 +1219,6 @@ fun ExploreScreen(
                                 "feed_top_artists", strArtistsForYou,
                                 artistsForYou.map { ExploreCardItem(it.browseId ?: it.name, it.name, "Artist", it.artworkUrl) }
                             ) { i -> navController.navigateSafely(Screen.ArtistDetail.createRoute(artistsForYou[i].browseId ?: artistsForYou[i].name)) }
-
-                            // 6. Quick Picks
-                            pickShelf("quick_picks_section", strQuickPicks, allFeed.quickPicks, "Quick Picks")
 
                             // 7. Fresh finds
                             val fresh = allFeed.freshFinds
@@ -1366,7 +1418,13 @@ fun ExploreScreen(
                 sheetSpec = null
                 spec.onClick(index)
             },
-            onDismiss = { sheetSpec = null }
+            onDismiss = { sheetSpec = null },
+            onItemMoreClick = spec.onLongClick?.let { more ->
+                { index: Int ->
+                    sheetSpec = null
+                    more(index)
+                }
+            },
         )
     }
 
@@ -1435,6 +1493,7 @@ private class ExploreSheetSpec(
     val title: String,
     val items: List<ExploreCardItem>,
     val roundArt: Boolean,
+    val onLongClick: ((Int) -> Unit)? = null,
     val onClick: (Int) -> Unit,
 )
 
@@ -1443,6 +1502,15 @@ private data class CommunityData(val playlist: PlaylistItem, val tracks: List<Yo
 
 /** Which reference layout a YouTube Music shelf uses. */
 private enum class YtShelfKind { STACK, ARTISTS, MIX, TILES }
+
+private enum class SongShelfStyle { LIST, SQUARE, VIDEO }
+
+/** The playlist's own cover, when it has one that still exists. */
+private fun com.unshoo.pixelmusic.data.model.Playlist.validCoverUri(): String? =
+    coverImageUri?.takeIf { uri ->
+        uri.isNotBlank() && uri != "__REMOVED__" &&
+            (!uri.startsWith("/") || java.io.File(uri).let { it.exists() && it.length() > 0L })
+    }
 
 private fun ytShelfKind(title: String, items: List<YTItem>): YtShelfKind {
     val songs = items.count { it is SongItem }
