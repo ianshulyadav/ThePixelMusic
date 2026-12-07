@@ -356,6 +356,11 @@
     <string name="explore_section_fresh_finds">Fresh finds</string>
     <string name="explore_section_fresh_finds_desc">New tracks matched to your listening vibe</string>
     <string name="explore_section_jump_back_in">Jump Back In</string>
+    <string name="explore_section_quick_picks">Quick Picks</string>
+    <string name="explore_section_from_your_library">From your library</string>
+    <string name="explore_section_from_the_community">From the community</string>
+    <string name="explore_section_speed_dial">Speed Dial</string>
+    <string name="explore_subtitle_speed_dial">Your go-to songs, one tap away</string>
     <string name="explore_section_mixes_to_explore">Mixes to explore</string>
     <string name="explore_section_mixes_to_explore_desc">Familiar favorites &amp; fresh combinations</string>
     <string name="explore_section_favorites_to_revisit">Favorites to revisit</string>

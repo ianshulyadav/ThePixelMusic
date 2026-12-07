@@ -182,6 +182,21 @@ import com.unshoo.pixelmusic.presentation.components.SmartImageIntermediateTarge
 import com.unshoo.pixelmusic.presentation.components.SmartImageExploreCardTargetSize
 import com.unshoo.pixelmusic.presentation.components.SmartImageLargeCardTargetSize
 import com.unshoo.pixelmusic.presentation.components.bounceClick
+import com.unshoo.pixelmusic.presentation.components.explore.ExploreCardItem
+import com.unshoo.pixelmusic.presentation.components.explore.ExploreArtistCircleRail
+import com.unshoo.pixelmusic.presentation.components.explore.ExploreCategoryChips
+import com.unshoo.pixelmusic.presentation.components.explore.ExploreCommunityCard
+import com.unshoo.pixelmusic.presentation.components.explore.ExploreCommunityRail
+import com.unshoo.pixelmusic.presentation.components.explore.ExploreHeaderAction
+import com.unshoo.pixelmusic.presentation.components.explore.ExploreListSheet
+import com.unshoo.pixelmusic.presentation.components.explore.ExplorePickRail
+import com.unshoo.pixelmusic.presentation.components.explore.ExploreShelfHeader
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import com.unshoo.pixelmusic.presentation.components.explore.ExploreSpeedDial
+import com.unshoo.pixelmusic.presentation.components.explore.ExploreTintedTileRail
+import com.unshoo.pixelmusic.presentation.components.explore.ExploreTrackStackRail
+import com.unshoo.pixelmusic.presentation.components.explore.ExploreVinylMixRail
 import com.unshoo.pixelmusic.presentation.components.SongInfoBottomSheet
 import com.unshoo.pixelmusic.presentation.navigation.Screen
 import com.unshoo.pixelmusic.presentation.navigation.navigateSafely
@@ -520,6 +535,223 @@ fun ExploreScreen(
         exploreUiState.preparedOtherHomeSections.filterNot { com.unshoo.pixelmusic.utils.ContentFilterUtils.isBlockedExploreSection(it.title) }
     }
 
+    // Card for one track, marked when it is the player's current song.
+    fun trackCard(
+        key: String,
+        title: String,
+        subtitle: String,
+        artworkUrl: String?,
+        songId: String,
+        badge: String? = null
+    ): ExploreCardItem {
+        val current = currentSongId != null && currentSongId == songId
+        return ExploreCardItem(
+            key = key,
+            title = title,
+            subtitle = subtitle,
+            artworkUrl = artworkUrl,
+            badge = badge,
+            isCurrent = current,
+            isPlaying = current && isPlaying
+        )
+    }
+
+    // Opens an album or playlist release, or plays it when it is a single video.
+    val openRelease: (YouTubePlaylistSummary) -> Unit = { release ->
+        when {
+            release.id.startsWith("MPRE") || release.id.startsWith("FEmusic_album") ->
+                navController.navigateSafely(Screen.AlbumDetail.createRoute(release.id))
+            release.id.startsWith("VL") || release.id.startsWith("PL") || release.id.startsWith("RD") ->
+                navController.navigateSafely(Screen.PlaylistDetail.createRoute(release.id))
+            else -> {
+                val song = YouTubeMusicTrack(
+                    videoId = release.id,
+                    title = release.title,
+                    artist = release.author ?: "Artist",
+                    artworkUrl = release.artworkUrl
+                ).toSong()
+                playerViewModel.showAndPlaySong(song, listOf(song), "New Releases")
+            }
+        }
+    }
+
+    // The "All" feed shows each song once: sections are filled top to bottom and a song
+    // already shown higher up (same video, or same title and artist) is skipped further down.
+    val allFeed = remember(
+        jumpBackInTracks, quickPicks, heavyToDisplay, freshFindsToDisplay,
+        feedData.becauseYouListenTo, exploreUiState.localSongs
+    ) {
+        val seen = SeenSongs()
+        val hasId: (Song) -> Boolean = { !it.id.startsWith("youtube_") || it.id.length > "youtube_".length }
+
+        // 1. Speed Dial: your history and rotation first (songs with artwork), then Quick Picks.
+        val historySongs = jumpBackInTracks.mapNotNull { track ->
+            exploreUiState.localSongs[track.url]
+                ?: track.toSong().takeIf { it.id.startsWith("youtube_") && hasId(it) }
+        }
+        val rotationSongs = heavyToDisplay.map { it.toSong() }.filter { it.id.startsWith("youtube_") && hasId(it) }
+        val speedDialSongs = mutableListOf<Song>()
+        for (song in historySongs + rotationSongs + quickPicks) {
+            if (speedDialSongs.size >= 9) break
+            if (hasId(song) && !song.albumArtUriString.isNullOrBlank() && seen.add(song.id, song.title, song.artist)) {
+                speedDialSongs += song
+            }
+        }
+
+        // 2. Everything below skips what is already on screen.
+        val because = feedData.becauseYouListenTo?.items.orEmpty()
+            .filter { seen.add(it.videoId, it.title, it.artist) }
+        val picks = quickPicks.filter { seen.add(it.id, it.title, it.artist) }
+        val fresh = freshFindsToDisplay.filter { seen.add(it.videoId, it.title, it.artist) }
+        val jump = jumpBackInTracks.filter { track ->
+            val id = exploreUiState.localSongs[track.url]?.id ?: track.toSong().id
+            seen.add(id, track.name, track.artist.displayName)
+        }
+        val heavy = heavyToDisplay.filter { seen.add(it.toSong().id, it.name, it.artist) }
+        AllFeedLists(speedDialSongs, because, picks, fresh, jump, heavy)
+    }
+    val speedDialSongs = allFeed.speedDial
+
+    // Warm the tinted cards' colours in page order, so cards are already coloured when they
+    // scroll in (no per-card colour work while scrolling).
+    val cardArtworkUrls = remember(allFeed, mixesToDisplay, albumsForYou, newReleases, chartPlaylistsAndAlbums, recentlyAddedToDisplay) {
+        buildList {
+            allFeed.speedDial.forEach { add(it.albumArtUriString) }
+            mixesToDisplay.forEach { add(it.seed.artworkUrl) }
+            allFeed.because.forEach { add(it.artworkUrl) }
+            allFeed.freshFinds.forEach { add(it.artworkUrl) }
+            recentlyAddedToDisplay.forEach { add(it.albumArtUriString) }
+            allFeed.jumpBackIn.forEach { add(it.artworkUrl) }
+            albumsForYou.forEach { add(it.artworkUrl) }
+            chartPlaylistsAndAlbums.take(10).forEach { add(it.artworkUrl) }
+            newReleases.forEach { add(it.artworkUrl) }
+            allFeed.heavyRotation.forEach { add(it.artworkUrl) }
+        }.filterNotNull().filter { it.isNotBlank() }
+    }
+    LaunchedEffect(cardArtworkUrls) {
+        com.unshoo.pixelmusic.presentation.components.explore.prefetchExploreCardColors(context, cardArtworkUrls)
+    }
+    val speedDialAlbums = remember(albumsForYou) {
+        albumsForYou.filter { !it.browseId.isNullOrBlank() }.take(2)
+    }
+    val speedDialEntries: List<SpeedDialEntry> = run {
+        val songEntries = speedDialSongs.map { song ->
+            SpeedDialEntry.SongEntry(
+                song,
+                trackCard(song.id, song.title, song.displayArtist, song.albumArtUriString, song.id, null)
+            )
+        }
+        val albumEntries = speedDialAlbums.map { album ->
+            SpeedDialEntry.AlbumEntry(
+                album,
+                ExploreCardItem(
+                    key = "album_${album.browseId}",
+                    title = album.title,
+                    subtitle = listOf("Album", album.artist).filter { it.isNotBlank() }.joinToString(" · "),
+                    artworkUrl = album.artworkUrl
+                )
+            )
+        }
+        // Albums sit at the 4th and 8th slots, as in the reference layout.
+        val merged = songEntries.toMutableList<SpeedDialEntry>()
+        albumEntries.forEachIndexed { i, entry -> merged.add(minOf(3 + i * 4, merged.size), entry) }
+        merged
+    }
+
+    // "See all" sheet currently open, if any.
+    var sheetSpec by remember { mutableStateOf<ExploreSheetSpec?>(null) }
+
+    // Opens a YouTube Music browse id (artist, playlist or album page).
+    val openBrowseId: (String) -> Unit = { browseId ->
+        when {
+            browseId.startsWith("UC") || browseId.startsWith("FEmusic_artist") ->
+                navController.navigateSafely(Screen.ArtistDetail.createRoute(browseId))
+            browseId.startsWith("MPRE") || browseId.startsWith("FEmusic_album") ->
+                navController.navigateSafely(Screen.AlbumDetail.createRoute(browseId))
+            else -> navController.navigateSafely(Screen.PlaylistDetail.createRoute(browseId.removePrefix("VL")))
+        }
+    }
+
+    // Plays a song (queueing the shelf's songs), opens an album, artist or playlist, or plays a mix.
+    val openYtItem: (YTItem, List<YTItem>, String, Boolean) -> Unit = { item, shelf, title, playMixes ->
+        when (item) {
+            is SongItem -> {
+                val tracks = shelf.filterIsInstance<SongItem>().map { it.toFeedTrack() }
+                val index = tracks.indexOfFirst { it.videoId == item.id }.coerceAtLeast(0)
+                exploreViewModel.playTracksQueue(tracks, index, playerViewModel, title)
+            }
+            is AlbumItem -> navController.navigateSafely(Screen.AlbumDetail.createRoute(item.browseId))
+            is ArtistItem -> navController.navigateSafely(Screen.ArtistDetail.createRoute(item.id))
+            is PlaylistItem -> if (playMixes) {
+                playerViewModel.playRadio(
+                    item.playEndpoint ?: unshoo.ianshulyadav.pixelmusic.innertube.models.WatchEndpoint(playlistId = item.id),
+                    item.title
+                )
+            } else {
+                navController.navigateSafely(Screen.PlaylistDetail.createRoute(item.id))
+            }
+        }
+    }
+
+    fun ytCard(item: YTItem): ExploreCardItem = when (item) {
+        is SongItem -> trackCard(item.id, item.title, item.artists.joinToString { it.name }, item.thumbnail, "youtube_${item.id}")
+        is AlbumItem -> ExploreCardItem(item.browseId, item.title, item.artists?.firstOrNull()?.name ?: "Album", item.thumbnail)
+        is PlaylistItem -> ExploreCardItem(item.id, item.title, item.author?.name ?: item.songCountText ?: "Playlist", item.thumbnail)
+        is ArtistItem -> ExploreCardItem(item.id, item.title, "Artist", item.thumbnail)
+    }
+
+    // "From your library": your playlists as tiles (cover, or the first song's artwork).
+    val libraryCards = remember(exploreUiState.libraryPlaylists) {
+        exploreUiState.libraryPlaylists.map { playlist ->
+            val art = playlist.coverImageUri
+                ?: playlist.songIds.firstOrNull()?.let { playerViewModel.findSongById(it)?.albumArtUriString }
+            val count = playlist.displaySongCount ?: playlist.songIds.size
+            ExploreCardItem(playlist.id, playlist.name, "$count songs", art)
+        }
+    }
+
+    // "From the community": YouTube Music's community playlists with their first tracks.
+    val communitySection = remember(otherHomeSections) {
+        otherHomeSections.firstOrNull { section ->
+            section.title.contains("community", ignoreCase = true) && section.items.any { it is PlaylistItem }
+        }
+    }
+    val ytShelves = remember(otherHomeSections, communitySection) {
+        otherHomeSections.filterNot { it === communitySection }
+    }
+    val communityCards by produceState(initialValue = emptyList<CommunityData>(), communitySection) {
+        val playlists = communitySection?.items?.filterIsInstance<PlaylistItem>()?.take(4).orEmpty()
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            kotlinx.coroutines.coroutineScope {
+                playlists.map { playlist ->
+                    async {
+                        val songs = unshoo.ianshulyadav.pixelmusic.innertube.YouTube.playlist(playlist.id)
+                            .getOrNull()?.songs.orEmpty()
+                            .filterNot { it.isVideo }
+                            .take(30)
+                            .map { it.toFeedTrack() }
+                        CommunityData(playlist, songs)
+                    }
+                }.awaitAll().filter { it.tracks.isNotEmpty() }
+            }
+        }
+    }
+
+    // Section titles, read here because the list builder below is not composable.
+    val strQuickPicks = stringResource(R.string.explore_section_quick_picks)
+    val strAlbumsForYou = stringResource(R.string.explore_section_albums_for_you)
+    val strArtistsForYou = stringResource(R.string.explore_section_artists_for_you)
+    val strRecentlyAdded = stringResource(R.string.explore_section_recently_added)
+    val strFromYourLibrary = stringResource(R.string.explore_section_from_your_library)
+    val strSpeedDial = stringResource(R.string.explore_section_speed_dial)
+    val strArtistRadio = stringResource(R.string.explore_subtitle_artist_radio_station)
+    val strMixes = stringResource(R.string.explore_section_mixes_to_explore)
+    val strCommunity = stringResource(R.string.explore_section_from_the_community)
+    val strFreshFinds = stringResource(R.string.explore_section_fresh_finds)
+    val strJumpBackIn = stringResource(R.string.explore_section_jump_back_in)
+    val strNewReleases = stringResource(R.string.explore_section_new_releases)
+    val strFavorites = stringResource(R.string.explore_section_favorites_to_revisit)
+
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         topBar = {
@@ -676,791 +908,369 @@ fun ExploreScreen(
                                 top = innerPadding.calculateTopPadding() + 8.dp,
                                 bottom = paddingValuesParent.calculateBottomPadding() + bottomPadding + 24.dp
                             ),
-                            verticalArrangement = Arrangement.spacedBy(22.dp)
+                            verticalArrangement = Arrangement.spacedBy(26.dp)
                         ) {
-                        // 0. Floating Category Chips (Scrolls up with the page, NO black container sheet)
+                        // Category chips
                         if (effectiveCategories.size > 1) {
                             item(key = "explore_category_chips", contentType = "category_chips") {
-                                ExploreCategoryChipsRow(
+                                ExploreCategoryChips(
                                     categories = effectiveCategories,
-                                    selectedCategory = selectedCategory,
-                                    onCategorySelect = { category ->
+                                    labelFor = { formatCategoryTitle(it) },
+                                    selected = selectedCategory,
+                                    onSelect = { category ->
                                         quickPicksViewModel.setCategory(category)
                                         exploreViewModel.setSelectedFilter(category)
-                                    },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(bottom = 2.dp)
-                                )
-                            }
-                        }
-
-                        if (isLocalSelected) {
-                        // 1. Local Quick Picks
-                        if (quickPicks.isNotEmpty()) {
-                            item(key = "local_quick_picks", contentType = "quick_picks") {
-                                QuickPicksSection(
-                                    songs = quickPicks,
-                                    onSongClick = { song ->
-                                        playerViewModel.showAndPlaySong(song, quickPicks, "Quick Picks")
-                                    },
-                                    onSeeAllClick = {
-                                        navController.navigateSafely(Screen.QuickPicksAll.route)
-                                    },
-                                    currentSongId = currentSongId,
-                                    displayMode = quickPicksDisplayMode
-                                )
-                            }
-                        }
-
-                        // 2. Local Albums
-                        if (albumsForYou.isNotEmpty()) {
-                            item(key = "local_albums", contentType = "section") {
-                                FeedSectionHeader(
-                                    title = stringResource(R.string.explore_section_albums_for_you),
-                                    subtitle = stringResource(R.string.explore_subtitle_local_albums)
-                                )
-                                FeedMediaRow {
-                                    items(albumsForYou, key = { a -> "local_album_${a.browseId ?: a.title}" }, contentType = { "album_card" }) { album ->
-                                        FeedPlaylistCard(
-                                            title = album.title,
-                                            subtitle = album.artist,
-                                            artworkUrl = album.artworkUrl,
-                                            badgeText = "ALBUM",
-                                            onClick = {
-                                                val id = album.browseId
-                                                if (!id.isNullOrBlank()) {
-                                                    navController.navigateSafely(Screen.AlbumDetail.createRoute(id))
-                                                }
-                                            },
-                                            onPlayClick = {
-                                                val id = album.browseId
-                                                if (!id.isNullOrBlank()) {
-                                                    navController.navigateSafely(Screen.AlbumDetail.createRoute(id))
-                                                }
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        // 3. Local Artists
-                        if (artistsForYou.isNotEmpty()) {
-                            item(key = "local_artists", contentType = "section") {
-                                FeedSectionHeader(
-                                    title = stringResource(R.string.explore_section_artists_for_you),
-                                    subtitle = stringResource(R.string.explore_subtitle_most_played_artists)
-                                )
-                                LazyRow(
-                                    contentPadding = PaddingValues(horizontal = 16.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                    modifier = Modifier.padding(top = 10.dp)
-                                ) {
-                                    itemsIndexed(artistsForYou, key = { _, a -> "local_artist_${a.browseId ?: a.name}" }, contentType = { _, _ -> "artist_avatar" }) { index, artist ->
-                                        ArtistAvatarCard(
-                                            artist = artist,
-                                            isTop = index < 3,
-                                            onClick = {
-                                                navController.navigateSafely(
-                                                    Screen.ArtistDetail.createRoute(artist.browseId ?: artist.name)
-                                                )
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        // 4. Recently Added Songs
-                        if (recentlyAddedToDisplay.isNotEmpty()) {
-                            val recentSongs = recentlyAddedToDisplay
-                            item(key = "local_recently_added", contentType = "section") {
-                                FeedSectionHeader(
-                                    title = stringResource(R.string.explore_section_recently_added),
-                                    subtitle = stringResource(R.string.explore_subtitle_recently_added_desc),
-                                    actionText = stringResource(R.string.action_play_all),
-                                    actionIcon = Icons.Filled.PlayArrow,
-                                    onActionClick = {
-                                        playerViewModel.playSongs(recentSongs, recentSongs.first(), queueName = "Recently Added")
-                                    },
-                                    onShuffleClick = {
-                                        playerViewModel.playSongsShuffled(recentSongs, queueName = "Recently Added")
                                     }
                                 )
-                                FeedMediaRow {
-                                    items(recentSongs, key = { song -> "recent_added_${song.id}" }, contentType = { "track_card" }) { song ->
-                                        FeedTrackCard(
-                                            title = song.title,
-                                            subtitle = song.displayArtist,
-                                            artworkUrl = song.albumArtUriString,
-                                            badgeText = stringResource(R.string.badge_recent),
-                                            isCurrentPlaying = isPlaying && currentSongId == song.id,
-                                            onClick = {
-                                                playerViewModel.showAndPlaySong(song, recentSongs, "Recently Added")
-                                            },
-                                            onPlayClick = {
-                                                playerViewModel.showAndPlaySong(song, recentSongs, "Recently Added")
-                                            },
-                                            onMoreClick = {
-                                                playerViewModel.selectSongForInfo(song)
-                                                showSongInfoBottomSheet = true
-                                            }
-                                        )
-                                    }
-                                }
                             }
                         }
 
-                        // 5. Library Playlists
-                        if (exploreUiState.libraryPlaylists.isNotEmpty()) {
-                            item(key = "local_library_playlists", contentType = "section") {
-                                FeedSectionHeader(
-                                    title = stringResource(R.string.explore_section_your_library),
-                                    subtitle = stringResource(R.string.explore_section_your_library_desc),
-                                    actionText = stringResource(R.string.action_see_all),
-                                    actionIcon = Icons.AutoMirrored.Rounded.ArrowForwardIos,
-                                    onActionClick = { navController.navigateToTopLevelSafely(Screen.Library.route) }
-                                )
-                                LazyRow(
-                                    contentPadding = PaddingValues(horizontal = 16.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                    modifier = Modifier.padding(top = 10.dp)
-                                ) {
-                                    items(exploreUiState.libraryPlaylists, key = { p -> "lib_${p.id}" }, contentType = { "playlist_card" }) { playlist ->
-                                        LibraryPlaylistCard(
-                                            playlist = playlist,
-                                            playerViewModel = playerViewModel,
-                                            onClick = {
-                                                navController.navigateSafely(Screen.PlaylistDetail.createRoute(playlist.id))
-                                            }
-                                        )
-                                    }
-                                }
-                            }
+                        // Shared shelf builders: every shelf on the page is one of the reference
+                        // layouts (Quick Picks cards, stacked tracks, vinyl mixes, tiles, circles).
+                        fun songCards(songs: List<Song>) = songs.map { song ->
+                            trackCard(song.id, song.title, song.displayArtist, song.albumArtUriString, song.id)
                         }
-                    } else if (!selectedCategory.equals("All", ignoreCase = true)) {
-                        // Filtered Mood Feed (e.g. Romance, Relax, Workout, Focus, Party, Podcasts, Feel good, etc.)
-                        if (quickPicks.isNotEmpty()) {
-                            item(key = "mood_quick_picks", contentType = "quick_picks") {
-                                QuickPicksSection(
-                                    songs = quickPicks,
-                                    onSongClick = { song ->
-                                        playerViewModel.showAndPlaySong(song, quickPicks, "$selectedCategory Quick Picks")
+
+                        fun pickShelf(key: String, title: String, songs: List<Song>, queueName: String) {
+                            if (songs.isEmpty()) return
+                            item(key = key, contentType = "pick_shelf") {
+                                ExploreShelfHeader(
+                                    title = title,
+                                    action = ExploreHeaderAction.SeeAll { navController.navigateSafely(Screen.QuickPicksAll.route) }
+                                )
+                                ExplorePickRail(
+                                    items = songCards(songs),
+                                    onItemClick = { i ->
+                                        val song = songs[i]
+                                        if (currentSongId == song.id) playerViewModel.playPause()
+                                        else playerViewModel.showAndPlaySong(song, songs, queueName)
                                     },
-                                    onSeeAllClick = {
-                                        navController.navigateSafely(Screen.QuickPicksAll.route)
-                                    },
-                                    currentSongId = currentSongId,
-                                    displayMode = quickPicksDisplayMode
+                                    onItemLongClick = { i ->
+                                        playerViewModel.selectSongForInfo(songs[i])
+                                        showSongInfoBottomSheet = true
+                                    }
                                 )
                             }
                         }
 
-                        items(currentSections, key = { s -> "mood_section_${s.title}" }, contentType = { "mood_section" }) { section ->
-                            val isSimilar = section.title.startsWith("Similar to", ignoreCase = true) ||
-                                section.title.contains("Fans also like", ignoreCase = true) ||
-                                section.title.contains("Similar", ignoreCase = true) ||
-                                (section.items.isNotEmpty() && section.items.all { it is ArtistItem })
-                            val isBento = !isSimilar && isBentoSection(section.title, section.items.size)
+                        fun albumShelf(key: String, title: String, cards: List<ExploreCardItem>, onSeeAll: (() -> Unit)?, onClick: (Int) -> Unit, onLongClick: ((Int) -> Unit)? = null) {
+                            if (cards.isEmpty()) return
+                            item(key = key, contentType = "tile_shelf") {
+                                ExploreShelfHeader(
+                                    title = title,
+                                    action = ExploreHeaderAction.SeeAll(onSeeAll ?: { sheetSpec = ExploreSheetSpec(title, cards, false, onClick) })
+                                )
+                                ExploreTintedTileRail(items = cards, onItemClick = onClick, onItemLongClick = onLongClick)
+                            }
+                        }
 
-                            when {
-                                isBento -> {
-                                    LibrarySwipeableCarousel(
-                                        section = section,
-                                        navController = navController,
-                                        playerViewModel = playerViewModel,
-                                        exploreViewModel = exploreViewModel,
-                                        currentSongId = currentSongId,
-                                        isPlaying = isPlaying
-                                    )
-                                }
-                                isSimilar -> {
-                                    SimilarArtistsCarousel(
-                                        section = section,
-                                        navController = navController
-                                    )
-                                }
-                                else -> {
-                                    RegionalExploreSection(
-                                        section = section,
-                                        navController = navController,
-                                        playerViewModel = playerViewModel,
-                                        exploreViewModel = exploreViewModel,
-                                        currentSongId = currentSongId,
-                                        isPlaying = isPlaying,
-                                        pureYtMusicOnly = pureYtMusicOnly,
-                                        onSongMoreClick = { song ->
-                                            playerViewModel.selectSongForInfo(song)
+                        fun mixShelf(key: String, title: String, cards: List<ExploreCardItem>, onSeeAll: (() -> Unit)?, onClick: (Int) -> Unit) {
+                            if (cards.isEmpty()) return
+                            item(key = key, contentType = "mix_shelf") {
+                                ExploreShelfHeader(
+                                    title = title,
+                                    action = ExploreHeaderAction.SeeAll(onSeeAll ?: { sheetSpec = ExploreSheetSpec(title, cards, false, onClick) })
+                                )
+                                ExploreVinylMixRail(items = cards, onItemClick = onClick)
+                            }
+                        }
+
+                        fun stackShelf(key: String, title: String, subtitle: String?, cards: List<ExploreCardItem>, onPlayAll: () -> Unit, onClick: (Int) -> Unit, onLongClick: ((Int) -> Unit)?) {
+                            if (cards.isEmpty()) return
+                            item(key = key, contentType = "stack_shelf") {
+                                ExploreShelfHeader(title = title, subtitle = subtitle, action = ExploreHeaderAction.PlayAll(onPlayAll))
+                                ExploreTrackStackRail(items = cards, onItemClick = onClick, onItemLongClick = onLongClick)
+                            }
+                        }
+
+                        fun artistShelf(key: String, title: String, cards: List<ExploreCardItem>, onClick: (Int) -> Unit) {
+                            if (cards.isEmpty()) return
+                            item(key = key, contentType = "artist_shelf") {
+                                ExploreShelfHeader(
+                                    title = title,
+                                    action = ExploreHeaderAction.SeeAll { sheetSpec = ExploreSheetSpec(title, cards, true, onClick) }
+                                )
+                                ExploreArtistCircleRail(items = cards, onItemClick = onClick)
+                            }
+                        }
+
+                        // A YouTube Music shelf in the reference layout that fits its content.
+                        fun ytShelf(section: HomePage.Section) {
+                            val items = if (section.title.contains("video", ignoreCase = true) && !pureYtMusicOnly) {
+                                section.items
+                            } else {
+                                section.items.filterVideo(true)
+                            }
+                            if (items.isEmpty()) return
+                            val key = "yt_${section.title}"
+                            val seeAll: (() -> Unit)? = section.endpoint?.browseId?.let { browseId -> { openBrowseId(browseId) } }
+                            when (ytShelfKind(section.title, items)) {
+                                YtShelfKind.STACK -> {
+                                    val tracks = items.filterIsInstance<SongItem>().map { it.toFeedTrack() }
+                                    stackShelf(
+                                        key, section.title, section.label,
+                                        tracks.map { trackCard(it.videoId, it.title, it.artist, it.artworkUrl, "youtube_${it.videoId}") },
+                                        onPlayAll = { exploreViewModel.playTracksQueue(tracks, 0, playerViewModel, section.title) },
+                                        onClick = { i -> exploreViewModel.playTracksQueue(tracks, i, playerViewModel, section.title) },
+                                        onLongClick = { i ->
+                                            playerViewModel.selectSongForInfo(tracks[i].toSong())
                                             showSongInfoBottomSheet = true
                                         }
                                     )
                                 }
-                            }
-                        }
-
-                        if (exploreUiState.isContinuationLoading) {
-                            item(key = "home_continuation_loader_mood", contentType = "loader") {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 20.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    ContainedLoadingIndicator()
+                                YtShelfKind.ARTISTS -> {
+                                    val artists = items.filterIsInstance<ArtistItem>()
+                                    artistShelf(key, section.title, artists.map { ExploreCardItem(it.id, it.title, "Artist", it.thumbnail) }) { i ->
+                                        navController.navigateSafely(Screen.ArtistDetail.createRoute(artists[i].id))
+                                    }
                                 }
-                            }
-                        }
-                    } else {
-                        // Complete YouTube Home feed ("All")
-                        // 1. Quick Picks Section (from YouTube Home / personalized)
-                        if (quickPicks.isNotEmpty()) {
-                            item(key = "quick_picks_section", contentType = "quick_picks") {
-                                QuickPicksSection(
-                                    songs = quickPicks,
-                                    onSongClick = { song ->
-                                        playerViewModel.showAndPlaySong(song, quickPicks, "Quick Picks")
-                                    },
-                                    onSeeAllClick = {
-                                        navController.navigateSafely(Screen.QuickPicksAll.route)
-                                    },
-                                    currentSongId = currentSongId,
-                                    displayMode = quickPicksDisplayMode
-                                )
+                                YtShelfKind.MIX -> mixShelf(key, section.title, items.map { ytCard(it) }, seeAll) { i ->
+                                    openYtItem(items[i], items, section.title, true)
+                                }
+                                YtShelfKind.TILES -> albumShelf(key, section.title, items.map { ytCard(it) }, seeAll, { i ->
+                                    openYtItem(items[i], items, section.title, false)
+                                })
                             }
                         }
 
-                        // (The Artist Spotlight hero card was removed: it took a lot of space
-                        // and repeated an artist already shown in "Artists for you".)
-
-                        // 3. Top Artists Carousel
-                        if (artistsForYou.isNotEmpty()) {
-                            item(key = "feed_top_artists", contentType = "section") {
-                                FeedSectionHeader(
-                                    title = stringResource(R.string.explore_section_artists_for_you),
-                                    subtitle = if (feedData.topArtists.isNotEmpty()) stringResource(R.string.explore_subtitle_most_replayed_musicians) else stringResource(R.string.explore_subtitle_most_played_artists)
-                                )
-                                LazyRow(
-                                    contentPadding = PaddingValues(horizontal = 16.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                    modifier = Modifier.padding(top = 10.dp)
-                                ) {
-                                    itemsIndexed(artistsForYou, key = { _, a -> "artist_${a.browseId ?: a.name}" }, contentType = { _, _ -> "artist_avatar" }) { index, artist ->
-                                        ArtistAvatarCard(
-                                            artist = artist,
-                                            isTop = index < 3,
-                                            onClick = {
-                                                navController.navigateSafely(
-                                                    Screen.ArtistDetail.createRoute(artist.browseId ?: artist.name)
-                                                )
-                                            }
-                                        )
+                        if (isLocalSelected) {
+                            pickShelf("local_quick_picks", strQuickPicks, quickPicks, "Quick Picks")
+                            albumShelf(
+                                "local_albums", strAlbumsForYou,
+                                albumsForYou.map { ExploreCardItem(it.browseId ?: it.title, it.title, it.artist, it.artworkUrl) },
+                                null, { i -> albumsForYou[i].browseId?.takeIf { it.isNotBlank() }?.let { navController.navigateSafely(Screen.AlbumDetail.createRoute(it)) } }
+                            )
+                            artistShelf(
+                                "local_artists", strArtistsForYou,
+                                artistsForYou.map { ExploreCardItem(it.browseId ?: it.name, it.name, "Artist", it.artworkUrl) }
+                            ) { i -> navController.navigateSafely(Screen.ArtistDetail.createRoute(artistsForYou[i].browseId ?: artistsForYou[i].name)) }
+                            val recentSongs = recentlyAddedToDisplay
+                            albumShelf(
+                                "local_recently_added", strRecentlyAdded,
+                                songCards(recentSongs), null,
+                                { i -> playerViewModel.showAndPlaySong(recentSongs[i], recentSongs, "Recently Added") },
+                                { i ->
+                                    playerViewModel.selectSongForInfo(recentSongs[i])
+                                    showSongInfoBottomSheet = true
+                                }
+                            )
+                            albumShelf(
+                                "local_library_playlists", strFromYourLibrary,
+                                libraryCards, { navController.navigateToTopLevelSafely(Screen.Library.route) },
+                                { i -> navController.navigateSafely(Screen.PlaylistDetail.createRoute(exploreUiState.libraryPlaylists[i].id)) }
+                            )
+                        } else if (!selectedCategory.equals("All", ignoreCase = true)) {
+                            // Mood / category feed: Quick Picks, then that category's shelves.
+                            pickShelf("mood_quick_picks", strQuickPicks, quickPicks, "$selectedCategory Quick Picks")
+                            currentSections.forEach { ytShelf(it) }
+                            if (exploreUiState.isContinuationLoading) {
+                                item(key = "home_continuation_loader_mood", contentType = "loader") {
+                                    Box(Modifier.fillMaxWidth().padding(vertical = 20.dp), contentAlignment = Alignment.Center) {
+                                        ContainedLoadingIndicator()
                                     }
                                 }
                             }
-                        }
-
-                        // 4. Feed Content (Taste Tags, Because You Listen To, Fresh Finds)
-                        if (isAdvancedExplore) {
-                            if (feedData.tasteTags.isNotEmpty()) {
-                                item(key = "feed_taste_strip", contentType = "taste_strip") {
-                                    TasteStrip(
-                                        tags = feedData.tasteTags,
-                                        onTagClick = { _ ->
-                                            navController.navigateSafely(Screen.Search.route)
+                        } else {
+                            // "All": the reference Explore page, in its order.
+                            // 1. Speed Dial
+                            if (speedDialEntries.size >= 3) {
+                                item(key = "feed_speed_dial", contentType = "speed_dial") {
+                                    val title = strSpeedDial
+                                    val onEntryClick: (Int) -> Unit = { index ->
+                                        when (val entry = speedDialEntries[index]) {
+                                            is SpeedDialEntry.SongEntry ->
+                                                if (currentSongId == entry.song.id) playerViewModel.playPause()
+                                                else playerViewModel.showAndPlaySong(entry.song, speedDialSongs, "Speed Dial")
+                                            is SpeedDialEntry.AlbumEntry ->
+                                                entry.album.browseId?.takeIf { it.isNotBlank() }?.let {
+                                                    navController.navigateSafely(Screen.AlbumDetail.createRoute(it))
+                                                }
                                         }
+                                    }
+                                    ExploreShelfHeader(
+                                        title = title,
+                                        action = ExploreHeaderAction.SeeAll {
+                                            sheetSpec = ExploreSheetSpec(title, speedDialEntries.map { it.card }, false, onEntryClick)
+                                        }
+                                    )
+                                    ExploreSpeedDial(
+                                        items = speedDialEntries.map { it.card },
+                                        onItemClick = onEntryClick,
+                                        onShuffleClick = { playerViewModel.playSongsShuffled(speedDialSongs, queueName = "Speed Dial") }
                                     )
                                 }
                             }
 
-                            feedData.becauseYouListenTo?.takeIf { it.items.isNotEmpty() }?.let { section ->
-                                item(key = "because_you_listen_to", contentType = "section") {
-                                    FeedSectionHeader(
-                                        title = section.title,
-                                        subtitle = section.subtitle,
-                                        actionText = stringResource(R.string.action_play_all),
-                                        actionIcon = Icons.Filled.PlayArrow,
-                                        onActionClick = {
-                                            exploreViewModel.playTracksQueue(section.items, 0, playerViewModel, section.title)
+                            // 2. Mixes to explore
+                            mixShelf(
+                                "feed_mixes", strMixes,
+                                mixesToDisplay.map { mix ->
+                                    trackCard(mix.seed.videoId, mix.title, strArtistRadio, mix.seed.artworkUrl, "youtube_${mix.seed.videoId}")
+                                },
+                                null
+                            ) { i -> exploreViewModel.playMix(mixesToDisplay[i], playerViewModel) }
+
+                            // 3. Because you listened
+                            feedData.becauseYouListenTo?.takeIf { allFeed.because.isNotEmpty() }?.let { section ->
+                                val tracks = allFeed.because
+                                stackShelf(
+                                    "because_you_listen_to", section.title, section.subtitle,
+                                    tracks.map { trackCard(it.videoId, it.title, it.artist, it.artworkUrl, "youtube_${it.videoId}") },
+                                    onPlayAll = { exploreViewModel.playTracksQueue(tracks, 0, playerViewModel, section.title) },
+                                    onClick = { i -> exploreViewModel.playTracksQueue(tracks, i, playerViewModel, section.title) },
+                                    onLongClick = { i ->
+                                        playerViewModel.selectSongForInfo(tracks[i].toSong())
+                                        showSongInfoBottomSheet = true
+                                    }
+                                )
+                            }
+
+                            // 4. From the community
+                            if (communityCards.isNotEmpty()) {
+                                item(key = "feed_community", contentType = "community") {
+                                    val title = communitySection?.title ?: strCommunity
+                                    val allTracks = communityCards.flatMap { it.tracks }
+                                    ExploreShelfHeader(
+                                        title = title,
+                                        action = ExploreHeaderAction.SeeAll {
+                                            sheetSpec = ExploreSheetSpec(
+                                                title,
+                                                allTracks.map { trackCard(it.videoId, it.title, it.artist, it.artworkUrl, "youtube_${it.videoId}") },
+                                                false
+                                            ) { i -> exploreViewModel.playTracksQueue(allTracks, i, playerViewModel, title) }
+                                        }
+                                    )
+                                    ExploreCommunityRail(
+                                        cards = communityCards.map { c ->
+                                            ExploreCommunityCard(
+                                                header = ExploreCardItem(c.playlist.id, c.playlist.title, c.playlist.author?.name ?: "Community playlist", c.playlist.thumbnail),
+                                                tracks = c.tracks.take(3).map { trackCard(it.videoId, it.title, it.artist, it.artworkUrl, "youtube_${it.videoId}") }
+                                            )
                                         },
-                                        onShuffleClick = {
-                                            exploreViewModel.shuffleTracksQueue(section.items, playerViewModel, section.title)
-                                        }
-                                    )
-                                    FeedMediaRow {
-                                        itemsIndexed(section.items, key = { _, t -> "because_${t.videoId}" }, contentType = { _, _ -> "track_card" }) { index, track ->
-                                            FeedTrackCard(
-                                                title = track.title,
-                                                subtitle = track.artist,
-                                                artworkUrl = track.artworkUrl,
-                                                isCurrentPlaying = isPlaying && currentSongId == "youtube_${track.videoId}",
-                                                onClick = {
-                                                    exploreViewModel.playTracksQueue(section.items, index, playerViewModel, section.title)
-                                                },
-                                                onPlayClick = {
-                                                    exploreViewModel.playTracksQueue(section.items, index, playerViewModel, section.title)
-                                                },
-                                                onMoreClick = {
-                                                    playerViewModel.selectSongForInfo(track.toSong())
-                                                    showSongInfoBottomSheet = true
-                                                }
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
-                            if (freshFindsToDisplay.isNotEmpty()) {
-                                item(key = "feed_fresh_finds", contentType = "section") {
-                                    FeedSectionHeader(
-                                        title = stringResource(R.string.explore_section_fresh_finds),
-                                        subtitle = stringResource(R.string.explore_section_fresh_finds_desc),
-                                        actionText = stringResource(R.string.action_play_all),
-                                        actionIcon = Icons.Filled.PlayArrow,
-                                        onActionClick = {
-                                            exploreViewModel.playTracksQueue(freshFindsToDisplay, 0, playerViewModel, "Fresh Finds")
+                                        onPlayClick = { ci ->
+                                            val c = communityCards[ci]
+                                            exploreViewModel.playTracksQueue(c.tracks, 0, playerViewModel, c.playlist.title)
                                         },
-                                        onShuffleClick = {
-                                            exploreViewModel.shuffleTracksQueue(freshFindsToDisplay, playerViewModel, "Fresh Finds")
+                                        onTrackClick = { ci, ti ->
+                                            val c = communityCards[ci]
+                                            exploreViewModel.playTracksQueue(c.tracks, ti, playerViewModel, c.playlist.title)
                                         }
                                     )
-                                    FeedMediaRow {
-                                        itemsIndexed(freshFindsToDisplay, key = { _, t -> "fresh_${t.videoId}" }, contentType = { _, _ -> "track_card" }) { index, track ->
-                                            FeedTrackCard(
-                                                title = track.title,
-                                                subtitle = track.artist,
-                                                artworkUrl = track.artworkUrl,
-                                                badgeText = stringResource(R.string.badge_new),
-                                                isCurrentPlaying = isPlaying && currentSongId == "youtube_${track.videoId}",
-                                                onClick = {
-                                                    exploreViewModel.playTracksQueue(freshFindsToDisplay, index, playerViewModel, "Fresh Finds")
-                                                },
-                                                onPlayClick = {
-                                                    exploreViewModel.playTracksQueue(freshFindsToDisplay, index, playerViewModel, "Fresh Finds")
-                                                },
-                                                onMoreClick = {
-                                                    playerViewModel.selectSongForInfo(track.toSong())
-                                                    showSongInfoBottomSheet = true
-                                                }
-                                            )
-                                        }
-                                    }
                                 }
                             }
 
-                            if (recentlyAddedToDisplay.isNotEmpty()) {
-                                val recentSongs = recentlyAddedToDisplay
-                                item(key = "feed_recently_added", contentType = "section") {
-                                    FeedSectionHeader(
-                                        title = stringResource(R.string.explore_section_recently_added),
-                                        subtitle = stringResource(R.string.explore_subtitle_recently_added_desc),
-                                        actionText = stringResource(R.string.action_play_all),
-                                        actionIcon = Icons.Filled.PlayArrow,
-                                        onActionClick = {
-                                            playerViewModel.playSongs(recentSongs, recentSongs.first(), queueName = "Recently Added")
-                                        },
-                                        onShuffleClick = {
-                                            playerViewModel.playSongsShuffled(recentSongs, queueName = "Recently Added")
-                                        }
+                            // 5. Artists for you
+                            artistShelf(
+                                "feed_top_artists", strArtistsForYou,
+                                artistsForYou.map { ExploreCardItem(it.browseId ?: it.name, it.name, "Artist", it.artworkUrl) }
+                            ) { i -> navController.navigateSafely(Screen.ArtistDetail.createRoute(artistsForYou[i].browseId ?: artistsForYou[i].name)) }
+
+                            // 6. Quick Picks
+                            pickShelf("quick_picks_section", strQuickPicks, allFeed.quickPicks, "Quick Picks")
+
+                            // 7. Fresh finds
+                            val fresh = allFeed.freshFinds
+                            albumShelf(
+                                "feed_fresh_finds", strFreshFinds,
+                                fresh.map { trackCard(it.videoId, it.title, it.artist, it.artworkUrl, "youtube_${it.videoId}") },
+                                null,
+                                { i -> exploreViewModel.playTracksQueue(fresh, i, playerViewModel, "Fresh Finds") },
+                                { i ->
+                                    playerViewModel.selectSongForInfo(fresh[i].toSong())
+                                    showSongInfoBottomSheet = true
+                                }
+                            )
+
+                            // 8. Jump back in
+                            val jump = allFeed.jumpBackIn
+                            val resolveJump: () -> List<Song> = {
+                                jump.mapNotNull { exploreUiState.localSongs[it.url] ?: playerViewModel.findSongById(it.url) }
+                            }
+                            stackShelf(
+                                "feed_jump_back_in", strJumpBackIn, null,
+                                jump.map { track ->
+                                    val local = exploreUiState.localSongs[track.url]
+                                    trackCard(track.url.ifBlank { track.name }, track.name, track.artist.displayName, track.artworkUrl ?: local?.albumArtUriString, local?.id ?: track.toSong().id)
+                                },
+                                onPlayAll = {
+                                    val allLocal = resolveJump()
+                                    if (allLocal.isNotEmpty()) playerViewModel.playSongs(allLocal, allLocal.first(), queueName = "Jump Back In")
+                                    else exploreViewModel.playRecentQueue(jump, 0, playerViewModel)
+                                },
+                                onClick = { i ->
+                                    val localSong = exploreUiState.localSongs[jump[i].url] ?: playerViewModel.findSongById(jump[i].url)
+                                    if (localSong != null) playerViewModel.playSongs(resolveJump(), localSong, queueName = "Jump Back In")
+                                    else exploreViewModel.playRecentQueue(jump, i, playerViewModel)
+                                },
+                                onLongClick = { i ->
+                                    val track = jump[i]
+                                    playerViewModel.selectSongForInfo(
+                                        exploreUiState.localSongs[track.url] ?: playerViewModel.findSongById(track.url) ?: track.toSong()
                                     )
-                                    FeedMediaRow {
-                                        items(recentSongs, key = { song -> "recent_added_${song.id}" }, contentType = { "track_card" }) { song ->
-                                            FeedTrackCard(
-                                                title = song.title,
-                                                subtitle = song.displayArtist,
-                                                artworkUrl = song.albumArtUriString,
-                                                badgeText = stringResource(R.string.badge_recent),
-                                                isCurrentPlaying = isPlaying && currentSongId == song.id,
-                                                onClick = {
-                                                    playerViewModel.showAndPlaySong(song, recentSongs, "Recently Added")
-                                                },
-                                                onPlayClick = {
-                                                    playerViewModel.showAndPlaySong(song, recentSongs, "Recently Added")
-                                                },
-                                                onMoreClick = {
-                                                    playerViewModel.selectSongForInfo(song)
-                                                    showSongInfoBottomSheet = true
-                                                }
-                                            )
-                                        }
-                                    }
+                                    showSongInfoBottomSheet = true
+                                }
+                            )
+
+                            // 9. Albums for you
+                            albumShelf(
+                                "feed_albums", strAlbumsForYou,
+                                albumsForYou.map { ExploreCardItem(it.browseId ?: it.title, it.title, it.artist, it.artworkUrl) },
+                                null,
+                                { i -> albumsForYou[i].browseId?.takeIf { it.isNotBlank() }?.let { navController.navigateSafely(Screen.AlbumDetail.createRoute(it)) } }
+                            )
+
+                            // 10. New releases (long-press hides a release)
+                            albumShelf(
+                                "feed_new_releases", strNewReleases,
+                                newReleases.map { r ->
+                                    val current = currentSongId == "youtube_${r.id}"
+                                    ExploreCardItem(r.id, r.title, r.author ?: "Artist", r.artworkUrl, isCurrent = current, isPlaying = current && isPlaying)
+                                },
+                                { navController.navigateSafely(Screen.FeedPlaylistDetail.createRoute("new_releases")) },
+                                { i -> openRelease(newReleases[i]) },
+                                { i -> releaseToBlock = newReleases[i] }
+                            )
+
+                            // 11. Favorites to revisit
+                            val heavy = allFeed.heavyRotation
+                            stackShelf(
+                                "feed_heavy_rotation", strFavorites, null,
+                                heavy.map { trackCard(it.key, it.name, it.artist, it.artworkUrl, it.toSong().id) },
+                                onPlayAll = { exploreViewModel.playGeneratedQueue(heavy, 0, playerViewModel, "Heavy Rotation") },
+                                onClick = { i -> exploreViewModel.playGeneratedQueue(heavy, i, playerViewModel, "Heavy Rotation") },
+                                onLongClick = { i ->
+                                    playerViewModel.selectSongForInfo(heavy[i].toSong())
+                                    showSongInfoBottomSheet = true
+                                }
+                            )
+
+                            // 12. YouTube Music shelves, with "From your library" after the first one.
+                            ytShelves.forEachIndexed { index, section ->
+                                ytShelf(section)
+                                if (index == 0) {
+                                    albumShelf(
+                                        "feed_your_library", strFromYourLibrary,
+                                        libraryCards, { navController.navigateToTopLevelSafely(Screen.Library.route) },
+                                        { i -> navController.navigateSafely(Screen.PlaylistDetail.createRoute(exploreUiState.libraryPlaylists[i].id)) }
+                                    )
                                 }
                             }
-
-                            // 9. Mixes to Explore
-                            if (mixesToDisplay.isNotEmpty()) {
-                                item(key = "feed_mixes", contentType = "section") {
-                                    FeedSectionHeader(
-                                        title = stringResource(R.string.explore_section_mixes_to_explore),
-                                        subtitle = stringResource(R.string.explore_section_mixes_to_explore_desc),
-                                        actionText = stringResource(R.string.action_shuffle),
-                                        actionIcon = Icons.Filled.Shuffle,
-                                        onActionClick = {
-                                            mixesToDisplay.randomOrNull()?.let { exploreViewModel.playMix(it, playerViewModel) }
-                                        }
-                                    )
-                                    FeedMediaRow {
-                                        items(mixesToDisplay, key = { mix -> "mix_${mix.seed.videoId}" }, contentType = { "playlist_card" }) { mix ->
-                                            FeedPlaylistCard(
-                                                title = mix.title,
-                                                subtitle = stringResource(R.string.explore_subtitle_artist_radio_station),
-                                                artworkUrl = mix.seed.artworkUrl,
-                                                badgeText = "MIX",
-                                                onClick = { exploreViewModel.playMix(mix, playerViewModel) },
-                                                onPlayClick = { exploreViewModel.playMix(mix, playerViewModel) }
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
-                            // 10. Jump Back In Section
-                            if (jumpBackInTracks.isNotEmpty()) {
-                                item(key = "feed_jump_back_in", contentType = "section") {
-                                    FeedSectionHeader(
-                                        title = stringResource(R.string.explore_section_jump_back_in),
-                                        subtitle = if (isYtConnected && feedData.jumpBackIn.isNotEmpty()) {
-                                            stringResource(R.string.explore_subtitle_recent_history)
-                                        } else {
-                                            stringResource(R.string.explore_subtitle_rotatory_history)
-                                        },
-                                        actionText = stringResource(R.string.action_play_all),
-                                        actionIcon = Icons.Filled.PlayArrow,
-                                        onActionClick = {
-                                            val allLocal = jumpBackInTracks.mapNotNull {
-                                                exploreUiState.localSongs[it.url] ?: playerViewModel.findSongById(it.url)
-                                            }
-                                            if (allLocal.isNotEmpty()) {
-                                                playerViewModel.playSongs(allLocal, allLocal.first(), queueName = "Jump Back In")
-                                            } else {
-                                                exploreViewModel.playRecentQueue(jumpBackInTracks, 0, playerViewModel)
-                                            }
-                                        },
-                                        onShuffleClick = {
-                                            val allLocal = jumpBackInTracks.mapNotNull {
-                                                exploreUiState.localSongs[it.url] ?: playerViewModel.findSongById(it.url)
-                                            }
-                                            if (allLocal.isNotEmpty()) {
-                                                playerViewModel.playSongsShuffled(allLocal, queueName = "Jump Back In")
-                                            } else {
-                                                exploreViewModel.playRecentQueue(jumpBackInTracks.shuffled(), 0, playerViewModel)
-                                            }
-                                        }
-                                    )
-                                    FeedMediaRow {
-                                        itemsIndexed(jumpBackInTracks, key = { _, t -> "jump_${t.url.ifBlank { t.name }}" }, contentType = { _, _ -> "track_card" }) { index, track ->
-                                            RecentTrackCard(
-                                                track = track,
-                                                onClick = {
-                                                    val localSong = exploreUiState.localSongs[track.url]
-                                                        ?: playerViewModel.findSongById(track.url)
-                                                    if (localSong != null) {
-                                                        val allLocal = jumpBackInTracks.mapNotNull {
-                                                            exploreUiState.localSongs[it.url] ?: playerViewModel.findSongById(it.url)
-                                                        }
-                                                        playerViewModel.playSongs(allLocal, localSong, queueName = "Jump Back In")
-                                                    } else {
-                                                        exploreViewModel.playRecentQueue(jumpBackInTracks, index, playerViewModel)
-                                                    }
-                                                },
-                                                onMoreClick = {
-                                                    val localSong = exploreUiState.localSongs[track.url]
-                                                        ?: playerViewModel.findSongById(track.url)
-                                                    val song = localSong ?: track.toSong()
-                                                    playerViewModel.selectSongForInfo(song)
-                                                    showSongInfoBottomSheet = true
-                                                }
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
-                            // Heavy Rotation Section
-                            if (heavyToDisplay.isNotEmpty()) {
-                                item(key = "feed_heavy_rotation", contentType = "section") {
-                                    FeedSectionHeader(
-                                        title = stringResource(R.string.explore_section_favorites_to_revisit),
-                                        subtitle = stringResource(R.string.explore_subtitle_high_affinity_rotation),
-                                        actionText = stringResource(R.string.action_play_all),
-                                        actionIcon = Icons.Filled.PlayArrow,
-                                        onActionClick = {
-                                            exploreViewModel.playGeneratedQueue(heavyToDisplay, 0, playerViewModel, "Heavy Rotation")
-                                        }
-                                    )
-                                    FeedMediaRow {
-                                        itemsIndexed(heavyToDisplay, key = { _, t -> "heavy_${t.key}" }, contentType = { _, _ -> "track_card" }) { index, track ->
-                                            FeedTrackCard(
-                                                title = track.name,
-                                                subtitle = track.artist,
-                                                artworkUrl = track.artworkUrl,
-                                                isCurrentPlaying = isPlaying && currentSongId == "youtube_${track.toSong().youtubeId}",
-                                                onClick = {
-                                                    exploreViewModel.playGeneratedQueue(heavyToDisplay, index, playerViewModel, "Heavy Rotation")
-                                                },
-                                                onPlayClick = {
-                                                    exploreViewModel.playGeneratedQueue(heavyToDisplay, index, playerViewModel, "Heavy Rotation")
-                                                },
-                                                onMoreClick = {
-                                                    playerViewModel.selectSongForInfo(track.toSong())
-                                                    showSongInfoBottomSheet = true
-                                                }
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        // Albums for You
-                        if (albumsForYou.isNotEmpty()) {
-                            val isLocal = isLocalMode || exploreUiState.albumsForYou.isEmpty()
-                            item(key = "feed_albums", contentType = "section") {
-                                FeedSectionHeader(
-                                    title = stringResource(R.string.explore_section_albums_for_you),
-                                    subtitle = if (isLocal) stringResource(R.string.explore_subtitle_local_albums) else stringResource(R.string.explore_subtitle_verified_records)
+                            if (ytShelves.isEmpty()) {
+                                albumShelf(
+                                    "feed_your_library", strFromYourLibrary,
+                                    libraryCards, { navController.navigateToTopLevelSafely(Screen.Library.route) },
+                                    { i -> navController.navigateSafely(Screen.PlaylistDetail.createRoute(exploreUiState.libraryPlaylists[i].id)) }
                                 )
-                                FeedMediaRow {
-                                    items(albumsForYou, key = { album -> "album_${album.browseId ?: album.title}" }, contentType = { "album_card" }) { album ->
-                                        FeedPlaylistCard(
-                                            title = album.title,
-                                            subtitle = album.artist,
-                                            artworkUrl = album.artworkUrl,
-                                            badgeText = "ALBUM",
-                                            onClick = {
-                                                val id = album.browseId
-                                                if (!id.isNullOrBlank()) {
-                                                    navController.navigateSafely(Screen.AlbumDetail.createRoute(id))
-                                                }
-                                            },
-                                            onPlayClick = {
-                                                val id = album.browseId
-                                                if (!id.isNullOrBlank()) {
-                                                    navController.navigateSafely(Screen.AlbumDetail.createRoute(id))
-                                                }
-                                            }
-                                        )
+                            }
+
+                            if (exploreUiState.isContinuationLoading) {
+                                item(key = "home_continuation_loader", contentType = "loader") {
+                                    Box(Modifier.fillMaxWidth().padding(vertical = 20.dp), contentAlignment = Alignment.Center) {
+                                        ContainedLoadingIndicator()
                                     }
                                 }
                             }
                         }
-
-                        // Your Library Section (strictly offline / no network)
-                        val libraryPlaylists = exploreUiState.libraryPlaylists
-                        if (libraryPlaylists.isNotEmpty() && !isEffectivelyOnline) {
-                            item(key = "feed_your_library", contentType = "section") {
-                                FeedSectionHeader(
-                                    title = stringResource(R.string.explore_section_your_library),
-                                    subtitle = stringResource(R.string.explore_section_your_library_desc),
-                                    actionText = stringResource(R.string.action_see_all),
-                                    actionIcon = Icons.AutoMirrored.Rounded.ArrowForwardIos,
-                                    onActionClick = { navController.navigateToTopLevelSafely(Screen.Library.route) }
-                                )
-                                LazyRow(
-                                    contentPadding = PaddingValues(horizontal = 16.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                    modifier = Modifier.padding(top = 10.dp)
-                                ) {
-                                    items(libraryPlaylists, key = { p -> "lib_${p.id}" }, contentType = { "playlist_card" }) { playlist ->
-                                        LibraryPlaylistCard(
-                                            playlist = playlist,
-                                            playerViewModel = playerViewModel,
-                                            onClick = {
-                                                navController.navigateSafely(Screen.PlaylistDetail.createRoute(playlist.id))
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        // Trending & Charts Section
-                        if (chartTracks.isNotEmpty() || chartPlaylistsAndAlbums.isNotEmpty()) {
-                            item(key = "feed_charts", contentType = "section") {
-                                FeedSectionHeader(
-                                    title = stringResource(R.string.explore_section_trending_now),
-                                    subtitle = stringResource(R.string.explore_section_trending_now_desc),
-                                    actionText = stringResource(R.string.action_play_all),
-                                    actionIcon = Icons.Filled.PlayArrow,
-                                    onActionClick = {
-                                        if (chartTracks.isNotEmpty()) {
-                                            exploreViewModel.playTracksQueue(chartTracks, 0, playerViewModel, "Top Charts")
-                                        } else {
-                                            navController.navigateSafely(Screen.FeedPlaylistDetail.createRoute("charts"))
-                                        }
-                                    },
-                                    onShuffleClick = {
-                                        if (chartTracks.isNotEmpty()) {
-                                            exploreViewModel.shuffleTracksQueue(chartTracks, playerViewModel, "Top Charts")
-                                        }
-                                    }
-                                )
-                                if (chartTracks.isNotEmpty()) {
-                                    LazyRow(
-                                        contentPadding = PaddingValues(horizontal = 16.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                        modifier = Modifier.padding(top = 10.dp)
-                                    ) {
-                                        itemsIndexed(chartTracks.take(15), key = { _, t -> "chart_${t.videoId}" }, contentType = { _, _ -> "chart_track" }) { index, track ->
-                                            ChartTrackCard(
-                                                rank = index + 1,
-                                                track = track,
-                                                isCurrentPlaying = isPlaying && currentSongId == "youtube_${track.videoId}",
-                                                onClick = {
-                                                    exploreViewModel.playTracksQueue(chartTracks, index, playerViewModel, "Top Charts")
-                                                },
-                                                onMoreClick = {
-                                                    playerViewModel.selectSongForInfo(track.toSong())
-                                                    showSongInfoBottomSheet = true
-                                                }
-                                            )
-                                        }
-                                    }
-                                }
-                                if (chartPlaylistsAndAlbums.isNotEmpty()) {
-                                    Spacer(modifier = Modifier.height(8.dp))
-                                    FeedMediaRow {
-                                        items(chartPlaylistsAndAlbums.take(10), key = { "chart_media_${it.id}" }, contentType = { "playlist_card" }) { item ->
-                                            FeedPlaylistCard(
-                                                title = item.title,
-                                                subtitle = item.author ?: "Top Chart",
-                                                artworkUrl = item.artworkUrl,
-                                                badgeText = "CHART",
-                                                onClick = {
-                                                    if (item.id.startsWith("MPRE") || item.id.startsWith("FEmusic_album")) {
-                                                        navController.navigateSafely(Screen.AlbumDetail.createRoute(item.id))
-                                                    } else {
-                                                        navController.navigateSafely(Screen.PlaylistDetail.createRoute(item.id))
-                                                    }
-                                                },
-                                                onPlayClick = {
-                                                    if (item.id.startsWith("MPRE") || item.id.startsWith("FEmusic_album")) {
-                                                        navController.navigateSafely(Screen.AlbumDetail.createRoute(item.id))
-                                                    } else {
-                                                        navController.navigateSafely(Screen.PlaylistDetail.createRoute(item.id))
-                                                    }
-                                                }
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        // 14. New Releases Section (Combined Live + Feed)
-                        if (newReleases.isNotEmpty()) {
-                            item(key = "feed_new_releases", contentType = "section") {
-                                FeedSectionHeader(
-                                    title = stringResource(R.string.explore_section_new_releases),
-                                    subtitle = stringResource(R.string.explore_section_new_releases_desc),
-                                    actionText = stringResource(R.string.action_see_all),
-                                    actionIcon = Icons.AutoMirrored.Rounded.ArrowForwardIos,
-                                    onActionClick = { navController.navigateSafely(Screen.FeedPlaylistDetail.createRoute("new_releases")) }
-                                )
-                                FeedMediaRow {
-                                    items(newReleases, key = { release -> "release_${release.id}" }, contentType = { "playlist_card" }) { release ->
-                                        FeedPlaylistCard(
-                                            title = release.title,
-                                            subtitle = release.author ?: "Artist",
-                                            artworkUrl = release.artworkUrl,
-                                            badgeText = "NEW",
-                                            onLongClick = {
-                                                releaseToBlock = release
-                                            },
-                                            onClick = {
-                                                if (release.id.startsWith("MPRE") || release.id.startsWith("FEmusic_album")) {
-                                                    navController.navigateSafely(Screen.AlbumDetail.createRoute(release.id))
-                                                } else if (release.id.startsWith("VL") || release.id.startsWith("PL") || release.id.startsWith("RD")) {
-                                                    navController.navigateSafely(Screen.PlaylistDetail.createRoute(release.id))
-                                                } else {
-                                                    val song = com.unshoo.pixelmusic.data.feed.YouTubeMusicTrack(
-                                                        videoId = release.id,
-                                                        title = release.title,
-                                                        artist = release.author ?: "Artist",
-                                                        artworkUrl = release.artworkUrl
-                                                    ).toSong()
-                                                    playerViewModel.showAndPlaySong(song, listOf(song), "New Releases")
-                                                }
-                                            },
-                                            onPlayClick = {
-                                                if (release.id.startsWith("MPRE") || release.id.startsWith("FEmusic_album")) {
-                                                    navController.navigateSafely(Screen.AlbumDetail.createRoute(release.id))
-                                                } else if (release.id.startsWith("VL") || release.id.startsWith("PL") || release.id.startsWith("RD")) {
-                                                    navController.navigateSafely(Screen.PlaylistDetail.createRoute(release.id))
-                                                } else {
-                                                    val song = com.unshoo.pixelmusic.data.feed.YouTubeMusicTrack(
-                                                        videoId = release.id,
-                                                        title = release.title,
-                                                        artist = release.author ?: "Artist",
-                                                        artworkUrl = release.artworkUrl
-                                                    ).toSong()
-                                                    playerViewModel.showAndPlaySong(song, listOf(song), "New Releases")
-                                                }
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        // 15. All real YouTube Home Shelves
-                        if (otherHomeSections.isNotEmpty()) {
-                            items(otherHomeSections, key = { s -> "yt_section_${s.title}" }, contentType = { "yt_section" }) { section ->
-                                val isSimilar = section.title.startsWith("Similar to", ignoreCase = true) ||
-                                    section.title.contains("Fans also like", ignoreCase = true) ||
-                                    section.title.contains("Similar", ignoreCase = true) ||
-                                    (section.items.isNotEmpty() && section.items.all { it is ArtistItem })
-                                val isBento = !isSimilar && isBentoSection(section.title, section.items.size)
-
-                                when {
-                                    isBento -> {
-                                        LibrarySwipeableCarousel(
-                                            section = section,
-                                            navController = navController,
-                                            playerViewModel = playerViewModel,
-                                            exploreViewModel = exploreViewModel,
-                                            currentSongId = currentSongId,
-                                            isPlaying = isPlaying
-                                        )
-                                    }
-                                    isSimilar -> {
-                                        SimilarArtistsCarousel(
-                                            section = section,
-                                            navController = navController
-                                        )
-                                    }
-                                    else -> {
-                                        RegionalExploreSection(
-                                            section = section,
-                                            navController = navController,
-                                            playerViewModel = playerViewModel,
-                                            exploreViewModel = exploreViewModel,
-                                            currentSongId = currentSongId,
-                                            isPlaying = isPlaying,
-                                            pureYtMusicOnly = pureYtMusicOnly,
-                                            onSongMoreClick = { song ->
-                                                playerViewModel.selectSongForInfo(song)
-                                                showSongInfoBottomSheet = true
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        if (exploreUiState.isContinuationLoading) {
-                            item(key = "home_continuation_loader", contentType = "loader") {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 20.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    ContainedLoadingIndicator()
-                                }
-                            }
-                        }
-                    }
             }
         }
     }
@@ -1547,6 +1357,19 @@ fun ExploreScreen(
         }
     }
 
+    sheetSpec?.let { spec ->
+        ExploreListSheet(
+            title = spec.title,
+            items = spec.items,
+            roundArt = spec.roundArt,
+            onItemClick = { index ->
+                sheetSpec = null
+                spec.onClick(index)
+            },
+            onDismiss = { sheetSpec = null }
+        )
+    }
+
     if (showPlaylistBottomSheet) {
         val playlistUiState by playlistViewModel.uiState.collectAsStateWithLifecycle()
         PlaylistBottomSheet(
@@ -1605,6 +1428,104 @@ fun ExploreScreen(
             }
         )
     }
+}
+
+/** An open "See all" sheet: the shelf's items as rows, and what tapping row i does. */
+private class ExploreSheetSpec(
+    val title: String,
+    val items: List<ExploreCardItem>,
+    val roundArt: Boolean,
+    val onClick: (Int) -> Unit,
+)
+
+/** A community playlist and its tracks. */
+private data class CommunityData(val playlist: PlaylistItem, val tracks: List<YouTubeMusicTrack>)
+
+/** Which reference layout a YouTube Music shelf uses. */
+private enum class YtShelfKind { STACK, ARTISTS, MIX, TILES }
+
+private fun ytShelfKind(title: String, items: List<YTItem>): YtShelfKind {
+    val songs = items.count { it is SongItem }
+    val artists = items.count { it is ArtistItem }
+    val mixLike = items.count { item ->
+        val name = (item as? PlaylistItem)?.title ?: return@count false
+        name.contains("mix", ignoreCase = true) || name.contains("radio", ignoreCase = true)
+    }
+    val t = title.lowercase(Locale.ROOT)
+    return when {
+        artists == items.size -> YtShelfKind.ARTISTS
+        songs * 2 >= items.size -> YtShelfKind.STACK
+        t.contains("mix") || t.contains("radio") || mixLike * 2 >= items.size -> YtShelfKind.MIX
+        else -> YtShelfKind.TILES
+    }
+}
+
+private fun SongItem.toFeedTrack() = YouTubeMusicTrack(
+    videoId = id,
+    title = title,
+    artist = artists.joinToString { it.name }.ifBlank { "Unknown artist" },
+    album = album?.name,
+    artworkUrl = thumbnail
+)
+
+/** The "All" feed's song lists after removing songs already shown higher up the page. */
+private data class AllFeedLists(
+    val speedDial: List<Song>,
+    val because: List<YouTubeMusicTrack>,
+    val quickPicks: List<Song>,
+    val freshFinds: List<YouTubeMusicTrack>,
+    val jumpBackIn: List<RecentTrack>,
+    val heavyRotation: List<GeneratedTrack>,
+)
+
+/**
+ * Songs already placed on the page. A song counts as seen if its video/song id or its
+ * normalised "title|first artist" matches, so the same track from two feeds is caught too.
+ */
+private class SeenSongs {
+    private val ids = HashSet<String>()
+    private val titles = HashSet<String>()
+
+    /** Records the song and returns true when it had not been seen before. */
+    fun add(id: String?, title: String, artist: String): Boolean {
+        val idKey = id?.removePrefix("youtube_")?.takeIf { it.isNotBlank() }
+        val titleKey = titleKey(title, artist)
+        val isNew = (idKey == null || idKey !in ids) && (titleKey == null || titleKey !in titles)
+        if (isNew) {
+            idKey?.let(ids::add)
+            titleKey?.let(titles::add)
+        }
+        return isNew
+    }
+
+    private fun titleKey(title: String, artist: String): String? {
+        val cleanTitle = title.lowercase()
+            .replace(BRACKETS, " ")
+            .replace(NON_WORD, " ")
+            .trim()
+            .replace(SPACES, " ")
+        if (cleanTitle.isBlank()) return null
+        val firstArtist = artist.lowercase()
+            .split(',', '&', '•', '·', '/')
+            .firstOrNull()
+            ?.replace(NON_WORD, "")
+            .orEmpty()
+        return "$cleanTitle|$firstArtist"
+    }
+
+    private companion object {
+        val BRACKETS = Regex("\\(.*?\\)|\\[.*?]")
+        val NON_WORD = Regex("[^\\p{L}\\p{N}]+")
+        val SPACES = Regex("\\s+")
+    }
+}
+
+/** One Speed Dial slot: a song to play or an album to open. */
+private sealed interface SpeedDialEntry {
+    val card: ExploreCardItem
+
+    data class SongEntry(val song: Song, override val card: ExploreCardItem) : SpeedDialEntry
+    data class AlbumEntry(val album: FeedAlbum, override val card: ExploreCardItem) : SpeedDialEntry
 }
 
 @Composable
@@ -2457,150 +2378,6 @@ private fun ShelfArtistCard(
         Spacer(modifier = Modifier.height(2.dp))
         Text(
             text = "Artist",
-            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-@Composable
-private fun RecentTrackCard(
-    track: RecentTrack,
-    onClick: () -> Unit,
-    onMoreClick: (() -> Unit)? = null
-) {
-    val haptics = LocalHapticFeedback.current
-    val ago = remember(track.date?.uts) {
-        val uts = track.date?.uts?.toLongOrNull()
-        if (uts != null && uts > 0L) {
-            val diffSec = (System.currentTimeMillis() / 1000L) - uts
-            when {
-                diffSec < 60 -> "just now"
-                diffSec < 3600 -> "${diffSec / 60}m ago"
-                diffSec < 86400 -> "${diffSec / 3600}h ago"
-                diffSec < 604800 -> "${diffSec / 86400}d ago"
-                else -> "${diffSec / 604800}w ago"
-            }
-        } else null
-    }
-
-    val cardShape = ShapeCache.smooth20
-
-    Column(
-        modifier = Modifier
-            .width(156.dp)
-            .bounceClick(scaleDown = 0.96f) {
-                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onClick()
-            }
-    ) {
-        Box(modifier = Modifier.size(156.dp)) {
-            Surface(
-                shape = cardShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                modifier = Modifier.fillMaxSize()
-            ) {
-                Box(Modifier.fillMaxSize()) {
-                    if (!track.artworkUrl.isNullOrBlank()) {
-                        SmartImage(
-                            model = track.artworkUrl,
-                            contentDescription = track.name,
-                            contentScale = ContentScale.Crop,
-                            shape = cardShape,
-                            targetSize = SmartImageExploreCardTargetSize,
-                            placeholderResId = 0,
-                            errorResId = 0,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Icon(
-                                Icons.Filled.MusicNote,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(40.dp)
-                            )
-                        }
-                    }
-
-                    if (ago != null) {
-                        Surface(
-                            shape = CircleShape,
-                            color = Color.Black.copy(alpha = 0.65f),
-                            modifier = Modifier
-                                .align(Alignment.TopStart)
-                                .padding(8.dp)
-                        ) {
-                            Text(
-                                ago,
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
-                                color = Color.White,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
-                }
-            }
-
-            if (onMoreClick != null) {
-                Surface(
-                    onClick = onMoreClick,
-                    shape = CircleShape,
-                    color = Color.Black.copy(alpha = 0.55f),
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(6.dp)
-                        .size(28.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            Icons.Rounded.MoreVert,
-                            contentDescription = "More",
-                            tint = Color.White,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
-            }
-
-            Surface(
-                onClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onClick()
-                },
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primaryContainer,
-                tonalElevation = 4.dp,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(8.dp)
-                    .size(36.dp)
-            ) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Icon(
-                        Icons.Filled.PlayArrow,
-                        contentDescription = "Play ${track.name}",
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(6.dp))
-
-        Text(
-            text = track.name,
-            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        Spacer(modifier = Modifier.height(2.dp))
-        Text(
-            text = track.artist.displayName,
             style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
             maxLines = 1,

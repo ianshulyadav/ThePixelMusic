@@ -179,8 +179,16 @@ object CardColorExtractor {
                 try {
                     val ctx = context.applicationContext
                     val loader = ctx.imageLoader
+                    // Fetch the smallest artwork variant (96px, the size list thumbnails use, so
+                    // it is often already on disk) instead of the full-size original: a 32px
+                    // sample needs no more, and full-size downloads slowed the whole feed.
+                    val smallModel = com.unshoo.pixelmusic.presentation.components.smartImageOptimizedModel(
+                        imageUrl,
+                        com.unshoo.pixelmusic.presentation.components.SmartImageCompactListTargetSize,
+                        isThumbnail = false
+                    ) ?: imageUrl
                     val request = ImageRequest.Builder(ctx)
-                        .data(imageUrl)
+                        .data(smallModel)
                         .allowHardware(false)
                         .size(32) // 32x32 sample size for lightning-fast color extraction without frame drops
                         .precision(Precision.INEXACT)
