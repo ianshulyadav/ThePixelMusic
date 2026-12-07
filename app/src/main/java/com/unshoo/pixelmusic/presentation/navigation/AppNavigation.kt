@@ -638,6 +638,82 @@ fun AppNavigation(
             }
 
             composable(
+                route = Screen.PodcastHome.route,
+                enterTransition = { enterTransition() },
+                exitTransition = { exitTransition() },
+                popEnterTransition = { popEnterTransition() },
+                popExitTransition = { popExitTransition() },
+            ) {
+                ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
+                    com.unshoo.pixelmusic.presentation.screens.podcast.PodcastHomeScreen(
+                        navController = navController,
+                        playerViewModel = playerViewModel
+                    )
+                }
+            }
+
+            composable(
+                route = Screen.PodcastSearch.route,
+                arguments = listOf(navArgument("query") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                }),
+                enterTransition = { enterTransition() },
+                exitTransition = { exitTransition() },
+                popEnterTransition = { popEnterTransition() },
+                popExitTransition = { popExitTransition() },
+            ) { backStackEntry ->
+                ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
+                    com.unshoo.pixelmusic.presentation.screens.podcast.PodcastSearchScreen(
+                        initialQuery = backStackEntry.arguments?.getString("query"),
+                        navController = navController,
+                        playerViewModel = playerViewModel
+                    )
+                }
+            }
+
+            composable(
+                route = Screen.PodcastCategory.route,
+                arguments = listOf(navArgument("title") { type = NavType.StringType }),
+                enterTransition = { enterTransition() },
+                exitTransition = { exitTransition() },
+                popEnterTransition = { popEnterTransition() },
+                popExitTransition = { popExitTransition() },
+            ) { backStackEntry ->
+                val title = backStackEntry.arguments?.getString("title")
+                if (title != null) {
+                    ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
+                        com.unshoo.pixelmusic.presentation.screens.podcast.PodcastCategoryScreen(
+                            title = title,
+                            navController = navController,
+                            playerViewModel = playerViewModel
+                        )
+                    }
+                }
+            }
+
+            composable(
+                route = Screen.PodcastShow.route,
+                arguments = listOf(navArgument("browseId") { type = NavType.StringType }),
+                enterTransition = { enterTransition() },
+                exitTransition = { exitTransition() },
+                popEnterTransition = { popEnterTransition() },
+                popExitTransition = { popExitTransition() },
+            ) { backStackEntry ->
+                val browseId = backStackEntry.arguments?.getString("browseId")
+                if (browseId != null) {
+                    ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
+                        com.unshoo.pixelmusic.presentation.screens.podcast.PodcastShowScreen(
+                            browseId = browseId,
+                            navController = navController,
+                            playerViewModel = playerViewModel
+                        )
+                    }
+                }
+            }
+
+            composable(
                 Screen.DJSpace.route,
                 enterTransition = { enterTransition() },
                 exitTransition = { exitTransition() },

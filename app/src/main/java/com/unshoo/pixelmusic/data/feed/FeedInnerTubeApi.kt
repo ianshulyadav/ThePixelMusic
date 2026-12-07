@@ -195,6 +195,42 @@ class FeedInnerTubeApi @Inject constructor(
         )
     }
 
+    /** Raw WEB_REMIX browse call; callers parse the returned JSON themselves. */
+    suspend fun rawBrowse(
+        browseId: String? = null,
+        params: String? = null,
+        continuation: String? = null,
+        authenticated: Boolean = ytAuth.connection.value.isConnected,
+    ): JsonObject = withContext(Dispatchers.IO) {
+        if (!continuation.isNullOrBlank()) {
+            browseContinuation(continuation, authenticated)
+        } else {
+            browseRoot(requireNotNull(browseId) { "browseId or continuation required" }, authenticated, params)
+        }
+    }
+
+    /** Raw WEB_REMIX search call with an optional filter param, or the next page via [continuation]. */
+    suspend fun rawSearch(
+        query: String,
+        params: String? = null,
+        continuation: String? = null,
+    ): JsonObject = withContext(Dispatchers.IO) {
+        val config = getWebConfig()
+        post(
+            config = config,
+            url = "$MUSIC_API/search?key=${config.apiKey}&prettyPrint=false",
+            body = buildJsonObject {
+                put("context", makeContext(config))
+                if (!continuation.isNullOrBlank()) {
+                    put("continuation", continuation)
+                } else {
+                    put("query", query.trim())
+                    if (!params.isNullOrBlank()) put("params", params)
+                }
+            },
+        )
+    }
+
     private fun makeContext(config: WebConfig): JsonObject = buildJsonObject {
         put("client", buildJsonObject {
             put("clientName", "WEB_REMIX")

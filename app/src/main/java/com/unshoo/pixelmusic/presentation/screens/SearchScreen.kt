@@ -520,7 +520,7 @@ fun SearchScreen(
                                         onPodcastsClick = {
                                             focusManager.clearFocus(force = true)
                                             keyboardController?.hide()
-                                            navController.navigateSafely(Screen.FeedPlaylistDetail.createRoute("podcasts"))
+                                            navController.navigateSafely(Screen.PodcastHome.route)
                                         }
                                     )
                                 }
