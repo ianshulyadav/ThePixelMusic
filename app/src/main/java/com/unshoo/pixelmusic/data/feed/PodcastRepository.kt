@@ -29,6 +29,8 @@ data class PodcastShow(
     val title: String,
     val author: String? = null,
     val artworkUrl: String? = null,
+    /** Width / height of the artwork, when YouTube reports it. */
+    val artworkAspect: Float? = null,
 ) {
     /** Podcast shows are backed by a regular playlist: MPSP + playlistId. */
     val playlistId: String get() = browseId.removePrefix("MPSP")
@@ -44,6 +46,8 @@ data class PodcastEpisode(
     val durationSeconds: Int? = null,
     val dateText: String? = null,
     val description: String? = null,
+    /** Width / height of the artwork, when YouTube reports it. */
+    val artworkAspect: Float? = null,
 ) {
     fun toTrack(): YouTubeMusicTrack = YouTubeMusicTrack(
         videoId = videoId,
@@ -55,8 +59,13 @@ data class PodcastEpisode(
         isVideo = false,
     )
 
-    fun toSong(): Song = toTrack().toSong()
+    /** Tagged with [PODCAST_GENRE] so playback treats it as a podcast (no YouTube history sync). */
+    fun toSong(): Song = toTrack().toSong().copy(genre = PODCAST_GENRE)
 }
+
+/** Genre stamped on podcast episodes; MusicService plays these in guest mode. */
+const val PODCAST_GENRE = "Podcast"
+
 
 @Immutable
 data class PodcastSection(
@@ -278,13 +287,15 @@ class PodcastRepository @Inject constructor(
         val header = root?.let { collect(it, "musicResponsiveHeaderRenderer").firstOrNull() }
         val title = header?.obj("title")?.runsText() ?: fallback?.title
         val author = header?.obj("straplineTextOne")?.runsText() ?: fallback?.author
-        val artwork = header?.let(::extractArtwork) ?: fallback?.artworkUrl
+        val headerArt = header?.let(::extractArtworkInfo)
+        val artwork = headerArt?.url ?: fallback?.artworkUrl
+        val artworkAspect = headerArt?.aspect ?: fallback?.artworkAspect
         val description = root?.let { collect(it, "musicDescriptionShelfRenderer").firstOrNull() }
             ?.obj("description")?.runsText()
             ?: header?.obj("description")?.let { collect(it, "musicDescriptionShelfRenderer").firstOrNull() }
                 ?.obj("description")?.runsText()
 
-        val show = PodcastShow(id, title ?: "Podcast", author, artwork)
+        val show = PodcastShow(id, title ?: "Podcast", author, artwork, artworkAspect)
         val episodes = mutableListOf<PodcastEpisode>()
         var token: String? = null
         if (root != null) {
@@ -400,7 +411,8 @@ class PodcastRepository @Inject constructor(
     private fun parseTwoRowShow(r: JsonObject): PodcastShow? {
         val id = showBrowseId(r.obj("navigationEndpoint")) ?: return null
         val title = r.obj("title")?.runsText() ?: return null
-        return PodcastShow(id, title, authorFrom(r.obj("subtitle")), extractArtwork(r.obj("thumbnailRenderer") ?: r))
+        val art = extractArtworkInfo(r.obj("thumbnailRenderer") ?: r)
+        return PodcastShow(id, title, authorFrom(r.obj("subtitle")), art?.url, art?.aspect)
     }
 
     private fun parseTwoRowEpisode(r: JsonObject): PodcastEpisode? {
@@ -414,6 +426,7 @@ class PodcastRepository @Inject constructor(
             showTitle = authorFrom(r.obj("subtitle")),
             showBrowseId = subtitleRuns?.firstNotNullOfOrNull { showBrowseId(it.obj("navigationEndpoint")) },
             artworkUrl = extractArtwork(r.obj("thumbnailRenderer") ?: r),
+            artworkAspect = extractArtworkInfo(r.obj("thumbnailRenderer") ?: r)?.aspect,
             durationSeconds = subtitleRuns.texts().firstNotNullOfOrNull(::parseSpokenDuration),
         )
     }
@@ -423,7 +436,8 @@ class PodcastRepository @Inject constructor(
         val columns = r.array("flexColumns")
         val title = columns.flexText(0) ?: return null
         val detail = columns?.getOrNull(1)?.obj("musicResponsiveListItemFlexColumnRenderer")?.obj("text")
-        return PodcastShow(id, title, authorFrom(detail), extractArtwork(r.obj("thumbnail") ?: r))
+        val art = extractArtworkInfo(r.obj("thumbnail") ?: r)
+        return PodcastShow(id, title, authorFrom(detail), art?.url, art?.aspect)
     }
 
     private fun parseListEpisode(r: JsonObject): PodcastEpisode? {
@@ -451,6 +465,7 @@ class PodcastRepository @Inject constructor(
             showTitle = showRun?.string("text") ?: texts.lastOrNull { isMeaningful(it) && parseSpokenDuration(it) == null },
             showBrowseId = showRun?.let { showBrowseId(it.obj("navigationEndpoint")) },
             artworkUrl = extractArtwork(r.obj("thumbnail") ?: r),
+            artworkAspect = extractArtworkInfo(r.obj("thumbnail") ?: r)?.aspect,
             durationSeconds = (texts + listOfNotNull(fixed)).firstNotNullOfOrNull(::parseSpokenDuration),
             dateText = texts.firstOrNull { DATE_HINT.containsMatchIn(it) },
         )
@@ -470,6 +485,7 @@ class PodcastRepository @Inject constructor(
             showTitle = r.obj("secondTitle")?.runsText(),
             showBrowseId = secondRuns?.firstNotNullOfOrNull { showBrowseId(it.obj("navigationEndpoint")) },
             artworkUrl = extractArtwork(r.obj("thumbnail") ?: r),
+            artworkAspect = extractArtworkInfo(r.obj("thumbnail") ?: r)?.aspect,
             durationSeconds = subtitleTexts.firstNotNullOfOrNull(::parseSpokenDuration),
             dateText = subtitleTexts.firstOrNull { DATE_HINT.containsMatchIn(it) && parseSpokenDuration(it) == null },
             description = r.obj("description")?.runsText(),
@@ -496,22 +512,30 @@ class PodcastRepository @Inject constructor(
         collect(root, "continuationCommand").firstNotNullOfOrNull { it.string("token") }
             ?: collect(root, "nextContinuationData").firstNotNullOfOrNull { it.string("continuation") }
 
-    private fun extractArtwork(el: JsonElement): String? {
+    private data class ArtworkInfo(val url: String, val aspect: Float?)
+
+    private fun extractArtwork(el: JsonElement): String? = extractArtworkInfo(el)?.url
+
+    private fun extractArtworkInfo(el: JsonElement): ArtworkInfo? {
         val thumbs = collect(el, "musicThumbnailRenderer").firstOrNull()?.obj("thumbnail")?.array("thumbnails")
             ?: findThumbnails(el)
             ?: return null
         // Pick the smallest rendition that is still sharp on a card (~400px+), never the
         // full-resolution original: those are several MB and made artwork crawl in.
-        // Sized by the shorter side, since wide episode thumbnails are cropped to a square.
+        // Sized by the shorter side, which sets the card height; the width follows the aspect.
+        data class Thumb(val shortSide: Int, val url: String, val aspect: Float?)
         val sized = thumbs.mapNotNull { t ->
             val url = t.string("url") ?: return@mapNotNull null
             val width = t.string("width")?.toIntOrNull() ?: 0
             val height = t.string("height")?.toIntOrNull() ?: width
-            minOf(width, height) to url
+            val aspect = if (width > 0 && height > 0) width.toFloat() / height else null
+            Thumb(minOf(width, height), url, aspect)
         }
-        val url = (sized.filter { it.first >= ARTWORK_MIN_WIDTH }.minByOrNull { it.first } ?: sized.maxByOrNull { it.first })
-            ?.second ?: return null
-        return if (url.startsWith("//")) "https:$url" else url
+        val pick = sized.filter { it.shortSide >= ARTWORK_MIN_WIDTH }.minByOrNull { it.shortSide }
+            ?: sized.maxByOrNull { it.shortSide }
+            ?: return null
+        val url = if (pick.url.startsWith("//")) "https:${pick.url}" else pick.url
+        return ArtworkInfo(url, pick.aspect)
     }
 
     private fun findThumbnails(el: JsonElement): JsonArray? = when (el) {

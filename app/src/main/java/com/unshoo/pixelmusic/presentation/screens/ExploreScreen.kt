@@ -708,8 +708,7 @@ fun ExploreScreen(
                                         navController.navigateSafely(Screen.QuickPicksAll.route)
                                     },
                                     currentSongId = currentSongId,
-                                    displayMode = quickPicksDisplayMode,
-                                    cardSize = 140.dp
+                                    displayMode = quickPicksDisplayMode
                                 )
                             }
                         }
@@ -853,8 +852,7 @@ fun ExploreScreen(
                                         navController.navigateSafely(Screen.QuickPicksAll.route)
                                     },
                                     currentSongId = currentSongId,
-                                    displayMode = quickPicksDisplayMode,
-                                    cardSize = 140.dp
+                                    displayMode = quickPicksDisplayMode
                                 )
                             }
                         }
@@ -927,8 +925,7 @@ fun ExploreScreen(
                                         navController.navigateSafely(Screen.QuickPicksAll.route)
                                     },
                                     currentSongId = currentSongId,
-                                    displayMode = quickPicksDisplayMode,
-                                    cardSize = 140.dp
+                                    displayMode = quickPicksDisplayMode
                                 )
                             }
                         }

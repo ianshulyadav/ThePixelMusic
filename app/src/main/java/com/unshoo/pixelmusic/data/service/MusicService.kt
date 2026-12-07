@@ -1636,6 +1636,10 @@ class MusicService : MediaLibraryService() {
         candidate.length == 11 && candidate.all { it.isLetterOrDigit() || it == '-' || it == '_' }
 
     /** True if this item is YouTube content at all (used to gate telemetry independent of ID format). */
+    private fun isPodcastMediaItem(item: androidx.media3.common.MediaItem): Boolean =
+        item.mediaMetadata.extras?.getString(MediaItemBuilder.EXTERNAL_EXTRA_GENRE) ==
+            com.unshoo.pixelmusic.data.feed.PODCAST_GENRE
+
     private fun isYoutubeMediaItem(item: androidx.media3.common.MediaItem): Boolean =
         item.mediaId.startsWith("youtube_") ||
             isLikelyYoutubeVideoId(item.mediaId) ||
@@ -1658,6 +1662,14 @@ class MusicService : MediaLibraryService() {
         if (!unshoo.ianshulyadav.pixelmusic.innertube.YouTube.hasLoginCookie()) return
         val item = player.currentMediaItem ?: return
         if (!isYoutubeMediaItem(item)) return
+        // Podcasts play in guest mode: never report them to the signed-in account's history.
+        if (isPodcastMediaItem(item)) {
+            if (lastTelemetryVideoId != null) {
+                telemetryManager.stopTelemetry()
+                lastTelemetryVideoId = null
+            }
+            return
+        }
 
         // BUGFIX: use the canonical 11-char video ID, not item.mediaId, as the docid.
         val videoId = canonicalYoutubeVideoId(item)
@@ -1690,7 +1702,7 @@ class MusicService : MediaLibraryService() {
         val player = mediaSession?.player ?: engine.masterPlayer
 
         ensureTelemetrySessionForCurrentItem(player)
-        if (player.currentMediaItem?.let { isYoutubeMediaItem(it) } == true) {
+        if (player.currentMediaItem?.let { isYoutubeMediaItem(it) && !isPodcastMediaItem(it) } == true) {
             telemetryManager.onPlaybackStateChanged(true)
         }
 
@@ -1710,7 +1722,9 @@ class MusicService : MediaLibraryService() {
                         listeningStatsTracker.onProgress(positionMs, true)
 
                         val item = tickPlayer.currentMediaItem
-                        if (item != null && isYoutubeMediaItem(item) && unshoo.ianshulyadav.pixelmusic.innertube.YouTube.hasLoginCookie()) {
+                        if (item != null && isYoutubeMediaItem(item) && !isPodcastMediaItem(item) &&
+                            unshoo.ianshulyadav.pixelmusic.innertube.YouTube.hasLoginCookie()
+                        ) {
                             // Watchdog: re-open the session if it went missing (expired cookie
                             // restored late, a torn-down session, a mid-queue transition that
                             // no listener reported).
