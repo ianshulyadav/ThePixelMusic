@@ -25,6 +25,52 @@ class FeedRepository @Inject constructor(
     private val userPreferencesRepository: UserPreferencesRepository,
 ) {
     private var cachedFeed: FeedData? = null
+
+    /** "title|artist" → YouTube Music match for listens that came without a cover or link. */
+    private val recentLookupHits = java.util.concurrent.ConcurrentHashMap<String, YouTubeMusicTrack>()
+    private val recentLookupMisses = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val recentLookupLimit = Semaphore(4)
+
+    /**
+     * ListenBrainz listens carry only a title and artist (plus a cover when ListenBrainz could map
+     * the recording, which often fails for Indian releases), so their Jump Back In cards had no
+     * artwork and no video to play. Look each one up on YouTube Music once and take the cover and
+     * video id from a result whose title matches.
+     */
+    private suspend fun resolveRecentTracks(tracks: List<RecentTrack>): List<RecentTrack> = coroutineScope {
+        tracks.map { track ->
+            async(Dispatchers.IO) {
+                if (track.artworkUrl != null && track.url.isNotBlank()) return@async track
+                val key = "${track.name.trim().lowercase()}|${track.artist.displayName.trim().lowercase()}"
+                if (key in recentLookupMisses) return@async track
+                val match = recentLookupHits[key] ?: recentLookupLimit.withPermit {
+                    runCatching {
+                        innerTube.searchSongs("${track.name} ${track.artist.displayName}", limit = 5)
+                    }.getOrNull().orEmpty().firstOrNull { sameTitle(it.title, track.name) }
+                }?.also { recentLookupHits[key] = it }
+                if (match == null) {
+                    recentLookupMisses += key
+                    return@async track
+                }
+                track.copy(
+                    image = if (track.artworkUrl == null && !match.artworkUrl.isNullOrBlank()) {
+                        listOf(ImageDto(match.artworkUrl, "extralarge"))
+                    } else track.image,
+                    url = track.url.ifBlank { "https://www.youtube.com/watch?v=${match.videoId}" },
+                )
+            }
+        }.awaitAll()
+    }
+
+    private fun sameTitle(a: String, b: String): Boolean {
+        fun norm(t: String) = t.lowercase()
+            .replace(Regex("""[(\[].*?[)\]]"""), " ")
+            .replace(Regex("""[^\p{L}\p{N}]+"""), " ")
+            .trim()
+        val x = norm(a)
+        val y = norm(b)
+        return x.isNotEmpty() && y.isNotEmpty() && (x == y || x.startsWith(y) || y.startsWith(x))
+    }
     private var cachedKey: String? = null
 
     fun getCachedFeed(): FeedData? = cachedFeed
@@ -467,7 +513,9 @@ class FeedRepository @Inject constructor(
         }
         val jumpCandidates = blend(ytJumpCandidates, listenBrainzJumpCandidates)
             .distinctBy { it.artist.displayName.trim().lowercase() to it.name.trim().lowercase() }
-        val jumpBackIn = diversify(jumpCandidates.filter(::filterRecent), { it.artist.displayName }, maxPerArtist = 2).take(15)
+        val jumpBackIn = resolveRecentTracks(
+            diversify(jumpCandidates.filter(::filterRecent), { it.artist.displayName }, maxPerArtist = 2).take(15)
+        )
 
         val filteredHomeAlbums = homeAlbums
             .filter { !it.browseId.isNullOrBlank() && ArtworkNormalizer.isRealImage(it.artworkUrl) }

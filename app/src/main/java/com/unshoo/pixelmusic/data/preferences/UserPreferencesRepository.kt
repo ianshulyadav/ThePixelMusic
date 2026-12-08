@@ -2817,14 +2817,15 @@ constructor(
             val stored = preferences[PreferencesKeys.QUICK_PICKS_DISPLAY_MODE]
             try {
                 when (stored) {
-                    null -> QuickPicksDisplayMode.UNCONTAINED
+                    // Default: Square Carousel.
+                    null -> QuickPicksDisplayMode.CARD
                     // Removed frosted / album-colour carousels map onto the M3 carousels.
                     "CARD_FROSTED" -> QuickPicksDisplayMode.M3_MULTI_BROWSE
                     "CARD_ALBUM_TINT" -> QuickPicksDisplayMode.M3_HERO
                     else -> QuickPicksDisplayMode.valueOf(stored)
                 }
             } catch (e: Exception) {
-                QuickPicksDisplayMode.UNCONTAINED
+                QuickPicksDisplayMode.CARD
             }
         }.distinctUntilChanged()
 
