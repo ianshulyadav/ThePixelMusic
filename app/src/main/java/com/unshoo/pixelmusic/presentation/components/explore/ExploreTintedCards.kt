@@ -328,13 +328,15 @@ internal fun ExploreStackTrackRow(
     firstCorner: Dp = 22.dp,
     background: Color? = null,
     roundArt: Boolean = false,
+    /** Colours of the card the row sits on; its text then matches that card, not its own art. */
+    palette: PodcastCardColors? = null,
 ) {
     val haptics = LocalHapticFeedback.current
     val tinted = rememberExploreCardColors(item.artworkUrl)
     val scheme = MaterialTheme.colorScheme
     // Rows sit on one quiet surface so a page reads as a list, not a stack of coloured bars;
     // the row now playing takes its artwork colour.
-    val colors = if (background != null || item.isCurrent) tinted else PodcastCardColors(
+    val colors = palette ?: if (background != null || item.isCurrent) tinted else PodcastCardColors(
         scheme.surfaceContainer, scheme.onSurface, scheme.onSurfaceVariant, scheme.primary, scheme.onPrimary,
     )
     val pill = rowHeight / 2
@@ -1092,6 +1094,7 @@ private fun ExploreCommunityCardView(
                     artSize = 38.dp,
                     firstCorner = 15.dp,
                     background = rowTint,
+                    palette = colors,
                 )
             }
         }

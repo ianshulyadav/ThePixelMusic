@@ -546,11 +546,16 @@ fun ExploreScreen(
         badge: String? = null
     ): ExploreCardItem {
         val current = currentSongId != null && currentSongId == songId
+        // Feeds (listening history especially) often have no cover: fall back to the song as
+        // the app knows it, then to the YouTube thumbnail for the song id.
+        val art = artworkUrl?.takeIf { it.isNotBlank() }
+            ?: playerViewModel.findSongById(songId)?.albumArtUriString?.takeIf { it.isNotBlank() }
+            ?: com.unshoo.pixelmusic.utils.MediaItemBuilder.resolveArtworkUri(null, songId, null)
         return ExploreCardItem(
             key = key,
             title = title,
             subtitle = subtitle,
-            artworkUrl = artworkUrl,
+            artworkUrl = art,
             badge = badge,
             isCurrent = current,
             isPlaying = current && isPlaying

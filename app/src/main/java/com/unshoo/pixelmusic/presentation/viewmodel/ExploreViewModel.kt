@@ -318,8 +318,28 @@ class ExploreViewModel @Inject constructor(
         playerViewModel.playSongs(songs, startSong, queueName = sourceLabel)
     }
 
+    /**
+     * "Mixes to explore" cards are artist radio stations: start YouTube's radio from the seed
+     * song and weight it towards the seed's artist (about 60% their songs, the rest related).
+     * Playing only the seed left a one-song queue.
+     */
     fun playMix(mix: FeedMix, playerViewModel: PlayerViewModel) {
-        playTrack(mix.seed, playerViewModel, mix.title)
+        val videoId = mix.seed.videoId.removePrefix("youtube_")
+        if (videoId.isBlank()) {
+            playTrack(mix.seed, playerViewModel, mix.title)
+            return
+        }
+        val artist = mix.seed.artist.split(",", "&", " feat", " ft.").first().trim()
+            .takeIf { it.isNotBlank() && !it.equals("Unknown artist", ignoreCase = true) }
+        playerViewModel.playRadio(
+            endpoint = unshoo.ianshulyadav.pixelmusic.innertube.models.WatchEndpoint(
+                videoId = videoId,
+                playlistId = "RDAMVM$videoId",
+            ),
+            title = artist?.let { "$it Radio" } ?: mix.title,
+            artistName = artist,
+            artistSongs = listOf(mix.seed.toSong()),
+        )
     }
 
     fun playInfiniteRadio(playerViewModel: PlayerViewModel) {
