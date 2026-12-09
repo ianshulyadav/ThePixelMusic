@@ -13,7 +13,8 @@ Required env vars:
   TELEGRAM_THREAD_ID    - (optional) message thread id for topics
   VERSION_NAME          - app version string
   COMMIT_SHA            - full commit SHA
-  IS_RELEASE            - "true" if APP_VERSION_NAME tag is new (optional)
+  IS_RELEASE            - "true" when announcing a release (optional)
+  IS_PRERELEASE         - "true" when the release is a prerelease (optional)
 """
 
 import asyncio
@@ -98,6 +99,7 @@ async def publish():
     version    = os.environ["VERSION_NAME"]
     commit_sha = os.environ["COMMIT_SHA"]
     is_release = os.environ.get("IS_RELEASE", "false").strip().lower() == "true"
+    is_prerelease = os.environ.get("IS_PRERELEASE", "false").strip().lower() == "true"
 
     commit_author, commit_message = get_commit_info()
 
@@ -165,10 +167,17 @@ async def publish():
             
             changelog_block = "<blockquote>" + "\n\n".join(formatted_lines) + "</blockquote>"
 
+            version_text = html.escape(version)
+            release_title = "Beta Prerelease" if is_prerelease else "Release"
+            intro = (
+                "Try this beta before the stable release and let us know what you find. 😉"
+                if is_prerelease else
+                f"We are excited to release <b>PixelMusic v{version_text}</b>, "
+                "bringing massive performance optimizations, database migrations, and key feature fixes!"
+            )
             text = (
-                f"🎵 <b>PixelMusic v{html.escape(version)} Release</b> 🎵\n\n"
-                f"We are excited to release <b>PixelMusic v{html.escape(version)}</b>, "
-                f"bringing massive performance optimizations, database migrations, and key feature fixes!\n\n"
+                f"🎵 <b>PixelMusic v{version_text} {release_title}</b> 🎵\n\n"
+                f"{intro}\n\n"
                 f"🚀 <b>What's New & Improved:</b>\n\n"
                 f"{changelog_block}\n"
                 f"------------------------------------\n"
@@ -180,13 +189,13 @@ async def publish():
                 f"• <b>x86_64:</b> Emulators & Chromebooks</blockquote>\n"
                 f"------------------------------------\n"
                 f"📦 <b>APKs Included:</b>\n"
-                f"• <a href=\"https://github.com/ianshulyadav/PixelMusicApp/releases/download/v{html.escape(version)}/app-universal-release.apk\">app-universal-release.apk</a>\n"
+                f"• <a href=\"https://github.com/ianshulyadav/PixelMusic/releases/download/v{html.escape(version)}/app-universal-release.apk\">app-universal-release.apk</a>\n"
                 f"(Works on all mobile devices)\n"
-                f"• <a href=\"https://github.com/ianshulyadav/PixelMusicApp/releases/download/v{html.escape(version)}/app-arm64-v8a-release.apk\">app-arm64-v8a-release.apk</a>\n"
+                f"• <a href=\"https://github.com/ianshulyadav/PixelMusic/releases/download/v{html.escape(version)}/app-arm64-v8a-release.apk\">app-arm64-v8a-release.apk</a>\n"
                 f"(Modern 64-bit phones)\n"
-                f"• <a href=\"https://github.com/ianshulyadav/PixelMusicApp/releases/download/v{html.escape(version)}/app-armeabi-v7a-release.apk\">app-armeabi-v7a-release.apk</a>\n"
+                f"• <a href=\"https://github.com/ianshulyadav/PixelMusic/releases/download/v{html.escape(version)}/app-armeabi-v7a-release.apk\">app-armeabi-v7a-release.apk</a>\n"
                 f"(Older/budget phones)\n"
-                f"• <a href=\"https://github.com/ianshulyadav/PixelMusicApp/releases/download/v{html.escape(version)}/app-x86_64-release.apk\">app-x86_64-release.apk</a>\n"
+                f"• <a href=\"https://github.com/ianshulyadav/PixelMusic/releases/download/v{html.escape(version)}/app-x86_64-release.apk\">app-x86_64-release.apk</a>\n"
                 f"(Emulators, Chromebooks)\n"
             )
 
@@ -202,7 +211,7 @@ async def publish():
                         [
                             InlineKeyboardButton(
                                 "GitHub",
-                                url=f"https://github.com/ianshulyadav/PixelMusicApp/releases/tag/v{version}"
+                                url=f"https://github.com/ianshulyadav/PixelMusic/releases/tag/v{version}"
                             )
                         ]
                     ]

@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.0-beta] - 2026-12-09
+
+PixelMusic 2.0 is coming soon! Try the pre-v2 beta and let us know what you find. 😉
+
+- Please test the beta and report bugs through **11 December 2026**. Include your device model, Android version, and the steps to reproduce the issue. Screenshots or screen recordings are welcome.
+
+### What's new
+
+- Pixel Wrapped recap and shareable cards
+- Kinetic, Classic, and Expressive player layouts
+- Settings search and Home customization
+- Smoother crossfade and an in-app equalizer
+- Performance Mode and smoother animations
+- Discord Rich Presence and voice assistant support
+- New lyrics providers and smoother animated lyrics
+- Faster lossless, Monochrome, and YouTube streams
+- Queue history archiving and queue restoration
+- Fixed Library shuffle and large queue handling
+- Fixed miniplayer, full player, and artwork flashes
+- Auto-skip for unavailable streams
+- Supporters section and in-app announcements
+- A single YouTube Music New releases shelf in Explore with a working detail link
+- General bug fixes and stability improvements
+
 ## [1.8.11] - 2026-10-31
 
 ### ✨ What's New
