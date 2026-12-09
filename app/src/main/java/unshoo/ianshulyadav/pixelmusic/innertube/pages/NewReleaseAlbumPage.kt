@@ -20,6 +20,8 @@ import unshoo.ianshulyadav.pixelmusic.innertube.models.splitBySeparator
 
 object NewReleaseAlbumPage {
     fun fromMusicTwoRowItemRenderer(renderer: MusicTwoRowItemRenderer): AlbumItem? {
+        val endpoint = renderer.navigationEndpoint.browseEndpoint ?: return null
+        if (!endpoint.isAlbumEndpoint && !endpoint.browseId.startsWith("FEmusic_album")) return null
         val subtitleRuns = renderer.subtitle?.runs ?: return null
         val subtitleGroups = subtitleRuns.splitBySeparator()
 
@@ -41,7 +43,7 @@ object NewReleaseAlbumPage {
         } ?: return null
 
         return AlbumItem(
-            browseId = renderer.navigationEndpoint.browseEndpoint?.browseId ?: return null,
+            browseId = endpoint.browseId,
             playlistId =
                 renderer.thumbnailOverlay
                     ?.musicItemThumbnailOverlayRenderer
@@ -49,7 +51,7 @@ object NewReleaseAlbumPage {
                     ?.musicPlayButtonRenderer
                     ?.playNavigationEndpoint
                     ?.watchPlaylistEndpoint
-                    ?.playlistId ?: return null,
+                    ?.playlistId.orEmpty(),
             title =
                 renderer.title.runs
                     ?.firstOrNull()

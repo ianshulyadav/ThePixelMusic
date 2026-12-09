@@ -22,8 +22,15 @@ sealed class Screen(val route: String) {
     object PlaylistDetail : Screen("playlist_detail/{playlistId}") {
         fun createRoute(playlistId: String) = "playlist_detail/$playlistId"
     }
-    object FeedPlaylistDetail : Screen("feed_playlist_detail/{playlistId}") {
-        fun createRoute(playlistId: String) = "feed_playlist_detail/${java.net.URLEncoder.encode(playlistId, "UTF-8")}"
+    object FeedPlaylistDetail : Screen("feed_playlist_detail/{playlistId}?browseId={browseId}&browseParams={browseParams}") {
+        fun createRoute(playlistId: String, browseId: String? = null, browseParams: String? = null): String {
+            val path = "feed_playlist_detail/${java.net.URLEncoder.encode(playlistId, "UTF-8")}"
+            val query = listOfNotNull(
+                browseId?.let { "browseId=${android.net.Uri.encode(it)}" },
+                browseParams?.let { "browseParams=${android.net.Uri.encode(it)}" }
+            ).joinToString("&")
+            return if (query.isEmpty()) path else "$path?$query"
+        }
     }
 
     object PodcastHome : Screen("podcast_home")

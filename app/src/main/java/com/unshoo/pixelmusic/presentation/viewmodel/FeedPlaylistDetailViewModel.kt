@@ -1,6 +1,7 @@
 package com.unshoo.pixelmusic.presentation.viewmodel
 
 import androidx.compose.runtime.Immutable
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.unshoo.pixelmusic.data.feed.FeedInnerTubeApi
@@ -14,10 +15,13 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import unshoo.ianshulyadav.pixelmusic.innertube.YouTube
+import unshoo.ianshulyadav.pixelmusic.innertube.models.AlbumItem
 import javax.inject.Inject
 
 import com.unshoo.pixelmusic.data.preferences.UserPreferencesRepository
@@ -37,7 +41,7 @@ sealed interface FeedPlaylistDetailUiState {
         val isLoadingMore: Boolean = false,
         val loadError: String? = null,
         val chartsPage: unshoo.ianshulyadav.pixelmusic.innertube.pages.ChartsPage? = null,
-        val newReleaseAlbums: List<unshoo.ianshulyadav.pixelmusic.innertube.models.AlbumItem> = emptyList(),
+        val newReleaseAlbums: List<AlbumItem> = emptyList(),
         val albumSongs: List<com.unshoo.pixelmusic.data.model.Song> = emptyList(),
         val selectedCountryCode: String = "IN",
         val albumArtQuality: com.unshoo.pixelmusic.data.preferences.AlbumArtQuality = com.unshoo.pixelmusic.data.preferences.AlbumArtQuality.ORIGINAL,
@@ -52,10 +56,14 @@ class FeedPlaylistDetailViewModel @Inject constructor(
     private val innerTube: FeedInnerTubeApi,
     private val feedRepository: FeedRepository,
     private val userPreferencesRepository: UserPreferencesRepository,
+    savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow<FeedPlaylistDetailUiState>(FeedPlaylistDetailUiState.Loading)
     val uiState: StateFlow<FeedPlaylistDetailUiState> = _uiState.asStateFlow()
 
+    private val releaseBrowseId = savedStateHandle.get<String>("browseId")
+        ?.takeIf { it.startsWith("FEmusic_new_releases") }
+    private val releaseBrowseParams = savedStateHandle.get<String>("browseParams")
     private var currentPlaylistId: String? = null
     private var loadJob: Job? = null
     private var selectedChartsCountry: String = "IN"
@@ -140,7 +148,7 @@ class FeedPlaylistDetailViewModel @Inject constructor(
         _uiState.value = previous?.copy(isLoadingMore = true, loadError = null) ?: FeedPlaylistDetailUiState.Loading
         loadJob = viewModelScope.launch {
             var fetchedChartsPage: unshoo.ianshulyadav.pixelmusic.innertube.pages.ChartsPage? = null
-            var fetchedNewReleaseAlbums = emptyList<unshoo.ianshulyadav.pixelmusic.innertube.models.AlbumItem>()
+            var fetchedNewReleaseAlbums = emptyList<AlbumItem>()
             var fetchedAlbumSongs = emptyList<com.unshoo.pixelmusic.data.model.Song>()
             val liked = playlistId == "yt_liked"
             val recent = playlistId == "yt_recent"
@@ -220,163 +228,67 @@ class FeedPlaylistDetailViewModel @Inject constructor(
                         }
                     }
                     isNewReleases -> {
-                        val accumulatedTracks = mutableListOf<YouTubeMusicTrack>()
-                        var coverArt: String? = null
-
-                        // 1. Fetch user account based new releases from user's YouTube Home & YouTube Music new releases
-                        val homeReleases = withContext(Dispatchers.IO) {
-                            runCatching {
-                                val home = unshoo.ianshulyadav.pixelmusic.innertube.YouTube.home().getOrNull()
-                                val sections = home?.sections.orEmpty()
-                                val releaseSections = sections.filter { section ->
-                                    val t = section.title.lowercase()
-                                    !t.contains("video") && !t.contains("videos") && (
-                                        t.contains("released") ||
-                                        t.contains("new release") ||
-                                        t.contains("new album") ||
-                                        t.contains("latest release") ||
-                                        t.contains("new music") ||
-                                        t.contains("recent release") ||
-                                        t.contains("release radar") ||
-                                        t.contains("new for you") ||
-                                        t.contains("fresh drops") ||
-                                        section.label?.lowercase()?.contains("release") == true
-                                    )
-                                }
-                                releaseSections.flatMap { it.items }
-                            }.getOrDefault(emptyList())
+                        val endpointAlbums = releaseBrowseId?.let { browseId ->
+                            withTimeoutOrNull(8_000) {
+                                YouTube.newReleaseAlbums(browseId, releaseBrowseParams).getOrNull()
+                            }
+                        }.orEmpty()
+                        val albums = endpointAlbums.ifEmpty {
+                            if (releaseBrowseId == "FEmusic_new_releases_albums" && releaseBrowseParams == null) {
+                                emptyList()
+                            } else {
+                                withTimeoutOrNull(8_000) {
+                                    YouTube.newReleaseAlbums().getOrNull()
+                                }.orEmpty()
+                            }
                         }
-
-                        // 2. Direct song releases from the home's release sections only. The whole
-                        // home feed (Quick picks, Listen again…) is not added: those are songs you
-                        // already played, not new releases.
-                        val directSongs = (homeReleases.filterIsInstance<unshoo.ianshulyadav.pixelmusic.innertube.models.SongItem>()
-                            .map { item ->
-                                YouTubeMusicTrack(
-                                    videoId = item.id,
-                                    title = item.title,
-                                    artist = item.artists.firstOrNull()?.name ?: "Unknown artist",
-                                    album = item.album?.name,
-                                    artworkUrl = item.thumbnail
-                                )
-                            }).filter(::filterTrack)
-
-                        if (directSongs.isNotEmpty()) {
-                            coverArt = directSongs.firstOrNull()?.artworkUrl
-                            accumulatedTracks.addAll(directSongs)
-                            showTracks(accumulatedTracks.distinctBy { it.videoId }, customArt = coverArt)
-                        }
-
-                        // 3. User account / YouTube Music popular new release albums
-                        val albumCandidates = mutableListOf<com.unshoo.pixelmusic.data.feed.YouTubePlaylistSummary>()
-
-                        // Add album items from user home
-                        homeReleases.filterIsInstance<unshoo.ianshulyadav.pixelmusic.innertube.models.AlbumItem>().forEach { album ->
-                            albumCandidates.add(
-                                com.unshoo.pixelmusic.data.feed.YouTubePlaylistSummary(
-                                    id = album.browseId,
-                                    title = album.title,
-                                    author = album.artists?.firstOrNull()?.name ?: "Album",
-                                    artworkUrl = album.thumbnail
-                                )
-                            )
-                        }
-
-                        // Also include cached user new releases if available
-                        val cached = feedRepository.getCachedFeed()?.newReleases.orEmpty()
-                            .filter { it.id.startsWith("MPRE") || it.id.startsWith("FEmusic_album") }
-                        albumCandidates.addAll(cached)
-
-                        // Fallback to official YouTube Music new release albums
-                        val ytAlbums = withContext(Dispatchers.IO) {
-                            runCatching {
-                                unshoo.ianshulyadav.pixelmusic.innertube.YouTube.newReleaseAlbums().getOrNull().orEmpty()
-                            }.getOrDefault(emptyList())
-                        }
-                        val cleanYtAlbums = ytAlbums.filter { album ->
+                        fetchedNewReleaseAlbums = albums.distinctBy { it.browseId }.filter { album ->
+                            val artist = album.artists?.joinToString { it.name }
                             album.browseId !in blockedReleaseIds &&
-                            !ContentFilterUtils.matchesFilterKeywords(album.title, album.artists?.firstOrNull()?.name, null, filterKeywords)
+                                !ContentFilterUtils.matchesFilterKeywords(album.title, artist, null, filterKeywords) &&
+                                (!filterCoverAndLofi || !ContentFilterUtils.isCoverOrLofi(album.title, artist, null, filterKeywords))
                         }
-                        fetchedNewReleaseAlbums = cleanYtAlbums
-                        val ytNewReleases = cleanYtAlbums.map { album ->
-                            com.unshoo.pixelmusic.data.feed.YouTubePlaylistSummary(
-                                id = album.browseId,
-                                title = album.title,
-                                author = album.artists?.firstOrNull()?.name ?: "Album",
-                                artworkUrl = album.thumbnail
-                            )
-                        }
-                        albumCandidates.addAll(ytNewReleases)
-
-                        val targetAlbums = albumCandidates.distinctBy { it.id }.filter {
-                            it.id !in blockedReleaseIds &&
-                            !ContentFilterUtils.matchesFilterKeywords(it.title, it.author, null, filterKeywords)
-                        }.take(16)
-                        if (coverArt == null) {
-                            coverArt = targetAlbums.firstOrNull()?.artworkUrl
+                        if (fetchedNewReleaseAlbums.isEmpty()) {
+                            throw java.io.IOException("Couldn't load new releases. Tap Retry.")
                         }
 
-                        // Fetch top 2-3 lead tracks per album in parallel
-                        val albumTracksList = mutableListOf<List<YouTubeMusicTrack>>()
-                        if (targetAlbums.isNotEmpty()) {
-                            kotlinx.coroutines.coroutineScope {
-                                val albumJobs = targetAlbums.take(15).map { rel ->
-                                    async(Dispatchers.IO) {
-                                        val page = runCatching { innerTube.fetchAlbumPage(rel.id) }.getOrNull()
-                                        val fallbackArtist = rel.author ?: page?.artist ?: "Artist"
-                                        val fallbackThumb = rel.artworkUrl?.takeIf { it.isNotBlank() } ?: page?.artworkUrl
-                                        page?.songs.orEmpty()
-                                            .take(3)
-                                            .map { s ->
-                                                s.copy(
-                                                    artist = if (s.artist.isBlank() || s.artist == "Unknown artist") fallbackArtist else s.artist,
-                                                    album = s.album ?: rel.title,
-                                                    artworkUrl = s.artworkUrl ?: fallbackThumb
-                                                )
-                                            }.filter(::filterTrack)
-                                    }
-                                }
-
-                                for (job in albumJobs) {
-                                    coroutineContext.ensureActive()
-                                    val tracks = job.await()
-                                    if (tracks.isNotEmpty()) {
-                                        albumTracksList.add(tracks)
-                                        accumulatedTracks.addAll(tracks)
-                                        showTracks(accumulatedTracks.distinctBy { it.videoId }, customArt = coverArt)
-                                    }
-                                }
-                            }
-                        }
-
-                        // Interleave tracks across albums to create a true album mix (track 1 from each album, then track 2, etc.)
-                        val mixedAlbumSongs = mutableListOf<com.unshoo.pixelmusic.data.model.Song>()
-                        val maxTracksPerAlbum = albumTracksList.maxOfOrNull { it.size } ?: 0
-                        for (trackIndex in 0 until maxTracksPerAlbum) {
-                            for (albumTracks in albumTracksList) {
-                                if (trackIndex < albumTracks.size) {
-                                    mixedAlbumSongs.add(albumTracks[trackIndex].toSong())
-                                }
-                            }
-                        }
-                        fetchedAlbumSongs = mixedAlbumSongs.distinctBy { it.id }
-
-                        val distinctTracks = accumulatedTracks.distinctBy { it.videoId }.take(50)
-                        val finalTracks: List<YouTubeMusicTrack> = if (distinctTracks.isNotEmpty()) {
-                            distinctTracks
-                        } else {
-                            // No cached Quick Picks here: an empty page beats old songs labelled new.
-                            innerTube.searchSongs("new releases")
-                        }
-
-                        YouTubePlaylistResult(
+                        val artworkUrl = fetchedNewReleaseAlbums.first().thumbnail
+                        val albumPlaylist = YouTubePlaylistResult(
                             id = playlistId,
                             title = title,
                             author = author,
-                            artworkUrl = coverArt ?: finalTracks.firstOrNull()?.artworkUrl,
-                            trackCount = finalTracks.size,
-                            tracks = finalTracks
+                            artworkUrl = artworkUrl,
+                            trackCount = 0,
+                            tracks = emptyList()
                         )
+                        _uiState.value = FeedPlaylistDetailUiState.Success(
+                            playlist = albumPlaylist,
+                            newReleaseAlbums = fetchedNewReleaseAlbums,
+                            isLoadingMore = true,
+                            albumArtQuality = userPreferencesRepository.albumArtQualityFlow.first(),
+                            filterKeywords = filterKeywords
+                        )
+
+                        val albumTracks = kotlinx.coroutines.coroutineScope {
+                            fetchedNewReleaseAlbums.take(15).map { album ->
+                                async {
+                                    val page = withTimeoutOrNull(8_000) {
+                                        innerTube.fetchAlbumPage(album.browseId)
+                                    }
+                                    page?.songs.orEmpty().take(3).map { track ->
+                                        track.copy(
+                                            album = track.album ?: album.title,
+                                            artworkUrl = track.artworkUrl ?: album.thumbnail
+                                        )
+                                    }.filter(::filterTrack)
+                                }
+                            }.map { it.await() }
+                        }
+                        val mixedTracks = (0 until 3).flatMap { index ->
+                            albumTracks.mapNotNull { it.getOrNull(index) }
+                        }.distinctBy { it.videoId }
+                        fetchedAlbumSongs = mixedTracks.map { it.toSong() }
+                        albumPlaylist.copy(tracks = mixedTracks, trackCount = mixedTracks.size)
                     }
                     isCharts -> {
                         val chartsPage = tempChartsCache[selectedChartsCountry] ?: withContext(Dispatchers.IO) {

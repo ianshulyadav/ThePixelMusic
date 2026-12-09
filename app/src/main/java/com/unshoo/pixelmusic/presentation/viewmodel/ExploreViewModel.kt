@@ -678,8 +678,7 @@ class ExploreViewModel @Inject constructor(
                     // following refresh never disagree on which shelf is which.
                     val cachedYtQuickPicks = cachedShelves.quickPickSongs
                     val cachedOtherSections = cachedShelves.otherSections(
-                        hasAlbums = cachedAlbums.isNotEmpty(),
-                        hasNewReleases = cachedNewReleases.isNotEmpty()
+                        hasAlbums = cachedAlbums.isNotEmpty()
                     )
                     val cachedDiscoverSongs = cachedShelves.discoverSongs
 
@@ -777,13 +776,12 @@ class ExploreViewModel @Inject constructor(
         val quickPickSongs: List<Song>,
         val discoverSongs: List<Song>,
     ) {
-        fun otherSections(hasAlbums: Boolean, hasNewReleases: Boolean): List<HomePage.Section> =
+        fun otherSections(hasAlbums: Boolean): List<HomePage.Section> =
             sections.filter { section ->
                 when (kindByTitle[section.title]) {
                     HomeShelfClassifier.Kind.QUICK_PICKS,
                     HomeShelfClassifier.Kind.MUSIC_VIDEOS -> false
                     HomeShelfClassifier.Kind.ALBUMS -> !hasAlbums
-                    HomeShelfClassifier.Kind.NEW_RELEASES -> !hasNewReleases
                     else -> true
                 }
             }
@@ -1303,8 +1301,7 @@ class ExploreViewModel @Inject constructor(
 
                     // Other home sections
                     val otherSections = shelves.otherSections(
-                        hasAlbums = preparedAlbums.isNotEmpty(),
-                        hasNewReleases = newReleasesSummaries.isNotEmpty()
+                        hasAlbums = preparedAlbums.isNotEmpty()
                     )
                     val uiSections = rawSections.map { it.toUiModel() }
 

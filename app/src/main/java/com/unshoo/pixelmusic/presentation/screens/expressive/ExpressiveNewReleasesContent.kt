@@ -364,7 +364,7 @@ fun ExpressiveNewReleasesContent(
                                     .size(34.dp)
                                     .clip(CircleShape)
                                     .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                                    .clickable {
+                                    .clickable(enabled = songs.isNotEmpty()) {
                                         onShuffleAlbumsClick()
                                     },
                                 contentAlignment = Alignment.Center
@@ -380,6 +380,7 @@ fun ExpressiveNewReleasesContent(
                             // Play All Button (plays mix of first 10-15 albums)
                             FilledIconButton(
                                 onClick = onPlayAlbumsClick,
+                                enabled = songs.isNotEmpty(),
                                 modifier = Modifier.size(36.dp),
                                 colors = IconButtonDefaults.filledIconButtonColors(
                                     containerColor = MaterialTheme.colorScheme.primaryContainer,

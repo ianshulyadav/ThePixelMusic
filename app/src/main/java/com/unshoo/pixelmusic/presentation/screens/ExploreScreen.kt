@@ -165,7 +165,7 @@ import com.unshoo.pixelmusic.data.feed.ImageDto
 import com.unshoo.pixelmusic.data.feed.RecentTrack
 import com.unshoo.pixelmusic.data.feed.RecentTrackArtistRef
 import com.unshoo.pixelmusic.data.feed.YouTubeMusicTrack
-import com.unshoo.pixelmusic.data.feed.YouTubePlaylistSummary
+import com.unshoo.pixelmusic.data.feed.HomeShelfClassifier
 import com.unshoo.pixelmusic.data.feed.toSong
 import com.unshoo.pixelmusic.data.model.Playlist
 import com.unshoo.pixelmusic.data.model.Song
@@ -415,7 +415,7 @@ fun ExploreScreen(
     val blockedReleaseIds by exploreViewModel.blockedReleaseIds.collectAsStateWithLifecycle(initialValue = emptySet())
     val pureYtMusicOnly by exploreViewModel.pureYtMusicOnly.collectAsStateWithLifecycle(initialValue = false)
     val filterKeywords by exploreViewModel.filterKeywords.collectAsStateWithLifecycle(initialValue = emptyList())
-    var releaseToBlock by remember { mutableStateOf<YouTubePlaylistSummary?>(null) }
+    var releaseToBlock by remember { mutableStateOf<YTItem?>(null) }
 
     val freshFindsToDisplay = remember(feedData.freshFinds, pureYtMusicOnly, filterKeywords) {
         feedData.freshFinds.filter { track ->
@@ -479,10 +479,6 @@ fun ExploreScreen(
             description = "Spotlight Artist",
             topTrackTitle = trackTitle
         )
-    }
-
-    val newReleases = (exploreUiState.preparedNewReleases.ifEmpty { feedData.newReleases }).let { rawList ->
-        if (blockedReleaseIds.isEmpty()) rawList else rawList.filter { it.id !in blockedReleaseIds }
     }
 
     val albumsForYou = remember(exploreUiState.preparedAlbumsForYou, localAlbums, isLocalMode, isEffectivelyOnline) {
@@ -562,25 +558,6 @@ fun ExploreScreen(
         )
     }
 
-    // Opens an album or playlist release, or plays it when it is a single video.
-    val openRelease: (YouTubePlaylistSummary) -> Unit = { release ->
-        when {
-            release.id.startsWith("MPRE") || release.id.startsWith("FEmusic_album") ->
-                navController.navigateSafely(Screen.AlbumDetail.createRoute(release.id))
-            release.id.startsWith("VL") || release.id.startsWith("PL") || release.id.startsWith("RD") ->
-                navController.navigateSafely(Screen.PlaylistDetail.createRoute(release.id))
-            else -> {
-                val song = YouTubeMusicTrack(
-                    videoId = release.id,
-                    title = release.title,
-                    artist = release.author ?: "Artist",
-                    artworkUrl = release.artworkUrl
-                ).toSong()
-                playerViewModel.showAndPlaySong(song, listOf(song), "New Releases")
-            }
-        }
-    }
-
     // The "All" feed shows each song once: sections are filled top to bottom and a song
     // already shown higher up (same video, or same title and artist) is skipped further down.
     val allFeed = remember(
@@ -620,7 +597,7 @@ fun ExploreScreen(
 
     // Warm the tinted cards' colours in page order, so cards are already coloured when they
     // scroll in (no per-card colour work while scrolling).
-    val cardArtworkUrls = remember(allFeed, mixesToDisplay, albumsForYou, newReleases, chartPlaylistsAndAlbums, recentlyAddedToDisplay) {
+    val cardArtworkUrls = remember(allFeed, mixesToDisplay, albumsForYou, chartPlaylistsAndAlbums, recentlyAddedToDisplay) {
         buildList {
             allFeed.speedDial.forEach { add(it.albumArtUriString) }
             mixesToDisplay.forEach { add(it.seed.artworkUrl) }
@@ -630,7 +607,6 @@ fun ExploreScreen(
             allFeed.jumpBackIn.forEach { add(it.artworkUrl) }
             albumsForYou.forEach { add(it.artworkUrl) }
             chartPlaylistsAndAlbums.take(10).forEach { add(it.artworkUrl) }
-            newReleases.forEach { add(it.artworkUrl) }
             allFeed.heavyRotation.forEach { add(it.artworkUrl) }
         }.filterNotNull().filter { it.isNotBlank() }
     }
@@ -670,10 +646,6 @@ fun ExploreScreen(
     // Opens a YouTube Music browse id (artist, playlist or album page).
     val openBrowseId: (String) -> Unit = { browseId ->
         when {
-            // YouTube's own "New releases" page: show the app's New releases page, the same
-            // one the first New releases shelf opens (it is not a playlist).
-            browseId.contains("new_releases", ignoreCase = true) ->
-                navController.navigateSafely(Screen.FeedPlaylistDetail.createRoute("new_releases"))
             browseId.startsWith("UC") || browseId.startsWith("FEmusic_artist") ->
                 navController.navigateSafely(Screen.ArtistDetail.createRoute(browseId))
             browseId.startsWith("MPRE") || browseId.startsWith("FEmusic_album") ->
@@ -770,7 +742,6 @@ fun ExploreScreen(
     val strCommunity = stringResource(R.string.explore_section_from_the_community)
     val strFreshFinds = stringResource(R.string.explore_section_fresh_finds)
     val strJumpBackIn = stringResource(R.string.explore_section_jump_back_in)
-    val strNewReleases = stringResource(R.string.explore_section_new_releases)
     val strFavorites = stringResource(R.string.explore_section_favorites_to_revisit)
 
     val paletteStyle by playerViewModel.albumArtPaletteStyle.collectAsStateWithLifecycle()
@@ -828,7 +799,6 @@ fun ExploreScreen(
                 artistsForYou,
                 recentlyAddedToDisplay,
                 exploreUiState.libraryPlaylists,
-                newReleases,
                 heavyToDisplay,
                 isEffectivelyOnline
             ) {
@@ -841,7 +811,7 @@ fun ExploreScreen(
                 } else if (isMoodFilter) {
                     currentSections.isNotEmpty()
                 } else {
-                    hasSections || quickPicks.isNotEmpty() || newReleases.isNotEmpty() || albumsForYou.isNotEmpty()
+                    hasSections || quickPicks.isNotEmpty() || albumsForYou.isNotEmpty()
                 }
             }
 
@@ -1038,11 +1008,28 @@ fun ExploreScreen(
                             }
                             if (items.isEmpty()) return
                             val key = "yt_${section.title}"
-                            val seeAll: (() -> Unit)? = if (section.title.contains("new release", ignoreCase = true)) {
-                                { navController.navigateSafely(Screen.FeedPlaylistDetail.createRoute("new_releases")) }
-                            } else {
-                                section.endpoint?.browseId?.let { browseId -> { openBrowseId(browseId) } }
+                            if (HomeShelfClassifier.classify(section) == HomeShelfClassifier.Kind.NEW_RELEASES) {
+                                val releases = items.filterNot { it.id in blockedReleaseIds }
+                                val endpoint = section.endpoint?.takeIf { it.browseId.startsWith("FEmusic_new_releases") }
+                                albumShelf(
+                                    key = key,
+                                    title = section.title,
+                                    cards = releases.map { ytCard(it) },
+                                    onSeeAll = {
+                                        navController.navigateSafely(
+                                            Screen.FeedPlaylistDetail.createRoute(
+                                                "new_releases",
+                                                browseId = endpoint?.browseId,
+                                                browseParams = endpoint?.params
+                                            )
+                                        )
+                                    },
+                                    onClick = { i -> openYtItem(releases[i], releases, section.title, false) },
+                                    onLongClick = { i -> releaseToBlock = releases[i] }
+                                )
+                                return
                             }
+                            val seeAll = section.endpoint?.browseId?.let { browseId -> { openBrowseId(browseId) } }
                             when (ytShelfKind(section.title, items)) {
                                 YtShelfKind.STACK -> {
                                     val tracks = items.filterIsInstance<SongItem>().map { it.toFeedTrack() }
@@ -1285,18 +1272,6 @@ fun ExploreScreen(
                                 { i -> albumsForYou[i].browseId?.takeIf { it.isNotBlank() }?.let { navController.navigateSafely(Screen.AlbumDetail.createRoute(it)) } }
                             )
 
-                            // 10. New releases (long-press hides a release)
-                            albumShelf(
-                                "feed_new_releases", strNewReleases,
-                                newReleases.map { r ->
-                                    val current = currentSongId == "youtube_${r.id}"
-                                    ExploreCardItem(r.id, r.title, r.author ?: "Artist", r.artworkUrl, isCurrent = current, isPlaying = current && isPlaying)
-                                },
-                                { navController.navigateSafely(Screen.FeedPlaylistDetail.createRoute("new_releases")) },
-                                { i -> openRelease(newReleases[i]) },
-                                { i -> releaseToBlock = newReleases[i] }
-                            )
-
                             // 11. Favorites to revisit
                             val heavy = allFeed.heavyRotation
                             stackShelf(
@@ -1474,7 +1449,7 @@ fun ExploreScreen(
             },
             text = {
                 Text(
-                    text = "Permanently hide \"${rel.title}\" by ${rel.author ?: "this artist"} from your new releases?",
+                    text = "Permanently hide \"${rel.title}\" by ${ytCard(rel).subtitle} from your new releases?",
                     fontFamily = GoogleSansRounded
                 )
             },

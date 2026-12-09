@@ -1162,30 +1162,36 @@ object YouTube {
         )
     }
 
-    suspend fun newReleaseAlbums(): Result<List<AlbumItem>> =
-        withLocaleFallback({ it.isEmpty() }, ::fetchNewReleaseAlbums)
+    suspend fun newReleaseAlbums(
+        browseId: String = "FEmusic_new_releases_albums",
+        params: String? = null,
+    ): Result<List<AlbumItem>> = withLocaleFallback({ it.isEmpty() }) { requestLocale ->
+        fetchNewReleaseAlbums(browseId, params, requestLocale)
+    }
 
-    private suspend fun fetchNewReleaseAlbums(requestLocale: YouTubeLocale): List<AlbumItem> {
+    private suspend fun fetchNewReleaseAlbums(
+        browseId: String,
+        params: String?,
+        requestLocale: YouTubeLocale,
+    ): List<AlbumItem> {
         val hasAuth = hasLoginCookie()
         val forceAnon = !hasAuth && !personalizedExploreEnabled
         val setLogin = hasAuth || !forceAnon
         val response = innerTube.browse(
             WEB_REMIX,
-            browseId = "FEmusic_new_releases_albums",
+            browseId = browseId,
+            params = params,
             setLogin = setLogin,
             forceAnonymous = forceAnon,
             requestLocale = requestLocale
         ).body<BrowseResponse>()
-        val contents =
-            response.contents
-                ?.singleColumnBrowseResultsRenderer
-                ?.tabs
-                ?.firstOrNull()
-                ?.tabRenderer
-                ?.content
-                ?.sectionListRenderer
-                ?.contents
-                .orEmpty()
+        val root = response.contents
+        val contents = listOfNotNull(
+            root?.singleColumnBrowseResultsRenderer?.tabs?.firstOrNull()?.tabRenderer?.content?.sectionListRenderer,
+            root?.sectionListRenderer,
+            root?.twoColumnBrowseResultsRenderer?.tabs?.firstOrNull()?.tabRenderer?.content?.sectionListRenderer,
+            root?.twoColumnBrowseResultsRenderer?.secondaryContents?.sectionListRenderer,
+        ).flatMap { it.contents.orEmpty() }
 
         return contents
             .asSequence()

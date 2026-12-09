@@ -631,7 +631,17 @@ fun AppNavigation(
 
             composable(
                 route = Screen.FeedPlaylistDetail.route,
-                arguments = listOf(navArgument("playlistId") { type = NavType.StringType }),
+                arguments = listOf(
+                    navArgument("playlistId") { type = NavType.StringType },
+                    navArgument("browseId") {
+                        type = NavType.StringType
+                        nullable = true
+                    },
+                    navArgument("browseParams") {
+                        type = NavType.StringType
+                        nullable = true
+                    }
+                ),
                 enterTransition = { enterTransition() },
                 exitTransition = { exitTransition() },
                 popEnterTransition = { popEnterTransition() },

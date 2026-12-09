@@ -727,6 +727,35 @@ class ExploreViewModelTest {
     }
 
     @Test
+    fun newReleasesShelfKeepsYouTubeHomeEndpoint() = runTest(testDispatcher) {
+        val album = AlbumItem(
+            browseId = "MPRE_release",
+            playlistId = "OLAK5uy_release",
+            title = "New Album",
+            artists = listOf(Artist("Artist", null)),
+            thumbnail = "https://example.com/release.jpg"
+        )
+        val shelf = HomePage.Section(
+            title = "Neuerscheinungen",
+            label = null,
+            thumbnail = null,
+            endpoint = BrowseEndpoint(browseId = "FEmusic_new_releases_albums", params = "release-params"),
+            items = listOf(album)
+        )
+        val home = createMockHomePage("Quick picks", 3)
+        coEvery { YouTube.home(any(), any(), any()) } returns Result.success(
+            home.copy(sections = home.sections + shelf)
+        )
+        coEvery { YouTube.newReleaseAlbums() } returns Result.success(listOf(album))
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        val content = viewModel.uiState.value as ExploreScreenUiState.Content
+        assertEquals(listOf(shelf), content.preparedOtherHomeSections)
+    }
+
+    @Test
     @DisplayName("23: M2 blockRelease updates preferences and removes release from state atomically")
     fun blockRelease_updatesPreferencesAndRemovesFromFeedDataAndUiState() = runTest(testDispatcher) {
         val mockHome = createMockHomePage("Online Picks", 3)
