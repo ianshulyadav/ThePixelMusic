@@ -62,6 +62,11 @@ jobs:
         run: |
           VERSION_NAME=$(grep '^APP_VERSION_NAME=' gradle.properties | cut -d'=' -f2 | tr -d '[:space:]')
           echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          if [[ "${VERSION_NAME%%+*}" == *-* ]]; then
+            echo "is_prerelease=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "is_prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
           echo "Detected version: $VERSION_NAME"
 
       # ── Detect if this version is already released on GitHub ─────────────────
@@ -182,15 +187,21 @@ jobs:
             app/build/outputs/apk/release/app-armeabi-v7a-release.apk
             app/build/outputs/apk/release/app-x86_64-release.apk
           draft: false
-          prerelease: false
-          make_latest: true
+          prerelease: ${{ steps.version.outputs.is_prerelease == 'true' }}
+          make_latest: ${{ steps.version.outputs.is_prerelease == 'false' }}
 
       - name: Install Pyrofork for Telegram upload
-        if: success() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        if: >
+          success() &&
+          steps.version.outputs.is_prerelease == 'false' &&
+          (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         run: pip install -q pyrofork TgCrypto-pyrofork
 
       - name: Publish all APKs to Telegram Channel
-        if: success() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        if: >
+          success() &&
+          steps.version.outputs.is_prerelease == 'false' &&
+          (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         env:
           TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
           TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
