@@ -10,8 +10,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ startsWith(github.ref, 'refs/tags/') && 'phone-stable-release' || format('phone-release-{0}', github.ref) }}
-  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+  group: ${{ startsWith(github.ref, 'refs/tags/') && 'phone-stable-release' || format('phone-release-{0}', github.sha) }}
+  cancel-in-progress: false
 
 jobs:
   build-phone:
