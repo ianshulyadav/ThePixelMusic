@@ -1041,17 +1041,6 @@ fun SearchScreen(
 }
 
 @Composable
-fun SearchResultSectionHeader(title: String) {
-    Text(
-        text = title,
-        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 8.dp, horizontal = 4.dp)
-    )
-}
-
-@Composable
 fun SearchHistoryList(
     historyItems: List<SearchHistoryItem>,
     onHistoryClick: (String) -> Unit,

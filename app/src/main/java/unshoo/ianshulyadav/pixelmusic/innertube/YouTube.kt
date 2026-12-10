@@ -314,6 +314,41 @@ object YouTube {
         return accountSearch
     }
 
+    suspend fun rawSearchJson(
+        query: String? = null,
+        params: String? = null,
+        continuation: String? = null,
+        accountKey: String? = null,
+    ): Result<String> = runCatching {
+        val requestLocale = locale
+        val liveVersion = runCatching { guestSearch.getSearchWebClientVersion() }.getOrNull()
+        val client = liveVersion?.let { WEB_REMIX.copy(clientVersion = it) } ?: WEB_REMIX
+        searchClient(accountKey).search(
+            client = client,
+            query = query,
+            params = params,
+            continuation = continuation,
+            requestLocale = requestLocale,
+            forceAnonymous = accountKey == null,
+            glOverride = searchGl(requestLocale),
+        ).bodyAsText()
+    }
+
+    suspend fun rawWebSearchJson(
+        query: String,
+        params: String? = null,
+    ): Result<String> = runCatching {
+        val requestLocale = locale
+        guestSearch.search(
+            client = YouTubeClient.WEB,
+            query = query,
+            params = params,
+            requestLocale = requestLocale,
+            forceAnonymous = true,
+            glOverride = searchGl(requestLocale),
+        ).bodyAsText()
+    }
+
     suspend fun searchSummary(
         query: String,
         accountKey: String? = null,
