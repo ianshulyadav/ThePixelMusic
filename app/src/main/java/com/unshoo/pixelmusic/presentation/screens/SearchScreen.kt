@@ -32,6 +32,14 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.Button
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.ui.focus.onFocusChanged
+import com.unshoo.pixelmusic.data.preferences.SearchSource
+import com.unshoo.pixelmusic.presentation.viewmodel.SearchStateHolder
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -71,8 +79,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.DockedSearchBar
-import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -80,6 +86,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -114,7 +121,6 @@ import com.unshoo.pixelmusic.presentation.components.SmartImage
 import com.unshoo.pixelmusic.presentation.components.SmartImageListTargetSize
 import com.unshoo.pixelmusic.presentation.components.SongInfoBottomSheet
 import com.unshoo.pixelmusic.presentation.viewmodel.PlayerViewModel
-import android.util.Log
 import com.unshoo.pixelmusic.ui.theme.LocalPixelMusicDarkTheme
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.PlaylistPlay
@@ -132,7 +138,6 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusModifier
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -161,7 +166,6 @@ import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 import timber.log.Timber
 import com.unshoo.pixelmusic.presentation.components.subcomps.EnhancedSongListItem
 import androidx.compose.ui.res.stringResource
-import com.unshoo.pixelmusic.presentation.screens.search.components.MoodGenreCatalog
 import com.unshoo.pixelmusic.presentation.screens.search.components.MoodGenreItem
 import com.unshoo.pixelmusic.presentation.screens.search.components.NullableMoodGenreItemSaver
 import com.unshoo.pixelmusic.presentation.screens.search.components.MoodGenreContentView
@@ -170,12 +174,6 @@ import com.unshoo.pixelmusic.presentation.screens.search.components.BrowseDiscov
 import com.unshoo.pixelmusic.presentation.screens.search.components.RecentSearchesSection
 import com.unshoo.pixelmusic.ui.theme.GoogleSansRounded
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-
-private enum class SearchScreenMode {
-    BROWSE_GENRES,
-    MOOD_CONTENT,
-    SEARCH_RESULTS
-}
 
 private data class SearchUiSlice(
     val selectedSearchFilter: SearchFilterType = SearchFilterType.ALL,
@@ -194,6 +192,7 @@ fun SearchScreen(
     onSearchBarActiveChange: (Boolean) -> Unit = {}
 ) {
     var searchQuery by rememberSaveable { mutableStateOf("") }
+    var searchFieldFocused by remember { mutableStateOf(false) }
     var selectedMoodGenre by rememberSaveable(stateSaver = NullableMoodGenreItemSaver) { mutableStateOf<MoodGenreItem?>(null) }
     var lastSelectedMoodGenre by rememberSaveable(stateSaver = NullableMoodGenreItemSaver) { mutableStateOf<MoodGenreItem?>(null) }
     var isBrowsingAllMoodsAndGenres by rememberSaveable { mutableStateOf(false) }
@@ -262,18 +261,6 @@ fun SearchScreen(
             .map { it.isSearching }
             .distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = false)
-    val coolSearchMessages = remember {
-        listOf(
-            "Searching the infinite music universe...",
-            "Scanning frequencies for your sound...",
-            "Digging up the next masterpiece...",
-            "Curating the perfect soundtrack...",
-            "Tuning into the music space..."
-        )
-    }
-    val currentSearchMessage = remember(isSearching) {
-        if (isSearching) coolSearchMessages.random() else ""
-    }
     val currentFilter = searchUiState.selectedSearchFilter
     // Songs / artists opened from search results (shown under "Recent searches").
     val recentPicksContext = LocalContext.current.applicationContext
@@ -295,6 +282,29 @@ fun SearchScreen(
     val isLocalModeSearch by playerViewModel.localModeEnabled.collectAsStateWithLifecycle()
     var showSongInfoBottomSheet by remember { mutableStateOf(false) }
 
+    val showSuggestions = searchFieldFocused && searchQuery.isNotBlank() &&
+        !isLocalModeSearch && searchSource == SearchSource.ONLINE
+    val suggestions by key(searchQuery.trim(), showSuggestions) {
+        produceState<SearchStateHolder.LiveSuggestions?>(null, playerViewModel) {
+            if (showSuggestions) {
+                delay(180)
+                value = playerViewModel.liveSearchSuggestions(searchQuery.trim())
+            }
+        }
+    }
+    val featuredSearchSongId by playerViewModel.featuredSearchSongId.collectAsStateWithLifecycle()
+    val submitQuery: (String) -> Unit = { text ->
+        val query = text.trim()
+        if (query.isNotEmpty()) {
+            searchQuery = query
+            playerViewModel.updateSearchQuery(query)
+            playerViewModel.performSearch(query, immediate = true)
+            playerViewModel.onSearchQuerySubmitted(query)
+        }
+        focusManager.clearFocus(force = true)
+        keyboardController?.hide()
+    }
+
     val browseListState = rememberLazyListState()
     val searchListState = rememberLazyListState()
 
@@ -311,24 +321,20 @@ fun SearchScreen(
         }
     }
 
-    // Search debouncing is centralized in SearchStateHolder.
-    LaunchedEffect(searchQuery) {
-        playerViewModel.performSearch(searchQuery)
-    }
-
     var lastSearchSourceContext by remember { mutableStateOf(searchSource to isLocalModeSearch) }
-    LaunchedEffect(searchSource, isLocalModeSearch) {
-        val current = searchSource to isLocalModeSearch
-        if (current != lastSearchSourceContext) {
-            lastSearchSourceContext = current
-            if (searchQuery.isNotBlank()) {
-                playerViewModel.performSearch(searchQuery, immediate = true, force = true)
-            }
+    LaunchedEffect(searchQuery, showSuggestions, searchSource, isLocalModeSearch) {
+        val sourceContext = searchSource to isLocalModeSearch
+        val sourceChanged = sourceContext != lastSearchSourceContext
+        lastSearchSourceContext = sourceContext
+        if (showSuggestions) {
+            if (sourceChanged) playerViewModel.performSearch("")
+        } else {
+            playerViewModel.performSearch(searchQuery, immediate = sourceChanged, force = sourceChanged)
         }
     }
 
     // Reset search results list scroll position to top whenever the filter changes
-    LaunchedEffect(currentFilter) {
+    LaunchedEffect(currentFilter, searchQuery) {
         if (searchListState.firstVisibleItemIndex > 0 || searchListState.firstVisibleItemScrollOffset > 0) {
             searchListState.scrollToItem(0)
         }
@@ -580,6 +586,32 @@ fun SearchScreen(
                             }
                         }
                     }
+                    } else if (showSuggestions) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 16.dp)
+                                .padding(top = statusBarTopInset + 62.dp)
+                        ) {
+                            SearchResultsList(
+                                results = suggestions?.items.orEmpty(),
+                                searchQuery = searchQuery,
+                                playerViewModel = playerViewModel,
+                                currentFilter = SearchFilterType.ALL,
+                                onItemSelected = {
+                                    focusManager.clearFocus(force = true)
+                                    keyboardController?.hide()
+                                    playerViewModel.onSearchQuerySubmitted(searchQuery)
+                                },
+                                currentPlayingSongId = currentPlayingSongId,
+                                isPlaying = isPlaying,
+                                onSongMoreOptionsClick = handleSongMoreOptionsClick,
+                                navController = navController,
+                                querySuggestions = suggestions?.queries.orEmpty(),
+                                onSubmitQuery = submitQuery,
+                                isShowingSuggestions = true,
+                            )
+                        }
                     } else {
                         Column(
                             modifier = Modifier
@@ -662,7 +694,12 @@ fun SearchScreen(
                                             isPlaying = isPlaying,
                                             onSongMoreOptionsClick = handleSongMoreOptionsClick,
                                             navController = navController,
-                                            listState = searchListState
+                                            listState = searchListState,
+                                            featuredSongId = featuredSearchSongId,
+                                            onSaveSong = { song ->
+                                                playlistSheetSongs = listOf(song)
+                                                showPlaylistBottomSheet = true
+                                            },
                                         )
                                     }
                                 }
@@ -790,7 +827,8 @@ fun SearchScreen(
                                         },
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .focusRequester(searchInputFocusRequester),
+                                            .focusRequester(searchInputFocusRequester)
+                                            .onFocusChanged { searchFieldFocused = it.isFocused },
                                         singleLine = true,
                                         textStyle = MaterialTheme.typography.bodyLarge.copy(
                                             color = MaterialTheme.colorScheme.onSurface
@@ -800,14 +838,7 @@ fun SearchScreen(
                                             imeAction = androidx.compose.ui.text.input.ImeAction.Search
                                         ),
                                         keyboardActions = androidx.compose.foundation.text.KeyboardActions(
-                                            onSearch = {
-                                                if (searchQuery.isNotBlank()) {
-                                                    playerViewModel.performSearch(searchQuery, immediate = true)
-                                                    playerViewModel.onSearchQuerySubmitted(searchQuery)
-                                                }
-                                                focusManager.clearFocus(force = true)
-                                                keyboardController?.hide()
-                                            }
+                                            onSearch = { submitQuery(searchQuery) }
                                         )
                                     )
                                 }
@@ -1157,7 +1188,12 @@ fun SearchResultsList(
     isPlaying: Boolean,
     onSongMoreOptionsClick: (Song) -> Unit,
     navController: NavHostController,
-    listState: androidx.compose.foundation.lazy.LazyListState = androidx.compose.foundation.lazy.rememberLazyListState()
+    listState: androidx.compose.foundation.lazy.LazyListState = rememberLazyListState(),
+    featuredSongId: String? = null,
+    querySuggestions: List<String> = emptyList(),
+    onSubmitQuery: (String) -> Unit = {},
+    onSaveSong: (Song) -> Unit = {},
+    isShowingSuggestions: Boolean = false,
 ) {
     val localDensity = LocalDensity.current
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -1166,7 +1202,7 @@ fun SearchResultsList(
         playerViewModel.stablePlayerState.map { it.isShuffleEnabled }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = false)
 
-    if (results.isEmpty()) {
+    if (results.isEmpty() && !isShowingSuggestions) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -1178,26 +1214,28 @@ fun SearchResultsList(
         return
     }
 
-    val groupedResults = remember(results, currentFilter) {
-        results.groupBy { item ->
-            when (item) {
-                is SearchResultItem.SongItem -> if (currentFilter == SearchFilterType.VIDEOS) SearchFilterType.VIDEOS else SearchFilterType.SONGS
-                is SearchResultItem.AlbumItem -> SearchFilterType.ALBUMS
-                is SearchResultItem.ArtistItem -> SearchFilterType.ARTISTS
-                is SearchResultItem.PlaylistItem -> SearchFilterType.PLAYLISTS
-            }
-        }
-    }
-    val sectionOrder = remember(currentFilter) {
-        if (currentFilter == SearchFilterType.VIDEOS) {
-            listOf(SearchFilterType.VIDEOS)
+    val sections = remember(results, currentFilter) {
+        if (currentFilter == SearchFilterType.ALL) {
+            listOf(SearchFilterType.ALL to results)
         } else {
-            listOf(
-                SearchFilterType.SONGS,
-                SearchFilterType.ALBUMS,
-                SearchFilterType.ARTISTS,
-                SearchFilterType.PLAYLISTS
-            )
+            val grouped = results.groupBy { item ->
+                when (item) {
+                    is SearchResultItem.SongItem -> if (currentFilter == SearchFilterType.VIDEOS) {
+                        SearchFilterType.VIDEOS
+                    } else {
+                        SearchFilterType.SONGS
+                    }
+                    is SearchResultItem.AlbumItem -> SearchFilterType.ALBUMS
+                    is SearchResultItem.ArtistItem -> SearchFilterType.ARTISTS
+                    is SearchResultItem.PlaylistItem -> SearchFilterType.PLAYLISTS
+                }
+            }
+            val order = if (currentFilter == SearchFilterType.VIDEOS) {
+                listOf(SearchFilterType.VIDEOS)
+            } else {
+                listOf(SearchFilterType.SONGS, SearchFilterType.ALBUMS, SearchFilterType.ARTISTS, SearchFilterType.PLAYLISTS)
+            }
+            order.mapNotNull { type -> grouped[type]?.let { type to it } }
         }
     }
     val searchQueueName = remember(searchQuery) {
@@ -1316,14 +1354,15 @@ fun SearchResultsList(
 
     val lazyListState = listState
 
-    LaunchedEffect(lazyListState.isScrollInProgress) {
-        if (lazyListState.isScrollInProgress) {
+    LaunchedEffect(lazyListState.isScrollInProgress, isShowingSuggestions) {
+        if (!isShowingSuggestions && lazyListState.isScrollInProgress) {
             focusManager.clearFocus(force = true)
             keyboardController?.hide()
         }
     }
 
-    LaunchedEffect(lazyListState) {
+    LaunchedEffect(lazyListState, searchQuery, isShowingSuggestions) {
+        if (isShowingSuggestions) return@LaunchedEffect
         snapshotFlow {
             val layoutInfo = lazyListState.layoutInfo
             val totalItemsNumber = layoutInfo.totalItemsCount
@@ -1340,24 +1379,14 @@ fun SearchResultsList(
     val imePadding = WindowInsets.ime.getBottom(localDensity).dp
     val systemBarPaddingBottom = WindowInsets.systemBars.asPaddingValues().calculateBottomPadding() + 94.dp
 
-    val allResultKeys = remember(results) {
-        uniqueLazyKeys(results) { item ->
-            when (item) {
-                is SearchResultItem.SongItem -> "song_${item.song.id}"
-                is SearchResultItem.AlbumItem -> "album_${item.album.id}"
-                is SearchResultItem.ArtistItem -> "artist_${item.artist.id}"
-                is SearchResultItem.PlaylistItem -> "playlist_${item.playlist.id}"
-            }
-        }
-    }
-    val sectionKeysMap = remember(groupedResults) {
-        groupedResults.mapValues { (_, items) ->
-            uniqueLazyKeys(items) { item ->
+    val keysBySection = remember(sections) {
+        sections.associate { (type, items) ->
+            type to uniqueLazyKeys(items) { item ->
                 when (item) {
-                    is SearchResultItem.SongItem -> "song_${item.song.id}"
-                    is SearchResultItem.AlbumItem -> "album_${item.album.id}"
-                    is SearchResultItem.ArtistItem -> "artist_${item.artist.id}"
-                    is SearchResultItem.PlaylistItem -> "playlist_${item.playlist.id}"
+                    is SearchResultItem.SongItem -> "song_" + item.song.id
+                    is SearchResultItem.AlbumItem -> "album_" + item.album.id
+                    is SearchResultItem.ArtistItem -> "artist_" + item.artist.id
+                    is SearchResultItem.PlaylistItem -> "playlist_" + item.playlist.id
                 }
             }
         }
@@ -1378,12 +1407,32 @@ fun SearchResultsList(
             bottom = if (imePadding <= 8.dp) (MiniPlayerHeight + systemBarPaddingBottom) else imePadding
         )
     ) {
-        if (currentFilter == SearchFilterType.ALL) {
+        items(querySuggestions, key = { "suggestion_$it" }) { query ->
+            ListItem(
+                headlineContent = { Text(query) },
+                leadingContent = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                modifier = Modifier.clickable { onSubmitQuery(query) }
+            )
+        }
+        sections.forEach { (type, sectionItems) ->
+            val sectionTitle = when (type) {
+                SearchFilterType.SONGS -> "Songs"
+                SearchFilterType.VIDEOS -> "Videos"
+                SearchFilterType.ALBUMS -> "Albums"
+                SearchFilterType.ARTISTS -> "Artists"
+                SearchFilterType.PLAYLISTS -> "Playlists"
+                SearchFilterType.ALL -> null
+            }
+            if (sectionTitle != null) {
+                item(key = "header_" + type.name) { SearchResultSectionHeader(sectionTitle) }
+            }
+            val keys = keysBySection.getValue(type)
             items(
-                count = results.size,
-                key = { index -> allResultKeys.getOrElse(index) { "result_$index" } },
+                count = sectionItems.size,
+                key = { index -> keys[index] },
                 contentType = { index ->
-                    when (results[index]) {
+                    when (sectionItems[index]) {
                         is SearchResultItem.SongItem -> "search_song"
                         is SearchResultItem.AlbumItem -> "search_album"
                         is SearchResultItem.ArtistItem -> "search_artist"
@@ -1391,10 +1440,21 @@ fun SearchResultsList(
                     }
                 }
             ) { index ->
-                val item = results[index]
+                val item = sectionItems[index]
                 Box(modifier = Modifier.padding(bottom = 12.dp)) {
                     when (item) {
-                        is SearchResultItem.SongItem -> {
+                        is SearchResultItem.SongItem -> if (featuredSongId != null &&
+                            item.song.youtubeId == featuredSongId
+                        ) {
+                            FeaturedSearchSong(
+                                song = item.song,
+                                isPlaying = isPlaying,
+                                isCurrentSong = currentPlayingSongId == item.song.id,
+                                onPlay = { onSongResultClick(item.song) },
+                                onSave = { onSaveSong(item.song) },
+                                onMoreOptionsClick = onSongMoreOptionsClick,
+                            )
+                        } else {
                             SwipeActionWrapper(
                                 onSwipeRight = {
                                     playerViewModel.addSongNextToQueue(item.song)
@@ -1442,89 +1502,47 @@ fun SearchResultsList(
                     }
                 }
             }
-        } else {
-            sectionOrder.forEach { filterType ->
-                val itemsForSection = groupedResults[filterType] ?: emptyList()
+        }
+    }
+}
 
-                if (itemsForSection.isNotEmpty()) {
-                    item(key = "header_${filterType.name}") {
-                        SearchResultSectionHeader(
-                            title = when (filterType) {
-                                SearchFilterType.SONGS -> "Songs"
-                                SearchFilterType.VIDEOS -> "Videos"
-                                SearchFilterType.ALBUMS -> "Albums"
-                                SearchFilterType.ARTISTS -> "Artists"
-                                SearchFilterType.PLAYLISTS -> "Playlists"
-                                else -> "Results"
-                            }
-                        )
-                    }
-
-                    val currentSectionKeys = sectionKeysMap[filterType] ?: emptyList()
-                    items(
-                        count = itemsForSection.size,
-                        key = { index -> currentSectionKeys.getOrElse(index) { "sec_${filterType}_$index" } },
-                        contentType = { index ->
-                            when (itemsForSection[index]) {
-                                is SearchResultItem.SongItem -> "search_song"
-                                is SearchResultItem.AlbumItem -> "search_album"
-                                is SearchResultItem.ArtistItem -> "search_artist"
-                                is SearchResultItem.PlaylistItem -> "search_playlist"
-                            }
-                        }
-                    ) { index ->
-                        val item = itemsForSection[index]
-                        Box(modifier = Modifier.padding(bottom = 12.dp)) {
-                            when (item) {
-                                is SearchResultItem.SongItem -> {
-                                    SwipeActionWrapper(
-                                        onSwipeRight = {
-                                            playerViewModel.addSongNextToQueue(item.song)
-                                            playerViewModel.sendToast("Added to Play Next")
-                                        },
-                                        onSwipeLeft = {
-                                            playerViewModel.addSongToQueue(item.song)
-                                            playerViewModel.sendToast("Added to Queue")
-                                        }
-                                    ) {
-                                        EnhancedSongListItem(
-                                            song = item.song,
-                                            isPlaying = isPlaying,
-                                            isCurrentSong = currentPlayingSongId == item.song.id,
-                                            onMoreOptionsClick = onSongMoreOptionsClick,
-                                            onClick = { onSongResultClick(item.song) }
-                                        )
-                                    }
-                                }
-
-                                is SearchResultItem.AlbumItem -> {
-                                    SearchResultAlbumItem(
-                                        album = item.album,
-                                        onPlayClick = { onAlbumPlayClick(item.album) },
-                                        onOpenClick = { onAlbumOpenClick(item.album) }
-                                    )
-                                }
-
-                                is SearchResultItem.ArtistItem -> {
-                                    SearchResultArtistItem(
-                                        artist = item.artist,
-                                        onPlayClick = { onArtistPlayClick(item.artist) },
-                                        onOpenClick = { onArtistOpenClick(item.artist) }
-                                    )
-                                }
-
-                                is SearchResultItem.PlaylistItem -> {
-                                    SearchResultPlaylistItem(
-                                        playlist = item.playlist,
-                                        playerViewModel = playerViewModel,
-                                        onPlayClick = { onPlaylistPlayClick(item.playlist) },
-                                        onOpenClick = { onPlaylistOpenClick(item.playlist) }
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
+@Composable
+private fun FeaturedSearchSong(
+    song: Song,
+    isPlaying: Boolean,
+    isCurrentSong: Boolean,
+    onPlay: () -> Unit,
+    onSave: () -> Unit,
+    onMoreOptionsClick: (Song) -> Unit,
+) {
+    Card(
+        shape = RoundedCornerShape(28.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+    ) {
+        Text(
+            text = stringResource(R.string.search_top_result),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(start = 20.dp, top = 14.dp, bottom = 4.dp),
+        )
+        EnhancedSongListItem(
+            song = song,
+            isPlaying = isPlaying,
+            isCurrentSong = isCurrentSong,
+            onMoreOptionsClick = onMoreOptionsClick,
+            onClick = onPlay,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Button(onClick = onPlay, modifier = Modifier.weight(1f)) {
+                Icon(Icons.Rounded.PlayArrow, contentDescription = null)
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.play_playback))
+            }
+            OutlinedButton(onClick = onSave, modifier = Modifier.weight(1f)) {
+                Text(stringResource(R.string.search_save_to_playlist))
             }
         }
     }

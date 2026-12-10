@@ -7,6 +7,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 import unshoo.ianshulyadav.pixelmusic.innertube.models.ArtistItem
 import unshoo.ianshulyadav.pixelmusic.innertube.models.SongItem
+import unshoo.ianshulyadav.pixelmusic.innertube.pages.SearchSummary
+import unshoo.ianshulyadav.pixelmusic.innertube.pages.SearchSummaryPage
 
 class YouTubeMusicSearchTest {
     @Test
@@ -22,17 +24,37 @@ class YouTubeMusicSearchTest {
     }
 
     @Test
-    fun allKeepsTopResultsAndCategoryPreviewsInServerOrder() {
+    fun allKeepsFeaturedSongFirstAndPreservesYouTubeShelfOrder() {
         val artist = ArtistItem(id = "artist", title = "Artist", thumbnail = null, shuffleEndpoint = null, radioEndpoint = null)
         val top = song("top")
         val next = song("next")
-        val page = YouTubeMusicSearch.allResults(
-            topItems = listOf(artist, top),
-            categoryPreviews = listOf(listOf(top.copy(title = "Duplicate"), next), listOf(artist)),
+        val page = YouTubeMusicSearch.summaryPage(
+            summary = SearchSummaryPage(
+                summaries = listOf(
+                    SearchSummary("Artists", listOf(artist)),
+                    SearchSummary("Top results", listOf(top)),
+                    SearchSummary("Songs", listOf(top.copy(title = "Duplicate"), next)),
+                ),
+                featuredSongId = top.id,
+            ),
+            rules = YouTubeMusicSearch.ContentRules(),
         )
 
-        assertEquals(listOf(artist, top, next), page.items)
-        assertEquals(emptyList<String>(), page.continuations)
+        assertEquals(listOf(top, artist, next), page.items)
+        assertEquals(top.id, page.featuredSongId)
+    }
+
+    @Test
+    fun aBlockedFeaturedSongDoesNotAppearInTheAllResultsCard() {
+        val blocked = song("blocked").copy(title = "blocked track")
+        val visible = song("visible")
+        val page = YouTubeMusicSearch.summaryPage(
+            summary = SearchSummaryPage(listOf(SearchSummary("Top results", listOf(blocked, visible))), featuredSongId = blocked.id),
+            rules = YouTubeMusicSearch.ContentRules(blockedWords = listOf("blocked")),
+        )
+
+        assertEquals(listOf(visible), page.items)
+        assertEquals(null, page.featuredSongId)
     }
 
     @Test

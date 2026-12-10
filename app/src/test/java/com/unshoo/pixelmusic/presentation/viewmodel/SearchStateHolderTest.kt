@@ -289,6 +289,28 @@ class SearchStateHolderTest {
     )
 
     @Test
+    fun `All shows playlist results without extra playlist requests`() {
+        val dispatcher = StandardTestDispatcher()
+        val scope = TestScope(dispatcher)
+        val remote = FakeRemoteDataSource(firstPageHandler = { _, _ ->
+            Result.success(page(
+                ytPlaylist("PL_inline", "With count", "Creator", "37 songs"),
+                ytPlaylist("PL_missing", "Without count", "Creator", null),
+            ))
+        })
+        val holder = SearchStateHolder(appContext, prefs, musicRepository, remote, ioDispatcher = dispatcher)
+        holder.initialize(scope)
+
+        holder.performSearch("playlist")
+        scope.advanceUntilIdle()
+
+        val playlists = holder.searchResults.value.filterIsInstance<SearchResultItem.PlaylistItem>()
+        assertEquals(listOf(37, null), playlists.map { it.playlist.displaySongCount })
+        assertEquals(1, remote.firstPageCalls)
+        assertTrue(remote.fetchedPlaylistIds.isEmpty())
+    }
+
+    @Test
     fun `playlist search parses inline count and hydrates missing counts from playlist page`() {
         val dispatcher = StandardTestDispatcher()
         val scope = TestScope(dispatcher)

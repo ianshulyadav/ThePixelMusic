@@ -14,9 +14,11 @@ import unshoo.ianshulyadav.pixelmusic.innertube.models.MusicTwoRowItemRenderer
 import unshoo.ianshulyadav.pixelmusic.innertube.models.PlaylistItem
 import unshoo.ianshulyadav.pixelmusic.innertube.models.SongItem
 import unshoo.ianshulyadav.pixelmusic.innertube.models.AlbumItem
+import unshoo.ianshulyadav.pixelmusic.innertube.models.response.GetSearchSuggestionsResponse
 import unshoo.ianshulyadav.pixelmusic.innertube.models.response.SearchResponse
 import unshoo.ianshulyadav.pixelmusic.innertube.pages.PageHelper
 import unshoo.ianshulyadav.pixelmusic.innertube.pages.SearchPage
+import unshoo.ianshulyadav.pixelmusic.innertube.pages.SearchSuggestionPage
 import unshoo.ianshulyadav.pixelmusic.innertube.pages.SearchSummaryPage
 
 class InnerTubeSearchParsingTest {
@@ -119,6 +121,46 @@ class InnerTubeSearchParsingTest {
         assertEquals("UC123456", artistItem.id)
         assertEquals("Arijit Singh", artistItem.title)
         assertEquals("https://yt3.ggpht.com/artist.jpg", artistItem.thumbnail)
+    }
+
+    @Test
+    fun `top song card uses the Play endpoint and reads duration before play count`() {
+        val card = json.decodeFromString<MusicCardShelfRenderer>(
+            """
+            {
+              "title": {"runs": [{"text": "Sajjan Raazi"}]},
+              "subtitle": {"runs": [
+                {"text": "Song"}, {"text": " • "}, {"text": "Satinder Sartaaj"},
+                {"text": " • "}, {"text": "5:33"}, {"text": " • "}, {"text": "236M plays"}
+              ]},
+              "buttons": [{"buttonRenderer":{"navigationEndpoint":{"watchEndpoint":{"videoId":"official"}}}}]
+            }
+            """
+        )
+        val song = assertInstanceOf(SongItem::class.java, SearchSummaryPage.fromMusicCardShelfRenderer(card))
+
+        assertEquals("official", song.id)
+        assertEquals("Satinder Sartaaj", song.artists.single().name)
+        assertEquals(333, song.duration)
+    }
+
+    @Test
+    fun `autocomplete reads suggestions and results even when they share a section`() {
+        val response = json.decodeFromString<GetSearchSuggestionsResponse>(
+            """
+            {"contents":[{"searchSuggestionsSectionRenderer":{"contents":[
+              {"searchSuggestionRenderer":{"suggestion":{"runs":[{"text":"sajjan"},{"text":" raazi"}]}}},
+              {"musicResponsiveListItemRenderer":{
+                "flexColumns":[{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Sajjan Raazi"}]}}}],
+                "playlistItemData":{"videoId":"official"}
+              }}
+            ]}}]}
+            """
+        )
+        val suggestions = SearchSuggestionPage.fromResponse(response)
+
+        assertEquals(listOf("sajjan raazi"), suggestions.queries)
+        assertEquals(listOf("official"), suggestions.recommendedItems.map { it.id })
     }
 
     @Test

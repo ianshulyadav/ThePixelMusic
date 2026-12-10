@@ -7639,6 +7639,10 @@ class PlayerViewModel @Inject constructor(
         searchStateHolder.loadSearchHistory(limit)
     }
 
+    internal val featuredSearchSongId get() = searchStateHolder.featuredSearchSongId
+
+    internal suspend fun liveSearchSuggestions(query: String) = searchStateHolder.liveSuggestions(query)
+
     fun onSearchQuerySubmitted(query: String) {
         searchStateHolder.onSearchQuerySubmitted(query)
     }

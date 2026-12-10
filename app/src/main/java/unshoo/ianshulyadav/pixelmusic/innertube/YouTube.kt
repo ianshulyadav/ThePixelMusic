@@ -21,6 +21,7 @@ import unshoo.ianshulyadav.pixelmusic.innertube.models.GridRenderer
 import unshoo.ianshulyadav.pixelmusic.innertube.models.MediaInfo
 import unshoo.ianshulyadav.pixelmusic.innertube.models.MusicResponsiveListItemRenderer
 import unshoo.ianshulyadav.pixelmusic.innertube.models.MusicTwoRowItemRenderer
+import unshoo.ianshulyadav.pixelmusic.innertube.models.MusicCardShelfRenderer
 import unshoo.ianshulyadav.pixelmusic.innertube.models.MusicCarouselShelfRenderer
 import unshoo.ianshulyadav.pixelmusic.innertube.models.MusicPlaylistShelfRenderer
 import unshoo.ianshulyadav.pixelmusic.innertube.models.MusicShelfRenderer
@@ -69,8 +70,8 @@ import unshoo.ianshulyadav.pixelmusic.innertube.pages.PlaylistPage
 import unshoo.ianshulyadav.pixelmusic.innertube.pages.RelatedPage
 import unshoo.ianshulyadav.pixelmusic.innertube.pages.SearchPage
 import unshoo.ianshulyadav.pixelmusic.innertube.pages.SearchResult
-import unshoo.ianshulyadav.pixelmusic.innertube.pages.SearchSuggestionPage
 import unshoo.ianshulyadav.pixelmusic.innertube.pages.SearchSummary
+import unshoo.ianshulyadav.pixelmusic.innertube.pages.SearchSuggestionPage
 import unshoo.ianshulyadav.pixelmusic.innertube.pages.SearchSummaryPage
 import com.unshoo.pixelmusic.utils.potoken.BotGuardTokenGenerator
 import io.ktor.client.call.body
@@ -255,16 +256,7 @@ object YouTube {
     private suspend fun fetchSearchSuggestions(query: String, requestLocale: YouTubeLocale): SearchSuggestions {
         val response = guestSearch.getSearchSuggestions(WEB_REMIX, query, requestLocale)
             .body<GetSearchSuggestionsResponse>()
-        return SearchSuggestions(
-            queries = response.contents?.getOrNull(0)?.searchSuggestionsSectionRenderer?.contents?.mapNotNull { content ->
-                content.searchSuggestionRenderer?.suggestion?.runs?.joinToString(separator = "") { it.text }
-            }.orEmpty(),
-            recommendedItems = response.contents?.getOrNull(1)?.searchSuggestionsSectionRenderer?.contents?.mapNotNull {
-                it.musicResponsiveListItemRenderer?.let { renderer ->
-                    SearchSuggestionPage.fromMusicResponsiveListItemRenderer(renderer)
-                }
-            }.orEmpty()
-        )
+        return SearchSuggestionPage.fromResponse(response)
     }
 
     private val continuationLocales = java.util.Collections.synchronizedMap(
@@ -318,11 +310,8 @@ object YouTube {
     suspend fun searchSummary(
         query: String,
         accountKey: String? = null,
-        exactQuery: Boolean = false,
     ): Result<SearchSummaryPage> =
-        if (exactQuery) {
-            runCatching { searchSummaryInternal(query, locale, accountKey, allowCorrectionRetry = false) }
-        } else withLocaleFallback({ page -> page.summaries.all { it.items.isEmpty() } }) { requestLocale ->
+        withLocaleFallback({ it.summaries.isEmpty() }) { requestLocale ->
             searchSummaryInternal(query, requestLocale, accountKey)
         }
 
@@ -330,11 +319,8 @@ object YouTube {
         query: String,
         filter: SearchFilter,
         accountKey: String? = null,
-        exactQuery: Boolean = false,
     ): Result<SearchResult> =
-        if (exactQuery) {
-            runCatching { searchInternal(query, filter.value, locale, accountKey, allowCorrectionRetry = false) }
-        } else withLocaleFallback({ it.items.isEmpty() }) { requestLocale ->
+        withLocaleFallback({ it.items.isEmpty() }) { requestLocale ->
             searchInternal(query, filter.value, requestLocale, accountKey)
         }
 
@@ -366,7 +352,10 @@ object YouTube {
         return null
     }
 
-    private fun parseCardShelfItems(renderer: unshoo.ianshulyadav.pixelmusic.innertube.models.MusicCardShelfRenderer): List<YTItem> {
+    private fun parseCardShelfItems(
+        renderer: MusicCardShelfRenderer,
+        primary: YTItem? = SearchSummaryPage.fromMusicCardShelfRenderer(renderer),
+    ): List<YTItem> {
         val shelfArtist: Artist? = if (renderer.onTap.browseEndpoint?.isArtistEndpoint == true ||
             renderer.subtitle.runs?.any { it.text.contains("Artist", ignoreCase = true) } == true
         ) {
@@ -379,7 +368,7 @@ object YouTube {
             } else null
         } else null
 
-        return listOfNotNull(SearchSummaryPage.fromMusicCardShelfRenderer(renderer))
+        return listOfNotNull(primary)
             .plus(
                 renderer.contents
                     ?.mapNotNull { it.musicResponsiveListItemRenderer }
@@ -426,50 +415,33 @@ object YouTube {
         val response = searchClient(accountKey).search(WEB_REMIX, query, requestLocale = requestLocale)
             .body<SearchResponse>()
         val contents = response.sections()
-        val topItems = mutableListOf<YTItem>()
+        var featuredSongId: String? = null
         val summaries = mutableListOf<SearchSummary>()
         val correctedQuery = extractCorrectedQuery(contents)
 
+        fun addCard(card: MusicCardShelfRenderer) {
+            val primary = SearchSummaryPage.fromMusicCardShelfRenderer(card)
+            val items = parseCardShelfItems(card, primary)
+            if (featuredSongId == null && primary is SongItem) featuredSongId = primary.id
+            if (items.isNotEmpty()) summaries += SearchSummary("Top results", items)
+        }
+
         contents.forEach { content ->
-            content.musicCardShelfRenderer?.let { renderer ->
-                topItems += parseCardShelfItems(renderer)
-                return@forEach
+            content.musicCardShelfRenderer?.let(::addCard)
+            content.itemSectionRenderer?.contents?.forEach { item ->
+                item.musicCardShelfRenderer?.let(::addCard)
+                item.musicResponsiveListItemRenderer
+                    ?.let { SearchSummaryPage.fromMusicResponsiveListItemRenderer(it) }
+                    ?.let { summaries += SearchSummary("Top results", listOf(it)) }
+                item.musicShelfRenderer?.toSearchSummary()?.let(summaries::add)
+                item.gridRenderer?.toSearchSummary()?.let(summaries::add)
             }
-
-            content.itemSectionRenderer?.contents?.let { sectionContents ->
-                sectionContents.forEach { item ->
-                    item.musicCardShelfRenderer?.let { card ->
-                        topItems += parseCardShelfItems(card)
-                    }
-                    item.musicResponsiveListItemRenderer?.let { renderer ->
-                        SearchSummaryPage.fromMusicResponsiveListItemRenderer(renderer)?.let(topItems::add)
-                    }
-                    item.musicShelfRenderer?.let { shelf ->
-                        shelf.toSearchSummary()?.let(summaries::add)
-                    }
-                    item.gridRenderer?.toSearchSummary()?.let(summaries::add)
-                }
-                return@forEach
-            }
-
-            content.musicShelfRenderer?.let { shelf ->
-                shelf.toSearchSummary()?.let(summaries::add)
-            }
+            content.musicShelfRenderer?.toSearchSummary()?.let(summaries::add)
             content.musicCarouselShelfRenderer?.toSearchSummary()?.let(summaries::add)
             content.gridRenderer?.toSearchSummary()?.let(summaries::add)
         }
 
-        val page = SearchSummaryPage(
-            summaries =
-                buildList {
-                    topItems
-                        .distinctBy { it.id }
-                        .takeIf { it.isNotEmpty() }
-                        ?.let { add(SearchSummary(title = "Top results", items = it)) }
-                    addAll(summaries)
-                },
-            correctedQuery = correctedQuery,
-        )
+        val page = SearchSummaryPage(summaries, correctedQuery, featuredSongId)
 
         if (allowCorrectionRetry &&
             page.summaries.all { it.items.isEmpty() } &&

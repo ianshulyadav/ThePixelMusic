@@ -82,6 +82,8 @@
     <string name="next_track">Next track</string>
     <string name="pause_playback">Pause playback</string>
     <string name="play_playback">Play</string>
+    <string name="search_top_result">Top result</string>
+    <string name="search_save_to_playlist">Save</string>
     <string name="playlist_not_found">Playlist not found.</string>
     <string name="disc_number_header">Disc %d</string>
 

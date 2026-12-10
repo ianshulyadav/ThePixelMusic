@@ -16,6 +16,7 @@ import unshoo.ianshulyadav.pixelmusic.innertube.models.Album
 import unshoo.ianshulyadav.pixelmusic.innertube.models.AlbumItem
 import unshoo.ianshulyadav.pixelmusic.innertube.models.Artist
 import unshoo.ianshulyadav.pixelmusic.innertube.models.ArtistItem
+import unshoo.ianshulyadav.pixelmusic.innertube.models.NavigationEndpoint
 import unshoo.ianshulyadav.pixelmusic.innertube.models.MusicCardShelfRenderer
 import unshoo.ianshulyadav.pixelmusic.innertube.models.MusicResponsiveListItemRenderer
 import unshoo.ianshulyadav.pixelmusic.innertube.models.MusicTwoRowItemRenderer
@@ -36,6 +37,7 @@ data class SearchSummary(
 data class SearchSummaryPage(
     val summaries: List<SearchSummary>,
     val correctedQuery: String? = null,
+    val featuredSongId: String? = null,
 ) {
     fun filterExplicit(enabled: Boolean) =
         if (enabled) {
@@ -123,36 +125,35 @@ data class SearchSummaryPage(
                 }.orEmpty()
             }
 
+            fun NavigationEndpoint?.songEndpoint() =
+                this?.watchEndpoint?.takeIf { !it.videoId.isNullOrBlank() }
+
+            val watchEndpoint = renderer.onTap.songEndpoint()
+                ?: renderer.title.runs?.firstNotNullOfOrNull { it.navigationEndpoint.songEndpoint() }
+                ?: renderer.buttons.firstNotNullOfOrNull {
+                    val button = it.buttonRenderer
+                    button.navigationEndpoint.songEndpoint() ?: button.command.songEndpoint()
+                }
+
             return when {
-                renderer.onTap.watchEndpoint != null -> {
+                watchEndpoint != null && renderer.onTap.browseEndpoint == null -> {
                     val songTitle = cardTitle ?: return null
                     val parsedArtists = parseCardArtists().ifEmpty {
                         val (_, featArtists) = songTitle.extractArtistsFromTitle()
                         featArtists.map { Artist(name = it, id = null) }
                     }
                     SongItem(
-                        id = renderer.onTap.watchEndpoint.videoId?.takeIf { it.isNotBlank() } ?: return null,
+                        id = watchEndpoint.videoId ?: return null,
                         title = songTitle,
                         artists = parsedArtists,
-                        album = PageHelper.extractAlbumFromRuns(renderer.subtitle.runs)
-                            ?: subtitle?.getOrNull(2)?.firstOrNull()?.let {
-                                Album(
-                                    name = it.text,
-                                    id = it.navigationEndpoint?.browseEndpoint?.browseId,
-                                )
-                            },
-                        duration =
-                            subtitle
-                                ?.lastOrNull()
-                                ?.firstOrNull()
-                                ?.text
-                                ?.parseTime(),
+                        album = PageHelper.extractAlbumFromRuns(renderer.subtitle.runs),
+                        duration = subtitle?.firstNotNullOfOrNull { it.firstOrNull()?.text?.trim()?.parseTime() },
                         thumbnail = thumbnailUrl.orEmpty(),
                         explicit =
                             renderer.subtitleBadges?.find {
                                 it.musicInlineBadgeRenderer?.icon?.iconType == "MUSIC_EXPLICIT_BADGE"
                             } != null,
-                        endpoint = renderer.onTap.watchEndpoint,
+                        endpoint = watchEndpoint,
                         isVideo = isVideo,
                     )
                 }

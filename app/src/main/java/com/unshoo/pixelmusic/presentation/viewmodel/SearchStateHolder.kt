@@ -170,6 +170,7 @@ class SearchStateHolder internal constructor(
     private data class CachedYoutubePage(
         val items: ImmutableList<SearchResultItem>,
         val continuations: List<String>,
+        val featuredSongId: String?,
     )
 
     private data class SearchRequest(
@@ -179,6 +180,26 @@ class SearchStateHolder internal constructor(
         val immediate: Boolean = false,
         val bypassCache: Boolean = false,
     )
+
+    internal data class LiveSuggestions(
+        val queries: List<String>,
+        val items: List<SearchResultItem>,
+    )
+
+    private val _featuredSearchSongId = MutableStateFlow<String?>(null)
+    internal val featuredSearchSongId = _featuredSearchSongId.asStateFlow()
+
+    internal suspend fun liveSuggestions(query: String): LiveSuggestions = withContext(ioDispatcher) {
+        val rules = youtubeContentRules.first()
+        val result = remoteDataSource.searchYouTubeSuggestions(query).getOrNull()
+        LiveSuggestions(
+            queries = result?.queries.orEmpty().filterNot { suggestion ->
+                ContentFilterUtils.matchesFilterKeywords(suggestion, null, filterKeywords = rules.blockedWords)
+            },
+            items = YouTubeMusicSearch.visibleItems(result?.recommendedItems.orEmpty(), SearchFilterType.ALL, rules)
+                .mapNotNull { it.toSearchResultItem() },
+        )
+    }
 
     private val _searchResults = MutableStateFlow<ImmutableList<SearchResultItem>>(persistentListOf())
     val searchResults = _searchResults.asStateFlow()
@@ -350,6 +371,7 @@ class SearchStateHolder internal constructor(
                             CachedYoutubePage(
                                 result.items.mapNotNull { it.toSearchResultItem() }.toImmutableList(),
                                 result.continuations,
+                                result.featuredSongId,
                             )
                         }
                         if (request.requestId != latestSearchRequestId.get()) return@collectLatest
@@ -357,8 +379,11 @@ class SearchStateHolder internal constructor(
                         val hydratedPage = page.copy(items = applyCachedPlaylistCounts(page.items))
                         if (accountKey == null && hydratedPage.items.isNotEmpty()) youtubePageCache.put(pageKey, hydratedPage)
                         cursor = SearchCursor(request.requestId, currentFilter, page.continuations, rules, accountKey)
+                        _featuredSearchSongId.value = hydratedPage.featuredSongId
                         _searchResults.value = hydratedPage.items
-                        schedulePlaylistCountHydration(hydratedPage.items, request.requestId, pageKey.takeIf { accountKey == null })
+                        if (currentFilter == SearchFilterType.PLAYLISTS) {
+                            schedulePlaylistCountHydration(hydratedPage.items, request.requestId, pageKey.takeIf { accountKey == null })
+                        }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -598,6 +623,7 @@ class SearchStateHolder internal constructor(
         activeSearchQuery = normalized
         if (normalized.isBlank()) {
             val requestId = latestSearchRequestId.incrementAndGet()
+            _featuredSearchSongId.value = null
             lastDispatchedQuery = ""
             lastDispatchedFilter = filter
             cursor = null
@@ -614,6 +640,7 @@ class SearchStateHolder internal constructor(
         ) {
             return
         }
+        _featuredSearchSongId.value = null
         lastDispatchedQuery = normalized
         lastDispatchedFilter = filter
         val requestId = latestSearchRequestId.incrementAndGet()
