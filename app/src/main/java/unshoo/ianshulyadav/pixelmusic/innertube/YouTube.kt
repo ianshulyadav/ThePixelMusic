@@ -334,29 +334,6 @@ object YouTube {
         ).bodyAsText()
     }
 
-    suspend fun rawWebSearchJson(
-        query: String,
-        params: String? = null,
-    ): Result<String> = runCatching {
-        val requestLocale = locale
-        guestSearch.search(
-            client = YouTubeClient.WEB,
-            query = query,
-            params = params,
-            requestLocale = requestLocale,
-            forceAnonymous = true,
-            glOverride = searchGl(requestLocale),
-        ).bodyAsText()
-    }
-
-    suspend fun searchSummary(
-        query: String,
-        accountKey: String? = null,
-    ): Result<SearchSummaryPage> =
-        withLocaleFallback({ it.summaries.isEmpty() }) { requestLocale ->
-            searchSummaryInternal(query, requestLocale, accountKey)
-        }
-
     suspend fun search(
         query: String,
         filter: SearchFilter,
@@ -417,94 +394,6 @@ object YouTube {
                     ?.mapNotNull { SearchSummaryPage.fromMusicResponsiveListItemRenderer(it, defaultArtist = shelfArtist) }
                     .orEmpty()
             )
-    }
-
-    private fun MusicCarouselShelfRenderer.toSearchSummary(): SearchSummary? {
-        val titleText =
-            header?.musicCarouselShelfBasicHeaderRenderer?.title?.runs
-                ?.joinToString(separator = "") { it.text }
-                ?.trim()
-                ?.takeIf { it.isNotBlank() }
-                ?: "Other"
-        val items = contents.mapNotNull { content ->
-            content.musicResponsiveListItemRenderer?.let { SearchSummaryPage.fromMusicResponsiveListItemRenderer(it) }
-                ?: content.musicTwoRowItemRenderer?.let { SearchSummaryPage.fromMusicTwoRowItemRenderer(it) }
-        }.distinctBy { it.id }
-        if (items.isEmpty()) return null
-        return SearchSummary(title = titleText, items = items)
-    }
-
-    private fun GridRenderer.toSearchSummary(): SearchSummary? {
-        val titleText =
-            header?.gridHeaderRenderer?.title?.runs
-                ?.joinToString(separator = "") { it.text }
-                ?.trim()
-                ?.takeIf { it.isNotBlank() }
-                ?: "Other"
-        val items = items.mapNotNull { item ->
-            item.musicTwoRowItemRenderer?.let { SearchSummaryPage.fromMusicTwoRowItemRenderer(it) }
-        }.distinctBy { it.id }
-        if (items.isEmpty()) return null
-        return SearchSummary(title = titleText, items = items)
-    }
-
-    private suspend fun searchSummaryInternal(
-        query: String,
-        requestLocale: YouTubeLocale,
-        accountKey: String?,
-        allowCorrectionRetry: Boolean = true,
-    ): SearchSummaryPage {
-        val response = searchClient(accountKey).search(
-            WEB_REMIX,
-            query,
-            requestLocale = requestLocale,
-            forceAnonymous = accountKey == null,
-            glOverride = searchGl(requestLocale),
-        )
-            .body<SearchResponse>()
-        val contents = response.sections()
-        var featuredSongId: String? = null
-        val summaries = mutableListOf<SearchSummary>()
-        val correctedQuery = extractCorrectedQuery(contents)
-
-        fun addCard(card: MusicCardShelfRenderer) {
-            val primary = SearchSummaryPage.fromMusicCardShelfRenderer(card)
-            val items = parseCardShelfItems(card, primary)
-            if (featuredSongId == null && primary is SongItem) featuredSongId = primary.id
-            if (items.isNotEmpty()) summaries += SearchSummary("Top results", items)
-        }
-
-        contents.forEach { content ->
-            content.musicCardShelfRenderer?.let(::addCard)
-            content.itemSectionRenderer?.contents?.forEach { item ->
-                item.musicCardShelfRenderer?.let(::addCard)
-                item.musicResponsiveListItemRenderer
-                    ?.let { SearchSummaryPage.fromMusicResponsiveListItemRenderer(it) }
-                    ?.let { summaries += SearchSummary("Top results", listOf(it)) }
-                item.musicShelfRenderer?.toSearchSummary()?.let(summaries::add)
-                item.gridRenderer?.toSearchSummary()?.let(summaries::add)
-            }
-            content.musicShelfRenderer?.toSearchSummary()?.let(summaries::add)
-            content.musicCarouselShelfRenderer?.toSearchSummary()?.let(summaries::add)
-            content.gridRenderer?.toSearchSummary()?.let(summaries::add)
-        }
-
-        val page = SearchSummaryPage(summaries, correctedQuery, featuredSongId)
-
-        if (allowCorrectionRetry &&
-            page.summaries.all { it.items.isEmpty() } &&
-            !correctedQuery.isNullOrBlank() &&
-            !correctedQuery.equals(query.trim(), ignoreCase = true)
-        ) {
-            return searchSummaryInternal(
-                query = correctedQuery,
-                requestLocale = requestLocale,
-                accountKey = accountKey,
-                allowCorrectionRetry = false,
-            ).copy(correctedQuery = correctedQuery)
-        }
-
-        return page
     }
 
     private suspend fun searchInternal(
@@ -581,70 +470,6 @@ object YouTube {
                     .mapNotNull { it.continuations?.getContinuation() ?: it.contents?.getContinuation() }
                     .firstOrNull()
         ).also { page -> page.continuation?.let { rememberContinuation(searchContinuationKey(accountKey, it), requestLocale) } }
-    }
-
-    suspend fun searchContinuation(continuation: String, accountKey: String? = null): Result<SearchResult> = runCatching {
-        val requestLocale = continuationLocales[searchContinuationKey(accountKey, continuation)] ?: locale
-        val response = searchClient(accountKey).search(
-            WEB_REMIX,
-            continuation = continuation,
-            requestLocale = requestLocale,
-            forceAnonymous = accountKey == null,
-            glOverride = searchGl(requestLocale),
-        )
-            .body<SearchResponse>()
-        val continuationPage = response.continuationContents?.musicShelfContinuation
-        val appended = (response.onResponseReceivedActions.orEmpty() + response.onResponseReceivedCommands.orEmpty())
-            .flatMap { it.appendContinuationItemsAction?.continuationItems.orEmpty() }
-        val shelves = response.sections().mapNotNull { it.musicShelfRenderer }
-        val renderers = continuationPage?.contents.orEmpty().mapNotNull { it.musicResponsiveListItemRenderer } +
-            appended.getItems() + shelves.flatMap { it.contents?.getItems().orEmpty() }
-        SearchResult(
-            items = renderers.mapNotNull { SearchPage.toYTItem(it) }.distinctBy { it::class to it.id },
-            continuation = continuationPage?.continuations?.getContinuation()
-                ?: continuationPage?.contents?.firstNotNullOfOrNull {
-                    it.continuationItemRenderer?.continuationEndpoint?.continuationCommand?.token
-                }
-                ?: appended.getContinuation()
-                ?: shelves.firstNotNullOfOrNull { it.continuations?.getContinuation() ?: it.contents?.getContinuation() }
-        ).also { page -> page.continuation?.let { rememberContinuation(searchContinuationKey(accountKey, it), requestLocale) } }
-    }
-
-    private fun MusicShelfRenderer.toSearchSummary(): SearchSummary? {
-        val titleText =
-            title
-                ?.runs
-                ?.joinToString(separator = "") { it.text }
-                ?.takeIf { it.isNotBlank() }
-                ?: "Other"
-
-        val lowerTitle = titleText.lowercase()
-        val isVideoShelf = lowerTitle.contains("video") ||
-            lowerTitle.contains("vídeo") ||
-            lowerTitle.contains("vidéo") ||
-            lowerTitle.contains("видео") ||
-            lowerTitle.contains("동영상") ||
-            lowerTitle.contains("视频") ||
-            lowerTitle.contains("動画") ||
-            bottomEndpoint?.searchEndpoint?.params?.contains("QIQAW") == true ||
-            bottomEndpoint?.searchEndpoint?.params == SearchFilter.FILTER_VIDEO.value
-
-        val items =
-            contents
-                ?.getItems()
-                ?.mapNotNull { SearchSummaryPage.fromMusicResponsiveListItemRenderer(it) }
-                ?.map { item ->
-                    if (isVideoShelf && item is SongItem && !item.isVideo) {
-                        item.copy(isVideo = true)
-                    } else {
-                        item
-                    }
-                }
-                ?.distinctBy { it.id }
-                .orEmpty()
-        if (items.isEmpty()) return null
-
-        return SearchSummary(title = titleText, items = items)
     }
 
     suspend fun album(

@@ -374,9 +374,7 @@ class InnerTube {
         forceAnonymous: Boolean,
         auth: PlaybackAuthState,
         glOverride: String? = requestLocale.gl,
-    ) = httpClient.post(
-        if (client.clientName == "WEB") "https://www.youtube.com/youtubei/v1/search" else "search"
-    ) {
+    ) = httpClient.post("search") {
         ytClient(
             client,
             setLogin = login,
@@ -384,17 +382,11 @@ class InnerTube {
             forceAnonymous = forceAnonymous,
             requestLocale = requestLocale,
         )
-        if (client.clientName == "WEB") {
-            headers.remove("X-Origin")
-            headers.remove("Referer")
-            header("X-Origin", "https://www.youtube.com")
-            header("Referer", "https://www.youtube.com/")
-        }
         setBody(
             SearchBody(
                 context = client.toContext(
                     requestLocale,
-                    if (client.clientName == "WEB") null else (auth.visitorData ?: visitorData),
+                    auth.visitorData ?: visitorData,
                     auth.dataSyncId.takeIf { login },
                     glOverride = glOverride,
                 ),
