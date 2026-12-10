@@ -63,6 +63,11 @@ object LosslessFileCache {
         return null
     }
 
+    fun listCompleteFiles(context: Context): List<File> =
+        getCacheDir(context).listFiles { file ->
+            file.isFile && file.extension == "flac" && file.length() >= MIN_VALID_FLAC_BYTES
+        }?.toList().orEmpty()
+
     fun getTempFile(context: Context, key: String): File {
         val clean = cleanKey(key)
         return File(getCacheDir(context), "$clean.flac.part")

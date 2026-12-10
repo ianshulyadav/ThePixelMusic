@@ -395,20 +395,15 @@ class YouTubeLibrarySyncManager @Inject constructor(
                 page1Songs.isNotEmpty() && page1Songs.size <= existingIds.size &&
                 page1Songs.indices.all { page1Songs[it].id == existingIds[it] }
 
-            // Prefer the playlist detail header thumbnail (freshest after edits on YouTube Music),
-            // then the library card thumbnail, then the first track's artwork if self-made/coverless.
-            val coverSource = page1Result.playlist.thumbnail?.takeIf { it.isNotBlank() }
+            val coverUrl = page1Result.playlist.thumbnail?.takeIf { it.isNotBlank() }
                 ?: item.thumbnail?.takeIf { it.isNotBlank() }
-                ?: page1Songs.firstOrNull { !it.thumbnail.isNullOrBlank() }?.thumbnail
-            val highQualityCover = com.unshoo.pixelmusic.data.remote.youtube.upgradeThumbnailUrlToHighQuality(
-                coverSource
-            )?.takeIf { it.isNotBlank() } ?: ""
+                ?: existing?.coverHref.orEmpty()
 
             val info = PlaylistInfo(
                 id = existing?.id ?: id,
                 title = item.title,
-                coverHref = highQualityCover,
-                coverPath = existing?.coverPath,
+                coverHref = coverUrl,
+                coverPath = existing?.coverPath?.takeIf { existing.coverHref == coverUrl },
                 lastSyncSongCount = reportedCount.takeIf { it > 0 } ?: page1Songs.size,
                 lastSyncTimestamp = System.currentTimeMillis()
             )

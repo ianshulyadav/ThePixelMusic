@@ -42,6 +42,18 @@ class StreamCacheManager @Inject constructor(
         }.getOrDefault(0L)
     }
 
+    /** Track IDs for entries with actual playback bytes, ordered by most recent use. */
+    suspend fun getCachedTrackKeys(): List<String> = withContext(Dispatchers.IO) {
+        val cache = exoCache.cache
+        cache.keys.mapNotNull { key ->
+            val lastTouched = cache.getCachedSpans(key).maxOfOrNull { it.lastTouchTimestamp }
+                ?: return@mapNotNull null
+            key.substringBefore('#') to lastTouched
+        }.sortedByDescending { it.second }
+            .map { it.first }
+            .distinct()
+    }
+
     /**
      * Calculates the bytes of stream cache that are older than [ttlDays].
      * If ttlDays <= 0, returns 0L.

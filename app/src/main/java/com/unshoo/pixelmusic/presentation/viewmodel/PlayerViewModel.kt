@@ -1578,19 +1578,8 @@ class PlayerViewModel @Inject constructor(
             initialValue = 0 // Default to Songs tab
         )
 
-    val libraryTabsFlow: StateFlow<List<String>> = userPreferencesRepository.libraryTabsOrderFlow
-        .map { orderJson ->
-            if (orderJson != null) {
-                try {
-                    Json.decodeFromString<List<String>>(orderJson)
-                } catch (e: Exception) {
-                    listOf("SONGS", "ALBUMS", "ARTIST", "PLAYLISTS", "FOLDERS", "LIKED")
-                }
-            } else {
-                listOf("SONGS", "ALBUMS", "ARTIST", "PLAYLISTS", "FOLDERS", "LIKED")
-            }
-        }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), listOf("SONGS", "ALBUMS", "ARTIST", "PLAYLISTS", "FOLDERS", "LIKED"))
+    val libraryTabsFlow: StateFlow<List<String>> = userPreferencesRepository.visibleLibraryTabsFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), LibraryTabId.defaultKeys)
 
     private val _loadedTabs = MutableStateFlow(emptySet<String>())
     private var lastBlockedDirectories: Set<String>? = null
@@ -1612,6 +1601,7 @@ class PlayerViewModel @Inject constructor(
                     LibraryTabId.PLAYLISTS -> SortOption.PLAYLISTS
                     LibraryTabId.FOLDERS -> SortOption.FOLDERS
                     LibraryTabId.LIKED -> SortOption.LIKED
+                    LibraryTabId.CACHED, LibraryTabId.DOWNLOADS -> emptyList()
                 }
             } finally {
                 Trace.endSection()
@@ -7944,16 +7934,9 @@ class PlayerViewModel @Inject constructor(
         )
     }
 
-    fun saveLibraryTabsOrder(tabs: List<String>) {
+    fun saveVisibleLibraryTabs(tabs: List<String>) {
         viewModelScope.launch {
-            val orderJson = Json.encodeToString(tabs)
-            userPreferencesRepository.saveLibraryTabsOrder(orderJson)
-        }
-    }
-
-    fun resetLibraryTabsOrder() {
-        viewModelScope.launch {
-            userPreferencesRepository.resetLibraryTabsOrder()
+            userPreferencesRepository.saveVisibleLibraryTabs(tabs)
         }
     }
 

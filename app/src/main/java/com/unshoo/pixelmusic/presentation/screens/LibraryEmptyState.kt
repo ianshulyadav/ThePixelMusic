@@ -131,6 +131,18 @@ private fun libraryEmptySpec(
             )
         }
 
+        LibraryTabId.CACHED -> LibraryEmptySpec(
+            iconRes = R.drawable.library_cached,
+            titleRes = R.string.library_empty_cached_title,
+            subtitleRes = R.string.library_empty_cached_subtitle
+        )
+
+        LibraryTabId.DOWNLOADS -> LibraryEmptySpec(
+            iconRes = R.drawable.ic_auto_downloads,
+            titleRes = R.string.library_empty_downloads_title,
+            subtitleRes = R.string.cloud_downloads_empty_subtitle
+        )
+
         LibraryTabId.FOLDERS -> LibraryEmptySpec(
             iconRes = R.drawable.ic_folder,
             titleRes = R.string.lib_empty_folders_title,

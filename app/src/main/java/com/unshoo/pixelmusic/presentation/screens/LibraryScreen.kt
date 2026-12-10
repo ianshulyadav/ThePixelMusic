@@ -98,6 +98,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -164,6 +165,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.ui.res.stringResource
 import com.unshoo.pixelmusic.presentation.components.PlaylistArtCollage
 import com.unshoo.pixelmusic.presentation.components.ReorderTabsSheet
+import com.unshoo.pixelmusic.presentation.components.libraryTabIconRes
 import com.unshoo.pixelmusic.presentation.components.SongInfoBottomSheet
 import com.unshoo.pixelmusic.presentation.components.subcomps.LibraryActionRow
 import com.unshoo.pixelmusic.presentation.navigation.Screen
@@ -383,13 +385,15 @@ fun LibraryScreen(
     val isCompactNavigation = libraryNavigationMode == LibraryNavigationMode.COMPACT_PILL
     val tabCount = tabTitles.size.coerceAtLeast(1)
     val normalizedLastTabIndex = positiveMod(lastTabIndex, tabCount)
-    val compactInitialPage = remember(tabCount, normalizedLastTabIndex) {
-        infinitePagerInitialPage(tabCount, normalizedLastTabIndex)
-    }
-    val pagerState = if (isCompactNavigation) {
-        rememberPagerState(initialPage = compactInitialPage) { Int.MAX_VALUE }
-    } else {
-        rememberPagerState(initialPage = normalizedLastTabIndex) { tabCount }
+    var displayedTab by remember { mutableStateOf<String?>(null) }
+    val pagerState = key(tabTitles, isCompactNavigation) {
+        val initialIndex = displayedTab?.let { tabTitles.indexOf(it).coerceAtLeast(0) }
+            ?: normalizedLastTabIndex
+        if (isCompactNavigation && tabCount > 1) {
+            rememberPagerState(initialPage = infinitePagerInitialPage(tabCount, initialIndex)) { Int.MAX_VALUE }
+        } else {
+            rememberPagerState(initialPage = initialIndex) { tabCount }
+        }
     }
     val currentTabIndex by remember(pagerState, tabTitles, isCompactNavigation) {
         derivedStateOf {
@@ -620,7 +624,7 @@ fun LibraryScreen(
                 LibraryTabId.SONGS,
                 LibraryTabId.LIKED,
                 LibraryTabId.FOLDERS -> isSelectionMode
-                LibraryTabId.ARTISTS -> false
+                LibraryTabId.ARTISTS, LibraryTabId.CACHED, LibraryTabId.DOWNLOADS -> false
             }
         }
     }
@@ -658,7 +662,7 @@ fun LibraryScreen(
                         showMultiSelectionSheet = false
                     }
 
-                    LibraryTabId.ARTISTS -> Unit
+                    LibraryTabId.ARTISTS, LibraryTabId.CACHED, LibraryTabId.DOWNLOADS -> Unit
                 }
             }
 
@@ -706,14 +710,8 @@ fun LibraryScreen(
             playerViewModel.clearAiPlaylistError()
         }
     }
-    // La lÃ³gica de carga diferida (lazy loading) se mantiene.
-    LaunchedEffect(Unit) {
-        Trace.beginSection("LibraryScreen.InitialTabLoad")
-        playerViewModel.onLibraryTabSelected(normalizedLastTabIndex)
-        Trace.endSection()
-    }
-
-    LaunchedEffect(currentTabIndex) {
+    LaunchedEffect(currentTabIndex, tabTitles) {
+        displayedTab = tabTitles.getOrNull(currentTabIndex)
         Trace.beginSection("LibraryScreen.PageChangeTabLoad")
         playerViewModel.onLibraryTabSelected(currentTabIndex)
         Trace.endSection()
@@ -772,6 +770,7 @@ fun LibraryScreen(
     }
 
     val currentTab = tabTitles.getOrNull(currentTabIndex)?.toLibraryTabIdOrNull() ?: currentTabId
+    val isOfflineLibraryTab = currentTab == LibraryTabId.CACHED || currentTab == LibraryTabId.DOWNLOADS
     val currentTabTitle = currentTab.getDisplayTitle()
 
     val onRefresh: () -> Unit = remember(scope, playerViewModel, libraryViewModel, currentTab) {
@@ -886,7 +885,7 @@ fun LibraryScreen(
                                 title = currentTabTitle,
                                 isExpanded = showTabSwitcherSheet,
                                 showIcon = true,
-                                iconRes = currentTab.iconRes(),
+                                iconRes = currentTab.libraryTabIconRes(),
                                 pageIndex = pagerState.currentPage,
                                 compressForWatchTransfer = false,
                                 onClick = {
@@ -1044,6 +1043,7 @@ fun LibraryScreen(
                                 LibraryTabId.PLAYLISTS -> SortOption.PLAYLISTS
                                 LibraryTabId.FOLDERS -> SortOption.FOLDERS
                                 LibraryTabId.LIKED -> SortOption.LIKED
+                                LibraryTabId.CACHED, LibraryTabId.DOWNLOADS -> emptyList()
                             }
                         }
 
@@ -1134,6 +1134,7 @@ fun LibraryScreen(
                             LibraryTabId.PLAYLISTS -> playlistUiState.currentPlaylistSortOption
                             LibraryTabId.LIKED -> playerUiState.currentFavoriteSortOption
                             LibraryTabId.FOLDERS -> playerUiState.currentFolderSortOption
+                            LibraryTabId.CACHED, LibraryTabId.DOWNLOADS -> null
                         }
 
                         val showLocateButton = when (currentTab) {
@@ -1158,12 +1159,13 @@ fun LibraryScreen(
                                     LibraryTabId.PLAYLISTS -> playlistViewModel.sortPlaylists(option)
                                     LibraryTabId.LIKED -> playerViewModel.sortFavoriteSongs(option)
                                     LibraryTabId.FOLDERS -> playerViewModel.sortFolders(option)
+                                    LibraryTabId.CACHED, LibraryTabId.DOWNLOADS -> Unit
                                 }
                             }
                         }
 
                         // Switch between normal action row and selection action row
-                        AnimatedContent(
+                        if (!isOfflineLibraryTab) AnimatedContent(
                             targetState = isSelectionMode || isPlaylistSelectionMode || isAlbumSelectionMode,
                             label = "ActionRowModeSwitch",
                             transitionSpec = {
@@ -1520,7 +1522,7 @@ fun LibraryScreen(
                                 // Rendered immediately — the tab composables show in-place
                                 // skeletons while loading, so page switches never wait on a
                                 // spinner or latch.
-                                when (tabTitles.getOrNull(tabIndex)?.toLibraryTabIdOrNull()) {
+                                when (val pageTab = tabTitles.getOrNull(tabIndex)?.toLibraryTabIdOrNull()) {
                                     LibraryTabId.SONGS -> {
                                         LibrarySongsTab(
                                             songs = allSongsLazyPagingItems,
@@ -1646,6 +1648,18 @@ fun LibraryScreen(
                                         )
                                     }
 
+                                    LibraryTabId.CACHED, LibraryTabId.DOWNLOADS -> {
+                                        LibraryOfflineSongsTab(
+                                            tab = pageTab,
+                                            isSelected = pagerState.currentPage == page,
+                                            libraryViewModel = libraryViewModel,
+                                            playerViewModel = playerViewModel,
+                                            bottomBarHeight = bottomBarHeightDp,
+                                            hasCurrentSong = hasCurrentSong,
+                                            onMoreOptionsClick = stableOnMoreOptionsClick
+                                        )
+                                    }
+
                                     LibraryTabId.FOLDERS -> {
                                         val folders = playerUiState.musicFolders
                                         val currentFolder = playerUiState.currentFolder
@@ -1750,7 +1764,7 @@ fun LibraryScreen(
                         }
                     }
                 } else if (
-                    isLibraryContentEmpty &&
+                    !isOfflineLibraryTab && isLibraryContentEmpty &&
                     (
                             playerUiState.isSyncingLibrary ||
                                     playerUiState.isLoadingInitialSongs ||
@@ -2261,12 +2275,7 @@ fun LibraryScreen(
     if (showReorderTabsSheet) {
         ReorderTabsSheet(
             tabs = tabTitles,
-            onReorder = { newOrder ->
-                playerViewModel.saveLibraryTabsOrder(newOrder)
-            },
-            onReset = {
-                playerViewModel.resetLibraryTabsOrder()
-            },
+            onSave = playerViewModel::saveVisibleLibraryTabs,
             onDismiss = { showReorderTabsSheet = false }
         )
     }
@@ -3317,7 +3326,7 @@ private fun LibraryTabGridItem(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    painter = painterResource(id = tabId.iconRes()),
+                    painter = painterResource(id = tabId.libraryTabIconRes()),
                     contentDescription = tabId.title,
                     tint = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondaryContainer
                 )
@@ -3365,15 +3374,6 @@ private fun targetPageForTabIndex(
     return listOf(prevCandidate, candidate, nextCandidate)
         .minByOrNull { abs(it - currentPage) }
         ?: candidate
-}
-
-private fun LibraryTabId.iconRes(): Int = when (this) {
-    LibraryTabId.SONGS -> R.drawable.rounded_music_note_24
-    LibraryTabId.ALBUMS -> R.drawable.rounded_album_24
-    LibraryTabId.ARTISTS -> R.drawable.rounded_artist_24
-    LibraryTabId.PLAYLISTS -> R.drawable.rounded_playlist_play_24
-    LibraryTabId.FOLDERS -> R.drawable.rounded_folder_24
-    LibraryTabId.LIKED -> R.drawable.round_favorite_24
 }
 
 internal fun resolveFolderNavigationDirection(initialPath: String?, targetPath: String?): Int =

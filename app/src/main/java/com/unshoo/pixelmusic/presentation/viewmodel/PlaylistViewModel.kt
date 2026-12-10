@@ -569,27 +569,23 @@ class PlaylistViewModel @Inject constructor(
                                             )
                                         }
 
-                                    val resolvedRemoteCover = com.unshoo.pixelmusic.data.remote.youtube.upgradeThumbnailUrlToHighQuality(
-                                        ytPlaylist.thumbnail?.takeIf { it.isNotBlank() }
-                                            ?: ytPlaylistPage.songs.firstOrNull { !it.thumbnail.isNullOrBlank() }?.thumbnail
-                                    )?.takeIf { it.isNotBlank() }
+                                    val remoteCover = ytPlaylist.thumbnail?.takeIf { it.isNotBlank() }
                                     val hasUserCover = playlistPreferencesRepository.hasCustomCoverOverride(playlistId)
 
                                     if (page1Matches) {
                                         val effectiveCoverForUnchanged = if (hasUserCover) {
                                             playlist.coverImageUri
                                         } else {
-                                            resolvedRemoteCover ?: playlist.coverImageUri
+                                            remoteCover ?: playlist.coverImageUri
                                         }
                                         val metadataChanged = ytPlaylist.title != playlist.name ||
                                             effectiveCoverForUnchanged != playlist.coverImageUri
                                         if (metadataChanged) {
                                             playlistPreferencesRepository.updatePlaylist(
                                                 playlist.copy(
-                                                    name = ytPlaylist.title,
-                                                    coverImageUri = effectiveCoverForUnchanged
+                                                    name = ytPlaylist.title
                                                 ),
-                                                isUserCustomization = false
+                                                youtubeCoverUrl = remoteCover
                                             )
                                         }
                                         Log.d("PlaylistViewModel", "YouTube playlist '$playlistId' unchanged (signature & count match). Skipping paging.")
@@ -634,17 +630,10 @@ class PlaylistViewModel @Inject constructor(
                                     }
 
                                     // Atomic update via centralized persistence manager
-                                    val highQualityCover = resolvedRemoteCover
-                                        ?: com.unshoo.pixelmusic.data.remote.youtube.upgradeThumbnailUrlToHighQuality(
-                                            ytPlaylist.thumbnail?.takeIf { it.isNotBlank() }
-                                                ?: allYtSongs.firstOrNull { !it.thumbnail.isNullOrBlank() }?.thumbnail
-                                        )?.takeIf { it.isNotBlank() }
-                                        ?: ""
-
                                     val info = PlaylistInfo(
                                         id = playlistId,
                                         title = ytPlaylist.title,
-                                        coverHref = highQualityCover,
+                                        coverHref = remoteCover.orEmpty(),
                                         lastSyncSongCount = allYtSongs.size,
                                         lastSyncTimestamp = System.currentTimeMillis()
                                     )
@@ -668,8 +657,7 @@ class PlaylistViewModel @Inject constructor(
                                                 val effectiveCover = if (hasUserCover) {
                                                     state.currentPlaylistDetails?.coverImageUri
                                                 } else {
-                                                    highQualityCover.takeIf { it.isNotBlank() }
-                                                        ?: state.currentPlaylistDetails?.coverImageUri
+                                                    remoteCover ?: state.currentPlaylistDetails?.coverImageUri
                                                 }
                                                 state.copy(
                                                     currentPlaylistDetails = state.currentPlaylistDetails?.copy(
@@ -736,10 +724,7 @@ class PlaylistViewModel @Inject constructor(
                             // Cache first page online playlist songs in Room DB
                             musicRepository.insertYoutubeSongs(firstPageSongs)
 
-                            val remoteCover = com.unshoo.pixelmusic.data.remote.youtube.upgradeThumbnailUrlToHighQuality(
-                                ytPlaylist.thumbnail?.takeIf { it.isNotBlank() }
-                                    ?: ytPlaylistPage.songs.firstOrNull { !it.thumbnail.isNullOrBlank() }?.thumbnail
-                            )?.takeIf { it.isNotBlank() }
+                            val remoteCover = ytPlaylist.thumbnail?.takeIf { it.isNotBlank() }
                             val existing = youtubeLibrarySync.withPlaylistMembershipMutation {
                                 playlistPreferencesRepository.userPlaylistsFlow.first().find {
                                     it.isYouTubeMusicPlaylist && it.id.removePrefix("VL") == cleanId
@@ -752,15 +737,9 @@ class PlaylistViewModel @Inject constructor(
                                     playlistPreferencesRepository.updatePlaylist(
                                         saved.copy(
                                             name = ytPlaylist.title,
-                                            songIds = updatedSongIds,
-                                            // A cover the user picked stays; otherwise follow YouTube's.
-                                            coverImageUri = if (playlistPreferencesRepository.hasCustomCoverOverride(saved.id)) {
-                                                saved.coverImageUri
-                                            } else {
-                                                remoteCover ?: saved.coverImageUri
-                                            }
+                                            songIds = updatedSongIds
                                         ),
-                                        isUserCustomization = false
+                                        youtubeCoverUrl = remoteCover
                                     )
                                 }
                             }
@@ -784,7 +763,7 @@ class PlaylistViewModel @Inject constructor(
                                 coverImageUri = if (existing != null && playlistPreferencesRepository.hasCustomCoverOverride(existing.id)) {
                                     existing.coverImageUri
                                 } else {
-                                    remoteCover
+                                    remoteCover ?: existing?.coverImageUri
                                 },
                                 source = "YOUTUBE"
                             )
@@ -2868,28 +2847,13 @@ class PlaylistViewModel @Inject constructor(
                         )
                         
                         val updatedIds = allNativeSongs.map { it.id }
-                        val remoteCover = com.unshoo.pixelmusic.data.remote.youtube.upgradeThumbnailUrlToHighQuality(
-                            ytPlaylist.thumbnail?.takeIf { it.isNotBlank() }
-                                ?: allYtSongs.firstOrNull { !it.thumbnail.isNullOrBlank() }?.thumbnail
-                        )?.takeIf { it.isNotBlank() }
-                        val existingYtInfo = com.unshoo.pixelmusic.data.database.youtube.AppDatabase
-                            .getInstance(context)
-                            .playlistRepository()
-                            .getPlaylistById(playlistId.removePrefix("VL"))?.info
-                        if (existingYtInfo != null && remoteCover != null && existingYtInfo.coverHref != remoteCover) {
-                            com.unshoo.pixelmusic.data.database.youtube.AppDatabase
-                                .getInstance(context)
-                                .playlistRepository()
-                                .insertPlaylist(existingYtInfo.copy(title = ytPlaylist.title, coverHref = remoteCover))
-                        }
-                        val hasUserCover = playlistPreferencesRepository.hasCustomCoverOverride(playlist.id)
+                        val remoteCover = ytPlaylist.thumbnail?.takeIf { it.isNotBlank() }
                         playlistPreferencesRepository.updatePlaylist(
                             playlist.copy(
                                 name = ytPlaylist.title,
-                                songIds = updatedIds,
-                                coverImageUri = if (hasUserCover) playlist.coverImageUri else (remoteCover ?: playlist.coverImageUri)
+                                songIds = updatedIds
                             ),
-                            isUserCustomization = false
+                            youtubeCoverUrl = remoteCover
                         )
                         
                         withContext(Dispatchers.Main) {

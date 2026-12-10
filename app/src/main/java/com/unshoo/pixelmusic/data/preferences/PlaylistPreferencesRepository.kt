@@ -155,8 +155,12 @@ class PlaylistPreferencesRepository @Inject constructor(
             .filter { com.unshoo.pixelmusic.data.remote.youtube.YouTubeItemFilter.isMusicPlaylist(it.title, it.id) }
             .map { ytPlaylistInfo ->
             val pId = ytPlaylistInfo.id.removePrefix("VL")
-            val defaultCoverImage = (ytPlaylistInfo.coverPath ?: ytPlaylistInfo.coverHref)
-                .takeIf { it.isNotBlank() && it != "__REMOVED__" }
+            val cachedCover = ytPlaylistInfo.coverPath?.takeIf { path ->
+                val file = java.io.File(path)
+                file.isFile && file.length() > 0L
+            }
+            val defaultCoverImage = cachedCover
+                ?: ytPlaylistInfo.coverHref.takeIf { it.isNotBlank() && it != "__REMOVED__" }
             val hasCustomLock = coverPrefs.getBoolean("${pId}_customCoverLocked", false) ||
                 coverPrefs.getBoolean("${ytPlaylistInfo.id}_customCoverLocked", false)
             val savedCoverRaw = coverPrefs.getString("${pId}_coverImageUri", null) ?: coverPrefs.getString("${ytPlaylistInfo.id}_coverImageUri", null)
@@ -214,7 +218,7 @@ class PlaylistPreferencesRepository @Inject constructor(
                 lastModified = mTime,
                 isAiGenerated = false,
                 isQueueGenerated = false,
-                coverImageUri = if (hasCustomLock) savedCoverImageUri else (savedCoverImageUri ?: defaultCoverImage),
+                coverImageUri = if (hasCustomLock) savedCoverImageUri else (defaultCoverImage ?: savedCoverImageUri),
                 coverColorArgb = coverColor,
                 coverIconName = coverIcon,
                 coverShapeType = coverShape,
@@ -349,16 +353,28 @@ class PlaylistPreferencesRepository @Inject constructor(
         }
     }
 
-    suspend fun updatePlaylist(playlist: Playlist, isUserCustomization: Boolean = false) {
+    suspend fun updatePlaylist(
+        playlist: Playlist,
+        isUserCustomization: Boolean = false,
+        youtubeCoverUrl: String? = null
+    ) {
         ensureMigratedIfNeeded()
         val normalizedId = playlist.id.removePrefix("VL")
         if (playlist.source == "YOUTUBE") {
             val playlistRepository = AppDatabase.getInstance(context).playlistRepository()
-            val ytPlaylist = playlistRepository.getPlaylistById(normalizedId) ?: playlistRepository.getPlaylistById(playlist.id)
+            val ytPlaylist = playlistRepository.getPlaylistById(normalizedId)
+                ?: playlistRepository.getPlaylistById("VL$normalizedId")
             if (ytPlaylist != null) {
-                if (ytPlaylist.info.title != playlist.name) {
-                    val updatedInfo = ytPlaylist.info.copy(title = playlist.name)
-                    playlistRepository.insertPlaylist(updatedInfo)
+                val info = ytPlaylist.info
+                val coverUrl = youtubeCoverUrl?.takeIf { it.isNotBlank() } ?: info.coverHref
+                if (info.title != playlist.name || info.coverHref != coverUrl) {
+                    playlistRepository.insertPlaylist(
+                        info.copy(
+                            title = playlist.name,
+                            coverHref = coverUrl,
+                            coverPath = info.coverPath.takeIf { info.coverHref == coverUrl }
+                        )
+                    )
                 }
                 val currentSongIds = ytPlaylist.songs.map { "youtube_${it.youtubeId}" }
                 if (currentSongIds != playlist.songIds) {

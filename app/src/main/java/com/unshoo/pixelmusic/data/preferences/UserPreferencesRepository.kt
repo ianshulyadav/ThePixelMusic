@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.res.Resources
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.MutablePreferences
+import com.unshoo.pixelmusic.data.model.LibraryTabId
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -291,6 +292,7 @@ constructor(
         // Transition Settings
         val GLOBAL_TRANSITION_SETTINGS = stringPreferencesKey("global_transition_settings_json")
         val LIBRARY_TABS_ORDER = stringPreferencesKey("library_tabs_order")
+        val HIDDEN_LIBRARY_TABS = stringSetPreferencesKey("hidden_library_tabs")
         val IS_FOLDER_FILTER_ACTIVE = booleanPreferencesKey("is_folder_filter_active")
         val IS_FOLDERS_PLAYLIST_VIEW = booleanPreferencesKey("is_folders_playlist_view")
         val SHOW_TELEGRAM_CLOUD_PLAYLISTS = booleanPreferencesKey("show_telegram_cloud_playlists")
@@ -2231,17 +2233,30 @@ constructor(
         }
     }
 
-    val libraryTabsOrderFlow: Flow<String?> = dataStore.data
+    val visibleLibraryTabsFlow: Flow<List<String>> = dataStore.data
         .map { preferences ->
-            preferences[PreferencesKeys.LIBRARY_TABS_ORDER]
+            val defaultTabs = LibraryTabId.defaultKeys
+            val storedOrder = preferences[PreferencesKeys.LIBRARY_TABS_ORDER]?.let {
+                runCatching { json.decodeFromString<List<String>>(it) }.getOrNull()
+            }.orEmpty()
+            val hiddenTabs = preferences[PreferencesKeys.HIDDEN_LIBRARY_TABS].orEmpty()
+            (storedOrder + defaultTabs)
+                .distinct()
+                .filter { it in defaultTabs && it !in hiddenTabs }
+                .ifEmpty { defaultTabs }
         }
+        .distinctUntilChanged()
 
-    suspend fun saveLibraryTabsOrder(order: String) {
-        dataStore.edit { preferences -> preferences[PreferencesKeys.LIBRARY_TABS_ORDER] = order }
-    }
+    suspend fun saveVisibleLibraryTabs(visibleTabs: List<String>) {
+        val defaultTabs = LibraryTabId.defaultKeys
+        val order = visibleTabs.distinct().filter { it in defaultTabs }
+        if (order.isEmpty()) return
 
-    suspend fun resetLibraryTabsOrder() {
-        dataStore.edit { preferences -> preferences.remove(PreferencesKeys.LIBRARY_TABS_ORDER) }
+        val hiddenTabs = defaultTabs - order.toSet()
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.LIBRARY_TABS_ORDER] = json.encodeToString(order + hiddenTabs)
+            preferences[PreferencesKeys.HIDDEN_LIBRARY_TABS] = hiddenTabs.toSet()
+        }
     }
 
     suspend fun migrateTabOrder() {

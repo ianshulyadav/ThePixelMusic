@@ -3,7 +3,6 @@ package com.unshoo.pixelmusic.presentation.components.player
 import com.unshoo.pixelmusic.presentation.components.frostedBackdrop
 import android.annotation.SuppressLint
 import android.content.Context
-import android.content.res.Configuration
 import android.net.Uri
 import com.unshoo.pixelmusic.presentation.components.AudioFormatInfoDialog
 import com.unshoo.pixelmusic.data.model.Lyrics
@@ -87,7 +86,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -232,6 +230,7 @@ private suspend fun validateLyricsImport(
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun ExpressiveFullPlayerContent(
+    isLandscape: Boolean,
     currentSong: Song?,
     currentPlaybackQueue: ImmutableList<Song>,
     currentQueueSourceName: String,
@@ -436,8 +435,6 @@ internal fun ExpressiveFullPlayerContent(
         )
     }
 
-    val isLandscape =
-        LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
 
     // Lógica para el botón de Lyrics en el reproductor expandido

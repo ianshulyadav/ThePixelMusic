@@ -30,6 +30,9 @@ interface LocalPlaylistDataSource {
     @Query("SELECT * FROM playlists")
     suspend fun getAllInfo(): List<PlaylistInfo>
 
+    @Query("SELECT * FROM playlists WHERE id = :playlistId")
+    suspend fun getPlaylistInfo(playlistId: String): PlaylistInfo?
+
     @Transaction
     @Query("SELECT * FROM playlists")
     fun observeAll(): Flow<List<Playlist>>

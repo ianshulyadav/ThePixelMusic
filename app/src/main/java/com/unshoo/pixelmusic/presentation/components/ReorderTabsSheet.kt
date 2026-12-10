@@ -2,252 +2,343 @@
 
 package com.unshoo.pixelmusic.presentation.components
 
+import androidx.core.view.HapticFeedbackConstantsCompat
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DragIndicator
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.MediumExtendedFloatingActionButton
-import androidx.compose.material3.FabPosition
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.MediumExtendedFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.view.ViewCompat
-import android.view.HapticFeedbackConstants
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.unshoo.pixelmusic.R
-import com.unshoo.pixelmusic.presentation.library.LibraryTabId
-import com.unshoo.pixelmusic.presentation.library.getDisplayTitle
-import com.unshoo.pixelmusic.presentation.library.toLibraryTabIdOrNull
+import com.unshoo.pixelmusic.data.model.LibraryTabId
+import com.unshoo.pixelmusic.data.model.getDisplayTitle
 import com.unshoo.pixelmusic.presentation.utils.LocalAppHapticsConfig
 import com.unshoo.pixelmusic.presentation.utils.performAppCompatHapticFeedback
 import com.unshoo.pixelmusic.ui.theme.GoogleSansRounded
-import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ReorderTabsSheet(
     tabs: List<String>,
-    onReorder: (List<String>) -> Unit,
-    onReset: () -> Unit,
+    onSave: (List<String>) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var showResetDialog by remember { mutableStateOf(false) }
-    var localTabs by remember { mutableStateOf(tabs) }
+    var visibleTabs by rememberSaveable(tabs) { mutableStateOf(tabs) }
+    var showResetDialog by rememberSaveable { mutableStateOf(false) }
+    val visible = visibleTabs.map { LibraryTabId.fromStorageKey(it) }
+    val hidden = LibraryTabId.entries.filter { it !in visible }
+    val colors = MaterialTheme.colorScheme
 
-    LaunchedEffect(tabs) {
-        localTabs = tabs
+    val listState = rememberLazyListState()
+    val view = LocalView.current
+    val haptics = LocalAppHapticsConfig.current
+    val reorderableState = rememberReorderableLazyListState(listState) { from, to ->
+        // Section headings and hidden tabs share the list with the draggable rows.
+        val fromIndex = (from.key as? String)?.let(visibleTabs::indexOf) ?: -1
+        val toIndex = (to.key as? String)?.let(visibleTabs::indexOf) ?: -1
+        if (fromIndex >= 0 && toIndex >= 0 && fromIndex != toIndex) {
+            visibleTabs = visibleTabs.toMutableList().apply {
+                add(toIndex, removeAt(fromIndex))
+            }
+            performAppCompatHapticFeedback(view, haptics, HapticFeedbackConstantsCompat.SEGMENT_TICK)
+        }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+    ) {
+        Surface(modifier = Modifier.fillMaxSize(), color = colors.surface) {
+            Box(
+                modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing).fillMaxSize(),
+                contentAlignment = Alignment.TopCenter
+            ) {
+                Column(Modifier.widthIn(max = 560.dp).fillMaxSize()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(
+                            onClick = onDismiss,
+                            colors = IconButtonDefaults.iconButtonColors(containerColor = colors.surfaceContainerLowest)
+                        ) {
+                            Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.cd_close))
+                        }
+                        Text(
+                            stringResource(R.string.reorder_tabs_sheet_title),
+                            modifier = Modifier.weight(1f).semantics { heading() },
+                            style = MaterialTheme.typography.titleLarge,
+                            fontFamily = GoogleSansRounded,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        IconButton(
+                            onClick = { showResetDialog = true },
+                            colors = IconButtonDefaults.iconButtonColors(
+                                containerColor = colors.secondaryContainer,
+                                contentColor = colors.onSecondaryContainer
+                            )
+                        ) {
+                            Icon(
+                                painterResource(R.drawable.outline_restart_alt_24),
+                                contentDescription = stringResource(R.string.cd_reset)
+                            )
+                        }
+                    }
+
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 22.dp, bottom = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(9.dp)
+                    ) {
+                        item(key = "instructions") {
+                            Text(
+                                stringResource(R.string.reorder_tabs_instructions),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.onSurfaceVariant
+                            )
+                        }
+                        item(key = "visible") {
+                            LibraryTabSection(R.string.reorder_tabs_visible, visible.size)
+                        }
+                        items(visible, key = { it.storageKey }) { tab ->
+                            ReorderableItem(reorderableState, key = tab.storageKey) { isDragging ->
+                                LibraryTabEditorRow(
+                                    tab = tab,
+                                    visible = true,
+                                    canChangeVisibility = visible.size > 1,
+                                    onToggle = { visibleTabs = visibleTabs - tab.storageKey },
+                                    modifier = Modifier.animateItem(),
+                                    isDragging = isDragging,
+                                    dragHandle = Modifier.draggableHandle(
+                                        enabled = visible.size > 1,
+                                        onDragStarted = {
+                                            performAppCompatHapticFeedback(
+                                                view, haptics, HapticFeedbackConstantsCompat.GESTURE_START
+                                            )
+                                        }
+                                    )
+                                )
+                            }
+                        }
+                        item(key = "separator") {
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 16.dp),
+                                color = colors.outlineVariant
+                            )
+                        }
+                        item(key = "hidden") {
+                            LibraryTabSection(R.string.reorder_tabs_hidden, hidden.size)
+                        }
+                        items(hidden, key = { it.storageKey }) { tab ->
+                            LibraryTabEditorRow(
+                                tab = tab,
+                                visible = false,
+                                onToggle = { visibleTabs = visibleTabs + tab.storageKey },
+                                modifier = Modifier.animateItem()
+                            )
+                        }
+                    }
+
+                    MediumExtendedFloatingActionButton(
+                        modifier = Modifier.align(Alignment.End).padding(end = 24.dp, top = 6.dp, bottom = 16.dp),
+                        shape = CircleShape,
+                        containerColor = colors.tertiaryContainer,
+                        contentColor = colors.onTertiaryContainer,
+                        onClick = {
+                            onSave(visibleTabs)
+                            onDismiss()
+                        },
+                        icon = { Icon(Icons.Rounded.Check, contentDescription = null) },
+                        text = { Text(stringResource(R.string.action_done)) }
+                    )
+                }
+            }
+        }
     }
 
     if (showResetDialog) {
         AlertDialog(
             onDismissRequest = { showResetDialog = false },
             title = { Text(stringResource(R.string.reorder_tabs_reset_dialog_title)) },
-            text = { Text(stringResource(R.string.reorder_tabs_reset_dialog_body)) },
+            text = { Text(stringResource(R.string.reorder_tabs_reset_all_dialog_body)) },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        onReset()
-                        localTabs = tabs
+                        visibleTabs = LibraryTabId.defaultKeys
                         showResetDialog = false
                     }
-                ) {
-                    Text(stringResource(R.string.action_reset), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
+                ) { Text(stringResource(R.string.action_reset)) }
             },
             dismissButton = {
-                TextButton(
-                    onClick = { showResetDialog = false }
-                ) {
-                    Text(stringResource(R.string.cancel), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
+                TextButton(onClick = { showResetDialog = false }) { Text(stringResource(R.string.cancel)) }
             }
         )
     }
-
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val listState = rememberLazyListState()
-    val view = LocalView.current
-    val appHapticsConfig = LocalAppHapticsConfig.current
-
-    val reorderableState = rememberReorderableLazyListState(
-        onMove = { from, to ->
-            localTabs = localTabs.toMutableList().apply {
-                add(to.index, removeAt(from.index))
-            }
-            // Haptic feedback on reorder
-            performAppCompatHapticFeedback(
-                view,
-                appHapticsConfig,
-                HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING
-            )
-        },
-        lazyListState = listState
-    )
-
-    ModalBottomSheet(
-        onDismissRequest = { onDismiss() },
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface
-    ) {
-        Scaffold(
-            topBar = {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 26.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        stringResource(R.string.reorder_tabs_sheet_title),
-                        style = MaterialTheme.typography.displaySmall,
-                        fontFamily = GoogleSansRounded
-                    )
-                }
-            },
-            floatingActionButton = {
-                FloatingToolBar(
-                    modifier = Modifier,
-                    onReset = { showResetDialog = true }, // This will now trigger the dialog
-                    onDismiss = onDismiss,
-                    onClick = {
-                        onReorder(localTabs)
-                        onDismiss()
-                    }
-                )
-            },
-            floatingActionButtonPosition = FabPosition.Center,
-            containerColor = MaterialTheme.colorScheme.surface
-        ) { paddingValues ->
-            Box(modifier = Modifier.fillMaxSize().padding(paddingValues)) {
-                LazyColumn(
-                        state = listState,
-                        modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp),
-                        contentPadding = PaddingValues(bottom = 100.dp, top = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        items(localTabs, key = { it }) { tab ->
-                            ReorderableItem(reorderableState, key = tab) { isDragging ->
-                                LaunchedEffect(isDragging) {
-                                    if (isDragging) {
-                                        performAppCompatHapticFeedback(
-                                            view,
-                                            appHapticsConfig,
-                                            HapticFeedbackConstants.GESTURE_START
-                                        )
-                                    }
-                                }
-
-                                Surface(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(CircleShape),
-                                    shadowElevation = if (isDragging) 4.dp else 0.dp,
-                                    color = MaterialTheme.colorScheme.surfaceContainerLowest
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 18.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.DragIndicator,
-                                            contentDescription = stringResource(R.string.cd_drag_handle),
-                                            modifier = Modifier.draggableHandle()
-                                        )
-                                        Spacer(modifier = Modifier.width(16.dp))
-                                        Text(text = tab.toLibraryTabIdOrNull()?.getDisplayTitle() ?: tab, style = MaterialTheme.typography.bodyLarge)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
+}
 
 @Composable
-fun FloatingToolBar(
-    modifier: Modifier,
-    onReset: () -> Unit,
-    onDismiss: () -> Unit,
-    onClick: () -> Unit,
-){
-    val backgroundShape = AbsoluteSmoothCornerShape(22.dp, 60)
-    Box(
-        modifier = modifier
-            .padding(8.dp)
-            .background(
-                shape = backgroundShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh
-            )
-    ){
-        Row(
-            modifier = Modifier
-                .align(Alignment.Center)
-                .padding(12.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(
-                modifier = Modifier.align(Alignment.CenterVertically),
-                onClick = onReset // This now calls the lambda from the parent
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.outline_restart_alt_24),
-                    contentDescription = stringResource(R.string.cd_reset),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            MediumExtendedFloatingActionButton(
-                modifier = Modifier
-                    .align(Alignment.CenterVertically),
-                shape = CircleShape,
-                onClick = onClick,
-                icon = { Icon(Icons.Rounded.Check, contentDescription = stringResource(R.string.action_done)) },
-                text = { Text(stringResource(R.string.action_done)) }
+private fun LibraryTabSection(@StringRes title: Int, count: Int) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            stringResource(title),
+            modifier = Modifier.semantics { heading() },
+            style = MaterialTheme.typography.titleLarge,
+            fontFamily = GoogleSansRounded,
+            fontWeight = FontWeight.Bold
+        )
+        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
+            Text(
+                text = "%d".format(count),
+                modifier = Modifier.padding(horizontal = 13.dp, vertical = 4.dp),
+                style = MaterialTheme.typography.labelLarge
             )
         }
     }
+}
+
+@Composable
+private fun LibraryTabEditorRow(
+    tab: LibraryTabId,
+    visible: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+    canChangeVisibility: Boolean = true,
+    isDragging: Boolean = false,
+    dragHandle: Modifier = Modifier
+) {
+    val colors = MaterialTheme.colorScheme
+    val title = tab.getDisplayTitle()
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = CircleShape,
+        color = if (visible) colors.surfaceVariant else colors.surfaceContainerLowest,
+        contentColor = colors.onSurface,
+        shadowElevation = if (isDragging) 6.dp else 0.dp
+    ) {
+        Row(
+            modifier = Modifier.heightIn(min = 66.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            if (visible) {
+                Box(
+                    modifier = dragHandle.size(44.dp).background(colors.surfaceContainerLowest, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Rounded.DragIndicator,
+                        contentDescription = stringResource(R.string.cd_drag_handle)
+                    )
+                }
+            }
+            Box(
+                modifier = Modifier.size(44.dp).background(
+                    if (visible) colors.secondaryContainer else colors.surfaceVariant,
+                    CircleShape
+                ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painterResource(tab.libraryTabIconRes()),
+                    contentDescription = null,
+                    tint = if (visible) colors.onSecondaryContainer else colors.onSurfaceVariant
+                )
+            }
+            Text(
+                title,
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.titleMedium,
+                fontFamily = GoogleSansRounded,
+                fontWeight = if (visible) FontWeight.Bold else FontWeight.Medium
+            )
+            IconButton(
+                onClick = onToggle,
+                enabled = canChangeVisibility,
+                colors = IconButtonDefaults.iconButtonColors(
+                    containerColor = if (visible) colors.surfaceContainerLowest else colors.secondaryContainer,
+                    contentColor = if (visible) colors.onSurface else colors.onSecondaryContainer
+                )
+            ) {
+                Icon(
+                    imageVector = if (visible) Icons.Rounded.Remove else Icons.Rounded.Add,
+                    contentDescription = stringResource(
+                        if (visible) R.string.reorder_tabs_hide else R.string.reorder_tabs_show,
+                        title
+                    )
+                )
+            }
+        }
+    }
+}
+
+@DrawableRes
+internal fun LibraryTabId.libraryTabIconRes(): Int = when (this) {
+    LibraryTabId.SONGS -> R.drawable.rounded_music_note_24
+    LibraryTabId.ALBUMS -> R.drawable.rounded_album_24
+    LibraryTabId.ARTISTS -> R.drawable.rounded_artist_24
+    LibraryTabId.PLAYLISTS -> R.drawable.rounded_playlist_play_24
+    LibraryTabId.FOLDERS -> R.drawable.rounded_folder_24
+    LibraryTabId.LIKED -> R.drawable.round_favorite_24
+    LibraryTabId.CACHED -> R.drawable.library_cached
+    LibraryTabId.DOWNLOADS -> R.drawable.ic_auto_downloads
 }

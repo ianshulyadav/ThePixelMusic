@@ -1,12 +1,15 @@
 package com.unshoo.pixelmusic.presentation.components.player
 
 import android.annotation.SuppressLint
+import android.content.res.Configuration
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.media3.common.util.UnstableApi
 import com.unshoo.pixelmusic.data.model.Lyrics
 import com.unshoo.pixelmusic.data.model.Song
@@ -98,8 +101,16 @@ fun FullPlayerContent(
         }
     }
     com.unshoo.pixelmusic.presentation.components.FullscreenSystemBarsEffect(enabled = fullscreenActive)
+    val windowSize = LocalWindowInfo.current.containerSize
+    val isLandscape = if (windowSize.width > 0 && windowSize.height > 0) {
+        windowSize.width > windowSize.height
+    } else {
+        LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    }
+
     if (useExpressiveLayout || useKineticLayout) {
         ExpressiveFullPlayerContent(
+            isLandscape = isLandscape,
             kineticStyle = useKineticLayout,
             currentSong = currentSong,
             currentPlaybackQueue = currentPlaybackQueue,
@@ -140,6 +151,7 @@ fun FullPlayerContent(
         )
     } else {
         ClassicFullPlayerContent(
+            isLandscape = isLandscape,
             currentSong = currentSong,
             currentPlaybackQueue = currentPlaybackQueue,
             currentQueueSourceName = currentQueueSourceName,

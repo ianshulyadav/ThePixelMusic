@@ -53,12 +53,12 @@ class YouTubeLibraryPersistenceManager @Inject constructor(
         }
 
         try {
-            val highQualityCover = com.unshoo.pixelmusic.data.remote.youtube.upgradeThumbnailUrlToHighQuality(
-                info.coverPath ?: info.coverHref
-            ) ?: info.coverHref
-
+            val existingInfo = playlistRepo.getPlaylistInfo(info.id)
+            val coverUrl = info.coverHref.ifBlank { existingInfo?.coverHref.orEmpty() }
             val updatedInfo = info.copy(
-                coverHref = highQualityCover,
+                coverHref = coverUrl,
+                coverPath = info.coverPath
+                    ?: existingInfo?.coverPath?.takeIf { existingInfo.coverHref == coverUrl },
                 lastSyncSongCount = songs.size,
                 lastSyncTimestamp = System.currentTimeMillis()
             )

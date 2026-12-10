@@ -83,7 +83,9 @@ fun LibrarySongsTab(
     onLocateCurrentSongVisibilityChanged: (Boolean) -> Unit = {},
     onRegisterLocateCurrentSongAction: ((() -> Unit)?) -> Unit = {},
     storageFilter: StorageFilter = StorageFilter.ALL,
-    hasCurrentSong: Boolean = false
+    hasCurrentSong: Boolean = false,
+    tabId: LibraryTabId = LibraryTabId.SONGS,
+    onPlaySong: (Song) -> Unit = { playerViewModel.showAndPlaySongFromLibrary(it) }
 ) {
     val listState = rememberLazyListState()
     val pullToRefreshState = rememberPullToRefreshState()
@@ -239,7 +241,7 @@ fun LibrarySongsTab(
         }
         songs.itemCount == 0 && refreshState is LoadState.NotLoading -> {
             LibraryExpressiveEmptyState(
-                tabId = LibraryTabId.SONGS,
+                tabId = tabId,
                 storageFilter = storageFilter,
                 bottomBarHeight = bottomBarHeight
             )
@@ -305,7 +307,7 @@ fun LibrarySongsTab(
                                             if (isSelectionMode) {
                                                 onSongSelectionToggle(song)
                                             } else {
-                                                playerViewModel.showAndPlaySongFromLibrary(song)
+                                                onPlaySong(song)
                                             }
                                         }
                                     )

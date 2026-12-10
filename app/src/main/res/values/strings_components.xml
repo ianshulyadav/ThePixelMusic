@@ -157,6 +157,16 @@
     <string name="action_merge">Merge</string>
 
     <string name="reorder_tabs_sheet_title">Reorder library tabs</string>
+    <string name="reorder_tabs_instructions">Drag to change the order of your library tabs. Hide the ones you never use.</string>
+    <string name="reorder_tabs_visible">Visible tabs</string>
+    <string name="reorder_tabs_hidden">Hidden tabs</string>
+    <string name="library_tab_cached">Cached</string>
+    <string name="library_empty_cached_title">No cached songs</string>
+    <string name="library_empty_downloads_title">No downloads</string>
+    <string name="library_empty_cached_subtitle">Songs with audio in the playback cache will appear here.</string>
+    <string name="reorder_tabs_hide">Hide %1$s</string>
+    <string name="reorder_tabs_show">Show %1$s</string>
+    <string name="reorder_tabs_reset_all_dialog_body">Restore the default order and show all tabs?</string>
     <string name="reorder_tabs_reset_dialog_title">Reset order</string>
     <string name="reorder_tabs_reset_dialog_body">Reset tab order to the default?</string>
     <string name="reorder_tabs_reordering">Reordering tabs…</string>
