@@ -45,6 +45,10 @@ val onlyArm64 = providers.gradleProperty("pixelmusic.onlyArm64")
     .getOrElse("false")
     .toBoolean()
 
+val disableMinify = providers.gradleProperty("pixelmusic.disableMinify")
+    .getOrElse("false")
+    .toBoolean()
+
 val targetOem = providers.gradleProperty("pixelmusic.targetOem").orNull
 val isVivoBuild = targetOem?.equals("vivo", ignoreCase = true) == true
 
@@ -185,8 +189,8 @@ android {
             if (keystoreExists) {
                 signingConfig = signingConfigs.getByName("release")
             }
-            isMinifyEnabled = true
-            isShrinkResources = true
+            isMinifyEnabled = !disableMinify
+            isShrinkResources = !disableMinify
             // AGP 8+ enables R8 full mode by default. Keep project-specific
             // rules in proguard-rules.pro and verify release behavior in CI.
             proguardFiles(
