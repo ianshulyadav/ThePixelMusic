@@ -2,9 +2,12 @@ package com.unshoo.pixelmusic.data.update
 
 import com.unshoo.pixelmusic.data.model.update.AppReleaseAsset
 import com.unshoo.pixelmusic.data.model.update.AppReleaseInfo
+import com.unshoo.pixelmusic.data.model.update.PixelMusicApk
+import com.unshoo.pixelmusic.data.model.update.findMatchingAppReleaseAsset
 import com.unshoo.pixelmusic.data.model.update.SemVerComparator
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -38,6 +41,43 @@ class AppUpdateTest {
         assertTrue(SemVerComparator.isNewer("1.6.10", "1.6.10-beta1"))
         // Beta 2 is newer than Beta 1
         assertTrue(SemVerComparator.isNewer("1.6.10-beta2", "1.6.10-beta1"))
+    }
+
+    @Test
+    fun updaterSelectsTheInstalledPackageRegardlessOfAssetOrder() {
+        val assets = listOf(
+            AppReleaseAsset("vivo.apk", ""),
+            AppReleaseAsset("pixelmusicv2.0.0.123.apk", ""),
+        )
+        val deviceAbis = listOf("arm64-v8a")
+
+        assertEquals("vivo.apk", findMatchingAppReleaseAsset(
+            assets, PixelMusicApk.forPackage("com.netease.cloudmusic"), deviceAbis,
+        )?.name)
+        assertEquals("pixelmusicv2.0.0.123.apk", findMatchingAppReleaseAsset(
+            assets, PixelMusicApk.forPackage("com.unshoo.pixelmusic"), deviceAbis,
+        )?.name)
+        assertNull(findMatchingAppReleaseAsset(assets.take(1), PixelMusicApk.STANDARD, deviceAbis))
+        assertNull(findMatchingAppReleaseAsset(assets.drop(1), PixelMusicApk.VIVO, deviceAbis))
+    }
+
+    @Test
+    fun updaterStillUnderstandsLegacyAssetNames() {
+        val assets = listOf(
+            AppReleaseAsset("app-vivo-release.apk", ""),
+            AppReleaseAsset("app-universal-release.apk", ""),
+            AppReleaseAsset("app-arm64-v8a-release.apk", ""),
+        )
+
+        assertEquals("app-vivo-release.apk", findMatchingAppReleaseAsset(
+            assets, PixelMusicApk.VIVO, listOf("arm64-v8a"),
+        )?.name)
+        assertEquals("app-arm64-v8a-release.apk", findMatchingAppReleaseAsset(
+            assets, PixelMusicApk.STANDARD, listOf("arm64-v8a"),
+        )?.name)
+        assertEquals("app-universal-release.apk", findMatchingAppReleaseAsset(
+            assets, PixelMusicApk.STANDARD, listOf("x86_64"),
+        )?.name)
     }
 
     @Test

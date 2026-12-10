@@ -41,6 +41,8 @@ import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -57,6 +59,9 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,6 +80,9 @@ import androidx.compose.ui.unit.dp
 import com.unshoo.pixelmusic.R
 import com.unshoo.pixelmusic.data.model.update.AppReleaseAsset
 import com.unshoo.pixelmusic.data.model.update.AppReleaseInfo
+import com.unshoo.pixelmusic.data.model.update.PixelMusicApk
+import com.unshoo.pixelmusic.data.model.update.apkBuild
+import com.unshoo.pixelmusic.data.model.update.findMatchingAppReleaseAsset
 import com.unshoo.pixelmusic.data.update.AppUpdateDownloadManager
 import com.unshoo.pixelmusic.data.update.UpdateDownloadState
 import com.unshoo.pixelmusic.ui.theme.GoogleSansRounded
@@ -95,6 +103,23 @@ fun AppUpdateBottomSheet(
 ) {
     val context = LocalContext.current
     val downloadState by downloadManager.downloadState.collectAsState()
+    val apks = remember(release.assets, targetAsset) {
+        val files = (release.assets + listOfNotNull(targetAsset)).filter {
+            AppUpdateDownloadManager.isTrustedReleaseDownloadUrl(it.downloadUrl)
+        }
+        PixelMusicApk.entries.mapNotNull {
+            findMatchingAppReleaseAsset(files, it, android.os.Build.SUPPORTED_ABIS.toList())
+        }
+    }
+    var selectedBuild by rememberSaveable(release.tagName, context.packageName) {
+        mutableStateOf(PixelMusicApk.forPackage(context.packageName))
+    }
+    val selectedAsset = apks.firstOrNull { it.apkBuild == selectedBuild }
+    val updateInstalledApp = selectedAsset?.apkBuild?.applicationId == context.packageName
+    var showBuildSelector by remember(release.tagName) { mutableStateOf(false) }
+    val buildLabel = stringResource(
+        if (selectedBuild == PixelMusicApk.VIVO) R.string.update_apk_vivo else R.string.update_apk_standard
+    )
 
     ModalBottomSheet(
         onDismissRequest = {
@@ -258,13 +283,50 @@ fun AppUpdateBottomSheet(
                 }
             }
 
+            if (apks.isNotEmpty()) {
+                Box {
+                    TextButton(
+                        onClick = { showBuildSelector = true },
+                        enabled = downloadState is UpdateDownloadState.Idle || downloadState is UpdateDownloadState.Error,
+                    ) {
+                        Text(stringResource(R.string.update_apk_build, buildLabel))
+                    }
+                    DropdownMenu(expanded = showBuildSelector, onDismissRequest = { showBuildSelector = false }) {
+                        apks.forEach { asset ->
+                            val label = stringResource(
+                                if (asset.apkBuild == PixelMusicApk.VIVO) R.string.update_apk_vivo else R.string.update_apk_standard
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        if (asset.apkBuild.applicationId == context.packageName) label
+                                        else stringResource(R.string.update_apk_separate_choice, label)
+                                    )
+                                },
+                                onClick = {
+                                    selectedBuild = asset.apkBuild
+                                    showBuildSelector = false
+                                },
+                            )
+                        }
+                    }
+                }
+                if (selectedAsset != null && !updateInstalledApp) {
+                    Text(
+                        text = stringResource(R.string.update_apk_separate_install),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
             // Specs Row: Architecture, Size, Channel
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                val archLabel = targetAsset?.architecture?.substringBefore("(")?.trim()?.ifEmpty { "ARM64" } ?: "Universal"
-                val sizeFormatted = targetAsset?.sizeBytes?.takeIf { it > 0 }?.let { bytes ->
+                val archLabel = selectedAsset?.architecture?.substringBefore("(")?.trim()?.ifEmpty { "ARM64" } ?: "Universal"
+                val sizeFormatted = selectedAsset?.sizeBytes?.takeIf { it > 0 }?.let { bytes ->
                     val mb = bytes / (1024.0 * 1024.0)
                     String.format(Locale.US, "%.1f MB", mb)
                 } ?: "Direct APK"
@@ -732,13 +794,11 @@ fun AppUpdateBottomSheet(
                                     onClick = {
                                         // No APK asset (or an untrusted one): open the release page instead of
                                         // "installing" an HTML page.
-                                        val asset = targetAsset?.takeIf {
-                                            com.unshoo.pixelmusic.data.update.AppUpdateDownloadManager.isTrustedReleaseDownloadUrl(it.downloadUrl)
-                                        }
+                                        val asset = selectedAsset
                                         if (asset == null) {
                                             openGitHub()
                                         } else {
-                                            downloadManager.startDownload(asset.downloadUrl, asset.name.ifBlank { "PixelMusic-${release.tagName}.apk" })
+                                            downloadManager.startDownload(asset.downloadUrl, asset.name, asset.apkBuild)
                                         }
                                     },
                                     modifier = Modifier
@@ -794,13 +854,11 @@ fun AppUpdateBottomSheet(
                                 onClick = {
                                     // No APK asset (or an untrusted one): open the release page instead of
                                     // "installing" an HTML page.
-                                    val asset = targetAsset?.takeIf {
-                                        com.unshoo.pixelmusic.data.update.AppUpdateDownloadManager.isTrustedReleaseDownloadUrl(it.downloadUrl)
-                                    }
+                                    val asset = selectedAsset
                                     if (asset == null) {
                                         openGitHub()
                                     } else {
-                                        downloadManager.startDownload(asset.downloadUrl, asset.name.ifBlank { "PixelMusic-${release.tagName}.apk" })
+                                        downloadManager.startDownload(asset.downloadUrl, asset.name, asset.apkBuild)
                                     }
                                 },
                                 modifier = Modifier
@@ -820,7 +878,10 @@ fun AppUpdateBottomSheet(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "Download Update",
+                                    text = stringResource(
+                                        if (selectedAsset != null && !updateInstalledApp) R.string.update_apk_download_build
+                                        else R.string.update_apk_download_update
+                                    ),
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1,

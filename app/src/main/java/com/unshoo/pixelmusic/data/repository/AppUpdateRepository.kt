@@ -7,6 +7,8 @@ import android.os.Build
 import com.unshoo.pixelmusic.BuildConfig
 import com.unshoo.pixelmusic.data.model.update.AppReleaseAsset
 import com.unshoo.pixelmusic.data.model.update.AppReleaseInfo
+import com.unshoo.pixelmusic.data.model.update.PixelMusicApk
+import com.unshoo.pixelmusic.data.model.update.findMatchingAppReleaseAsset
 import com.unshoo.pixelmusic.data.model.update.SemVerComparator
 import com.unshoo.pixelmusic.data.model.update.UpdateCheckResult
 import com.unshoo.pixelmusic.data.preferences.UserPreferencesRepository
@@ -16,6 +18,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import okhttp3.Dns
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import timber.log.Timber
@@ -206,31 +209,34 @@ class AppUpdateRepository @Inject constructor(
                 .map { it.groupValues[1] }
                 .firstOrNull { it.contains("v", ignoreCase = true) } ?: tagName
 
-            // Construct standard release assets based on release convention
-            val standardAssets = listOf(
-                AppReleaseAsset(
-                    name = "app-arm64-v8a-release.apk",
-                    downloadUrl = "https://github.com/$GITHUB_REPO_OWNER/$GITHUB_REPO_NAME/releases/download/$tagName/app-arm64-v8a-release.apk",
-                    architecture = "ARM64 (64-bit)"
-                ),
-                AppReleaseAsset(
-                    name = "app-universal-release.apk",
-                    downloadUrl = "https://github.com/$GITHUB_REPO_OWNER/$GITHUB_REPO_NAME/releases/download/$tagName/app-universal-release.apk",
-                    architecture = "Universal"
-                ),
-                AppReleaseAsset(
-                    name = "app-armeabi-v7a-release.apk",
-                    downloadUrl = "https://github.com/$GITHUB_REPO_OWNER/$GITHUB_REPO_NAME/releases/download/$tagName/app-armeabi-v7a-release.apk",
-                    architecture = "ARMv7 (32-bit)"
-                )
-            )
+            val assetListUrl = GITHUB_RELEASES_WEB_URL.toHttpUrl().newBuilder()
+                .addPathSegment("expanded_assets")
+                .addPathSegment(tagName)
+                .build()
+            val assets = runCatching {
+                val assetsRequest = Request.Builder().url(assetListUrl).build()
+                updateHttpClient.newCall(assetsRequest).execute().use { assetsResponse ->
+                    val body = if (assetsResponse.isSuccessful) assetsResponse.body?.string().orEmpty() else ""
+                    Regex("""href="([^"]+\.apk)"""", RegexOption.IGNORE_CASE).findAll(body)
+                        .mapNotNull { match ->
+                            val url = assetListUrl.resolve(match.groupValues[1]) ?: return@mapNotNull null
+                            val segments = url.pathSegments
+                            if (url.host != "github.com" || segments.size != 6 ||
+                                segments.take(5) != listOf(GITHUB_REPO_OWNER, GITHUB_REPO_NAME, "releases", "download", tagName)
+                            ) return@mapNotNull null
+                            AppReleaseAsset(name = segments.last(), downloadUrl = url.toString())
+                        }
+                        .distinctBy { it.name }
+                        .toList()
+                }
+            }.getOrDefault(emptyList())
 
             val release = AppReleaseInfo(
                 tagName = tagName,
                 name = titleMatch,
                 body = "A new release ($tagName) is available on GitHub.",
                 htmlUrl = "https://github.com/$GITHUB_REPO_OWNER/$GITHUB_REPO_NAME/releases/tag/$tagName",
-                assets = standardAssets
+                assets = assets
             )
 
             return processRelease(release, currentVersion)
@@ -262,44 +268,12 @@ class AppUpdateRepository @Inject constructor(
     /**
      * Picks the most suitable APK asset for the current device architecture from [assets].
      */
-    fun findMatchingAsset(assets: List<AppReleaseAsset>): AppReleaseAsset? {
-        val apkAssets = assets.filter { it.name.endsWith(".apk", ignoreCase = true) }
-        if (apkAssets.isEmpty()) return null
-
-        val supportedAbis = Build.SUPPORTED_ABIS?.toList() ?: emptyList()
-
-        // 1. Try 64-bit ARM
-        if (supportedAbis.any { it.contains("arm64", ignoreCase = true) }) {
-            apkAssets.firstOrNull { it.name.contains("arm64", ignoreCase = true) }?.let {
-                return it.copy(architecture = "ARM64 (64-bit)")
-            }
-        }
-
-        // 2. Try 32-bit ARM
-        if (supportedAbis.any { it.contains("armeabi", ignoreCase = true) || it.contains("armv7", ignoreCase = true) }) {
-            apkAssets.firstOrNull {
-                it.name.contains("armeabi-v7a", ignoreCase = true) || it.name.contains("armv7", ignoreCase = true)
-            }?.let {
-                return it.copy(architecture = "ARMv7 (32-bit)")
-            }
-        }
-
-        // 3. Try x86_64
-        if (supportedAbis.any { it.contains("x86_64", ignoreCase = true) }) {
-            apkAssets.firstOrNull { it.name.contains("x86_64", ignoreCase = true) }?.let {
-                return it.copy(architecture = "x86_64 (Intel/AMD)")
-            }
-        }
-
-        // 4. Try universal APK
-        apkAssets.firstOrNull { it.name.contains("universal", ignoreCase = true) }?.let {
-            return it.copy(architecture = "Universal")
-        }
-
-        // 5. Fallback to first available APK
-        val firstApk = apkAssets.first()
-        return firstApk.copy(architecture = "Standard")
-    }
+    fun findMatchingAsset(assets: List<AppReleaseAsset>): AppReleaseAsset? =
+        findMatchingAppReleaseAsset(
+            assets,
+            PixelMusicApk.forPackage(context.packageName),
+            Build.SUPPORTED_ABIS?.toList().orEmpty(),
+        )
 
     /**
      * Retrieves the cached release info if previously stored.

@@ -23,6 +23,7 @@ keystore.properties
 benchmark-results/
 benchmark_results/
 scripts/
+!/.github/scripts/
 
 app/build/
 app/release/

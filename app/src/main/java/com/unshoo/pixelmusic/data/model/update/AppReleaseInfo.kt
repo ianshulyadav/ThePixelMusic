@@ -16,6 +16,56 @@ data class AppReleaseAsset(
     val architecture: String = ""
 )
 
+enum class PixelMusicApk(val applicationId: String) {
+    STANDARD("com.unshoo.pixelmusic"),
+    VIVO("com.netease.cloudmusic");
+
+    companion object {
+        fun forPackage(packageName: String): PixelMusicApk =
+            if (packageName.removeSuffix(".debug") == VIVO.applicationId) VIVO else STANDARD
+    }
+}
+
+val AppReleaseAsset.apkBuild: PixelMusicApk
+    get() = when (name.lowercase()) {
+        "vivo.apk", "app-vivo-release.apk", "pixelmusic-vivo.apk" -> PixelMusicApk.VIVO
+        else -> PixelMusicApk.STANDARD
+    }
+
+fun findMatchingAppReleaseAsset(
+    assets: List<AppReleaseAsset>,
+    build: PixelMusicApk,
+    supportedAbis: List<String>,
+): AppReleaseAsset? {
+    val apks = assets.filter { it.name.endsWith(".apk", ignoreCase = true) && it.apkBuild == build }
+    if (build == PixelMusicApk.VIVO) {
+        return (apks.firstOrNull { it.name.equals("vivo.apk", ignoreCase = true) } ?: apks.firstOrNull())
+            ?.copy(architecture = "Vivo / Oppo / iQOO")
+    }
+
+    val architectures = listOf(
+        Triple("arm64", "arm64", "ARM64 (64-bit)"),
+        Triple("armeabi", "armv7", "ARMv7 (32-bit)"),
+        Triple("x86_64", "x86_64", "x86_64 (Intel/AMD)"),
+    )
+    for ((abi, name, label) in architectures) {
+        if (supportedAbis.any { it.contains(abi, ignoreCase = true) }) {
+            val split = apks.firstOrNull {
+                it.name.contains(abi, ignoreCase = true) || it.name.contains(name, ignoreCase = true)
+            }
+            if (split != null) return split.copy(architecture = label)
+        }
+    }
+
+    val universal = apks.firstOrNull {
+        it.name.contains("universal", ignoreCase = true) || it.name.startsWith("pixelmusicv", ignoreCase = true)
+    }
+    return universal?.copy(architecture = "Universal")
+        ?: apks.firstOrNull { apk -> architectures.none { (abi, name, _) ->
+            apk.name.contains(abi, ignoreCase = true) || apk.name.contains(name, ignoreCase = true)
+        } }?.copy(architecture = "Standard")
+}
+
 @Serializable
 data class AppReleaseInfo(
     @SerialName("tag_name")
