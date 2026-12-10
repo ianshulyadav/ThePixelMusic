@@ -51,7 +51,7 @@ object SearchPage {
                 } || (endpoint?.watchEndpointMusicSupportedConfigs?.watchEndpointMusicConfig?.musicVideoType?.let {
                     it.isNotBlank() &&
                         it != unshoo.ianshulyadav.pixelmusic.innertube.models.WatchEndpoint.WatchEndpointMusicSupportedConfigs.WatchEndpointMusicConfig.MUSIC_VIDEO_TYPE_ATV
-                } ?: false) || com.unshoo.pixelmusic.utils.ContentFilterUtils.isVideoTitle(title)
+                } ?: false)
 
                 val extracted = PageHelper.extractArtists(renderer, title)
                 val artists = if (extracted.isNotEmpty()) {

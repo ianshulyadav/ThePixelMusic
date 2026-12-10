@@ -299,6 +299,13 @@ object YouTube {
     private fun searchContinuationKey(accountKey: String?, token: String): String =
         "search:${accountKey.orEmpty()}:$token"
 
+    @Volatile
+    var explicitSearchCountry: String? = null
+
+    private fun searchGl(requestLocale: YouTubeLocale): String? =
+        explicitSearchCountry
+            ?: if (requestLocale.hl == "zh-TW" || requestLocale.hl == "zh-CN") requestLocale.gl else null
+
     private fun searchClient(accountKey: String?): InnerTube {
         if (accountKey == null) return guestSearch
         if (searchAccountKey(accountSearch.currentAuthState()) != accountKey) {
@@ -412,7 +419,13 @@ object YouTube {
         accountKey: String?,
         allowCorrectionRetry: Boolean = true,
     ): SearchSummaryPage {
-        val response = searchClient(accountKey).search(WEB_REMIX, query, requestLocale = requestLocale)
+        val response = searchClient(accountKey).search(
+            WEB_REMIX,
+            query,
+            requestLocale = requestLocale,
+            forceAnonymous = accountKey == null,
+            glOverride = searchGl(requestLocale),
+        )
             .body<SearchResponse>()
         val contents = response.sections()
         var featuredSongId: String? = null
@@ -466,7 +479,14 @@ object YouTube {
         accountKey: String? = null,
         allowCorrectionRetry: Boolean = true,
     ): SearchResult {
-        val contents = searchClient(accountKey).search(WEB_REMIX, query, params, requestLocale = requestLocale)
+        val contents = searchClient(accountKey).search(
+            WEB_REMIX,
+            query,
+            params,
+            requestLocale = requestLocale,
+            forceAnonymous = accountKey == null,
+            glOverride = searchGl(requestLocale),
+        )
             .body<SearchResponse>().sections()
         val correctedQuery = extractCorrectedQuery(contents)
         val shelves =
@@ -530,7 +550,13 @@ object YouTube {
 
     suspend fun searchContinuation(continuation: String, accountKey: String? = null): Result<SearchResult> = runCatching {
         val requestLocale = continuationLocales[searchContinuationKey(accountKey, continuation)] ?: locale
-        val response = searchClient(accountKey).search(WEB_REMIX, continuation = continuation, requestLocale = requestLocale)
+        val response = searchClient(accountKey).search(
+            WEB_REMIX,
+            continuation = continuation,
+            requestLocale = requestLocale,
+            forceAnonymous = accountKey == null,
+            glOverride = searchGl(requestLocale),
+        )
             .body<SearchResponse>()
         val continuationPage = response.continuationContents?.musicShelfContinuation
         val appended = (response.onResponseReceivedActions.orEmpty() + response.onResponseReceivedCommands.orEmpty())

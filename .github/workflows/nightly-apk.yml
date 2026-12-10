@@ -207,7 +207,7 @@ jobs:
           TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
           TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: "@spotifyflac"
+          TELEGRAM_CHAT_ID: "@indiaflacmusic"
           ANNOUNCEMENT_KIND: nightly
           APK_PATH: app/build/outputs/apk/release/app-arm64-v8a-release.apk
           CHANGELOG: ${{ steps.changelog.outputs.changelog }}

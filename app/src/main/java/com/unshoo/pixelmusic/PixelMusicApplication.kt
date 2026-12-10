@@ -320,6 +320,12 @@ class PixelMusicApplication : Application(), ImageLoaderFactory, Configuration.P
                 unshoo.ianshulyadav.pixelmusic.innertube.YouTube.locale = locale
             }
         }
+        startupScope.launch {
+            userPreferencesRepository.get().contentCountryFlow.collect { country ->
+                unshoo.ianshulyadav.pixelmusic.innertube.YouTube.explicitSearchCountry =
+                    com.unshoo.pixelmusic.data.preferences.YtLocaleTags.supportedCountry(country)
+            }
+        }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(

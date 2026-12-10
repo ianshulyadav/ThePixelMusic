@@ -235,9 +235,8 @@ class InnerTube {
             append("X-YouTube-Client-Version", client.clientVersion)
             append("X-Origin", requestOrigin)
             append("Referer", requestReferer)
-            if (!forceAnonymous) {
-                authState.visitorData?.let { append("X-Goog-Visitor-Id", it) }
-            }
+            val effectiveVisitorData = authState.visitorData ?: visitorData
+            effectiveVisitorData?.let { append("X-Goog-Visitor-Id", it) }
             if (setLogin && client.loginSupported) {
                 authState.cookie?.let { cookie ->
                     append("cookie", cookie)
@@ -264,6 +263,7 @@ class InnerTube {
         maxAttempts: Int = 4,
         initialDelay: Long = 800L,
         factor: Double = 2.0,
+        resetVisitorOnBadRequest: Boolean = true,
         block: suspend () -> T,
     ): T {
         var currentDelay = initialDelay
@@ -304,7 +304,7 @@ class InnerTube {
                 delay(currentDelay)
                 currentDelay = (currentDelay * factor).toLong()
             } catch (e: ClientRequestException) {
-                if (e.response.status == HttpStatusCode.BadRequest && visitorData != null) {
+                if (resetVisitorOnBadRequest && e.response.status == HttpStatusCode.BadRequest && visitorData != null) {
                     // Stale visitorData bound to a previous region or client causes HTTP 400 Innertube error.
                     // Reset visitorData to allow YouTube to mint a fresh token for the current locale.
                     visitorData = null
@@ -327,6 +327,21 @@ class InnerTube {
         throw lastException ?: IOException("withRetry exhausted all $maxAttempts attempts")
     }
 
+    internal suspend fun getSearchWebClientVersion(): String? {
+        val page = httpClient.get("https://music.youtube.com/") {
+            userAgent(YouTubeClient.WEB_REMIX.userAgent)
+            timeout { requestTimeoutMillis = 2_500L }
+        }.bodyAsText()
+        if (visitorData.isNullOrBlank()) {
+            Regex(""""VISITOR_DATA"\s*:\s*"([^"]+)"""")
+                .find(page)?.groupValues?.get(1)
+                ?.takeIf { it.isNotBlank() }
+                ?.let { visitorData = it }
+        }
+        return Regex(""""INNERTUBE_CLIENT_VERSION"\s*:\s*"(1\.\d{8}\.\d{2}\.\d{2})"""")
+            .find(page)?.groupValues?.get(1)
+    }
+
     suspend fun search(
         client: YouTubeClient,
         query: String? = null,
@@ -334,39 +349,19 @@ class InnerTube {
         continuation: String? = null,
         requestLocale: YouTubeLocale = locale,
         forceAnonymous: Boolean = false,
-    ) = withRetry {
-        val login = !forceAnonymous && useLoginForBrowse
-        val auth = currentAuthState().forLocale(requestLocale)
-        try {
-            executeSearchRequest(
-                client = client,
-                query = query,
-                params = params,
-                continuation = continuation,
-                requestLocale = requestLocale,
-                login = login,
-                forceAnonymous = forceAnonymous,
-                auth = auth,
-            )
-        } catch (failure: ClientRequestException) {
-            val status = failure.response.status
-            val canRetryAnonymous = login && (
-                status == HttpStatusCode.BadRequest ||
-                    status == HttpStatusCode.Unauthorized ||
-                    status == HttpStatusCode.Forbidden
-                )
-            if (!canRetryAnonymous) throw failure
-            executeSearchRequest(
-                client = client,
-                query = query,
-                params = params,
-                continuation = continuation,
-                requestLocale = requestLocale,
-                login = false,
-                forceAnonymous = true,
-                auth = auth,
-            )
-        }
+        glOverride: String? = requestLocale.gl,
+    ) = withRetry(resetVisitorOnBadRequest = false) {
+        executeSearchRequest(
+            client = client,
+            query = query,
+            params = params,
+            continuation = continuation,
+            requestLocale = requestLocale,
+            login = !forceAnonymous && useLoginForBrowse,
+            forceAnonymous = forceAnonymous,
+            auth = currentAuthState().forLocale(requestLocale),
+            glOverride = glOverride,
+        )
     }
 
     private suspend fun executeSearchRequest(
@@ -378,6 +373,7 @@ class InnerTube {
         login: Boolean,
         forceAnonymous: Boolean,
         auth: PlaybackAuthState,
+        glOverride: String? = requestLocale.gl,
     ) = httpClient.post("search") {
         ytClient(
             client,
@@ -390,8 +386,9 @@ class InnerTube {
             SearchBody(
                 context = client.toContext(
                     requestLocale,
-                    auth.visitorData.takeUnless { forceAnonymous },
+                    auth.visitorData ?: visitorData,
                     auth.dataSyncId.takeIf { login },
+                    glOverride = glOverride,
                 ),
                 query = query,
                 params = params

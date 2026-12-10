@@ -1214,28 +1214,14 @@ fun SearchResultsList(
         return
     }
 
-    val sections = remember(results, currentFilter) {
-        if (currentFilter == SearchFilterType.ALL) {
-            listOf(SearchFilterType.ALL to results)
-        } else {
-            val grouped = results.groupBy { item ->
-                when (item) {
-                    is SearchResultItem.SongItem -> if (currentFilter == SearchFilterType.VIDEOS) {
-                        SearchFilterType.VIDEOS
-                    } else {
-                        SearchFilterType.SONGS
-                    }
-                    is SearchResultItem.AlbumItem -> SearchFilterType.ALBUMS
-                    is SearchResultItem.ArtistItem -> SearchFilterType.ARTISTS
-                    is SearchResultItem.PlaylistItem -> SearchFilterType.PLAYLISTS
-                }
+    val itemKeys = remember(results) {
+        uniqueLazyKeys(results) { item ->
+            when (item) {
+                is SearchResultItem.SongItem -> "song_" + item.song.id
+                is SearchResultItem.AlbumItem -> "album_" + item.album.id
+                is SearchResultItem.ArtistItem -> "artist_" + item.artist.id
+                is SearchResultItem.PlaylistItem -> "playlist_" + item.playlist.id
             }
-            val order = if (currentFilter == SearchFilterType.VIDEOS) {
-                listOf(SearchFilterType.VIDEOS)
-            } else {
-                listOf(SearchFilterType.SONGS, SearchFilterType.ALBUMS, SearchFilterType.ARTISTS, SearchFilterType.PLAYLISTS)
-            }
-            order.mapNotNull { type -> grouped[type]?.let { type to it } }
         }
     }
     val searchQueueName = remember(searchQuery) {
@@ -1379,19 +1365,6 @@ fun SearchResultsList(
     val imePadding = WindowInsets.ime.getBottom(localDensity).dp
     val systemBarPaddingBottom = WindowInsets.systemBars.asPaddingValues().calculateBottomPadding() + 94.dp
 
-    val keysBySection = remember(sections) {
-        sections.associate { (type, items) ->
-            type to uniqueLazyKeys(items) { item ->
-                when (item) {
-                    is SearchResultItem.SongItem -> "song_" + item.song.id
-                    is SearchResultItem.AlbumItem -> "album_" + item.album.id
-                    is SearchResultItem.ArtistItem -> "artist_" + item.artist.id
-                    is SearchResultItem.PlaylistItem -> "playlist_" + item.playlist.id
-                }
-            }
-        }
-    }
-
     LazyColumn(
         state = lazyListState,
         modifier = Modifier
@@ -1415,32 +1388,19 @@ fun SearchResultsList(
                 modifier = Modifier.clickable { onSubmitQuery(query) }
             )
         }
-        sections.forEach { (type, sectionItems) ->
-            val sectionTitle = when (type) {
-                SearchFilterType.SONGS -> "Songs"
-                SearchFilterType.VIDEOS -> "Videos"
-                SearchFilterType.ALBUMS -> "Albums"
-                SearchFilterType.ARTISTS -> "Artists"
-                SearchFilterType.PLAYLISTS -> "Playlists"
-                SearchFilterType.ALL -> null
-            }
-            if (sectionTitle != null) {
-                item(key = "header_" + type.name) { SearchResultSectionHeader(sectionTitle) }
-            }
-            val keys = keysBySection.getValue(type)
-            items(
-                count = sectionItems.size,
-                key = { index -> keys[index] },
-                contentType = { index ->
-                    when (sectionItems[index]) {
-                        is SearchResultItem.SongItem -> "search_song"
-                        is SearchResultItem.AlbumItem -> "search_album"
-                        is SearchResultItem.ArtistItem -> "search_artist"
-                        is SearchResultItem.PlaylistItem -> "search_playlist"
-                    }
+        items(
+            count = results.size,
+            key = { index -> itemKeys[index] },
+            contentType = { index ->
+                when (results[index]) {
+                    is SearchResultItem.SongItem -> "search_song"
+                    is SearchResultItem.AlbumItem -> "search_album"
+                    is SearchResultItem.ArtistItem -> "search_artist"
+                    is SearchResultItem.PlaylistItem -> "search_playlist"
                 }
-            ) { index ->
-                val item = sectionItems[index]
+            }
+        ) { index ->
+            val item = results[index]
                 Box(modifier = Modifier.padding(bottom = 12.dp)) {
                     when (item) {
                         is SearchResultItem.SongItem -> if (featuredSongId != null &&
@@ -1504,7 +1464,6 @@ fun SearchResultsList(
             }
         }
     }
-}
 
 @Composable
 private fun FeaturedSearchSong(
@@ -1529,6 +1488,7 @@ private fun FeaturedSearchSong(
             song = song,
             isPlaying = isPlaying,
             isCurrentSong = isCurrentSong,
+            containerColorOverride = Color.Transparent,
             onMoreOptionsClick = onMoreOptionsClick,
             onClick = onPlay,
         )

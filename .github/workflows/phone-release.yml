@@ -165,7 +165,7 @@ jobs:
           TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
           TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ needs.build-phone.outputs.kind == 'commit' && '@spotifyflac' || '@ThePixelMusic' }}
+          TELEGRAM_CHAT_ID: ${{ needs.build-phone.outputs.kind == 'commit' && '@indiaflacmusic' || '@ThePixelMusic' }}
           TELEGRAM_THREAD_ID: ${{ needs.build-phone.outputs.kind == 'beta' && '2' || '' }}
           ANNOUNCEMENT_KIND: ${{ needs.build-phone.outputs.kind }}
           VERSION_NAME: ${{ needs.build-phone.outputs.version }}
