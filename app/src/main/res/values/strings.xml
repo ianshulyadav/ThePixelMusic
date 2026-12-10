@@ -367,4 +367,11 @@
     <string name="setcat_announcement_preview_sample_button">Visit website</string>
     <string name="setcat_birthday_preview_title">Preview birthday surprise</string>
     <string name="setcat_birthday_preview_subtitle">Show the birthday popup now, for testing</string>
+    <string name="update_apk_standard">Universal</string>
+    <string name="update_apk_vivo">Vivo / Oppo / iQOO</string>
+    <string name="update_apk_build">APK build: %1$s</string>
+    <string name="update_apk_separate_choice">%1$s (separate install)</string>
+    <string name="update_apk_separate_install">This build installs as a separate app.</string>
+    <string name="update_apk_download_build">Download APK</string>
+    <string name="update_apk_download_update">Download Update</string>
 </resources>
