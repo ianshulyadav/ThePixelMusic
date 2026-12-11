@@ -192,14 +192,12 @@ jobs:
       - name: Install Pyrofork for Telegram upload
         if: >
           success() &&
-          (steps.version.outputs.is_prerelease == 'false' || steps.version_check.outputs.is_new_version == 'true') &&
           (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         run: pip install -q pyrofork TgCrypto-pyrofork
 
       - name: Publish all APKs to Telegram Channel
         if: >
           success() &&
-          (steps.version.outputs.is_prerelease == 'false' || steps.version_check.outputs.is_new_version == 'true') &&
           (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         env:
           TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
