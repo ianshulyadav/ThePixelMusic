@@ -306,16 +306,17 @@ internal object SearchCardParser {
 
     /** Thumbnails come in three wrapper shapes; take the largest URL of whichever is present. */
     private fun JsonObject.bestThumbnail(): String? {
+        val container = singleObject("thumbnail") ?: singleObject("thumbnailRenderer") ?: this
         val renderers = listOf(
-            singleObject("musicThumbnailRenderer"),
-            singleObject("croppedSquareThumbnailRenderer"),
-            singleObject("musicAnimatedThumbnailRenderer")?.singleObject("backupRenderer"),
+            container.singleObject("musicThumbnailRenderer"),
+            container.singleObject("croppedSquareThumbnailRenderer"),
+            container.singleObject("musicAnimatedThumbnailRenderer")?.singleObject("backupRenderer"),
         )
         renderers.forEach { renderer ->
             val url = renderer?.largestThumbnailUrl()
             if (!url.isNullOrBlank()) return url
         }
-        return singleObject("musicAnimatedThumbnailRenderer")?.largestThumbnailUrl()
+        return container.singleObject("musicAnimatedThumbnailRenderer")?.largestThumbnailUrl()
     }
 
     private fun JsonObject.largestThumbnailUrl(): String? {

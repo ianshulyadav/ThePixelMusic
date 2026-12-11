@@ -65,6 +65,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Card
@@ -1515,25 +1516,99 @@ private fun FeaturedSearchSong(
     onSave: () -> Unit,
     onMoreOptionsClick: (Song) -> Unit,
 ) {
+    val colors = MaterialTheme.colorScheme
+    val cardColor by animateColorAsState(
+        targetValue = if (isCurrentSong) colors.primaryContainer else colors.surfaceContainerHigh,
+        label = "topResultCardColor",
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (isCurrentSong) colors.onPrimaryContainer else colors.onSurface,
+        label = "topResultContentColor",
+    )
+    val labelColor by animateColorAsState(
+        targetValue = if (isCurrentSong) colors.onPrimaryContainer else colors.primary,
+        label = "topResultLabelColor",
+    )
+    val cardCorner by animateDpAsState(
+        targetValue = if (isCurrentSong) 34.dp else 26.dp,
+        label = "topResultCardCorner",
+    )
+    val albumCorner by animateDpAsState(
+        targetValue = if (isCurrentSong) 30.dp else 14.dp,
+        label = "topResultAlbumCorner",
+    )
+    val cardScale by animateFloatAsState(
+        targetValue = if (isCurrentSong && isPlaying) 1.015f else 1f,
+        label = "topResultCardScale",
+    )
+
     Card(
-        shape = RoundedCornerShape(28.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = cardScale
+                scaleY = cardScale
+            },
+        shape = RoundedCornerShape(cardCorner),
+        colors = CardDefaults.cardColors(
+            containerColor = cardColor,
+            contentColor = contentColor,
+        ),
     ) {
         Text(
             text = stringResource(R.string.search_top_result),
             style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(start = 20.dp, top = 14.dp, bottom = 4.dp),
-        )
-        EnhancedSongListItem(
-            song = song,
-            isPlaying = isPlaying,
-            isCurrentSong = isCurrentSong,
-            onMoreOptionsClick = onMoreOptionsClick,
-            onClick = onPlay,
+            color = labelColor,
+            modifier = Modifier.padding(start = 18.dp, top = 14.dp, bottom = 6.dp),
         )
         Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onPlay)
+                .padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SmartImage(
+                model = song.albumArtUriString,
+                contentDescription = song.title,
+                shape = RoundedCornerShape(albumCorner),
+                targetSize = SmartImageListTargetSize,
+                isThumbnail = true,
+                modifier = Modifier.size(60.dp),
+            )
+            Spacer(Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = song.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = contentColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = song.displayArtist,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = contentColor.copy(alpha = 0.78f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            IconButton(
+                onClick = { onMoreOptionsClick(song) },
+                colors = IconButtonDefaults.iconButtonColors(contentColor = contentColor),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MoreVert,
+                    contentDescription = "More options",
+                )
+            }
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Button(onClick = onPlay, modifier = Modifier.weight(1f)) {
@@ -1541,8 +1616,14 @@ private fun FeaturedSearchSong(
                 Spacer(Modifier.width(6.dp))
                 Text(stringResource(R.string.play_playback))
             }
-            OutlinedButton(onClick = onSave, modifier = Modifier.weight(1f)) {
-                Text(stringResource(R.string.search_save_to_playlist))
+            OutlinedButton(
+                onClick = onSave,
+                modifier = Modifier.weight(1f),
+            ) {
+                Text(
+                    text = stringResource(R.string.search_save_to_playlist),
+                    color = contentColor,
+                )
             }
         }
     }
