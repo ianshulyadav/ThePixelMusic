@@ -20,7 +20,6 @@ import unshoo.ianshulyadav.pixelmusic.innertube.models.SongItem
 import unshoo.ianshulyadav.pixelmusic.innertube.models.YTItem
 import unshoo.ianshulyadav.pixelmusic.innertube.search.SearchContentRules
 import unshoo.ianshulyadav.pixelmusic.innertube.search.SearchPage
-import unshoo.ianshulyadav.pixelmusic.innertube.search.SearchSection
 import unshoo.ianshulyadav.pixelmusic.innertube.search.applyRules
 
 /**
@@ -39,9 +38,6 @@ import unshoo.ianshulyadav.pixelmusic.innertube.search.applyRules
  */
 object YouTubeMusicSearch {
 
-    private const val SONG_PREVIEW_LIMIT = 8
-    private const val MEDIA_PREVIEW_LIMIT = 12
-
     private val categoryFilters = mapOf(
         SearchFilterType.SONGS to listOf(SearchFilter.FILTER_SONG),
         SearchFilterType.VIDEOS to listOf(SearchFilter.FILTER_VIDEO),
@@ -51,13 +47,6 @@ object YouTubeMusicSearch {
             SearchFilter.FILTER_COMMUNITY_PLAYLIST,
             SearchFilter.FILTER_FEATURED_PLAYLIST,
         ),
-    )
-
-    private val allSectionOrder = listOf(
-        SearchFilterType.SONGS,
-        SearchFilterType.ALBUMS,
-        SearchFilterType.ARTISTS,
-        SearchFilterType.PLAYLISTS,
     )
 
     /**
@@ -72,24 +61,12 @@ object YouTubeMusicSearch {
     ): SearchPage = coroutineScope {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return@coroutineScope SearchPage.EMPTY
-        if (rules.hideVideos && filter == SearchFilterType.VIDEOS) return@coroutineScope SearchPage.EMPTY
 
-        if (filter != SearchFilterType.ALL) {
-            return@coroutineScope categoryPage(trimmed, filter, rules, accountKey, drainEmptyPages = true)
+        if (filter == SearchFilterType.ALL) {
+            return@coroutineScope rankedPage(trimmed, accountKey)?.applyRules(filter, rules) ?: SearchPage.EMPTY
         }
 
-        val ranked = rankedPage(trimmed, accountKey)
-        val previews = allSectionOrder
-            .filter { type -> type != SearchFilterType.VIDEOS || !rules.hideVideos }
-            .map { type -> async { type to categoryPage(trimmed, type, rules, accountKey, drainEmptyPages = false) } }
-            .awaitAll()
-
-        val page = combineRankedWithPreviews(ranked, previews)
-        if (page.items.isNotEmpty()) return@coroutineScope page.applyRules(filter, rules)
-
-        // Nothing at all (brand new query / regional hiccup): fall back to the flat ranked page so
-        // the user never gets a blank screen that looks like broken search.
-        ranked?.applyRules(filter, rules) ?: SearchPage.EMPTY
+        categoryPage(trimmed, filter, rules, accountKey)
     }
 
     /** Next page for the current continuation tokens. */
@@ -123,7 +100,6 @@ object YouTubeMusicSearch {
         filter: SearchFilterType,
         rules: SearchContentRules,
         accountKey: String?,
-        drainEmptyPages: Boolean,
     ): SearchPage = coroutineScope {
         val params = categoryFilters[filter].orEmpty()
         if (params.isEmpty()) return@coroutineScope SearchPage.EMPTY
@@ -132,55 +108,16 @@ object YouTubeMusicSearch {
             async { runCatching { YouTube.searchPage(query, params = param.value, accountKey = accountKey, exactQuery = true).getOrThrow() }.getOrNull() }
         }.awaitAll().filterNotNull()
 
-        val limit = if (filter == SearchFilterType.SONGS || filter == SearchFilterType.VIDEOS) {
-            SONG_PREVIEW_LIMIT
-        } else {
-            MEDIA_PREVIEW_LIMIT
-        }
-        var page = mergePages(pages).applyRules(filter, rules).previewed(limit)
+        var page = mergePages(pages).applyRules(filter, rules)
 
         var guard = 0
-        while (drainEmptyPages && page.items.isEmpty() && page.continuations.isNotEmpty() && guard++ < 3) {
+        while (page.items.isEmpty() && page.continuations.isNotEmpty() && guard++ < 3) {
             page = nextPage(page.continuations, filter, rules, accountKey)
         }
         page
     }
 
     // ------------------------------------------------------------------ merging
-
-    /**
-     * Top result card + ranked shelves first, then the category previews appended in a stable
-     * order so the "All" tab always reads: Top result → Songs → Albums → Artists → Playlists.
-     */
-    private fun combineRankedWithPreviews(
-        ranked: SearchPage?,
-        previews: List<Pair<SearchFilterType, SearchPage>>,
-    ): SearchPage {
-        val sections = mutableListOf<SearchSection>()
-        ranked?.sections?.forEach { section -> sections += section }
-
-        val existingSections = sections.map { it.title.lowercase() }.toMutableList()
-        previews.forEach { (type, page) ->
-            if (page.items.isEmpty()) return@forEach
-            page.sections.forEach { section ->
-                val title = section.title.ifBlank { type.label() }
-                if (existingSections.contains(title.lowercase())) {
-                    sections += SearchSection("More ${type.label().lowercase()}", section.items)
-                } else {
-                    existingSections += title.lowercase()
-                    sections += SearchSection(title, section.items)
-                }
-            }
-        }
-
-        return SearchPage.fromSections(
-            sections = sections,
-            featured = ranked?.featured,
-            featureCardType = ranked?.featureCardType,
-            correctedQuery = ranked?.correctedQuery,
-            continuations = ranked?.continuations.orEmpty(),
-        )
-    }
 
     private fun mergePages(pages: List<SearchPage>): SearchPage {
         if (pages.isEmpty()) return SearchPage.EMPTY
@@ -192,21 +129,6 @@ object YouTubeMusicSearch {
             correctedQuery = pages.firstNotNullOfOrNull { it.correctedQuery },
             continuations = pages.flatMap { it.continuations }.distinct(),
         )
-    }
-
-    private fun SearchPage.previewed(limit: Int): SearchPage = copy(
-        items = items.take(limit),
-        sections = sections.map { section -> section.copy(items = section.items.take(limit)) }
-            .filter { it.items.isNotEmpty() },
-    )
-
-    private fun SearchFilterType.label(): String = when (this) {
-        SearchFilterType.ALL -> "Top results"
-        SearchFilterType.SONGS -> "Songs"
-        SearchFilterType.VIDEOS -> "Videos"
-        SearchFilterType.ALBUMS -> "Albums"
-        SearchFilterType.ARTISTS -> "Artists"
-        SearchFilterType.PLAYLISTS -> "Playlists"
     }
 
     // ------------------------------------------------------------------ typed helpers

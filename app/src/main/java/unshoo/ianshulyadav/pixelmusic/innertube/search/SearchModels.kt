@@ -132,12 +132,15 @@ fun SearchPage.applyRules(
     filter: SearchFilterType,
     rules: SearchContentRules,
 ): SearchPage {
-    // The Videos tab is the one place where "hide videos" means "this tab is empty".
-    if (filter == SearchFilterType.VIDEOS && rules.hideVideos) {
-        return copy(sections = emptyList(), items = emptyList(), featured = null)
+    // Pure YT Music / hide-videos removes videos from All/Songs/etc., while the explicit
+    // Videos filter tab still displays videos.
+    val effectiveRules = if (filter == SearchFilterType.VIDEOS && rules.hideVideos) {
+        rules.copy(hideVideos = false)
+    } else {
+        rules
     }
 
-    fun keep(item: YTItem) = rules.allows(item) && item.matchesFilter(filter)
+    fun keep(item: YTItem) = effectiveRules.allows(item) && item.matchesFilter(filter)
 
     // Shelves that still have items survive; a shelf emptied by the rules simply disappears.
     val filteredSections = sections.mapNotNull { section ->
