@@ -355,8 +355,16 @@ fun RecentSearchesSection(
     onPickClick: (com.unshoo.pixelmusic.data.preferences.RecentSearchPick) -> Unit = {},
     onPickDelete: (com.unshoo.pixelmusic.data.preferences.RecentSearchPick) -> Unit = {}
 ) {
-    if (picks.isEmpty()) return
-    val isDark = LocalPixelMusicDarkTheme.current
+    if (picks.isEmpty() && searchHistory.isEmpty()) return
+
+    val mixedEntries = remember(picks, searchHistory) {
+        buildList {
+            picks.forEach { add(RecentSearchEntry.Pick(it)) }
+            searchHistory.forEach { add(RecentSearchEntry.Query(it)) }
+        }
+            .sortedByDescending { it.timestamp }
+            .take(12)
+    }
 
     Column(
         modifier = modifier
@@ -393,14 +401,93 @@ fun RecentSearchesSection(
             }
         }
 
-        // Only songs, artists, albums and playlists the user opened from results, with their
-        // artwork. Plain typed queries (text-only pills) are not listed.
-        picks.take(10).forEach { pick ->
-            RecentSearchPickItem(
-                pick = pick,
-                onClick = { onPickClick(pick) },
-                onDelete = { onPickDelete(pick) }
+        // Mixed chronological list of played/opened results and entered search queries.
+        mixedEntries.forEach { entry ->
+            when (entry) {
+                is RecentSearchEntry.Pick -> RecentSearchPickItem(
+                    pick = entry.pick,
+                    onClick = { onPickClick(entry.pick) },
+                    onDelete = { onPickDelete(entry.pick) }
+                )
+                is RecentSearchEntry.Query -> RecentSearchQueryItem(
+                    query = entry.item.query,
+                    onClick = { onItemClick(entry.item.query) },
+                    onDelete = { onItemDelete(entry.item.query) }
+                )
+            }
+        }
+    }
+}
+
+private sealed interface RecentSearchEntry {
+    val timestamp: Long
+
+    data class Pick(val pick: com.unshoo.pixelmusic.data.preferences.RecentSearchPick) : RecentSearchEntry {
+        override val timestamp: Long get() = pick.timestamp
+    }
+
+    data class Query(val item: SearchHistoryItem) : RecentSearchEntry {
+        override val timestamp: Long get() = item.timestamp
+    }
+}
+
+@Composable
+private fun RecentSearchQueryItem(
+    query: String,
+    onClick: () -> Unit,
+    onDelete: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(60.dp)
+            .bounceClick(scaleDown = 0.98f) { onClick() },
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shadowElevation = 0.dp
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(start = 8.dp, end = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.History,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(21.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Text(
+                text = query,
+                fontFamily = GoogleSansRounded,
+                fontWeight = FontWeight.Medium,
+                fontSize = 14.5.sp,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
             )
+            IconButton(
+                onClick = onDelete,
+                modifier = Modifier.size(36.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.DeleteOutline,
+                    contentDescription = "Remove from recent",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                    modifier = Modifier.size(19.dp)
+                )
+            }
         }
     }
 }

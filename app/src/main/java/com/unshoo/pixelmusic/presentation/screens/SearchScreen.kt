@@ -532,7 +532,7 @@ fun SearchScreen(
                                     )
                                 }
 
-                                if (recentPicks.isNotEmpty()) {
+                                if (recentPicks.isNotEmpty() || searchUiState.searchHistory.isNotEmpty()) {
                                     item(key = "recent_searches_section", contentType = "recent_searches") {
                                         RecentSearchesSection(
                                             picks = recentPicks,
@@ -1247,26 +1247,36 @@ fun SearchResultsList(
     }
     val recordPickContext = LocalContext.current.applicationContext
     val recordPickScope = rememberCoroutineScope()
-    val onSongResultClick = remember(playerViewModel, onItemSelected, searchQueueName, focusManager, keyboardController) {
+    val recordEnteredQuery = remember(playerViewModel, searchQuery) {
+        {
+            searchQuery.trim()
+                .takeIf { it.isNotEmpty() }
+                ?.let(playerViewModel::onSearchQuerySubmitted)
+        }
+    }
+    val onSongResultClick = remember(playerViewModel, onItemSelected, searchQueueName, focusManager, keyboardController, recordEnteredQuery) {
         { song: Song ->
             focusManager.clearFocus(force = true)
             keyboardController?.hide()
             playerViewModel.showAndPlaySong(song, listOf(song), searchQueueName)
+            recordEnteredQuery()
             recordPickScope.launch { com.unshoo.pixelmusic.data.preferences.RecentSearchPicks.addSong(recordPickContext, song) }
             onItemSelected()
         }
     }
 
-    val onArtistPlayClick = remember(playerViewModel, onItemSelected) {
+    val onArtistPlayClick = remember(playerViewModel, onItemSelected, recordEnteredQuery) {
         { artist: Artist ->
             playerViewModel.playArtist(artist)
+            recordEnteredQuery()
             recordPickScope.launch { com.unshoo.pixelmusic.data.preferences.RecentSearchPicks.addArtist(recordPickContext, artist) }
             onItemSelected()
         }
     }
 
-    val onArtistOpenClick = remember(navController, onItemSelected) {
+    val onArtistOpenClick = remember(navController, onItemSelected, recordEnteredQuery) {
         { artist: Artist ->
+            recordEnteredQuery()
             recordPickScope.launch { com.unshoo.pixelmusic.data.preferences.RecentSearchPicks.addArtist(recordPickContext, artist) }
             val targetId = artist.channelId ?: artist.id.toString()
             navController.navigateSafelyReplacing(
@@ -1277,16 +1287,18 @@ fun SearchResultsList(
         }
     }
 
-    val onAlbumPlayClick = remember(playerViewModel, onItemSelected) {
+    val onAlbumPlayClick = remember(playerViewModel, onItemSelected, recordEnteredQuery) {
         { album: Album ->
             playerViewModel.playAlbum(album)
+            recordEnteredQuery()
             recordPickScope.launch { com.unshoo.pixelmusic.data.preferences.RecentSearchPicks.addAlbum(recordPickContext, album) }
             onItemSelected()
         }
     }
 
-    val onAlbumOpenClick = remember(navController, onItemSelected) {
+    val onAlbumOpenClick = remember(navController, onItemSelected, recordEnteredQuery) {
         { album: Album ->
+            recordEnteredQuery()
             recordPickScope.launch { com.unshoo.pixelmusic.data.preferences.RecentSearchPicks.addAlbum(recordPickContext, album) }
             navController.navigateSafelyReplacing(
                 route = Screen.AlbumDetail.createRoute(album.id),
@@ -1297,9 +1309,10 @@ fun SearchResultsList(
     }
 
     val coroutineScope = rememberCoroutineScope()
-    val onPlaylistPlayClick: (Playlist) -> Unit = remember(playerViewModel, onItemSelected, isShuffleEnabled, coroutineScope) {
+    val onPlaylistPlayClick: (Playlist) -> Unit = remember(playerViewModel, onItemSelected, isShuffleEnabled, coroutineScope, recordEnteredQuery) {
         { playlist ->
             val playlistId = playlist.id
+            recordEnteredQuery()
             recordPickScope.launch { com.unshoo.pixelmusic.data.preferences.RecentSearchPicks.addPlaylist(recordPickContext, playlist) }
             coroutineScope.launch {
                 if (playlistId.startsWith("PL") || playlistId.startsWith("VL") || playlistId.toLongOrNull() == null) {
@@ -1345,8 +1358,9 @@ fun SearchResultsList(
         }
     }
 
-    val onPlaylistOpenClick = remember(navController, onItemSelected) {
+    val onPlaylistOpenClick = remember(navController, onItemSelected, recordEnteredQuery) {
         { playlist: Playlist ->
+            recordEnteredQuery()
             recordPickScope.launch { com.unshoo.pixelmusic.data.preferences.RecentSearchPicks.addPlaylist(recordPickContext, playlist) }
             navController.navigateSafely(Screen.PlaylistDetail.createRoute(playlist.id))
             onItemSelected()
