@@ -566,25 +566,31 @@ fun ShareBottomSheet(
                         },
                         label = "cardPreview"
                     ) { (mode, lyricsList, solidMode) ->
-                        ShareableCard(
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth(0.70f)
-                                .capturable(captureController),
-                            song = song,
-                            isLyricsMode = mode == 1,
-                            selectedLyrics = lyricsList,
-                            themeStyle = activeThemeStyle,
-                            colorScheme = colorScheme,
-                            cardShape = cardShape,
-                            albumColorScheme = albumColorSchemeState,
-                            useSolidLyricsCard = solidMode,
-                            isCardDark = isCardDark,
-                            isBlurEnabled = isStoryCardBlurActive,
-                            formatTag = formatTag,
-                            playbackMimeType = playbackMimeType,
-                            playbackSampleRate = playbackSampleRate,
-                            playbackBitDepth = playbackBitDepth,
-                        )
+                                .shadow(elevation = 16.dp, shape = cardShape, clip = true)
+                                .clip(cardShape)
+                        ) {
+                            ShareableCard(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .capturable(captureController),
+                                song = song,
+                                isLyricsMode = mode == 1,
+                                selectedLyrics = lyricsList,
+                                themeStyle = activeThemeStyle,
+                                colorScheme = colorScheme,
+                                albumColorScheme = albumColorSchemeState,
+                                useSolidLyricsCard = solidMode,
+                                isCardDark = isCardDark,
+                                isBlurEnabled = isStoryCardBlurActive,
+                                formatTag = formatTag,
+                                playbackMimeType = playbackMimeType,
+                                playbackSampleRate = playbackSampleRate,
+                                playbackBitDepth = playbackBitDepth,
+                            )
+                        }
                     }
                 }
                 Spacer(Modifier.height(12.dp))
@@ -961,7 +967,6 @@ private fun ShareableCard(
     selectedLyrics: List<String>,
     themeStyle: ShareThemeStyle,
     colorScheme: ColorScheme,
-    cardShape: Shape,
     albumColorScheme: ColorSchemePair?,
     useSolidLyricsCard: Boolean = false,
     isCardDark: Boolean = true,
@@ -986,11 +991,10 @@ private fun ShareableCard(
     // Inner song mini card theme (switchable between Light and Dark palette)
     val activeCardScheme = if (isCardDark) darkScheme else lightScheme
 
+    // Full-bleed 9:16 rectangular canvas for crisp exports (preview wrapper handles rounding).
     Box(
         modifier = modifier
             .aspectRatio(cardRatio)
-            .shadow(elevation = 16.dp, shape = cardShape, clip = true)
-            .clip(cardShape)
     ) {
         // ── 1. Outer Background (Always Dark & Dynamic) ─────────────────────
         // Lyrics card: full-bleed album art as background
@@ -1139,21 +1143,19 @@ private fun ShareableCard(
         )
 
         // ── 2. Foreground Content Column ────────────────────────────────────
-        // Song card: centred. Lyrics card: the v1.6 layout, panel at the bottom with the
-        // PixelMusic pill under it.
+        // Centered in the 9:16 story safe zone (Spotify / Apple Music style)
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 20.dp, vertical = if (isLyricsMode) 24.dp else 20.dp),
-            verticalArrangement = if (isLyricsMode) Arrangement.Top else Arrangement.Center,
+                .padding(horizontal = 20.dp, vertical = 24.dp),
+            verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            if (isLyricsMode) Spacer(Modifier.weight(1f))
             if (!isLyricsMode) {
                 // ── SONG CARD (Full Player Sheet Layout) ──────────────────────
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth(0.82f)
+                        .fillMaxWidth(0.84f)
                         .clip(AbsoluteSmoothCornerShape(18.dp, 60))
                         .background(activeCardScheme.primaryContainer),
                     contentAlignment = Alignment.Center
@@ -1185,10 +1187,12 @@ private fun ShareableCard(
                 val sheetColors = remember(activeCardScheme) { lyricsSheetColors(activeCardScheme) }
                 val cardShapeInner = remember { AbsoluteSmoothCornerShape(18.dp, 60) }
                 val useAtmosphericBlur = isBlurEnabled && !useSolidLyricsCard
+                val cardStrokeColor = (if (useAtmosphericBlur && isCardDark) Color.White else sheetColors.content)
+                    .copy(alpha = 0.16f)
 
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth(0.88f)
+                        .fillMaxWidth(0.84f)
                         .shadow(
                             elevation = if (useSolidLyricsCard) 18.dp else 8.dp,
                             shape = cardShapeInner,
@@ -1197,6 +1201,7 @@ private fun ShareableCard(
                         )
                         .clip(cardShapeInner)
                         .background(sheetColors.container)
+                        .border(width = 1.dp, color = cardStrokeColor, shape = cardShapeInner)
                 ) {
                     if (useAtmosphericBlur) {
                         MiniCardAtmosphereBackdrop(
@@ -1645,8 +1650,8 @@ private fun LyricsMiniCard(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.padding(start = 5.dp, top = 5.dp, bottom = 5.dp, end = 14.dp)
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 4.dp, end = 12.dp)
             ) {
                 SmartImage(
                     model = song.albumArtUriString ?: R.drawable.rounded_album_24,
@@ -1654,7 +1659,7 @@ private fun LyricsMiniCard(
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
-                        .size(38.dp)
+                        .size(30.dp)
                         .clip(CircleShape)
                 )
                 Column(modifier = Modifier.weight(1f, fill = false)) {
@@ -1662,8 +1667,8 @@ private fun LyricsMiniCard(
                         text = song.title,
                         fontFamily = GoogleSansRounded,
                         fontWeight = FontWeight.SemiBold,
-                        fontSize = 12.5.sp,
-                        lineHeight = 15.sp,
+                        fontSize = 11.5.sp,
+                        lineHeight = 13.5.sp,
                         color = sheetColors.controlContent,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -1672,8 +1677,8 @@ private fun LyricsMiniCard(
                         text = song.displayArtist,
                         fontFamily = GoogleSansRounded,
                         fontWeight = FontWeight.Medium,
-                        fontSize = 10.sp,
-                        lineHeight = 13.sp,
+                        fontSize = 9.5.sp,
+                        lineHeight = 11.5.sp,
                         color = sheetColors.controlContent.copy(alpha = 0.7f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis

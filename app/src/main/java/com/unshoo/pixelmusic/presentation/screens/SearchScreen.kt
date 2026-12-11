@@ -1551,18 +1551,9 @@ private fun FeaturedSearchSong(
         targetValue = if (isCurrentSong) 30.dp else 14.dp,
         label = "topResultAlbumCorner",
     )
-    val cardScale by animateFloatAsState(
-        targetValue = if (isCurrentSong && isPlaying) 1.015f else 1f,
-        label = "topResultCardScale",
-    )
 
     Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .graphicsLayer {
-                scaleX = cardScale
-                scaleY = cardScale
-            },
+        modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(cardCorner),
         colors = CardDefaults.cardColors(
             containerColor = cardColor,
