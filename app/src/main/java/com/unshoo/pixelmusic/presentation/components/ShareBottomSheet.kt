@@ -1112,6 +1112,7 @@ private fun ShareableCard(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth(0.84f)
+                        .aspectRatio(0.78f)
                         .shadow(
                             elevation = 8.dp,
                             shape = cardShapeInner,
@@ -1136,57 +1137,46 @@ private fun ShareableCard(
                         sheetColors = sheetColors,
                         useAtmosphericBlur = isBlurEnabled,
                         isCardDark = isCardDark,
-                        modifier = Modifier.padding(14.dp)
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 12.dp, vertical = 12.dp)
                     )
                 }
 
                 Spacer(Modifier.height(12.dp))
 
-                // ── PixelMusic pill, under the lyrics panel (v1.6) ──────────────
+                // ── PixelMusic pill, under the lyrics panel ─────────────────────
                 val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color.Black.copy(alpha = 0.35f))
+                        .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(16.dp))
+                        .clickable {
+                            try { uriHandler.openUri(GITHUB_LINK) } catch (_: Exception) { }
+                        }
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(Color.Black.copy(alpha = 0.35f))
-                            .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(16.dp))
-                            .clickable {
-                                try { uriHandler.openUri(GITHUB_LINK) } catch (_: Exception) { }
-                            }
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Link,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(12.dp)
-                        )
-                        Text(
-                            text = "PixelMusic",
-                            fontFamily = GoogleSansRounded,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp,
-                            color = Color.White
-                        )
-                        Icon(
-                            imageVector = Icons.Rounded.ChevronRight,
-                            contentDescription = null,
-                            tint = Color.White.copy(alpha = 0.7f),
-                            modifier = Modifier.size(13.dp)
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.Rounded.Link,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(12.dp)
+                    )
                     Text(
-                        text = "pixelmusic.me",
+                        text = "PixelMusic",
                         fontFamily = GoogleSansRounded,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 8.sp,
-                        color = Color.White.copy(alpha = 0.38f),
-                        textAlign = TextAlign.Center
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp,
+                        color = Color.White
+                    )
+                    Icon(
+                        imageVector = Icons.Rounded.ChevronRight,
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.7f),
+                        modifier = Modifier.size(13.dp)
                     )
                 }
             }
@@ -1606,49 +1596,54 @@ private fun LyricsMiniCard(
             }
         }
 
-        // Lyric lines — adapt font size and spacing to both line count and line length
+        // Lyric lines — adapt font size and spacing to fit inside the fixed SongMiniCard-sized frame
         val cleanedLines = remember(selectedLyrics) {
             selectedLyrics.map { it.replace("\"", "").replace("“", "").replace("”", "").trim() }
         }
-        if (cleanedLines.isEmpty()) {
-            Text(
-                text = stringResource(R.string.share_select_lyrics_hint),
-                fontFamily = GoogleSansRounded,
-                fontWeight = FontWeight.Medium,
-                fontSize = 12.sp,
-                color = hintColor,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 16.dp)
-            )
-        } else {
-            val estimatedVisualLines = remember(cleanedLines) {
-                cleanedLines.sumOf { line -> ((line.length + 24) / 25).coerceAtLeast(1) }
-            }
-            val (fontSize, lineHeight, lineSpacing) = when {
-                estimatedVisualLines <= 2 -> Triple(19.sp, 24.sp, 8.dp)
-                estimatedVisualLines <= 4 -> Triple(15.5.sp, 20.sp, 7.dp)
-                estimatedVisualLines <= 6 -> Triple(13.sp, 17.sp, 6.dp)
-                estimatedVisualLines <= 9 -> Triple(11.sp, 14.5.sp, 5.dp)
-                estimatedVisualLines <= 13 -> Triple(9.5.sp, 12.5.sp, 4.dp)
-                else -> Triple(8.5.sp, 11.sp, 3.5.dp)
-            }
-            Column(
-                verticalArrangement = Arrangement.spacedBy(lineSpacing),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                cleanedLines.forEach { line ->
-                    Text(
-                        text = line,
-                        fontFamily = GoogleSansRounded,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = fontSize,
-                        lineHeight = lineHeight,
-                        color = lyricTextColor,
-                        textAlign = TextAlign.Start,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            if (cleanedLines.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.share_select_lyrics_hint),
+                    fontFamily = GoogleSansRounded,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 12.sp,
+                    color = hintColor,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            } else {
+                val estimatedVisualLines = remember(cleanedLines) {
+                    cleanedLines.sumOf { line -> ((line.length + 22) / 23).coerceAtLeast(1) }
+                }
+                val (fontSize, lineHeight, lineSpacing) = when {
+                    estimatedVisualLines <= 2 -> Triple(17.5.sp, 22.sp, 7.dp)
+                    estimatedVisualLines <= 4 -> Triple(14.5.sp, 18.5.sp, 6.dp)
+                    estimatedVisualLines <= 6 -> Triple(12.sp, 15.5.sp, 5.dp)
+                    estimatedVisualLines <= 9 -> Triple(10.sp, 13.sp, 4.dp)
+                    estimatedVisualLines <= 13 -> Triple(8.8.sp, 11.5.sp, 3.dp)
+                    else -> Triple(7.8.sp, 10.sp, 2.5.dp)
+                }
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(lineSpacing),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    cleanedLines.forEach { line ->
+                        Text(
+                            text = line,
+                            fontFamily = GoogleSansRounded,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = fontSize,
+                            lineHeight = lineHeight,
+                            color = lyricTextColor,
+                            textAlign = TextAlign.Start,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                 }
             }
         }
