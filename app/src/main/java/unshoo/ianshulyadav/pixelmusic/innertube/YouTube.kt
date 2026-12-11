@@ -123,6 +123,8 @@ object YouTube {
             if (oldLocale.gl != value.gl || oldLocale.hl != value.hl) {
                 visitorData = null
                 innerTube.locale = value
+                guestSearch.locale = value
+                accountSearch.locale = value
                 invalidateHomeCache()
             }
         }
