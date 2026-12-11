@@ -423,11 +423,10 @@ class CarLibraryTree @Inject constructor(
         // 2. Search YouTube Music online
         val isLocalMode = runCatching { userPreferencesRepository.localModeEnabledFlow.first() }.getOrDefault(false)
         if (!isLocalMode) {
-            // First try searchSummary (InnerTube ranked search - same as in-app search!)
+            // First try the ranked page (same InnerTube request as the in-app search screen).
             runCatching {
-                val summaryResult = YouTube.searchSummary(trimmed).getOrNull()
-                val summaryItems = summaryResult?.summaries?.flatMap { it.items }.orEmpty()
-                val songItems = summaryItems.filterIsInstance<SongItem>()
+                val rankedItems = YouTube.searchPage(trimmed).getOrNull()?.items.orEmpty()
+                val songItems = rankedItems.filterIsInstance<SongItem>()
                 for (item in songItems) {
                     val nativeSong = item.toNativeSong()
                     if (isSongAllowed(nativeSong, trimmed)) {

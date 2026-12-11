@@ -29,6 +29,7 @@ import io.ktor.client.plugins.compression.*
 import io.ktor.client.plugins.contentnegotiation.*
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.request.*
+import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.*
 import io.ktor.serialization.kotlinx.json.*
@@ -583,7 +584,8 @@ class InnerTube {
         }
     }
 
-    suspend fun getSearchSuggestions(
+    /** Raw suggestion response: the JSON walker in `search/` reads it directly. */
+    suspend fun getSearchSuggestionsRaw(
         client: YouTubeClient,
         input: String,
         requestLocale: YouTubeLocale = locale,

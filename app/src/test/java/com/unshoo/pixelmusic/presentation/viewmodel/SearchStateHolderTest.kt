@@ -7,8 +7,9 @@ import com.unshoo.pixelmusic.data.preferences.SearchSource
 import com.unshoo.pixelmusic.data.preferences.UserPreferencesRepository
 import com.unshoo.pixelmusic.data.model.Song
 import com.unshoo.pixelmusic.data.remote.saavn.SaavnSong
-import com.unshoo.pixelmusic.data.remote.youtube.YouTubeMusicSearch
-import com.unshoo.pixelmusic.data.remote.youtube.YouTubeMusicSearch.ContentRules
+import unshoo.ianshulyadav.pixelmusic.innertube.search.SearchContentRules
+import unshoo.ianshulyadav.pixelmusic.innertube.search.SearchPage
+import unshoo.ianshulyadav.pixelmusic.innertube.search.applyRules
 import com.unshoo.pixelmusic.data.repository.MusicRepository
 import io.mockk.coEvery
 import io.mockk.every
@@ -77,7 +78,7 @@ class SearchStateHolderTest {
         thumbnail = "https://example.com/$id.jpg",
     )
 
-    private fun page(vararg items: YTItem) = YouTubeMusicSearch.Page(items.toList(), emptyList())
+    private fun page(vararg items: YTItem) = SearchPage(items = items.toList())
 
     @Test
     fun `active All search refreshes when Pure YT Music and blocked words change`() {
@@ -112,7 +113,7 @@ class SearchStateHolderTest {
         blockedWords.value = listOf("tribute")
         val remote = FakeRemoteDataSource(
             firstPageHandler = { _, _ ->
-                Result.success(YouTubeMusicSearch.Page(listOf(song("first", "Track one", "Artist")), listOf("next")))
+                Result.success(SearchPage(items = listOf(song("first", "Track one", "Artist")), continuations = listOf("next")))
             },
             nextPageHandler = {
                 page(
@@ -359,13 +360,13 @@ class SearchStateHolderTest {
     }
 
     private class FakeRemoteDataSource(
-        private val firstPageHandler: suspend (String, SearchFilterType) -> Result<YouTubeMusicSearch.Page> =
-            { _, _ -> Result.success(YouTubeMusicSearch.Page(emptyList(), emptyList())) },
+        private val firstPageHandler: suspend (String, SearchFilterType) -> Result<SearchPage> =
+            { _, _ -> Result.success(SearchPage()) },
         private val suggestionsHandler: suspend (String) -> Result<SearchSuggestions> = { Result.success(SearchSuggestions(emptyList(), emptyList())) },
         private val playlistHandler: suspend (String) -> Result<PlaylistPage> = { Result.failure(IllegalStateException("unused")) },
         private val saavnHandler: suspend (String, Int) -> Result<List<SaavnSong>> = { _, _ -> Result.success(emptyList()) },
-        private val nextPageHandler: (List<String>) -> YouTubeMusicSearch.Page = {
-            YouTubeMusicSearch.Page(emptyList(), emptyList())
+        private val nextPageHandler: (List<String>) -> SearchPage = {
+            SearchPage()
         },
     ) : SearchRemoteDataSource {
         var firstPageCalls = 0
@@ -379,22 +380,22 @@ class SearchStateHolderTest {
         override suspend fun firstPage(
             query: String,
             filter: SearchFilterType,
-            rules: ContentRules,
+            rules: SearchContentRules,
             accountKey: String?,
-        ): YouTubeMusicSearch.Page {
+        ): SearchPage {
             firstPageCalls++
             val page = firstPageHandler(query, filter).getOrThrow()
-            return page.copy(items = YouTubeMusicSearch.visibleItems(page.items, filter, rules))
+            return page.copy(items = page.applyRules(filter, rules).items)
         }
 
         override suspend fun nextPage(
             tokens: List<String>,
             filter: SearchFilterType,
-            rules: ContentRules,
+            rules: SearchContentRules,
             accountKey: String?,
-        ): YouTubeMusicSearch.Page {
+        ): SearchPage {
             val page = nextPageHandler(tokens)
-            return page.copy(items = YouTubeMusicSearch.visibleItems(page.items, filter, rules))
+            return page.copy(items = page.applyRules(filter, rules).items)
         }
 
         override suspend fun searchYouTubeSuggestions(query: String): Result<SearchSuggestions> =

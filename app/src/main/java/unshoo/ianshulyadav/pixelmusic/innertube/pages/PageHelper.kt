@@ -281,4 +281,14 @@ object PageHelper {
 
     fun extractPlaylistSongCountText(runs: List<Run>?): String? =
         runs?.splitBySeparator()?.let(::extractPlaylistSongCountTextFromGroups)
+
+    /** Text of the type label a search row carries in its metadata ("Song", "Album", ...). */
+    fun searchRowTypeLabel(renderer: MusicResponsiveListItemRenderer): String? =
+        renderer.flexColumns
+            .drop(1)
+            .flatMap { column -> column.musicResponsiveListItemFlexColumnRenderer.text?.runs?.splitBySeparator().orEmpty() }
+            .firstOrNull { group -> group.any { it.text.isNotBlank() } }
+            ?.joinToString(separator = "") { it.text }
+            ?.trim()
+            ?.takeIf { it.isNotBlank() }
 }

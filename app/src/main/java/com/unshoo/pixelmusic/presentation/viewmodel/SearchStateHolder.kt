@@ -8,7 +8,9 @@ import com.unshoo.pixelmusic.data.model.SearchFilterType
 import com.unshoo.pixelmusic.data.model.SearchHistoryItem
 import com.unshoo.pixelmusic.data.model.SearchResultItem
 import com.unshoo.pixelmusic.data.remote.youtube.YouTubeMusicSearch
-import com.unshoo.pixelmusic.data.remote.youtube.YouTubeMusicSearch.ContentRules
+import unshoo.ianshulyadav.pixelmusic.innertube.search.SearchContentRules
+import unshoo.ianshulyadav.pixelmusic.innertube.search.SearchPage
+import unshoo.ianshulyadav.pixelmusic.innertube.search.SearchSection
 import com.unshoo.pixelmusic.data.remote.youtube.toNativeSong
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
@@ -69,15 +71,15 @@ internal interface SearchRemoteDataSource {
     suspend fun firstPage(
         query: String,
         filter: SearchFilterType,
-        rules: ContentRules,
+        rules: SearchContentRules,
         accountKey: String?,
-    ): YouTubeMusicSearch.Page
+    ): SearchPage
     suspend fun nextPage(
         tokens: List<String>,
         filter: SearchFilterType,
-        rules: ContentRules,
+        rules: SearchContentRules,
         accountKey: String?,
-    ): YouTubeMusicSearch.Page
+    ): SearchPage
     suspend fun searchYouTubeSuggestions(query: String): Result<SearchSuggestions>
     suspend fun fetchPlaylistPage(playlistId: String): Result<PlaylistPage>
     suspend fun searchSaavnSongs(query: String, limit: Int): Result<List<SaavnSong>>
@@ -91,14 +93,14 @@ private object DefaultSearchRemoteDataSource : SearchRemoteDataSource {
     override suspend fun firstPage(
         query: String,
         filter: SearchFilterType,
-        rules: ContentRules,
+        rules: SearchContentRules,
         accountKey: String?,
     ) = YouTubeMusicSearch.firstPage(query, filter, rules, accountKey)
 
     override suspend fun nextPage(
         tokens: List<String>,
         filter: SearchFilterType,
-        rules: ContentRules,
+        rules: SearchContentRules,
         accountKey: String?,
     ) = YouTubeMusicSearch.nextPage(tokens, filter, rules, accountKey)
 
@@ -150,14 +152,16 @@ class SearchStateHolder internal constructor(
         userPreferencesRepository.hideExplicitFlow,
         userPreferencesRepository.filterKeywordsFlow,
     ) { pureMusic, hideVideo, hideExplicit, blockedWords ->
-        ContentRules(pureMusic || hideVideo, hideExplicit, blockedWords)
+        // Both settings remove videos, but only AFTER the results arrive (SearchContentRules).
+        SearchContentRules(pureMusic || hideVideo, hideExplicit, blockedWords)
     }.distinctUntilChanged()
 
     private data class YoutubeCacheKey(
         val query: String,
         val filter: SearchFilterType,
         val locale: String,
-        val rules: ContentRules,
+        val accountKey: String?,
+        val rules: SearchContentRules,
     )
 
     private val playlistSongCountCache = java.util.Collections.synchronizedMap(
@@ -171,6 +175,8 @@ class SearchStateHolder internal constructor(
         val items: ImmutableList<SearchResultItem>,
         val continuations: List<String>,
         val featuredSongId: String?,
+        /** Shelves as YouTube ranked them, kept so the grouped All tab survives navigation. */
+        val sections: List<SearchSection> = emptyList(),
     )
 
     private data class SearchRequest(
@@ -187,7 +193,11 @@ class SearchStateHolder internal constructor(
     )
 
     private val _featuredSearchSongId = MutableStateFlow<String?>(null)
+    private val _searchSections = MutableStateFlow<List<SearchSection>>(emptyList())
     internal val featuredSearchSongId = _featuredSearchSongId.asStateFlow()
+
+    /** Shelves exactly as YouTube ranked them (the "All" tab groups by these). */
+    internal val searchSections = _searchSections.asStateFlow()
 
     internal suspend fun liveSuggestions(query: String): LiveSuggestions = withContext(ioDispatcher) {
         val rules = youtubeContentRules.first()
@@ -196,7 +206,8 @@ class SearchStateHolder internal constructor(
             queries = result?.queries.orEmpty().filterNot { suggestion ->
                 ContentFilterUtils.matchesFilterKeywords(suggestion, null, filterKeywords = rules.blockedWords)
             },
-            items = YouTubeMusicSearch.visibleItems(result?.recommendedItems.orEmpty(), SearchFilterType.ALL, rules)
+            items = result?.recommendedItems.orEmpty()
+                .filter { rules.allows(it) }
                 .mapNotNull { it.toSearchResultItem() },
         )
     }
@@ -224,7 +235,7 @@ class SearchStateHolder internal constructor(
         val requestId: Long,
         val filter: SearchFilterType,
         val tokens: List<String>,
-        val rules: ContentRules,
+        val rules: SearchContentRules,
         val accountKey: String?,
     ) {
         val hasMore: Boolean get() = tokens.isNotEmpty()
@@ -242,8 +253,10 @@ class SearchStateHolder internal constructor(
         source: SearchSource,
         pureYtMusic: Boolean,
         hideVideo: Boolean,
+        accountKey: String?,
     ): String =
-        "${source.name}:${remoteDataSource.localeTag()}:${filter.name}:${pureYtMusic}:${hideVideo}:${query}"
+        // The account is part of the key: a guest page must not be served after login.
+        "${source.name}:${remoteDataSource.localeTag()}:${accountKey.orEmpty()}:${filter.name}:$pureYtMusic:$hideVideo:$query"
 
     fun initialize(scope: CoroutineScope) {
         this.scope = scope
@@ -285,7 +298,7 @@ class SearchStateHolder internal constructor(
                     val hideVideo = userPreferencesRepository.hideVideoFlow.first()
                     val isOnlineSearch = source == SearchSource.ONLINE
                     val accountKey = if (isOnlineSearch) remoteDataSource.currentAccountKey() else null
-                    val key = cacheKey(query, currentFilter, source, pureYtMusic, hideVideo)
+                    val key = cacheKey(query, currentFilter, source, pureYtMusic, hideVideo, accountKey)
                     if (request.requestId != latestSearchRequestId.get()) return@collectLatest
                     val cached = if (!request.bypassCache && source != SearchSource.LOCAL) searchResultCache.get(key) else null
                     if (cached != null && cached.isNotEmpty()) {
@@ -362,9 +375,14 @@ class SearchStateHolder internal constructor(
                         return@collectLatest
                     }
 
+                    // Switching away from the online source must not leave shelves from the
+                    // previous YouTube search on screen.
+                    _featuredSearchSongId.value = null
+                    _searchSections.value = emptyList()
+
                     try {
                         val rules = youtubeContentRules.first()
-                        val pageKey = YoutubeCacheKey(query, currentFilter, remoteDataSource.localeTag(), rules)
+                        val pageKey = YoutubeCacheKey(query, currentFilter, remoteDataSource.localeTag(), accountKey, rules)
                         val cachedPage = youtubePageCache.get(pageKey).takeIf { accountKey == null && !request.bypassCache }
                         val page = cachedPage ?: withContext(ioDispatcher) {
                             val result = remoteDataSource.firstPage(query, currentFilter, rules, accountKey)
@@ -372,6 +390,7 @@ class SearchStateHolder internal constructor(
                                 result.items.mapNotNull { it.toSearchResultItem() }.toImmutableList(),
                                 result.continuations,
                                 result.featuredSongId,
+                                result.sections,
                             )
                         }
                         if (request.requestId != latestSearchRequestId.get()) return@collectLatest
@@ -380,6 +399,7 @@ class SearchStateHolder internal constructor(
                         if (accountKey == null && hydratedPage.items.isNotEmpty()) youtubePageCache.put(pageKey, hydratedPage)
                         cursor = SearchCursor(request.requestId, currentFilter, page.continuations, rules, accountKey)
                         _featuredSearchSongId.value = hydratedPage.featuredSongId
+                        _searchSections.value = hydratedPage.sections
                         _searchResults.value = hydratedPage.items
                         if (currentFilter == SearchFilterType.PLAYLISTS) {
                             schedulePlaylistCountHydration(hydratedPage.items, request.requestId, pageKey.takeIf { accountKey == null })
@@ -479,7 +499,11 @@ class SearchStateHolder internal constructor(
 
                 var paging = page
                 val visited = hashSetOf<SearchCursor>()
-                while (paging.hasMore && visited.add(paging)) {
+                // A page whose items are all filtered out (Pure YT Music on a video shelf) is not
+                // the end of the results: keep following the continuation until something is
+                // rendered or YouTube stops handing out tokens.
+                var emptyPageHops = 0
+                while ((paging.hasMore || emptyPageHops > 0) && visited.add(paging)) {
                     val (next, items) = withContext(ioDispatcher) {
                         val next = remoteDataSource.nextPage(paging.tokens, paging.filter, paging.rules, paging.accountKey)
                         next to next.items.mapNotNull { it.toSearchResultItem() }
@@ -488,6 +512,11 @@ class SearchStateHolder internal constructor(
                     if (paging.accountKey != remoteDataSource.currentAccountKey()) return@launch
                     val currentResults = _searchResults.value
                     val updated = (currentResults + items).distinctBy { it.searchKey() }
+                    emptyPageHops = if (items.isEmpty() && next.continuations.isNotEmpty() && emptyPageHops < 2) {
+                        emptyPageHops + 1
+                    } else {
+                        0
+                    }
                     paging = paging.copy(tokens = next.continuations)
                     cursor = paging
                     if (updated.size > currentResults.size) {
@@ -624,6 +653,7 @@ class SearchStateHolder internal constructor(
         if (normalized.isBlank()) {
             val requestId = latestSearchRequestId.incrementAndGet()
             _featuredSearchSongId.value = null
+            _searchSections.value = emptyList()
             lastDispatchedQuery = ""
             lastDispatchedFilter = filter
             cursor = null

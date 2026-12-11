@@ -11,6 +11,7 @@
 
 package unshoo.ianshulyadav.pixelmusic.innertube.pages
 
+import unshoo.ianshulyadav.pixelmusic.innertube.search.SearchItemParser
 import androidx.compose.runtime.Immutable
 import unshoo.ianshulyadav.pixelmusic.innertube.models.Album
 import unshoo.ianshulyadav.pixelmusic.innertube.models.AlbumItem
@@ -83,7 +84,7 @@ data class HomePage(
                         val title = renderer.header?.musicCardShelfHeaderBasicRenderer?.title?.runs?.firstOrNull()?.text
                             ?: renderer.title.runs?.firstOrNull()?.text
                             ?: ""
-                        val items = renderer.contents?.mapNotNull { it.musicResponsiveListItemRenderer?.let { SearchPage.toYTItem(it) } }.orEmpty()
+                        val items = renderer.contents?.mapNotNull { it.musicResponsiveListItemRenderer?.let { SearchItemParser.toYTItem(it) } }.orEmpty()
                         if (items.isEmpty()) return null
                         Section(
                             title = title,
@@ -96,7 +97,7 @@ data class HomePage(
                     content.musicShelfRenderer != null -> {
                         val renderer = content.musicShelfRenderer
                         val title = renderer.title?.runs?.firstOrNull()?.text ?: ""
-                        val items = renderer.contents?.mapNotNull { it.musicResponsiveListItemRenderer?.let { SearchPage.toYTItem(it) } }.orEmpty()
+                        val items = renderer.contents?.mapNotNull { it.musicResponsiveListItemRenderer?.let { SearchItemParser.toYTItem(it) } }.orEmpty()
                         if (items.isEmpty()) return null
                         Section(
                             title = title,
@@ -120,7 +121,7 @@ data class HomePage(
                     items = renderer.contents.mapNotNull {
                         when {
                             it.musicTwoRowItemRenderer != null -> fromMusicTwoRowItemRenderer(it.musicTwoRowItemRenderer)
-                            it.musicResponsiveListItemRenderer != null -> SearchPage.toYTItem(it.musicResponsiveListItemRenderer)
+                            it.musicResponsiveListItemRenderer != null -> SearchItemParser.toYTItem(it.musicResponsiveListItemRenderer)
                             else -> null
                         }
                     }.ifEmpty {

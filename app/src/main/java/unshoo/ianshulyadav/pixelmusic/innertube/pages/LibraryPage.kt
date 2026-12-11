@@ -11,6 +11,7 @@
 
 package unshoo.ianshulyadav.pixelmusic.innertube.pages
 
+import unshoo.ianshulyadav.pixelmusic.innertube.search.SearchItemParser
 import unshoo.ianshulyadav.pixelmusic.innertube.models.Album
 import unshoo.ianshulyadav.pixelmusic.innertube.models.AlbumItem
 import unshoo.ianshulyadav.pixelmusic.innertube.models.Artist
@@ -121,7 +122,7 @@ data class LibraryPage(
         fun fromMusicResponsiveListItemRenderer(renderer: MusicResponsiveListItemRenderer): YTItem? {
             val navigationId = renderer.navigationEndpoint?.browseEndpoint?.browseId
             return when {
-                renderer.isAlbum || navigationId?.startsWith("MPRE") == true -> SearchPage.toYTItem(renderer) ?: run {
+                renderer.isAlbum || navigationId?.startsWith("MPRE") == true -> SearchItemParser.toYTItem(renderer) ?: run {
                     val browseId = navigationId ?: return null
                     AlbumItem(
                         browseId = browseId,
@@ -134,7 +135,7 @@ data class LibraryPage(
                         explicit = false
                     )
                 }
-                renderer.isPlaylist -> SearchPage.toYTItem(renderer)
+                renderer.isPlaylist -> SearchItemParser.toYTItem(renderer)
                 renderer.isSong -> SongItem(
                     id = renderer.playlistItemData?.videoId ?: return null,
                     title = renderer.flexColumns.firstOrNull()
