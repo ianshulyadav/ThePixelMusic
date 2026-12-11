@@ -165,9 +165,7 @@ fun ShareBottomSheet(
 
     // Card mode: 0 = Song Card, 1 = Lyrics Card
     var selectedCardMode by remember { mutableStateOf(0) }
-    // Lyrics card style: false = Glass, true = Solid Color
-    var useSolidLyricsCard by remember { mutableStateOf(false) }
-    // Song card theme mode: true = Dark palette, false = Light palette
+    // Song & lyrics card theme mode: true = Dark palette, false = Light palette
     var isCardDark by remember { mutableStateOf(true) }
 
     // Lyric state
@@ -476,82 +474,6 @@ fun ShareBottomSheet(
                     Spacer(Modifier.height(12.dp))
                 }
 
-                // ── Card Style Selector for Lyrics Mode ─────────────────────
-                if (selectedCardMode == 1) {
-                    Row(
-                        modifier = Modifier
-                            .padding(horizontal = 20.dp)
-                            .fillMaxWidth(),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = stringResource(R.string.share_card_style),
-                            fontFamily = GoogleSansRounded,
-                            fontWeight = FontWeight.Bold,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        
-                        // Sleek Segmented Pill Container
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            modifier = Modifier.padding(vertical = 2.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(4.dp),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                val glassScale by animateFloatAsState(targetValue = if (!useSolidLyricsCard) 1.02f else 1f, label = "glassScale")
-                                Surface(
-                                    shape = CircleShape,
-                                    color = if (!useSolidLyricsCard) primaryColor else Color.Transparent,
-                                    modifier = Modifier
-                                        .graphicsLayer {
-                                            scaleX = glassScale
-                                            scaleY = glassScale
-                                        }
-                                        .clickable { useSolidLyricsCard = false }
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.share_glass),
-                                        fontFamily = GoogleSansRounded,
-                                        fontWeight = if (!useSolidLyricsCard) FontWeight.Bold else FontWeight.Medium,
-                                        fontSize = 13.sp,
-                                        color = if (!useSolidLyricsCard) onPrimaryColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
-                                    )
-                                }
-
-                                val solidScale by animateFloatAsState(targetValue = if (useSolidLyricsCard) 1.02f else 1f, label = "solidScale")
-                                Surface(
-                                    shape = CircleShape,
-                                    color = if (useSolidLyricsCard) primaryColor else Color.Transparent,
-                                    modifier = Modifier
-                                        .graphicsLayer {
-                                            scaleX = solidScale
-                                            scaleY = solidScale
-                                        }
-                                        .clickable { useSolidLyricsCard = true }
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.share_solid),
-                                        fontFamily = GoogleSansRounded,
-                                        fontWeight = if (useSolidLyricsCard) FontWeight.Bold else FontWeight.Medium,
-                                        fontSize = 13.sp,
-                                        color = if (useSolidLyricsCard) onPrimaryColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(14.dp))
-                }
-
                 // ── 9:16 Card Preview (Capturable) ──────────────────────────
                 Box(
                     modifier = Modifier
@@ -560,12 +482,12 @@ fun ShareBottomSheet(
                     contentAlignment = Alignment.Center
                 ) {
                     AnimatedContent(
-                        targetState = Triple(selectedCardMode, selectedLyrics.toList(), useSolidLyricsCard),
+                        targetState = Pair(selectedCardMode, selectedLyrics.toList()),
                         transitionSpec = {
                             fadeIn(tween(200)) togetherWith fadeOut(tween(150))
                         },
                         label = "cardPreview"
-                    ) { (mode, lyricsList, solidMode) ->
+                    ) { (mode, lyricsList) ->
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth(0.70f)
@@ -582,7 +504,6 @@ fun ShareBottomSheet(
                                 themeStyle = activeThemeStyle,
                                 colorScheme = colorScheme,
                                 albumColorScheme = albumColorSchemeState,
-                                useSolidLyricsCard = solidMode,
                                 isCardDark = isCardDark,
                                 isBlurEnabled = isStoryCardBlurActive,
                                 formatTag = formatTag,
@@ -968,7 +889,6 @@ private fun ShareableCard(
     themeStyle: ShareThemeStyle,
     colorScheme: ColorScheme,
     albumColorScheme: ColorSchemePair?,
-    useSolidLyricsCard: Boolean = false,
     isCardDark: Boolean = true,
     isBlurEnabled: Boolean = false,
     formatTag: String? = null,
@@ -1186,15 +1106,14 @@ private fun ShareableCard(
                 // ── LYRICS MINI CARD (FullPlayer Lyrics Sheet Colors + Gaussian Blur) ──
                 val sheetColors = remember(activeCardScheme) { lyricsSheetColors(activeCardScheme) }
                 val cardShapeInner = remember { AbsoluteSmoothCornerShape(18.dp, 60) }
-                val useAtmosphericBlur = isBlurEnabled && !useSolidLyricsCard
-                val cardStrokeColor = (if (useAtmosphericBlur && isCardDark) Color.White else sheetColors.content)
+                val cardStrokeColor = (if (isBlurEnabled && isCardDark) Color.White else sheetColors.content)
                     .copy(alpha = 0.16f)
 
                 Box(
                     modifier = Modifier
                         .fillMaxWidth(0.84f)
                         .shadow(
-                            elevation = if (useSolidLyricsCard) 18.dp else 8.dp,
+                            elevation = 8.dp,
                             shape = cardShapeInner,
                             ambientColor = Color.Black.copy(alpha = 0.35f),
                             spotColor = sheetColors.accent.copy(alpha = 0.35f)
@@ -1203,7 +1122,7 @@ private fun ShareableCard(
                         .background(sheetColors.container)
                         .border(width = 1.dp, color = cardStrokeColor, shape = cardShapeInner)
                 ) {
-                    if (useAtmosphericBlur) {
+                    if (isBlurEnabled) {
                         MiniCardAtmosphereBackdrop(
                             albumArtUri = song.albumArtUriString,
                             albumScheme = activeCardScheme,
@@ -1215,9 +1134,9 @@ private fun ShareableCard(
                         song = song,
                         selectedLyrics = selectedLyrics,
                         sheetColors = sheetColors,
-                        useAtmosphericBlur = useAtmosphericBlur,
+                        useAtmosphericBlur = isBlurEnabled,
                         isCardDark = isCardDark,
-                        modifier = Modifier.padding(16.dp)
+                        modifier = Modifier.padding(14.dp)
                     )
                 }
 
@@ -1639,7 +1558,7 @@ private fun LyricsMiniCard(
 
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         // Track Info Pill (matches LyricsTrackInfo in LyricsSheet.kt, without playback controls)
         Surface(
@@ -1650,8 +1569,8 @@ private fun LyricsMiniCard(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
-                modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 4.dp, end = 12.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.padding(start = 4.dp, top = 3.dp, bottom = 3.dp, end = 10.dp)
             ) {
                 SmartImage(
                     model = song.albumArtUriString ?: R.drawable.rounded_album_24,
@@ -1659,7 +1578,7 @@ private fun LyricsMiniCard(
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
-                        .size(30.dp)
+                        .size(26.dp)
                         .clip(CircleShape)
                 )
                 Column(modifier = Modifier.weight(1f, fill = false)) {
@@ -1667,8 +1586,8 @@ private fun LyricsMiniCard(
                         text = song.title,
                         fontFamily = GoogleSansRounded,
                         fontWeight = FontWeight.SemiBold,
-                        fontSize = 11.5.sp,
-                        lineHeight = 13.5.sp,
+                        fontSize = 10.5.sp,
+                        lineHeight = 12.5.sp,
                         color = sheetColors.controlContent,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -1677,8 +1596,8 @@ private fun LyricsMiniCard(
                         text = song.displayArtist,
                         fontFamily = GoogleSansRounded,
                         fontWeight = FontWeight.Medium,
-                        fontSize = 9.5.sp,
-                        lineHeight = 11.5.sp,
+                        fontSize = 8.5.sp,
+                        lineHeight = 10.5.sp,
                         color = sheetColors.controlContent.copy(alpha = 0.7f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -1687,41 +1606,41 @@ private fun LyricsMiniCard(
             }
         }
 
-        // Lyric lines — dynamic font size matching LyricsSheet typography
-        if (selectedLyrics.isEmpty()) {
+        // Lyric lines — adapt font size and spacing to both line count and line length
+        val cleanedLines = remember(selectedLyrics) {
+            selectedLyrics.map { it.replace("\"", "").replace("“", "").replace("”", "").trim() }
+        }
+        if (cleanedLines.isEmpty()) {
             Text(
                 text = stringResource(R.string.share_select_lyrics_hint),
                 fontFamily = GoogleSansRounded,
                 fontWeight = FontWeight.Medium,
-                fontSize = 13.sp,
+                fontSize = 12.sp,
                 color = hintColor,
                 textAlign = TextAlign.Center,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 18.dp)
+                    .padding(vertical = 16.dp)
             )
         } else {
-            val fontSize = when (selectedLyrics.size) {
-                1    -> 22.sp
-                2    -> 18.sp
-                3    -> 15.sp
-                4    -> 13.sp
-                else -> 11.sp
+            val estimatedVisualLines = remember(cleanedLines) {
+                cleanedLines.sumOf { line -> ((line.length + 24) / 25).coerceAtLeast(1) }
             }
-            val lineHeight = when (selectedLyrics.size) {
-                1    -> 28.sp
-                2    -> 24.sp
-                3    -> 20.sp
-                4    -> 17.sp
-                else -> 15.sp
+            val (fontSize, lineHeight, lineSpacing) = when {
+                estimatedVisualLines <= 2 -> Triple(19.sp, 24.sp, 8.dp)
+                estimatedVisualLines <= 4 -> Triple(15.5.sp, 20.sp, 7.dp)
+                estimatedVisualLines <= 6 -> Triple(13.sp, 17.sp, 6.dp)
+                estimatedVisualLines <= 9 -> Triple(11.sp, 14.5.sp, 5.dp)
+                estimatedVisualLines <= 13 -> Triple(9.5.sp, 12.5.sp, 4.dp)
+                else -> Triple(8.5.sp, 11.sp, 3.5.dp)
             }
             Column(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(lineSpacing),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                selectedLyrics.forEach { line ->
+                cleanedLines.forEach { line ->
                     Text(
-                        text = line.replace("\"", "").replace("“", "").replace("”", "").trim(),
+                        text = line,
                         fontFamily = GoogleSansRounded,
                         fontWeight = FontWeight.Bold,
                         fontSize = fontSize,
