@@ -102,7 +102,6 @@ import kotlin.random.Random
 object YouTube {
     private val innerTube = InnerTube()
     private val guestSearch = InnerTube()
-    private val accountSearch = InnerTube().apply { useLoginForBrowse = true }
     private val mutableAuthState = MutableStateFlow(PlaybackAuthState.EMPTY)
 
     val authStateFlow: StateFlow<PlaybackAuthState> = mutableAuthState.asStateFlow()
@@ -112,7 +111,6 @@ object YouTube {
         set(value) {
             val normalized = value.normalized()
             innerTube.applyAuthState(normalized)
-            accountSearch.applyAuthState(normalized)
             mutableAuthState.value = normalized
         }
 
@@ -124,7 +122,6 @@ object YouTube {
                 visitorData = null
                 innerTube.locale = value
                 guestSearch.locale = value
-                accountSearch.locale = value
                 invalidateHomeCache()
             }
         }
@@ -168,28 +165,24 @@ object YouTube {
         set(value) {
             innerTube.proxy = value
             guestSearch.proxy = value
-            accountSearch.proxy = value
         }
     var proxyUsername: String?
         get() = innerTube.proxyUsername
         set(value) {
             innerTube.proxyUsername = value
             guestSearch.proxyUsername = value
-            accountSearch.proxyUsername = value
         }
     var proxyPassword: String?
         get() = innerTube.proxyPassword
         set(value) {
             innerTube.proxyPassword = value
             guestSearch.proxyPassword = value
-            accountSearch.proxyPassword = value
         }
     var dns: Dns
         get() = innerTube.dns
         set(value) {
             innerTube.dns = value
             guestSearch.dns = value
-            accountSearch.dns = value
         }
     var streamBypassProxy: Boolean = false
     val streamProxy: Proxy?
@@ -292,19 +285,12 @@ object YouTube {
         return if (fallback.getOrNull()?.let { !isEmpty(it) } == true) fallback else first
     }
 
-    internal fun searchAccountKey(auth: PlaybackAuthState = authState): String? =
-        if (auth.hasLoginCookie) auth.dataSyncId ?: auth.fingerprint else null
+    // Search is always anonymous/incognito so logged-in account history never skews results.
+    @Suppress("UNUSED_PARAMETER")
+    internal fun searchAccountKey(auth: PlaybackAuthState = authState): String? = null
 
     private fun searchContinuationKey(accountKey: String?, token: String): String =
         "search:${accountKey.orEmpty()}:$token"
-
-    private fun searchClient(accountKey: String?): InnerTube {
-        if (accountKey == null) return guestSearch
-        if (searchAccountKey(accountSearch.currentAuthState()) != accountKey) {
-            throw CancellationException("YouTube Music search account changed")
-        }
-        return accountSearch
-    }
 
     /**
      * Ranked search page ("All" tab): the "Top result" card plus the shelves YouTube Music
@@ -350,8 +336,12 @@ object YouTube {
         accountKey: String? = null,
     ): Result<SearchPage> = runCatching {
         val requestLocale = continuationLocales[searchContinuationKey(accountKey, continuation)] ?: locale
-        val response = searchClient(accountKey).search(WEB_REMIX, continuation = continuation, requestLocale = requestLocale)
-            .body<JsonObject>()
+        val response = guestSearch.search(
+            WEB_REMIX,
+            continuation = continuation,
+            requestLocale = requestLocale,
+            forceAnonymous = true,
+        ).body<JsonObject>()
         val page = SearchResponseParser.parseContinuation(response)
         page.continuations.forEach { rememberContinuation(searchContinuationKey(accountKey, it), requestLocale) }
         page
@@ -363,9 +353,13 @@ object YouTube {
         requestLocale: YouTubeLocale,
         accountKey: String?,
     ): SearchPage {
-        val response = searchClient(accountKey)
-            .search(WEB_REMIX, query = query, params = params, requestLocale = requestLocale)
-            .body<JsonObject>()
+        val response = guestSearch.search(
+            WEB_REMIX,
+            query = query,
+            params = params,
+            requestLocale = requestLocale,
+            forceAnonymous = true,
+        ).body<JsonObject>()
         val page = SearchResponseParser.parseFirstPage(response["contents"])
         page.continuations.forEach { rememberContinuation(searchContinuationKey(accountKey, it), requestLocale) }
 
