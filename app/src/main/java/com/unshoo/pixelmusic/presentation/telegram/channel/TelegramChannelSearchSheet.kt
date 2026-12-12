@@ -10,6 +10,9 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -57,10 +60,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
 import com.unshoo.pixelmusic.R
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.ListItem
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.rounded.Campaign
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.ui.text.style.TextOverflow
+import com.unshoo.pixelmusic.data.telegram.TelegramMusicChat
 import androidx.compose.ui.platform.LocalFocusManager
 import com.unshoo.pixelmusic.ui.theme.GoogleSansRounded
 import kotlinx.coroutines.delay
@@ -175,7 +186,7 @@ fun TelegramChannelSearchSheet(
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         },
-                        modifier = Modifier.weight(1f) .focusRequester(focusRequester),
+                        modifier = Modifier.weight(1f).focusRequester(focusRequester),
                         singleLine = true,
                         shape = inputShape,
                         colors = OutlinedTextFieldDefaults.colors(
@@ -218,7 +229,7 @@ fun TelegramChannelSearchSheet(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(32.dp))
+                Spacer(modifier = Modifier.height(16.dp))
 
                 // Status Content Area
                 Box(
@@ -248,18 +259,32 @@ fun TelegramChannelSearchSheet(
                             }
                         }
                         matches.isNotEmpty() -> {
-                            LazyColumn(Modifier.fillMaxSize()) {
-                                items(matches, key = { it.id }) { chat ->
-                                    val kind = stringResource(
-                                        if (chat.isChannel) R.string.telegram_music_channel else R.string.telegram_music_group
-                                    )
-                                    val label = chat.username?.let { "@$it" } ?: chat.id.toString()
-                                    ListItem(
-                                        headlineContent = { Text(chat.title) },
-                                        supportingContent = { Text("$kind · $label") },
-                                        trailingContent = { Text(stringResource(R.string.telegram_music_sync)) },
-                                        modifier = Modifier.clickable { viewModel.syncChat(chat.id) }
-                                    )
+                            BoxWithConstraints(Modifier.fillMaxSize()) {
+                                val label = stringResource(R.string.telegram_music_sync)
+                                val style = MaterialTheme.typography.labelLarge.copy(
+                                    fontFamily = GoogleSansRounded,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                val labelWidth = rememberTextMeasurer().measure(label, style).size.width
+                                // Reserve room for the chat name and ID before expanding the sync icon.
+                                val showLabel = with(LocalDensity.current) {
+                                    maxWidth >= 144.dp + labelWidth.toDp() + 128.dp * fontScale
+                                }
+                                LazyColumn(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentPadding = PaddingValues(bottom = 16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    items(matches, key = { it.id }) { chat ->
+                                        TelegramChatCard(chat, onSync = { viewModel.syncChat(chat.id) }) {
+                                            if (showLabel) {
+                                                Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                Text(label, style = style)
+                                            } else {
+                                                Icon(Icons.Rounded.Sync, contentDescription = label, modifier = Modifier.size(22.dp))
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -391,6 +416,77 @@ fun TelegramChannelSearchSheet(
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TelegramChatCard(
+    chat: TelegramMusicChat,
+    onSync: () -> Unit,
+    action: @Composable () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    val channel = chat.isChannel
+    val identifier = chat.username?.takeIf { it.isNotBlank() }?.let { "@$it" } ?: chat.id.toString()
+
+    Card(
+        onClick = onSync,
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.extraLarge,
+        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerHigh)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Surface(
+                modifier = Modifier.size(44.dp),
+                shape = if (channel) CircleShape else RoundedCornerShape(14.dp),
+                color = if (channel) colors.primaryContainer else colors.tertiaryContainer,
+                contentColor = if (channel) colors.onPrimaryContainer else colors.onTertiaryContainer
+            ) {
+                Icon(
+                    imageVector = if (channel) Icons.Rounded.Campaign else Icons.Rounded.Groups,
+                    contentDescription = null,
+                    modifier = Modifier.padding(10.dp)
+                )
+            }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(if (channel) R.string.telegram_music_channel else R.string.telegram_music_group),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (channel) colors.primary else colors.tertiary,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = chat.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontFamily = GoogleSansRounded,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = identifier,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            // The entire card is one accessible sync target, including the action label.
+            Surface(shape = CircleShape, color = colors.primary, contentColor = colors.onPrimary) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    action()
                 }
             }
         }
