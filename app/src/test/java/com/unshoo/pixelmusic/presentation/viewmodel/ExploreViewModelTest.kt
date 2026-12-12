@@ -177,7 +177,8 @@ class ExploreViewModelTest {
     private fun writeCache(
         sections: List<HomePage.Section> = emptyList(),
         chips: List<HomePage.Chip> = emptyList(),
-        ageMs: Long = 0L
+        ageMs: Long = 0L,
+        filename: String = "explore_cache_v3.json"
     ): File {
         val timestamp = System.currentTimeMillis() - ageMs
         val cache = ExploreCacheModel(
@@ -188,7 +189,7 @@ class ExploreViewModelTest {
             // Real caches always carry the compiled feed; restore refuses caches without it.
             feedData = com.unshoo.pixelmusic.data.feed.FeedData(lastUpdatedMillis = timestamp)
         )
-        val file = File(tempCacheDir, "explore_cache_v2.json")
+        val file = File(tempCacheDir, filename)
         file.writeText(testGson.toJson(cache))
         file.setLastModified(timestamp)
         return file
@@ -235,6 +236,23 @@ class ExploreViewModelTest {
         val content = state as ExploreScreenUiState.Content
         assertEquals("Cached Fresh Picks", content.dynamicShelves.firstOrNull()?.title)
         coVerify(exactly = 0) { YouTube.home(any(), any(), any()) }
+    }
+
+    @Test
+    fun initialLoad_whenLegacyCacheExists_fetchesFreshFeed() = runTest(testDispatcher) {
+        val legacyCache = writeCache(
+            sections = listOf(sampleSection("Legacy Picks", listOf(sampleSong("old", "Old Track")))),
+            filename = "explore_cache_v2.json"
+        )
+        coEvery { YouTube.home(any(), any(), any()) } returns Result.success(createMockHomePage("Fresh Picks"))
+        coEvery { YouTube.newReleaseAlbums() } returns Result.success(emptyList())
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        assertFalse(legacyCache.exists())
+        val content = viewModel.uiState.value as ExploreScreenUiState.Content
+        assertEquals("Fresh Picks", content.dynamicShelves.firstOrNull()?.title)
     }
 
     @Test

@@ -228,6 +228,22 @@
 
 # Gson serialization keep rules for Explore cache and InnerTube API models
 -keep class com.unshoo.pixelmusic.presentation.viewmodel.ExploreCacheModel { *; }
+# Gson needs stable field names and generic list element types throughout the cached FeedData.
+-keep class com.unshoo.pixelmusic.data.feed.FeedData { <fields>; <init>(); }
+-keep class com.unshoo.pixelmusic.data.feed.FeedAlbum { <fields>; <init>(); }
+-keep class com.unshoo.pixelmusic.data.feed.FeedArtist { <fields>; <init>(); }
+-keep class com.unshoo.pixelmusic.data.feed.FeedMix { <fields>; <init>(); }
+-keep class com.unshoo.pixelmusic.data.feed.FeedQuickTile { <fields>; <init>(); }
+-keep class com.unshoo.pixelmusic.data.feed.FeedSectionData { <fields>; <init>(); }
+-keep class com.unshoo.pixelmusic.data.feed.FeedSpotlight { <fields>; <init>(); }
+-keep class com.unshoo.pixelmusic.data.feed.FriendEntry { <fields>; <init>(); }
+-keep class com.unshoo.pixelmusic.data.feed.GeneratedTrack { <fields>; <init>(); }
+-keep class com.unshoo.pixelmusic.data.feed.ImageDto { <fields>; <init>(); }
+-keep class com.unshoo.pixelmusic.data.feed.RecentTrack { <fields>; <init>(); }
+-keep class com.unshoo.pixelmusic.data.feed.RecentTrackArtistRef { <fields>; <init>(); }
+-keep class com.unshoo.pixelmusic.data.feed.RecentTrackDate { <fields>; <init>(); }
+-keep class com.unshoo.pixelmusic.data.feed.YouTubeMusicTrack { <fields>; <init>(); }
+-keep class com.unshoo.pixelmusic.data.feed.YouTubePlaylistSummary { <fields>; <init>(); }
 -keep class unshoo.ianshulyadav.pixelmusic.innertube.models.** { *; }
 -keep class unshoo.ianshulyadav.pixelmusic.innertube.pages.** { *; }
 

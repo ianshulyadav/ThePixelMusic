@@ -403,10 +403,10 @@ class ExploreViewModel @Inject constructor(
     }
 
     private val cacheFile by lazy {
-        // v2: caches written before the auth-keyed YouTube home cache fix could contain the
-        // anonymous home tagged as the signed-in account; never restore those.
+        // Older caches may contain mismatched account data or obfuscated Gson field names.
         runCatching { java.io.File(context.cacheDir, "explore_cache.json").delete() }
-        java.io.File(context.cacheDir, "explore_cache_v2.json")
+        runCatching { java.io.File(context.cacheDir, "explore_cache_v2.json").delete() }
+        java.io.File(context.cacheDir, "explore_cache_v3.json")
     }
 
     init {
@@ -946,7 +946,7 @@ class ExploreViewModel @Inject constructor(
                 )
                 val json = gson.toJson(cache)
                 if (json.length < 500 * 1024) {
-                    val tempFile = java.io.File(context.cacheDir, "explore_cache.json.tmp")
+                    val tempFile = java.io.File(cacheFile.parentFile, "${cacheFile.name}.tmp")
                     tempFile.writeText(json)
                     if (tempFile.exists()) {
                         tempFile.renameTo(cacheFile)
