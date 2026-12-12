@@ -602,7 +602,6 @@ fun SearchScreen(
                                 onItemSelected = {
                                     focusManager.clearFocus(force = true)
                                     keyboardController?.hide()
-                                    playerViewModel.onSearchQuerySubmitted(searchQuery)
                                 },
                                 currentPlayingSongId = currentPlayingSongId,
                                 isPlaying = isPlaying,
@@ -686,11 +685,7 @@ fun SearchScreen(
                                             searchQuery = searchQuery,
                                             playerViewModel = playerViewModel,
                                             currentFilter = currentFilter,
-                                            onItemSelected = {
-                                                if (searchQuery.isNotBlank()) {
-                                                    playerViewModel.onSearchQuerySubmitted(searchQuery)
-                                                }
-                                            },
+                                            onItemSelected = {},
                                             currentPlayingSongId = currentPlayingSongId,
                                             isPlaying = isPlaying,
                                             onSongMoreOptionsClick = handleSongMoreOptionsClick,
@@ -966,6 +961,7 @@ fun SearchScreen(
                 },
                 onPlaySong = {
                     playerViewModel.showAndPlaySong(currentSong)
+                    playerViewModel.recordSearchSong(searchQuery, currentSong)
                     showSongInfoBottomSheet = false
                 },
                 onAddToQueue = {
@@ -1254,13 +1250,12 @@ fun SearchResultsList(
                 ?.let(playerViewModel::onSearchQuerySubmitted)
         }
     }
-    val onSongResultClick = remember(playerViewModel, onItemSelected, searchQueueName, focusManager, keyboardController, recordEnteredQuery) {
+    val onSongResultClick = remember(playerViewModel, onItemSelected, searchQueueName, focusManager, keyboardController, searchQuery) {
         { song: Song ->
             focusManager.clearFocus(force = true)
             keyboardController?.hide()
             playerViewModel.showAndPlaySong(song, listOf(song), searchQueueName)
-            recordEnteredQuery()
-            recordPickScope.launch { com.unshoo.pixelmusic.data.preferences.RecentSearchPicks.addSong(recordPickContext, song) }
+            playerViewModel.recordSearchSong(searchQuery, song)
             onItemSelected()
         }
     }

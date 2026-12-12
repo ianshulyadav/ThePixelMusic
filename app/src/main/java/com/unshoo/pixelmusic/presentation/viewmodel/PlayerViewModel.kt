@@ -7627,6 +7627,10 @@ class PlayerViewModel @Inject constructor(
 
     internal suspend fun liveSearchSuggestions(query: String) = searchStateHolder.liveSuggestions(query)
 
+    fun recordSearchSong(query: String, song: Song) {
+        searchStateHolder.recordSearchSong(query, song)
+    }
+
     fun onSearchQuerySubmitted(query: String) {
         searchStateHolder.onSearchQuerySubmitted(query)
     }

@@ -6,6 +6,10 @@ import com.unshoo.pixelmusic.data.model.Artist
 import com.unshoo.pixelmusic.data.model.Playlist
 import com.unshoo.pixelmusic.data.model.SearchFilterType
 import com.unshoo.pixelmusic.data.model.SearchHistoryItem
+import com.unshoo.pixelmusic.data.model.Song
+import com.unshoo.pixelmusic.data.preferences.RecentSearchPicks
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import com.unshoo.pixelmusic.data.model.SearchResultItem
 import com.unshoo.pixelmusic.data.remote.youtube.YouTubeMusicSearch
 import unshoo.ianshulyadav.pixelmusic.innertube.search.SearchContentRules
@@ -694,34 +698,39 @@ class SearchStateHolder internal constructor(
         }
     }
 
-    fun loadSearchHistory(limit: Int = 15) {
-        scope?.launch {
-            val history = musicRepository.getRecentSearchHistory(limit)
-            _searchHistory.value = history.toImmutableList()
-        }
-    }
+    // Keep a slow submit or history reload from restoring a query after a song tap.
+    private val historyMutex = Mutex()
 
-    fun onSearchQuerySubmitted(query: String) {
+    private fun updateHistory(limit: Int = 15, change: suspend () -> Unit = {}) {
         scope?.launch {
-            if (query.isNotBlank()) {
-                musicRepository.addSearchHistoryItem(query)
-                loadSearchHistory()
+            historyMutex.withLock {
+                change()
+                _searchHistory.value = musicRepository.getRecentSearchHistory(limit).toImmutableList()
             }
         }
     }
 
-    fun deleteSearchHistoryItem(query: String) {
-        scope?.launch {
-            musicRepository.deleteSearchHistoryItemByQuery(query)
-            loadSearchHistory()
+    fun loadSearchHistory(limit: Int = 15) = updateHistory(limit)
+
+    fun onSearchQuerySubmitted(query: String) {
+        if (query.isNotBlank()) updateHistory { musicRepository.addSearchHistoryItem(query) }
+    }
+
+    fun recordSearchSong(query: String, song: Song) {
+        if (song.title.isBlank()) return
+        updateHistory {
+            RecentSearchPicks.addSong(appContext, song)
+            // Use the actual search text, which may be a partial or misspelled title.
+            if (query.isNotBlank()) musicRepository.deleteSearchHistoryItemByQuery(query.trim())
         }
     }
 
+    fun deleteSearchHistoryItem(query: String) {
+        updateHistory { musicRepository.deleteSearchHistoryItemByQuery(query) }
+    }
+
     fun clearSearchHistory() {
-        scope?.launch {
-            musicRepository.clearSearchHistory()
-            _searchHistory.value = persistentListOf()
-        }
+        updateHistory { musicRepository.clearSearchHistory() }
     }
 
     fun onCleared() {
