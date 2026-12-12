@@ -211,7 +211,7 @@ class LyricsRepositoryImpl @Inject constructor(
     }
 
     private suspend fun lastwave(title: String, artist: String?, song: Song? = null): LyricsSearchResult? {
-        if (artist.isNullOrBlank() || title.isBlank() || !lastwaveFirst.first()) return null
+        if (artist.isNullOrBlank() || title.isBlank()) return null
         try {
             val seconds = song?.duration?.div(1000)?.toInt()?.takeIf { it > 0 }
             val record = lastwaveGate.request { lrcLibApiService.getLastwaveLyrics(title, artist, seconds) }
@@ -394,9 +394,6 @@ class LyricsRepositoryImpl @Inject constructor(
             )
         }
 
-        lastwave(providerTitle(song), providerArtist(song), song)?.let {
-            return@withContext saveProviderLyrics(song, ProviderLyrics(it.rawLyrics, it.lyrics, LASTWAVE))
-        }
         return@withContext fetchFromRemoteProviders(song)
     }
 
@@ -433,9 +430,15 @@ class LyricsRepositoryImpl @Inject constructor(
             }
         }
         val betterLyrics = extra { fetchFromBetterLyrics(song) }
-        // LRCLIB saves its own match; it is wrapped so it ranks with the others.
         val lrcLib = async {
-            fetchFromLrcLib(song)?.let { ProviderLyrics(raw = "", lyrics = it, providerName = "LRCLIB", alreadySaved = true) }
+            val preferLastwave = lastwaveFirst.first()
+            suspend fun fromLastwave() = lastwave(providerTitle(song), providerArtist(song), song)?.let {
+                ProviderLyrics(it.rawLyrics, it.lyrics, LASTWAVE)
+            }
+            suspend fun fromLrcLib() = fetchFromLrcLib(song)?.let {
+                ProviderLyrics(raw = "", lyrics = it, providerName = PROVIDER_LRCLIB, alreadySaved = true)
+            }
+            firstOnlineMatch(preferLastwave, ::fromLrcLib, ::fromLastwave)
         }
         val netease = extra { fetchFromNetease(song) }
         val kugou = extra { fetchFromKugou(song) }
@@ -455,7 +458,7 @@ class LyricsRepositoryImpl @Inject constructor(
             lyricsQualityTier(wordWinner.lyrics) == TIER_WORD_SYNCED &&
             wordWinner.lyrics.synced?.none { it.line.isBlank() } == true
         ) {
-            val lrcLibLyrics = kotlinx.coroutines.withTimeoutOrNull(EXTRA_PROVIDER_TIMEOUT_MS) { lrcLib.await() }?.lyrics
+            val lrcLibLyrics = kotlinx.coroutines.withTimeoutOrNull(EXTRA_PROVIDER_TIMEOUT_MS) { lrcLib.await() }?.takeIf { it.providerName == PROVIDER_LRCLIB }?.lyrics
             best = mergeInstrumentalBreaks(wordWinner, lrcLibLyrics)
         }
         // Stop the rest; let LRCLIB finish cancelling so its own save cannot land after ours.
@@ -1564,7 +1567,29 @@ class LyricsRepositoryImpl @Inject constructor(
         }
     }
 
-    override suspend fun searchRemote(song: Song): Result<Pair<String, List<LyricsSearchResult>>> = withContext(Dispatchers.IO) {
+    private suspend fun orderedSearch(
+        title: String,
+        artist: String?,
+        song: Song?,
+        searchLrcLib: suspend () -> Result<Pair<String, List<LyricsSearchResult>>>
+    ): Result<Pair<String, List<LyricsSearchResult>>> {
+        var failure: Throwable? = null
+        val match = firstOnlineMatch(
+            lastwaveFirst = lastwaveFirst.first(),
+            lrclib = { searchLrcLib().onFailure { failure = it }.getOrNull() },
+            lastwave = {
+                lastwave(title, artist, song)?.let {
+                    listOfNotNull(title, artist).joinToString(" ") to listOf(it)
+                }
+            }
+        )
+        return if (match != null) Result.success(match) else Result.failure(failure ?: NoLyricsFoundException())
+    }
+
+    override suspend fun searchRemote(song: Song) =
+        orderedSearch(song.title.trim(), song.displayArtist.trim(), song) { searchLrcLib(song) }
+
+    private suspend fun searchLrcLib(song: Song): Result<Pair<String, List<LyricsSearchResult>>> = withContext(Dispatchers.IO) {
         try {
             LogUtils.d(this@LyricsRepositoryImpl, "Searching remote for lyrics for: ${song.title} by ${song.displayArtist}")
 
@@ -1572,9 +1597,6 @@ class LyricsRepositoryImpl @Inject constructor(
             val cleanTitle = song.title.trim()
             val cleanArtist = song.displayArtist.trim()
 
-            lastwave(cleanTitle, cleanArtist, song)?.let {
-                return@withContext Result.success(combinedQuery to listOf(it))
-            }
             val strategies = buildList {
                 add(RemoteSearchStrategy("query+artist") {
                     lrcLibApiService.searchLyrics(query = combinedQuery, artistName = cleanArtist)
@@ -1646,7 +1668,10 @@ class LyricsRepositoryImpl @Inject constructor(
         }
     }
 
-    override suspend fun searchRemoteByQuery(title: String, artist: String?): Result<Pair<String, List<LyricsSearchResult>>> = withContext(Dispatchers.IO) {
+    override suspend fun searchRemoteByQuery(title: String, artist: String?) =
+        orderedSearch(title.trim(), artist?.trim(), null) { searchLrcLibByQuery(title, artist) }
+
+    private suspend fun searchLrcLibByQuery(title: String, artist: String?): Result<Pair<String, List<LyricsSearchResult>>> = withContext(Dispatchers.IO) {
         try {
             val cleanTitle = title.trim()
             val cleanArtist = artist?.trim()?.takeIf { it.isNotBlank() }
@@ -1668,9 +1693,6 @@ class LyricsRepositoryImpl @Inject constructor(
                 }
             }
 
-            lastwave(cleanTitle, cleanArtist)?.let {
-                return@withContext Result.success(query to listOf(it))
-            }
             val responses = runStrategies(strategies)
 
             if (responses.isEmpty()) {

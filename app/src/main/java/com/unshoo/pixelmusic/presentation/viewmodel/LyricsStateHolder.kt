@@ -270,18 +270,8 @@ class LyricsStateHolder @Inject constructor(
                         val updatedSong = song.withPersistedLyrics(rawLyrics, refreshedAlbumArtUri)
                         _songUpdates.emit(updatedSong to lyrics)
                     }
-                    .onFailure { error ->
-                        if (error is NoLyricsFoundException) {
-                            // Fallback to search
-                            musicRepository.searchRemoteLyrics(song)
-                                .onSuccess { (query, results) ->
-                                    _searchUiState.value = LyricsSearchUiState.PickResult(query, results)
-                                }
-                                .onFailure { searchError -> handleError(searchError) }
-                        } else {
-                            handleError(error)
-                        }
-                    }
+                    // The repository already searched both providers before the exact lookup.
+                    .onFailure(::handleError)
             }
         }
     }

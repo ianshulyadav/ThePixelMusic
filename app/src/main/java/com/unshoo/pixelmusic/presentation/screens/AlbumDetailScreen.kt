@@ -131,7 +131,12 @@ import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Queue
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import com.unshoo.pixelmusic.utils.shapes.RoundedStarShape
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -496,68 +501,97 @@ fun AlbumDetailScreen(
                         )
                     }
 
-                    val albumDropdownMenu = @Composable {
-                        DropdownMenu(
-                            expanded = showActionsMenu,
-                            onDismissRequest = { showActionsMenu = false }
+                    if (showActionsMenu && !isSelectionMode) {
+                        ModalBottomSheet(
+                            onDismissRequest = { showActionsMenu = false },
+                            sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
                         ) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.download_album)) },
-                                leadingIcon = { Icon(Icons.Rounded.Download, null) },
-                                onClick = {
-                                    showActionsMenu = false
-                                    songs.forEach { song ->
-                                        val ytId = song.youtubeId ?: if (song.id.startsWith("youtube_")) song.id.removePrefix("youtube_") else null
-                                        if (ytId != null) {
-                                            val req = androidx.work.OneTimeWorkRequestBuilder<com.unshoo.pixelmusic.data.remote.youtube.SongDownloadWorker>()
-                                                .setInputData(androidx.work.workDataOf(com.unshoo.pixelmusic.data.remote.youtube.SongDownloadWorker.SONG_KEY to ytId))
-                                                .addTag("album_dl")
-                                                .build()
-                                            androidx.work.WorkManager.getInstance(context).enqueueUniqueWork("dl_$ytId", androidx.work.ExistingWorkPolicy.KEEP, req)
-                                        }
-                                    }
-                                    android.widget.Toast.makeText(context, context.getString(R.string.toast_downloading_album_songs), android.widget.Toast.LENGTH_SHORT).show()
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.add_songs_to_playlist)) },
-                                leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null) },
-                                onClick = {
-                                    showActionsMenu = false
-                                    playlistSheetSongs = songs
-                                    showPlaylistBottomSheet = true
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text(if (isAlbumLiked) stringResource(R.string.unlike_album) else stringResource(R.string.like_album)) },
-                                leadingIcon = { Icon(if (isAlbumLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, null) },
-                                onClick = {
-                                    showActionsMenu = false
-                                    viewModel.toggleAlbumLikeStatus(album)
-                                }
-                            )
-                            if (isAlbumLiked && viewModel.remoteBrowseId() != null) {
-                                DropdownMenuItem(
-                                    text = { Text("Remove saved album") },
-                                    onClick = { showActionsMenu = false; confirmAlbumRemoval = true }
+                            Column(
+                                Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                                    .padding(start = 16.dp, end = 16.dp, bottom = 20.dp)
+                            ) {
+                                Text(album.title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 12.dp))
+                                Text(
+                                    "${album.artist} • ${formatSongCount(songs.size)}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(start = 12.dp, top = 4.dp, bottom = 16.dp)
                                 )
+                                val actionModifier = Modifier.fillMaxWidth().background(
+                                    MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(8.dp)
+                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    DropdownMenuItem(
+                                        modifier = actionModifier,
+                                        text = { Text(stringResource(R.string.download_album)) },
+                                        leadingIcon = { Icon(Icons.Rounded.Download, null) },
+                                        enabled = songs.any { it.youtubeId != null || it.id.startsWith("youtube_") },
+                                        onClick = {
+                                            showActionsMenu = false
+                                            songs.forEach { song ->
+                                                val ytId = song.youtubeId ?: if (song.id.startsWith("youtube_")) song.id.removePrefix("youtube_") else null
+                                                if (ytId != null) {
+                                                    val req = androidx.work.OneTimeWorkRequestBuilder<com.unshoo.pixelmusic.data.remote.youtube.SongDownloadWorker>()
+                                                        .setInputData(androidx.work.workDataOf(com.unshoo.pixelmusic.data.remote.youtube.SongDownloadWorker.SONG_KEY to ytId))
+                                                        .addTag("album_dl")
+                                                        .build()
+                                                    androidx.work.WorkManager.getInstance(context).enqueueUniqueWork("dl_$ytId", androidx.work.ExistingWorkPolicy.KEEP, req)
+                                                }
+                                            }
+                                            android.widget.Toast.makeText(context, context.getString(R.string.toast_downloading_album_songs), android.widget.Toast.LENGTH_SHORT).show()
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        modifier = actionModifier,
+                                        text = { Text(stringResource(R.string.add_songs_to_playlist)) },
+                                        leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null) },
+                                        onClick = {
+                                            showActionsMenu = false
+                                            playlistSheetSongs = songs
+                                            showPlaylistBottomSheet = true
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        modifier = actionModifier,
+                                        text = { Text(if (isAlbumLiked) stringResource(R.string.unlike_album) else stringResource(R.string.like_album)) },
+                                        leadingIcon = { Icon(if (isAlbumLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, null) },
+                                        onClick = {
+                                            showActionsMenu = false
+                                            viewModel.toggleAlbumLikeStatus(album)
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        modifier = actionModifier,
+                                        text = { Text(stringResource(R.string.add_all_to_queue)) },
+                                        leadingIcon = { Icon(Icons.Rounded.Queue, null) },
+                                        onClick = {
+                                            showActionsMenu = false
+                                            songs.forEach { playerViewModel.addSongToQueue(it) }
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        modifier = actionModifier,
+                                        text = { Text(stringResource(R.string.play_next_in_queue)) },
+                                        leadingIcon = { Icon(Icons.Rounded.SkipNext, null) },
+                                        onClick = {
+                                            showActionsMenu = false
+                                            songs.reversed().forEach { playerViewModel.addSongNextToQueue(it) }
+                                        }
+                                    )
+                                }
+                                if (isAlbumLiked && viewModel.remoteBrowseId() != null) {
+                                    DropdownMenuItem(
+                                        modifier = Modifier.padding(top = 12.dp).fillMaxWidth()
+                                            .background(MaterialTheme.colorScheme.errorContainer, RoundedCornerShape(16.dp)),
+                                        text = { Text(stringResource(R.string.album_remove_saved), color = MaterialTheme.colorScheme.onErrorContainer) },
+                                        leadingIcon = { Icon(Icons.Rounded.Delete, null, tint = MaterialTheme.colorScheme.onErrorContainer) },
+                                        onClick = {
+                                            showActionsMenu = false
+                                            confirmAlbumRemoval = true
+                                        }
+                                    )
+                                }
                             }
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.add_all_to_queue)) },
-                                leadingIcon = { Icon(Icons.Rounded.Queue, null) },
-                                onClick = {
-                                    showActionsMenu = false
-                                    songs.forEach { playerViewModel.addSongToQueue(it) }
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.play_next_in_queue)) },
-                                leadingIcon = { Icon(Icons.Rounded.Queue, null) },
-                                onClick = {
-                                    showActionsMenu = false
-                                    songs.reversed().forEach { playerViewModel.addSongNextToQueue(it) }
-                                }
-                            )
                         }
                     }
 
@@ -602,7 +636,7 @@ fun AlbumDetailScreen(
                                 }) {
                                     Icon(
                                         painterResource(icon), stringResource(R.string.switch_album_edition),
-                                        modifier = Modifier.size(22.dp),
+                                        modifier = Modifier.size(20.dp),
                                         tint = when (source) {
                                             SourceType.YOUTUBE -> Color.Unspecified
                                             SourceType.TELEGRAM -> Color(0xFF29A9EB)
@@ -616,11 +650,10 @@ fun AlbumDetailScreen(
                                     if (isSelectionMode) showMultiSelectionSheet = true else showActionsMenu = true
                                 }
                                 val menu: @Composable () -> Unit = {
-                                    Icon(Icons.Rounded.MoreVert, contentDescription = "Options")
+                                    Icon(Icons.Rounded.MoreVert, stringResource(R.string.album_options_label), Modifier.size(20.dp))
                                 }
                                 if (grouped) AlbumHeaderButton(leading = false, onClick = open, content = menu)
                                 else IconButton(onClick = open) { menu() }
-                                if (!isSelectionMode) albumDropdownMenu()
                             }
                         }
                     )
@@ -892,7 +925,7 @@ private fun AlbumHeaderButton(
     val end = if (leading) 6.dp else 24.dp
     Surface(
         onClick = onClick,
-        modifier = Modifier.size(48.dp),
+        modifier = Modifier.padding(vertical = 4.dp).size(40.dp),
         shape = RoundedCornerShape(topStart = start, bottomStart = start, topEnd = end, bottomEnd = end),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         contentColor = MaterialTheme.colorScheme.onSurface
@@ -986,7 +1019,7 @@ private fun AlbumTopBar(
             containerColor = surfaceColor.copy(alpha = solidAlpha),
             collapsedTitleStartPadding = 68.dp,
             expandedTitleStartPadding = 24.dp,
-            collapsedTitleEndPadding = if (grouped) 106.dp else 56.dp,
+            collapsedTitleEndPadding = if (grouped) 92.dp else 56.dp,
             expandedTitleEndPadding = 136.dp,
             containerHeightRange = 112.dp to 56.dp,
             titleStyle = MaterialTheme.typography.headlineMedium.copy(
@@ -1007,7 +1040,7 @@ private fun AlbumTopBar(
 
         LargeExtendedFloatingActionButton(
             onClick = onPlayClick,
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedStarShape(sides = 8, curve = 0.05, rotation = 0f),
             modifier = Modifier
                 .align(shuffleAlignment)
                 .statusBarsPadding()

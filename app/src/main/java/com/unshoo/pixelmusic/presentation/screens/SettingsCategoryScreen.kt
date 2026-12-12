@@ -785,13 +785,19 @@ fun SettingsCategoryScreen(
                                     },
                                     leadingIcon = { Icon(painterResource(R.drawable.rounded_lyrics_24), null, tint = MaterialTheme.colorScheme.secondary) }
                                 )
-                                SwitchSettingItem(
-                                    title = stringResource(R.string.lastwave_first),
-                                    subtitle = stringResource(R.string.lastwave_description),
-                                    checked = uiState.lastwaveFirst,
-                                    onCheckedChange = settingsViewModel::setLastwaveFirst,
-                                    leadingIcon = { Icon(painterResource(R.drawable.rounded_lyrics_24), null, tint = MaterialTheme.colorScheme.secondary) }
-                                )
+                                if (uiState.lyricsSourcePreference == LyricsSourcePreference.API_FIRST) {
+                                    ThemeSelectorItem(
+                                        label = stringResource(R.string.online_lyrics_order),
+                                        description = stringResource(R.string.online_lyrics_order_desc),
+                                        options = mapOf(
+                                            "lrclib" to "LRCLIB → Lastwave Lyrics",
+                                            "lastwave" to "Lastwave Lyrics → LRCLIB"
+                                        ),
+                                        selectedKey = if (uiState.lastwaveFirst) "lastwave" else "lrclib",
+                                        onSelectionChanged = { settingsViewModel.setLastwaveFirst(it == "lastwave") },
+                                        leadingIcon = { Icon(painterResource(R.drawable.rounded_lyrics_24), null, tint = MaterialTheme.colorScheme.secondary) }
+                                    )
+                                }
                                 SettingsItem(
                                     title = stringResource(R.string.setcat_reset_imported_lyrics_title),
                                     subtitle = stringResource(R.string.setcat_reset_imported_lyrics_subtitle),
