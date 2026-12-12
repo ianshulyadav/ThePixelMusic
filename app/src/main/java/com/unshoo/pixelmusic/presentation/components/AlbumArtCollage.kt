@@ -52,7 +52,10 @@ fun AlbumArtCollage(
     val context = LocalContext.current
     val performanceModeEnabled = com.unshoo.pixelmusic.ui.theme.LocalPerformanceModeEnabled.current || SmartImageCache.performanceModeEnabled
     val songsToShow = remember(songs) {
-        (songs.take(6) + List(6 - songs.size.coerceAtMost(6)) { null }).toImmutableList()
+        val withArt = songs.filterNot { it.albumArtUriString.isNullOrBlank() }
+        val uniqueCovers = withArt.distinctBy { it.albumArtUriString }
+        val preview = (uniqueCovers + withArt + songs).distinctBy { it.id }.take(6)
+        (preview + List(6 - preview.size) { null }).toImmutableList()
     }
 
     val requests = remember(songsToShow, performanceModeEnabled) {

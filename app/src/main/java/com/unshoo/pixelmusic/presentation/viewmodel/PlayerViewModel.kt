@@ -2087,7 +2087,7 @@ class PlayerViewModel @Inject constructor(
 
 
 
-    private fun updateDailyMix() {
+    fun updateDailyMix() {
         // Delegate to DailyMixStateHolder
         dailyMixStateHolder.updateDailyMix(
             favoriteSongIdsFlow = favoriteSongIds

@@ -76,7 +76,7 @@ class DailyMixStateHolder @Inject constructor(
     }
 
     private suspend fun loadMixCandidates(maxCandidates: Int = 1_000): List<Song> {
-        val isOnline = connectivityStateHolder.isOnline.value
+        val isOnline = connectivityStateHolder.isOnline.value && !userPreferencesRepository.localModeEnabledFlow.first()
 
         // Gather all confirmed offline playable songs: local media + verified downloaded songs
         val localSongs = musicRepository.getLocalSongsOnce()
@@ -97,7 +97,7 @@ class DailyMixStateHolder @Inject constructor(
 
         if (!isOnline) {
             // When offline, strictly generate from local + downloads
-            return offlinePlayable
+            return applyContentFilters(offlinePlayable)
         }
 
         // When online, 100% guarantee local + downloaded tracks are included alongside library songs
@@ -246,7 +246,8 @@ class DailyMixStateHolder @Inject constructor(
                 if (songs.isNotEmpty()) {
                     // A mix saved before a filter was turned on must not bring blocked songs back.
                     val songMap = withContext(Dispatchers.IO) { applyContentFilters(songs) }.associateBy { it.id }
-                    _dailyMixSongs.value = dailyMixIds.mapNotNull { songMap[it] }.toImmutableList()
+                    val restored = dailyMixIds.mapNotNull { songMap[it] }.toImmutableList()
+                    _dailyMixSongs.update { it.ifEmpty { restored } }
                 }
             }
         }
@@ -260,7 +261,8 @@ class DailyMixStateHolder @Inject constructor(
                 }
                 if (songs.isNotEmpty()) {
                     val songMap = withContext(Dispatchers.IO) { applyContentFilters(songs) }.associateBy { it.id }
-                    _yourMixSongs.value = yourMixIds.mapNotNull { songMap[it] }.toImmutableList()
+                    val restored = yourMixIds.mapNotNull { songMap[it] }.toImmutableList()
+                    _yourMixSongs.update { it.ifEmpty { restored } }
                 }
             }
         }

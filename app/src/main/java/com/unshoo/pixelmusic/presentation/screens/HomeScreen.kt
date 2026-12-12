@@ -219,11 +219,6 @@ fun HomeScreen(
             (dailyMixSongs + discoverYoutubeSongs).distinctBy { it.id }.toImmutableList()
         }
     }
-    LaunchedEffect(isEffectivelyOnline) {
-        if (!isEffectivelyOnline && dailyMixSongs.isEmpty()) {
-            playerViewModel.forceUpdateDailyMix()
-        }
-    }
     val userName = remember(accountsUiState.userName) {
         val rawName = accountsUiState.userName
         if (!rawName.isNullOrBlank()) {
@@ -260,6 +255,14 @@ fun HomeScreen(
         persistentListOf()
     } else {
         playerViewModel.allSongsFlow.collectAsStateWithLifecycle().value
+    }
+    // Rebuild from the full offline pool on entry and when a late library scan finishes.
+    // A persisted online mix may contain only one or two playable tracks.
+    LaunchedEffect(isEffectivelyOnline, allLibrarySongs.size) {
+        if (!isEffectivelyOnline) {
+            kotlinx.coroutines.delay(300L) // Coalesce batches emitted during a scan.
+            playerViewModel.updateDailyMix()
+        }
     }
     val baseMixSongs = dailyMixSongs.ifEmpty { curatedYourMixSongs.ifEmpty { homeMixPreviewSongs } }
     val yourMixSongs by produceState(
