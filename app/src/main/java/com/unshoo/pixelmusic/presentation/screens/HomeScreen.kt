@@ -169,10 +169,11 @@ fun HomeScreen(
 
 
     val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner, quickPicksViewModel) {
+    DisposableEffect(lifecycleOwner, quickPicksViewModel, statsViewModel) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 quickPicksViewModel.refreshIfStale()
+                statsViewModel.refreshIfDateChanged()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)

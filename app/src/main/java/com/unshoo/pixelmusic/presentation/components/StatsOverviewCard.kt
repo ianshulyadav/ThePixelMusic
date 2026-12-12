@@ -223,7 +223,15 @@ private fun MiniListeningTimeline(summary: PlaybackStatsRepository.PlaybackStats
         MonthlyHorizontalListeningTimeline(timeline)
         return
     }
-    val maxDuration = timeline.maxOfOrNull { it.totalDurationMs }?.takeIf { it > 0 } ?: 1L
+    val entries = if (timeline.isEmpty()) {
+        List(5) { null }
+    } else {
+        timeline.takeLast(minOf(7, timeline.size))
+    }
+    val maxDuration = entries.filterNotNull()
+        .maxOfOrNull { it.totalDurationMs }
+        ?.takeIf { it > 0 }
+        ?: 1L
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -231,11 +239,6 @@ private fun MiniListeningTimeline(summary: PlaybackStatsRepository.PlaybackStats
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.Bottom
     ) {
-        val entries = if (timeline.isEmpty()) {
-            List(5) { null }
-        } else {
-            timeline.takeLast(minOf(7, timeline.size))
-        }
         val peakEntry = entries.filterNotNull()
             .filter { it.totalDurationMs > 0L }
             .maxByOrNull { it.totalDurationMs }

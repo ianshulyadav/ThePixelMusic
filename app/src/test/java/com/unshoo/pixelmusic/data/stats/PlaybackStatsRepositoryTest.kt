@@ -3,6 +3,7 @@ package com.unshoo.pixelmusic.data.stats
 import com.google.common.truth.Truth.assertThat
 import com.unshoo.pixelmusic.data.model.ArtistRef
 import com.unshoo.pixelmusic.data.model.Song
+import java.io.File
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -10,6 +11,8 @@ import java.util.concurrent.TimeUnit
 import io.mockk.every
 import io.mockk.mockk
 import kotlin.io.path.createTempDirectory
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 
@@ -223,12 +226,153 @@ class PlaybackStatsRepositoryTest {
         assertThat(summary.topGenres.single().uniqueArtists).isEqualTo(2)
     }
 
-    private fun createRepository(): PlaybackStatsRepository {
-        val uniqueDir = createTempDirectory(
-            "playback-stats-test-${Instant.now().toEpochMilli()}-"
-        ).toFile()
+    @Test
+    fun `summaryBetween DAY ending at midnight buckets into the target day`() = runTest {
+        val repository = createRepository()
+        val zoneId = ZoneId.systemDefault()
+        val day = LocalDate.of(2026, 4, 10)
+        val dayStart = day.atStartOfDay(zoneId).toInstant().toEpochMilli()
+        val nextDayStart = day.plusDays(1).atStartOfDay(zoneId).toInstant().toEpochMilli()
+        val playStart = day.atTime(21, 0).atZone(zoneId).toInstant().toEpochMilli()
+        val durationMs = TimeUnit.MINUTES.toMillis(10)
+        val event = PlaybackStatsRepository.PlaybackEvent(
+            songId = "song-1",
+            timestamp = playStart + durationMs,
+            durationMs = durationMs,
+            startTimestamp = playStart,
+            endTimestamp = playStart + durationMs,
+            title = "Song 1"
+        )
+
+        val summary = repository.summaryBetween(
+            range = StatsTimeRange.DAY,
+            songs = listOf(song("song-1")),
+            events = listOf(event),
+            startMillis = dayStart,
+            endMillis = nextDayStart,
+            zoneId = zoneId
+        )
+
+        assertThat(summary.totalDurationMs).isEqualTo(durationMs)
+        assertThat(summary.timeline.sumOf { it.totalDurationMs }).isEqualTo(durationMs)
+        assertThat(summary.timeline.last().totalDurationMs).isEqualTo(durationMs)
+    }
+
+    @Test
+    fun `recordPlayback across midnight preserves previous day history`() = runTest {
+        val repository = createRepository()
+        val zoneId = ZoneId.systemDefault()
+        val day1 = LocalDate.of(2026, 4, 10)
+        val day2 = LocalDate.of(2026, 4, 11)
+        val day1PlayEnd = day1.atTime(23, 50).atZone(zoneId).toInstant().toEpochMilli()
+        val day2PlayEnd = day2.atTime(0, 5).atZone(zoneId).toInstant().toEpochMilli()
+
+        repository.recordPlayback(
+            songId = "song-1",
+            durationMs = TimeUnit.MINUTES.toMillis(5),
+            timestamp = day1PlayEnd,
+            title = "Song 1",
+            artist = "Artist 1"
+        )
+        repository.recordPlayback(
+            songId = "song-2",
+            durationMs = TimeUnit.MINUTES.toMillis(3),
+            timestamp = day2PlayEnd,
+            title = "Song 2",
+            artist = "Artist 2"
+        )
+
+        val allEvents = repository.loadEventsSnapshot()
+        assertThat(allEvents).hasSize(2)
+        val day1Summary = repository.summaryBetween(
+            range = StatsTimeRange.DAY,
+            songs = listOf(song("song-1"), song("song-2")),
+            events = allEvents,
+            startMillis = day1.atStartOfDay(zoneId).toInstant().toEpochMilli(),
+            endMillis = day2.atStartOfDay(zoneId).toInstant().toEpochMilli(),
+            zoneId = zoneId
+        )
+        assertThat(day1Summary.totalPlayCount).isEqualTo(1)
+        assertThat(day1Summary.totalDurationMs).isEqualTo(TimeUnit.MINUTES.toMillis(5))
+
+        val day2Summary = repository.loadSummary(
+            range = StatsTimeRange.DAY,
+            songs = listOf(song("song-1"), song("song-2")),
+            nowMillis = day2PlayEnd + 1_000L
+        )
+        assertThat(day2Summary.totalPlayCount).isEqualTo(1)
+        assertThat(day2Summary.totalDurationMs).isEqualTo(TimeUnit.MINUTES.toMillis(3))
+    }
+
+    @Test
+    fun `recordPlayback does not overwrite corrupt non-empty history file`() = runTest {
+        val dir = createTempDirectory("playback-stats-corrupt-").toFile()
+        val historyFile = File(dir, "playback_history.json")
+        val corruptPayload = "{not valid json"
+        historyFile.writeText(corruptPayload, Charsets.UTF_8)
+        val repository = createRepository(dir)
+
+        repository.recordPlayback(
+            songId = "song-new",
+            durationMs = 30_000L,
+            timestamp = 1_700_000_000_000L,
+            title = "New Song"
+        )
+
+        assertThat(historyFile.readText(Charsets.UTF_8)).isEqualTo(corruptPayload)
+    }
+
+    @Test
+    fun `recordPlayback recovers from backup file when primary file is blank`() = runTest {
+        val dir = createTempDirectory("playback-stats-bak-").toFile()
+        val repository = createRepository(dir)
+        repository.recordPlayback(
+            songId = "song-old",
+            durationMs = 45_000L,
+            timestamp = 1_700_000_000_000L,
+            title = "Old Song"
+        )
+        val historyFile = File(dir, "playback_history.json")
+        val backupFile = File(dir, "playback_history.json.bak")
+        historyFile.copyTo(backupFile, overwrite = true)
+        historyFile.writeText("", Charsets.UTF_8)
+
+        repository.recordPlayback(
+            songId = "song-new",
+            durationMs = 30_000L,
+            timestamp = 1_700_000_100_000L,
+            title = "New Song"
+        )
+
+        val events = repository.loadEventsSnapshot()
+        assertThat(events.map { it.songId }).containsExactly("song-old", "song-new").inOrder()
+    }
+
+    @Test
+    fun `concurrent recordPlayback calls do not drop events`() = runTest {
+        val repository = createRepository()
+        val baseTime = 1_700_000_000_000L
+
+        (1..20).map { index ->
+            async {
+                repository.recordPlayback(
+                    songId = "song-$index",
+                    durationMs = 20_000L,
+                    timestamp = baseTime + index * 30_000L,
+                    title = "Song $index"
+                )
+            }
+        }.awaitAll()
+
+        val events = repository.loadEventsSnapshot()
+        assertThat(events).hasSize(20)
+    }
+
+    private fun createRepository(
+        dir: File = createTempDirectory("playback-stats-test-${Instant.now().toEpochMilli()}-").toFile()
+    ): PlaybackStatsRepository {
         val testContext = mockk<android.content.Context>(relaxed = true)
-        every { testContext.filesDir } returns uniqueDir
+        every { testContext.filesDir } returns dir
         return PlaybackStatsRepository(testContext)
     }
 

@@ -15,21 +15,25 @@ import com.unshoo.pixelmusic.data.stats.StatsTimeRange
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.time.DayOfWeek
+import java.time.Duration
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.time.temporal.TemporalAdjusters
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
@@ -106,16 +110,59 @@ class ListeningInsightsViewModel @Inject constructor(
     private var firstPlays: Map<String, Long> = emptyMap()
     private var dayJob: Job? = null
     private var insightsJob: Job? = null
+    private var reloadJob: Job? = null
+    @Volatile
+    private var lastToday: LocalDate = LocalDate.now()
 
     init {
         reload()
+        scheduleMidnightRollover()
         viewModelScope.launch {
             statsRepository.refreshFlow.drop(1).collectLatest { reload() }
         }
     }
 
-    private fun reload() {
+    fun refreshIfDateChanged() {
+        val today = LocalDate.now()
+        if (today == lastToday) return
+        val previousToday = lastToday
+        lastToday = today
+        _uiState.update { state ->
+            val advanceSelected = state.daily.selectedDate == previousToday
+            val newSelected = if (advanceSelected) today else state.daily.selectedDate
+            val newMonth = if (state.daily.visibleMonth == YearMonth.from(previousToday) && advanceSelected) {
+                YearMonth.from(today)
+            } else {
+                state.daily.visibleMonth
+            }
+            state.copy(
+                daily = state.daily.copy(
+                    today = today,
+                    selectedDate = newSelected,
+                    visibleMonth = newMonth
+                )
+            )
+        }
+        reload()
+    }
+
+    private fun scheduleMidnightRollover() {
         viewModelScope.launch {
+            while (isActive) {
+                val zone = zoneId
+                val now = ZonedDateTime.now(zone)
+                val nextMidnight = now.toLocalDate().plusDays(1).atStartOfDay(zone)
+                val waitMs = Duration.between(now, nextMidnight).toMillis().coerceAtLeast(1_000L) + 250L
+                delay(waitMs)
+                refreshIfDateChanged()
+            }
+        }
+    }
+
+    private fun reload() {
+        reloadJob?.cancel()
+        reloadJob = viewModelScope.launch {
+            lastToday = LocalDate.now()
             runCatching {
                 withContext(Dispatchers.IO) {
                     events = statsRepository.loadEventsSnapshot()

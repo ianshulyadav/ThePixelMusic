@@ -9,14 +9,22 @@ import com.unshoo.pixelmusic.data.stats.PlaybackStatsRepository.PlaybackStatsSum
 import com.unshoo.pixelmusic.data.stats.StatsTimeRange
 import com.unshoo.pixelmusic.utils.AppReadinessSignal
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.time.Duration
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZonedDateTime
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
@@ -67,9 +75,16 @@ class StatsViewModel @Inject constructor(
 
     @Volatile
     private var cachedSongs: List<Song>? = null
+    private var hasUserSelectedRange = false
+    @Volatile
+    private var lastLoadedDate: LocalDate = LocalDate.now()
+    private var rangeJob: Job? = null
+    private var weeklyOverviewJob: Job? = null
+    private var homeOverviewJob: Job? = null
 
     init {
         observeStatsRefreshFlow()
+        scheduleMidnightRollover()
         viewModelScope.launch {
             AppReadinessSignal.awaitReady()
             refreshHomeOverview()
@@ -77,28 +92,31 @@ class StatsViewModel @Inject constructor(
     }
 
     fun onRangeSelected(range: StatsTimeRange) {
+        hasUserSelectedRange = true
         if (range == _uiState.value.selectedRange && !_uiState.value.isLoading) {
             return
         }
         refreshRange(
             range = range,
             showLoading = true,
-            updateWeeklyOverview = range == StatsTimeRange.WEEK
+            updateWeeklyOverview = range == StatsTimeRange.WEEK,
+            allowFallbackToNonEmpty = false
         )
     }
 
     fun refreshWeeklyOverview() {
-        viewModelScope.launch {
-            runCatching {
-                withContext(Dispatchers.IO) {
+        weeklyOverviewJob?.cancel()
+        weeklyOverviewJob = viewModelScope.launch {
+            try {
+                val summary = withContext(Dispatchers.IO) {
                     val songs = loadSongs()
                     playbackStatsRepository.loadSummary(StatsTimeRange.WEEK, songs)
                 }
-            }.onSuccess { summary ->
                 _weeklyOverview.value = summary
-            }.onFailure { throwable ->
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (throwable: Throwable) {
                 Timber.e(throwable, "Failed to load weekly stats overview")
-                _weeklyOverview.value = null
             }
         }
     }
@@ -107,47 +125,88 @@ class StatsViewModel @Inject constructor(
     private val _mostListenedOverview = MutableStateFlow<PlaybackStatsSummary?>(null)
     val mostListenedOverview: StateFlow<PlaybackStatsSummary?> = _mostListenedOverview.asStateFlow()
     private var mostListenedRange: StatsTimeRange? = null
-    private var mostListenedJob: kotlinx.coroutines.Job? = null
+    private var mostListenedLoadedDate: LocalDate? = null
+    private var mostListenedJob: Job? = null
 
     fun loadMostListened(range: StatsTimeRange, force: Boolean = false) {
-        if (!force && range == mostListenedRange && _mostListenedOverview.value != null) return
+        val today = LocalDate.now()
+        if (!force && range == mostListenedRange && mostListenedLoadedDate == today && _mostListenedOverview.value != null) {
+            return
+        }
         mostListenedRange = range
         mostListenedJob?.cancel()
         mostListenedJob = viewModelScope.launch {
             AppReadinessSignal.awaitReady()
-            runCatching {
-                withContext(Dispatchers.IO) {
+            try {
+                val summary = withContext(Dispatchers.IO) {
                     playbackStatsRepository.loadSummary(range, loadSongs())
                 }
-            }.onSuccess { summary ->
+                mostListenedLoadedDate = LocalDate.now()
                 _mostListenedOverview.value = summary
                 loadArtistImages(summary)
-            }.onFailure { throwable ->
-                if (throwable is kotlinx.coroutines.CancellationException) throw throwable
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (throwable: Throwable) {
                 Timber.e(throwable, "Failed to load most listened overview")
             }
         }
     }
 
     fun refreshHomeOverview() {
-        viewModelScope.launch {
-            runCatching {
-                withContext(Dispatchers.IO) {
+        homeOverviewJob?.cancel()
+        homeOverviewJob = viewModelScope.launch {
+            try {
+                val summary = withContext(Dispatchers.IO) {
                     val songs = loadSongs()
                     for (range in HomeOverviewRanges) {
-                        val summary = playbackStatsRepository.loadSummary(range, songs)
-                        if (summary.hasListeningActivity()) {
-                            return@withContext summary
+                        val candidate = playbackStatsRepository.loadSummary(range, songs)
+                        if (candidate.hasListeningActivity()) {
+                            return@withContext candidate
                         }
                     }
                     null
                 }
-            }.onSuccess { summary ->
+                lastLoadedDate = LocalDate.now()
                 _homeOverview.value = summary
                 loadArtistImages(summary)
-            }.onFailure { throwable ->
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (throwable: Throwable) {
                 Timber.e(throwable, "Failed to load home stats overview")
-                _homeOverview.value = null
+            }
+        }
+    }
+
+    fun refreshIfDateChanged() {
+        val today = LocalDate.now()
+        val mostListenedStale = mostListenedRange != null && mostListenedLoadedDate != today
+        if (today == lastLoadedDate && !mostListenedStale) return
+        lastLoadedDate = today
+        refreshHomeOverview()
+        mostListenedRange?.let { loadMostListened(it, force = true) }
+        val currentState = _uiState.value
+        if (currentState.summary != null || !currentState.isLoading) {
+            refreshRange(
+                range = currentState.selectedRange,
+                showLoading = false,
+                updateWeeklyOverview = currentState.selectedRange == StatsTimeRange.WEEK,
+                allowFallbackToNonEmpty = !hasUserSelectedRange
+            )
+            if (currentState.selectedRange != StatsTimeRange.WEEK) {
+                refreshWeeklyOverview()
+            }
+        }
+    }
+
+    private fun scheduleMidnightRollover() {
+        viewModelScope.launch {
+            while (isActive) {
+                val zoneId = ZoneId.systemDefault()
+                val now = ZonedDateTime.now(zoneId)
+                val nextMidnight = now.toLocalDate().plusDays(1).atStartOfDay(zoneId)
+                val waitMs = Duration.between(now, nextMidnight).toMillis().coerceAtLeast(1_000L) + 250L
+                delay(waitMs)
+                refreshIfDateChanged()
             }
         }
     }
@@ -155,40 +214,57 @@ class StatsViewModel @Inject constructor(
     private fun refreshRange(
         range: StatsTimeRange,
         showLoading: Boolean = true,
-        updateWeeklyOverview: Boolean = false
+        updateWeeklyOverview: Boolean = false,
+        allowFallbackToNonEmpty: Boolean = false
     ) {
-        viewModelScope.launch {
+        rangeJob?.cancel()
+        rangeJob = viewModelScope.launch {
             if (showLoading) {
                 _uiState.update { it.copy(isLoading = true, isRefreshing = false, selectedRange = range) }
             } else {
                 _uiState.update { it.copy(isRefreshing = true, selectedRange = range) }
             }
-            val summary = runCatching {
-                withContext(Dispatchers.IO) {
+            var loaded: PlaybackStatsSummary? = null
+            var resolvedRange = range
+            try {
+                val result = withContext(Dispatchers.IO) {
                     val songs = loadSongs()
-                    playbackStatsRepository.loadSummary(range, songs)
+                    val primary = playbackStatsRepository.loadSummary(range, songs)
+                    if (allowFallbackToNonEmpty && range == StatsTimeRange.WEEK && !primary.hasListeningActivity()) {
+                        for (candidateRange in HomeOverviewRanges.drop(1)) {
+                            val candidate = playbackStatsRepository.loadSummary(candidateRange, songs)
+                            if (candidate.hasListeningActivity()) {
+                                return@withContext candidate
+                            }
+                        }
+                    }
+                    primary
                 }
-            }
-            summary.getOrNull()?.let { loaded ->
-                loadArtistImages(loaded)
-                if (updateWeeklyOverview) {
-                    _weeklyOverview.value = loaded
+                loaded = result
+                resolvedRange = result.range
+                lastLoadedDate = LocalDate.now()
+                loadArtistImages(result)
+                if (updateWeeklyOverview && resolvedRange == StatsTimeRange.WEEK) {
+                    _weeklyOverview.value = result
                 }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (throwable: Throwable) {
+                Timber.e(throwable, "Failed to load stats for range %s", range)
             }
             _uiState.update { current ->
                 current.copy(
                     isLoading = false,
                     isRefreshing = false,
-                    summary = summary.getOrNull(),
-                    selectedRange = range
+                    summary = loaded ?: current.summary,
+                    selectedRange = resolvedRange
                 )
             }
-            summary.exceptionOrNull()?.let { Timber.e(it, "Failed to load stats for range %s", range) }
-            summary.getOrNull()?.let { resolveMissingGenres(range, it) }
+            loaded?.let { resolveMissingGenres(resolvedRange, it) }
         }
     }
 
-    private var genreJob: kotlinx.coroutines.Job? = null
+    private var genreJob: Job? = null
 
     /**
      * Streamed songs have no genre tag, so look up the most played ones (saved on the device,
@@ -216,11 +292,13 @@ class StatsViewModel @Inject constructor(
             playbackStatsRepository.refreshFlow
                 .drop(1)
                 .collectLatest {
+                    lastLoadedDate = LocalDate.now()
                     val selectedRange = _uiState.value.selectedRange
                     refreshRange(
                         range = selectedRange,
                         showLoading = false,
-                        updateWeeklyOverview = selectedRange == StatsTimeRange.WEEK
+                        updateWeeklyOverview = selectedRange == StatsTimeRange.WEEK,
+                        allowFallbackToNonEmpty = !hasUserSelectedRange
                     )
                     if (selectedRange != StatsTimeRange.WEEK) {
                         refreshWeeklyOverview()
