@@ -38,7 +38,7 @@ internal fun choosePreferredArtistName(
     val localTrimmed = localArtistName.trim()
     val mediaTrimmed = mediaStoreArtistName.trim()
 
-    if (localTrimmed.isBlank()) return mediaStoreArtistName
+    if (localTrimmed.isBlank() || localTrimmed.matchesDamagedMetadata(mediaTrimmed)) return mediaStoreArtistName
     if (mediaTrimmed.isBlank()) return localArtistName
 
     val localArtists = localTrimmed.splitArtistsByDelimiters(artistDelimiters, wordDelimiters)

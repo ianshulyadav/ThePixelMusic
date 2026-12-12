@@ -224,8 +224,12 @@ constructor(
                         }
                     }
 
+                    // Revisit unchanged MediaStore files once after upgrading the tag decoder.
+                    val metadataPrefs = applicationContext.getSharedPreferences("metadata_scan", Context.MODE_PRIVATE)
+                    val needsUnicodeScan = !metadataPrefs.getBoolean("unicode_tags_checked", false)
                     val fetchTimestamp =
                             if (syncMode == SyncMode.INCREMENTAL &&
+                                            !needsUnicodeScan &&
                                             !rescanRequired &&
                                             !directoryRulesChanged &&
                                             !isFreshInstall
@@ -332,6 +336,7 @@ constructor(
                     // even if no new songs were found in MediaStore. This prevents the sync
                     // from being re-triggered on every app launch when the library is already up to date.
                     userPreferencesRepository.setLastSyncTimestamp(System.currentTimeMillis())
+                    if (needsUnicodeScan) metadataPrefs.edit().putBoolean("unicode_tags_checked", true).apply()
 
                     val endTime = System.currentTimeMillis()
                     Timber.tag(TAG)
@@ -975,6 +980,9 @@ constructor(
         for (batch in songsToProcess.chunked(if (isLowRamDevice) 80 else 120)) {
             val ids = batch.map { it.id }
             val existingMap = if (isRebuild) emptyMap() else musicDao.getSongsByIdsListSimple(ids).associateBy { it.id }
+            // The lightweight list projection intentionally returns NULL for lyrics.
+            val savedLyrics = if (existingMap.isEmpty()) emptyMap() else
+                musicDao.getStoredLyricsForScan(ids).associate { it.id to it.lyrics }
             val batchResults = coroutineScope {
                 batch.map { raw ->
                     async {
@@ -994,16 +1002,16 @@ constructor(
                                 // Preserve user-edited fields
                                 mediaStoreSong.copy(
                                     dateAdded = localSong.dateAdded,
-                                    lyrics = localSong.lyrics,
-                                    title = if (localSong.title.isNotBlank() && localSong.title != mediaStoreSong.title) localSong.title else mediaStoreSong.title,
+                                    lyrics = savedLyrics[localSong.id],
+                                    title = preferredLocalTag(localSong.title, mediaStoreSong.title),
                                     artistName = choosePreferredArtistName(
                                         localArtistName = localSong.artistName,
                                         mediaStoreArtistName = mediaStoreSong.artistName,
                                         artistDelimiters = artistDelimiters,
                                         wordDelimiters = artistWordDelimiters
                                     ),
-                                    albumName = if (localSong.albumName.isNotBlank() && localSong.albumName != mediaStoreSong.albumName) localSong.albumName else mediaStoreSong.albumName,
-                                    genre = localSong.genre ?: mediaStoreSong.genre,
+                                    albumName = preferredLocalTag(localSong.albumName, mediaStoreSong.albumName),
+                                    genre = localSong.genre?.let { preferredLocalTag(it, mediaStoreSong.genre ?: it) } ?: mediaStoreSong.genre,
                                     trackNumber = if (localSong.trackNumber != 0) localSong.trackNumber else mediaStoreSong.trackNumber,
                                     discNumber = localSong.discNumber ?: mediaStoreSong.discNumber,
                                     albumArtUriString = mediaStoreSong.albumArtUriString

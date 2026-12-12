@@ -535,6 +535,9 @@ interface MusicDao {
     @Query("SELECT " + SONG_LIST_PROJECTION + " FROM songs WHERE id IN (:songIds)")
     suspend fun getSongsByIdsListSimple(songIds: List<Long>): List<SongEntity>
 
+    @Query("SELECT id, lyrics FROM songs WHERE id IN (:songIds) AND lyrics IS NOT NULL")
+    suspend fun getStoredLyricsForScan(songIds: List<Long>): List<StoredScanLyrics>
+
     /**
      * Resolves the unified-table song id for a given content URI. Used when the
      * currently-playing song was loaded from a non-unified source (e.g. raw Telegram
@@ -2777,3 +2780,5 @@ interface MusicDao {
         const val SONG_BATCH_SIZE = 500
     }
 }
+
+data class StoredScanLyrics(val id: Long, val lyrics: String)

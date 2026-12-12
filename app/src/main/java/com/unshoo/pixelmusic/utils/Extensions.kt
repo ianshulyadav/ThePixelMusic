@@ -2,6 +2,8 @@ package com.unshoo.pixelmusic.utils
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import java.nio.CharBuffer
+import java.nio.charset.CharacterCodingException
 import java.nio.charset.Charset
 import java.text.Normalizer
 
@@ -11,33 +13,22 @@ fun Color.toHexString(): String {
     return String.format("#%08X", this.toArgb())
 }
 
-/**
- * Attempts to fix incorrectly encoded metadata strings that frequently appear when
- * tags are saved using Windows-1252/ISO-8859-1 but are later read as UTF-8. This results
- * in characters such as "Ã", "â" or replacement symbols appearing instead of expected
- * punctuation. The function re-encodes the text when those patterns are detected and
- * removes stray control characters while keeping the original text when no adjustment
- * is necessary.
- */
+// Only try to reverse a misdecoded UTF-8 sequence when its next byte could be a continuation.
+// Both codecs must report errors: the convenience String conversions silently substitute ? or �.
+private val misdecodedUtf8 = Regex("[ÃÂâð][\\u0080-\\u00BF€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ]")
+
 fun String?.normalizeMetadataText(): String? {
-    if (this == null) return null
-    val trimmed = this.trim()
-    if (trimmed.isEmpty()) return trimmed
-
-    val suspiciousPatterns = listOf("Ã", "â", "�", "ð", "Ÿ")
-    val needsFix = suspiciousPatterns.any { trimmed.contains(it) }
-
-    val reencoded = if (needsFix) {
-        runCatching {
-            String(trimmed.toByteArray(WINDOWS_1252), Charsets.UTF_8).trim()
-        }.getOrNull()
-    } else null
-
-    val candidate = reencoded?.takeIf { it.isNotEmpty() } ?: trimmed
-
-    val cleaned = candidate.replace("\u0000", "")
-
-    return Normalizer.normalize(cleaned, Normalizer.Form.NFC)
+    val text = this?.replace("\u0000", "")?.trim() ?: return null
+    val decoded = if (misdecodedUtf8.containsMatchIn(text)) {
+        try {
+            val bytes = WINDOWS_1252.newEncoder().encode(CharBuffer.wrap(text))
+            Charsets.UTF_8.newDecoder().decode(bytes).toString()
+                .takeUnless { '\uFFFD' in it || it.any { ch -> ch in '\u0080'..'\u009F' } } ?: text
+        } catch (_: CharacterCodingException) {
+            text
+        }
+    } else text
+    return Normalizer.normalize(decoded, Normalizer.Form.NFC)
 }
 
 fun String?.normalizeMetadataTextOrEmpty(): String {
