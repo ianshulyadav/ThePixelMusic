@@ -1249,35 +1249,26 @@ class DualPlayerEngine @Inject constructor(
         // entry was reset above and whose crossfade standby was cancelled).
     }
 
-    suspend fun preResolveForPlayback(mediaItems: List<MediaItem>, startIndex: Int): List<MediaItem> {
-        if (mediaItems.isEmpty()) return mediaItems
-        val safeStart = startIndex.coerceIn(0, mediaItems.lastIndex)
-        val result = mediaItems.toMutableList()
-        // CRITICAL PATH ONLY: resolve the tapped track so play can start immediately.
-        // Next/prev are warmed in the background AFTER we return â€” waiting on them
-        // was adding multi-second delay on low connectivity before audio started.
-        result[safeStart] = preResolveForPlayback(result[safeStart])
-
+    fun warmPlaybackNeighbors(mediaItems: List<MediaItem>, startIndex: Int) {
+        if (startIndex !in mediaItems.indices) return
         val warm = buildList {
-            if (safeStart + 1 <= result.lastIndex) add(safeStart + 1)
-            if (safeStart - 1 >= 0) add(safeStart - 1)
+            if (startIndex + 1 <= mediaItems.lastIndex) add(startIndex + 1)
+            if (startIndex - 1 >= 0) add(startIndex - 1)
         }
         for (idx in warm) {
-            val isImmediateNext = (idx == safeStart + 1)
+            val isImmediateNext = (idx == startIndex + 1)
             scope.launch(Dispatchers.IO) {
                 runCatching {
-                    val resolved = preResolveForPlayback(result[idx], isNextInQueue = isImmediateNext)
-                    // Cache only — do not mutate the already-returned list.
+                    val resolved = preResolveForPlayback(mediaItems[idx], isNextInQueue = isImmediateNext)
                     resolved.localConfiguration?.uri?.toString()?.let { u ->
                         if (!LosslessStreamResolver.isLosslessUri(u) && !u.contains("monochrome.st/track/")) {
-                            val key = result[idx].mediaId.removePrefix("youtube_").takeIf { it.isNotBlank() }
+                            val key = mediaItems[idx].mediaId.removePrefix("youtube_").takeIf { it.isNotBlank() }
                             if (u.startsWith("http")) preCacheFirstChunk(u, key)
                         }
                     }
                 }
             }
         }
-        return result
     }
 
     private val preCacheHttpFactory by lazy {

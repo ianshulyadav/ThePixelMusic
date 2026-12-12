@@ -179,7 +179,7 @@ import androidx.compose.ui.graphics.lerp as lerpColor
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.util.lerp
 import coil.compose.AsyncImagePainter
-import com.unshoo.pixelmusic.presentation.components.playlistArtworkModel
+import com.unshoo.pixelmusic.presentation.components.PlaylistArtwork
 import com.unshoo.pixelmusic.presentation.components.CollapsibleCommonTopBar
 import com.unshoo.pixelmusic.ui.theme.PixelMusicStatusBarStyle
 import com.unshoo.pixelmusic.ui.theme.LocalPixelMusicDarkTheme
@@ -1682,19 +1682,13 @@ private fun CollapsingPlaylistTopBar(
             .clipToBounds()
     ) {
         if (expandedContentAlpha > 0.01f) {
-            if (playlist.coverRevision != 0L && playlistArtUri != null && playlistArtUri == playlist.coverImageUri) {
-                var failed by remember(playlistArtUri, playlist.coverRevision) { mutableStateOf(false) }
-                coil.compose.AsyncImage(
-                    model = playlistArtworkModel(if (failed) playlist.offlineCoverPath ?: playlistArtUri else playlistArtUri, playlist.coverRevision),
+            if (playlist.source == "YOUTUBE" && !playlistArtUri.isNullOrBlank() && playlistArtUri == playlist.coverImageUri) {
+                PlaylistArtwork(
+                    playlist = playlist,
+                    uri = playlistArtUri,
                     contentDescription = playlist.name,
-                    contentScale = ContentScale.Crop,
                     alpha = expandedContentAlpha,
-                    onSuccess = { onHeaderArtworkState?.invoke(it) },
-                    onError = {
-                        failed = true
-                        onHeaderArtworkState?.invoke(it)
-                    },
-                    modifier = Modifier.fillMaxSize()
+                    onState = onHeaderArtworkState
                 )
             } else if (!playlistArtUri.isNullOrBlank()) {
                 SmartImage(

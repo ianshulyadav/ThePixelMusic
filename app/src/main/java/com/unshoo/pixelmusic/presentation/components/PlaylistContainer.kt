@@ -275,8 +275,8 @@ fun PlaylistItems(
     }
 
     val initialPlaylistBatch = 30
-    var visiblePlaylistLimit by remember(filteredPlaylists) {
-        mutableIntStateOf(minOf(initialPlaylistBatch, filteredPlaylists.size))
+    var visiblePlaylistLimit by remember(listState) {
+        mutableIntStateOf(initialPlaylistBatch)
     }
     val shouldLoadMore = remember {
         derivedStateOf {
@@ -286,7 +286,7 @@ fun PlaylistItems(
         }
     }
 
-    LaunchedEffect(shouldLoadMore.value) {
+    LaunchedEffect(shouldLoadMore.value, filteredPlaylists.size) {
         if (shouldLoadMore.value && visiblePlaylistLimit < filteredPlaylists.size) {
             visiblePlaylistLimit = minOf(visiblePlaylistLimit + 25, filteredPlaylists.size)
         }
@@ -315,7 +315,7 @@ fun PlaylistItems(
             verticalArrangement = Arrangement.spacedBy(8.dp),
             contentPadding = PaddingValues(bottom = bottomBarHeight + MiniPlayerHeight + 30.dp)
         ) {
-            itemsIndexed(playlistsToRender, key = { index, playlist -> "${playlist.id}_$index" }) { _, playlist ->
+            itemsIndexed(playlistsToRender, key = { _, playlist -> playlist.id }) { _, playlist ->
                 val rememberedOnClick = remember(playlist.id) {
                     {
                         if (isAddingToPlaylist && currentSong != null && selectedPlaylists != null) {
@@ -400,13 +400,11 @@ fun PlaylistItem(
     val playlistViewModel: PlaylistViewModel = hiltViewModel()
     val syncProgressMap by playlistViewModel.playlistSyncProgress.collectAsStateWithLifecycle()
     val syncProgress = syncProgressMap[playlist.id]
-    var playlistSongs by remember(playlist.songIds) {
+    var playlistSongs by remember(playlist.id) {
         mutableStateOf(emptyList<Song>())
     }
-    LaunchedEffect(playlist.songIds) {
-        if (playlist.songIds.isNotEmpty()) {
-            playlistSongs = playerViewModel.getSongs(playlist.songIds)
-        }
+    LaunchedEffect(playlist.id, playlist.songIds) {
+        playlistSongs = if (playlist.songIds.isEmpty()) emptyList() else playerViewModel.getSongs(playlist.songIds)
     }
 
     val isLikedMusicHero = playlist.id == "ytm_liked_music"

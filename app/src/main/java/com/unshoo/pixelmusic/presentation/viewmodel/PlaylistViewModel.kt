@@ -259,7 +259,7 @@ class PlaylistViewModel @Inject constructor(
     fun loadPlaylistDetails(playlistId: String) {
         loadPlaylistJob?.cancel()
         loadPlaylistJob = viewModelScope.launch(Dispatchers.IO) {
-            val shouldKeepExisting = _uiState.value.currentPlaylistDetails?.id == playlistId
+            val shouldKeepExisting = _uiState.value.currentPlaylistDetails?.id?.removePrefix("VL") == playlistId.removePrefix("VL")
             _uiState.update {
                 it.copy(
                     isLoading = true,

@@ -29,6 +29,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import coil.compose.AsyncImagePainter
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalContext
 import coil.request.ImageRequest
 import com.unshoo.pixelmusic.data.model.Playlist
@@ -82,10 +84,9 @@ fun PlaylistCover(
     } else Modifier
 
     val rawCoverUri = playlist.coverImageUri?.takeIf { it.isNotBlank() && it != "__REMOVED__" }
-    var effectiveCoverUri by remember(rawCoverUri, playlist.coverRevision, playlist.offlineCoverPath) {
-        mutableStateOf(rawCoverUri)
+    var unavailable by remember(playlist.id, rawCoverUri, playlist.coverRevision, playlist.offlineCoverPath) {
+        mutableStateOf(false)
     }
-    val image = effectiveCoverUri
 
     Box(
         modifier = modifier
@@ -94,14 +95,8 @@ fun PlaylistCover(
             .then(shapeMod)
             .clip(shape)
     ) {
-        if (image != null) {
-            AsyncImage(
-                model = playlistArtworkModel(image, playlist.coverRevision),
-                contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-                onError = { effectiveCoverUri = playlist.offlineCoverPath?.takeUnless { it == image } }
-            )
+        if (rawCoverUri != null && !unavailable) {
+            PlaylistArtwork(playlist, rawCoverUri, contentDescription = null, onUnavailable = { unavailable = true })
         } else if (playlist.coverColorArgb != null) {
             Box(
                 modifier = Modifier
@@ -142,9 +137,57 @@ private fun getIconByName(name: String?): ImageVector? {
     }
 }
 
+@Composable
+internal fun PlaylistArtwork(
+    playlist: Playlist,
+    uri: String,
+    contentDescription: String?,
+    alpha: Float = 1f,
+    onState: ((AsyncImagePainter.State) -> Unit)? = null,
+    onUnavailable: () -> Unit = {}
+) {
+    // Only the request changes on sync. Keep the last decoded frame until its replacement succeeds.
+    var previous by remember(playlist.id) { mutableStateOf<Painter?>(null) }
+    var offline by remember(playlist.id, uri, playlist.coverRevision, playlist.offlineCoverPath) {
+        mutableStateOf(false)
+    }
+    val fallback = playlist.offlineCoverPath?.takeIf { it.isNotBlank() && it != uri }
+    val source = if (offline && fallback != null) fallback else uri
+    AsyncImage(
+        model = playlistArtworkModel(source, playlist.coverRevision),
+        contentDescription = contentDescription,
+        modifier = Modifier.fillMaxSize(),
+        contentScale = ContentScale.Crop,
+        alpha = alpha,
+        transform = { state ->
+            when (state) {
+                is AsyncImagePainter.State.Loading -> state.copy(painter = previous ?: state.painter)
+                is AsyncImagePainter.State.Error -> state.copy(painter = previous ?: state.painter)
+                else -> state
+            }
+        },
+        onState = { state ->
+            when (state) {
+                is AsyncImagePainter.State.Success -> {
+                    previous = state.painter
+                    onState?.invoke(state)
+                }
+                is AsyncImagePainter.State.Error -> if (previous == null) {
+                    if (!offline && fallback != null) offline = true
+                    else {
+                        onState?.invoke(state)
+                        onUnavailable()
+                    }
+                }
+                else -> Unit
+            }
+        }
+    )
+}
+
 /** A sync can replace the bytes behind a stable, signed URL. Keep the signature intact. */
 @Composable
-internal fun playlistArtworkModel(uri: String, revision: Long): Any {
+private fun playlistArtworkModel(uri: String, revision: Long): Any {
     val context = LocalContext.current
     return remember(uri, revision, context) {
         when {
@@ -152,6 +195,7 @@ internal fun playlistArtworkModel(uri: String, revision: Long): Any {
             revision == 0L || !uri.startsWith("https://") -> uri
             else -> ImageRequest.Builder(context)
                 .data(uri)
+                .crossfade(false)
                 .diskCacheKey("$uri#playlist-$revision")
                 .memoryCacheKey("$uri#playlist-$revision")
                 .build()

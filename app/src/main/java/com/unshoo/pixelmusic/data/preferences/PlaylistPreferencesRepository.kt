@@ -376,7 +376,11 @@ class PlaylistPreferencesRepository @Inject constructor(
                             title = playlist.name,
                             coverHref = coverUrl,
                             coverPath = info.coverPath.takeIf { info.coverHref == coverUrl && !isUserCustomization },
-                            lastSyncTimestamp = if (refreshCover) System.currentTimeMillis() else info.lastSyncTimestamp
+                            lastSyncTimestamp = when {
+                                !refreshCover -> info.lastSyncTimestamp
+                                isUserCustomization && playlist.coverRevision > 0L -> playlist.coverRevision
+                                else -> System.currentTimeMillis()
+                            }
                         )
                     )
                 }
