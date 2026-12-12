@@ -35,6 +35,8 @@ import io.ktor.http.*
 import io.ktor.serialization.kotlinx.json.*
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import java.net.Proxy
 import java.io.IOException
 import okhttp3.Dns
@@ -854,6 +856,55 @@ class InnerTube {
                 )
             )
         }
+    }
+
+    suspend fun editPlaylistArtwork(
+        client: YouTubeClient,
+        playlistId: String,
+        jpeg: ByteArray?,
+        session: PlaybackAuthState
+    ): String? {
+        check(session.hasLoginCookie && currentAuthState() == session)
+        val blob = jpeg?.let { image ->
+            require(image.isNotEmpty())
+            val url = "https://music.youtube.com/playlist_image_upload/playlist_custom_thumbnail"
+            fun HttpRequestBuilder.uploadHeaders(command: String) {
+                ytClient(client, setLogin = true, authState = session)
+                headers.remove(HttpHeaders.ContentType)
+                header("Origin", client.requestOrigin())
+                header("X-Goog-AuthUser", "0")
+                header("X-Goog-Upload-Command", command)
+            }
+            val start = httpClient.post(url) {
+                uploadHeaders("start")
+                header("X-Goog-Upload-Protocol", "resumable")
+                header("X-Goog-Upload-Header-Content-Length", image.size.toString())
+            }
+            check(start.status.isSuccess())
+            val uploadId = start.headers["X-Goog-Upload-Id"] ?: start.headers["X-Guploader-Uploadid"]
+            check(!uploadId.isNullOrBlank())
+            val upload = httpClient.post(url) {
+                uploadHeaders("upload, finalize")
+                parameter("upload_id", uploadId)
+                parameter("upload_protocol", "resumable")
+                header("X-Goog-Upload-Offset", "0")
+                setBody(image)
+            }
+            check(upload.status.isSuccess())
+            Json.parseToJsonElement(upload.bodyAsText()).jsonObject.getValue("encryptedBlobId")
+                .jsonPrimitive.content.also { check(it.isNotBlank() && it != "null") }
+        }
+        check(currentAuthState() == session)
+        val response = httpClient.post("browse/edit_playlist") {
+            ytClient(client, setLogin = true, authState = session)
+            setBody(EditPlaylistBody(
+                context = client.toContext(locale, session.visitorData, session.dataSyncId),
+                playlistId = playlistId.removePrefix("VL"),
+                actions = listOf(thumbnailAction(blob))
+            ))
+        }
+        check(response.status.isSuccess())
+        return editedPlaylistArtwork(response.bodyAsText())
     }
 
     suspend fun renamePlaylist(

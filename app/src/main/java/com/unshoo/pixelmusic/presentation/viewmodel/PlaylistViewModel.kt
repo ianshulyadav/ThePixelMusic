@@ -1206,6 +1206,19 @@ class PlaylistViewModel @Inject constructor(
                 }
             }
 
+            if (remotePlaylistId != null && savedCoverPath != null) {
+                try {
+                    val uploaded = uploadPlaylistArtwork(remotePlaylistId, savedCoverPath)
+                    if (uploaded != null) {
+                        File(savedCoverPath).delete()
+                        savedCoverPath = uploaded
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Toast.makeText(context, "Playlist created, but YouTube Music could not save the cover.", Toast.LENGTH_LONG).show()
+                }
+            }
             playlistPreferencesRepository.createPlaylist(
                 name = name,
                 songIds = resolvedSongIds,
@@ -1734,6 +1747,12 @@ class PlaylistViewModel @Inject constructor(
         }
     }
 
+    private suspend fun uploadPlaylistArtwork(id: String, path: String?): String? =
+        withContext(Dispatchers.IO) {
+            val image = path?.let { File(it).readBytes() }
+            YouTube.editPlaylistArtwork(id, image)
+        }
+
     fun updatePlaylistParameters(
         playlistId: String,
         name: String,
@@ -1784,31 +1803,37 @@ class PlaylistViewModel @Inject constructor(
                     cropPanX,
                     cropPanY
                 )
-                if (newPath != null) {
-                    // Clean up replaced internal playlist_cover_*.jpg file to avoid orphan files.
-                    if (existingRaw != null && existingRaw.startsWith(context.filesDir.absolutePath) &&
-                        File(existingRaw).name.startsWith("playlist_cover_")
-                    ) {
-                        runCatching { File(existingRaw).delete() }
-                    }
-                    savedCoverPath = newPath
-                } else {
-                    withContext(Dispatchers.Main) {
-                        Toast.makeText(context, "Could not save selected cover image", Toast.LENGTH_SHORT).show()
-                    }
+                if (newPath == null) {
+                    Toast.makeText(context, "Could not save selected cover image", Toast.LENGTH_SHORT).show()
+                    return@launch
                 }
+                savedCoverPath = newPath
             } else if (incomingRaw == null) {
-                if (existingRaw != null && existingRaw.startsWith(context.filesDir.absolutePath) &&
-                    File(existingRaw).name.startsWith("playlist_cover_")
-                ) {
-                    runCatching { File(existingRaw).delete() }
-                }
                 savedCoverPath = null
+            }
+
+            val newFile = savedCoverPath?.takeIf { it != existingRaw }
+            val removeImage = existingRaw != null && incomingRaw == null && coverColor == null
+            val editRemote = currentPlaylist.isYouTubeMusicPlaylist && (newFile != null || removeImage)
+            var remoteCover: String? = null
+            if (editRemote) {
+                try {
+                    remoteCover = uploadPlaylistArtwork(cleanId, newFile)
+                    savedCoverPath = remoteCover ?: newFile
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    newFile?.let { File(it).delete() }
+                    Toast.makeText(context, "Could not update YouTube Music cover. Check sign-in and playlist ownership.", Toast.LENGTH_LONG).show()
+                    return@launch
+                }
             }
 
             val updatedPlaylist = currentPlaylist.copy(
                 name = name.ifBlank { currentPlaylist.name },
                 coverImageUri = savedCoverPath,
+                coverRevision = if (editRemote) System.currentTimeMillis() else currentPlaylist.coverRevision,
+                offlineCoverPath = if (editRemote) null else currentPlaylist.offlineCoverPath,
                 coverColorArgb = coverColor,
                 coverIconName = coverIcon,
                 coverShapeType = coverShapeType,
@@ -1818,15 +1843,24 @@ class PlaylistViewModel @Inject constructor(
                 coverShapeDetail4 = coverShapeDetail4
             )
 
-            // Optimistic update
+            playlistPreferencesRepository.updatePlaylist(
+                updatedPlaylist,
+                isUserCustomization = true,
+                youtubeCoverUrl = if (editRemote) remoteCover.orEmpty() else null
+            )
+            withContext(Dispatchers.IO) {
+                listOfNotNull(existingRaw, newFile).filter { it != savedCoverPath }.forEach { path ->
+                    val file = File(path)
+                    if (file.parentFile == context.filesDir && file.name.startsWith("playlist_cover_")) file.delete()
+                }
+            }
+
             _uiState.update { state ->
                 val matchesCurrent = state.currentPlaylistDetails?.let {
                     it.id == playlistId || it.id.removePrefix("VL") == cleanId
                 } == true
                 if (matchesCurrent) state.copy(currentPlaylistDetails = updatedPlaylist) else state
             }
-
-            playlistPreferencesRepository.updatePlaylist(updatedPlaylist, isUserCustomization = true)
 
             if (currentPlaylist.source == "YOUTUBE" && currentPlaylist.name != updatedPlaylist.name) {
                 try {
@@ -2853,7 +2887,8 @@ class PlaylistViewModel @Inject constructor(
                                 name = ytPlaylist.title,
                                 songIds = updatedIds
                             ),
-                            youtubeCoverUrl = remoteCover
+                            youtubeCoverUrl = remoteCover,
+                            refreshArtwork = true
                         )
                         
                         withContext(Dispatchers.Main) {

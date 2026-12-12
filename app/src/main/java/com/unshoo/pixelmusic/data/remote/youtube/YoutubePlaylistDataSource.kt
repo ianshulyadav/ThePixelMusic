@@ -107,7 +107,8 @@ class YoutubePlaylistDataSource {
         return playlist.copy(
             info = playlist.info.copy(
                 title = pagePlaylist.title.ifBlank { playlist.info.title },
-                coverHref = pagePlaylist.thumbnail ?: playlist.info.coverHref,
+                coverHref = pagePlaylist.thumbnail?.takeIf { it.isNotBlank() } ?: playlist.info.coverHref,
+                coverPath = playlist.info.coverPath.takeIf { pagePlaylist.thumbnail.isNullOrBlank() || pagePlaylist.thumbnail == playlist.info.coverHref },
                 lastSyncSongCount = youtubeSongs.size.takeIf { it > 0 } ?: playlist.info.lastSyncSongCount,
                 lastSyncTimestamp = System.currentTimeMillis()
             ),

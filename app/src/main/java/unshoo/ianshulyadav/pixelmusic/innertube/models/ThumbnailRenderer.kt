@@ -11,13 +11,11 @@
 
 package unshoo.ianshulyadav.pixelmusic.innertube.models
 
-import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.JsonNames
 
-@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class ThumbnailRenderer(
+    val thumbnails: List<Thumbnail> = emptyList(),
     val musicThumbnailRenderer: MusicThumbnailRenderer? = null,
     val musicAnimatedThumbnailRenderer: MusicAnimatedThumbnailRenderer? = null,
     val croppedSquareThumbnailRenderer: MusicThumbnailRenderer? = null,
@@ -26,7 +24,8 @@ data class ThumbnailRenderer(
         musicThumbnailRenderer?.getThumbnailUrl()
             ?: croppedSquareThumbnailRenderer?.getThumbnailUrl()
             ?: musicAnimatedThumbnailRenderer?.backupRenderer?.getThumbnailUrl()
-            ?: musicAnimatedThumbnailRenderer?.animatedThumbnail?.thumbnails?.lastOrNull()?.normalizedUrl
+            ?: musicAnimatedThumbnailRenderer?.animatedThumbnail?.thumbnails?.bestUrl()
+            ?: thumbnails.bestUrl()
 
     @Serializable
     data class MusicThumbnailRenderer(
@@ -34,7 +33,7 @@ data class ThumbnailRenderer(
         val thumbnailCrop: String? = null,
         val thumbnailScale: String? = null,
     ) {
-        fun getThumbnailUrl() = thumbnail.thumbnails.lastOrNull()?.normalizedUrl
+        fun getThumbnailUrl() = thumbnail.thumbnails.bestUrl()
     }
 
     @Serializable
@@ -43,3 +42,6 @@ data class ThumbnailRenderer(
         val backupRenderer: MusicThumbnailRenderer = MusicThumbnailRenderer(),
     )
 }
+
+private fun List<Thumbnail>.bestUrl(): String? =
+    asReversed().filter { it.url.isNotBlank() }.maxByOrNull { it.width ?: 0 }?.normalizedUrl

@@ -29,5 +29,9 @@ data class Action(
     val setVideoId: String? = null,
     val movedSetVideoIdSuccessor: String? = null,
     val removedVideoId: String? = null,
-    val playlistName: String? = null
+    val playlistName: String? = null,
+    val addedCustomThumbnail: CustomThumbnail? = null
 )
+
+@Serializable
+data class CustomThumbnail(val playlistScottyEncryptedBlobId: String)

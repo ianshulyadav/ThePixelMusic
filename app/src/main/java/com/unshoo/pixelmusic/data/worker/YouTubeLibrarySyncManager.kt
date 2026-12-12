@@ -147,7 +147,7 @@ class YouTubeLibrarySyncManager @Inject constructor(
                 Timber.w(e, "YouTubeLibrarySyncManager: syncSubscribedArtists failed")
             }
             try {
-                syncLikedPlaylists()
+                syncLikedPlaylists(refreshArtwork = force)
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 Timber.w(e, "YouTubeLibrarySyncManager: syncLikedPlaylists failed")
@@ -330,11 +330,11 @@ class YouTubeLibrarySyncManager @Inject constructor(
     }
 
     /** Returns whether membership changed, or null when reconciliation could not finish. */
-    suspend fun syncLikedPlaylists(forceFull: Boolean = false): Boolean? = withContext(Dispatchers.IO) {
-        playlistSyncMutex.withLock { syncPlaylistMembership(forceFull) }
+    suspend fun syncLikedPlaylists(forceFull: Boolean = false, refreshArtwork: Boolean = false): Boolean? = withContext(Dispatchers.IO) {
+        playlistSyncMutex.withLock { syncPlaylistMembership(forceFull, refreshArtwork) }
     }
 
-    private suspend fun syncPlaylistMembership(forceFull: Boolean): Boolean? {
+    private suspend fun syncPlaylistMembership(forceFull: Boolean, refreshArtwork: Boolean): Boolean? {
         val account = playlistAccountKey()
         val allPlaylists = mutableListOf<PlaylistItem>()
 
@@ -410,12 +410,13 @@ class YouTubeLibrarySyncManager @Inject constructor(
 
             if (!forceFull && page1Matches) {
                 Timber.d("YouTubeLibrarySyncManager: Playlist '%s' unchanged (signature & count match). Skipping.", item.title)
-                if (existing != info.copy(lastSyncTimestamp = existing.lastSyncTimestamp)) {
+                val metadataChanged = existing != info.copy(lastSyncTimestamp = existing.lastSyncTimestamp)
+                if (refreshArtwork || metadataChanged) {
                     playlistMembershipMutex.withLock {
                         if (account != playlistAccountKey()) return null
                         if (pendingPlaylistMembership(id) != false) {
                             playlistRepo.insertPlaylist(info)
-                            changed = true
+                            if (metadataChanged) changed = true
                         }
                     }
                 }
@@ -437,13 +438,16 @@ class YouTubeLibrarySyncManager @Inject constructor(
             if (!forceFull && existing != null && existingIds.size == songs.size &&
                 songs.indices.all { songs[it].youtubeId == existingIds[it] }
             ) {
-                val metadata = info.copy(lastSyncSongCount = songs.size, lastSyncTimestamp = existing.lastSyncTimestamp)
+                val metadata = info.copy(
+                    lastSyncSongCount = songs.size,
+                    lastSyncTimestamp = if (refreshArtwork) info.lastSyncTimestamp else existing.lastSyncTimestamp
+                )
                 if (metadata != existing) {
                     playlistMembershipMutex.withLock {
                         if (account != playlistAccountKey()) return null
                         if (pendingPlaylistMembership(id) != false) {
                             playlistRepo.insertPlaylist(metadata)
-                            changed = true
+                            if (metadata.copy(lastSyncTimestamp = existing.lastSyncTimestamp) != existing) changed = true
                         }
                     }
                 }

@@ -1890,7 +1890,7 @@ constructor(
             val appDatabase = com.unshoo.pixelmusic.data.database.youtube.AppDatabase.getInstance(applicationContext)
             val isMobile = isMobileNetwork(applicationContext)
 
-            val youtubePlaylistContentChanged = youTubeLibrarySyncManager.syncLikedPlaylists() ?: return
+            val youtubePlaylistContentChanged = youTubeLibrarySyncManager.syncLikedPlaylists(refreshArtwork = true) ?: return
 
             // 3. Fetch missing genres (rate limited: 10 per sync cycle)
             if (!isMobile) {

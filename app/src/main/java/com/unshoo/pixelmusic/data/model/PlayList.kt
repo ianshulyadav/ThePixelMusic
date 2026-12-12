@@ -26,7 +26,9 @@ data class Playlist(
     val isPinned: Boolean = false,
     // Optional remote/library count shown before a full playlist hydration finishes.
     // Keeps YouTube Music playlists from displaying "0 Song" while details load.
-    val displaySongCount: Int? = null
+    val displaySongCount: Int? = null,
+    @kotlinx.serialization.Transient val coverRevision: Long = 0L,
+    @kotlinx.serialization.Transient val offlineCoverPath: String? = null
 ) {
     val isYouTubeMusicPlaylist: Boolean
         get() = (source.equals("YOUTUBE", ignoreCase = true) || source.equals("YOUTUBE_MUSIC", ignoreCase = true)) &&

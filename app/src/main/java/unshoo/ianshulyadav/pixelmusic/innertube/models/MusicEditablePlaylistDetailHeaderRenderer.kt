@@ -16,7 +16,8 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class MusicEditablePlaylistDetailHeaderRenderer(
     val header: Header,
-    val editHeader: EditHeader
+    val editHeader: EditHeader? = null,
+    val thumbnail: ThumbnailRenderer? = null
 ) {
     @Serializable
     data class Header(

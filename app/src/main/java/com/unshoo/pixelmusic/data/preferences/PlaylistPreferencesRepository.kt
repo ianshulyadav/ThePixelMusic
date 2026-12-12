@@ -75,8 +75,12 @@ class PlaylistPreferencesRepository @Inject constructor(
 
     fun hasCustomCoverOverride(playlistId: String): Boolean {
         val normalizedId = playlistId.removePrefix("VL")
-        return coverPrefs.getBoolean("${normalizedId}_customCoverLocked", false) ||
-            coverPrefs.getBoolean("${playlistId}_customCoverLocked", false)
+        // Image URLs and legacy cached files must never pin a YouTube cover across syncs.
+        return listOf(normalizedId, "VL$normalizedId").any { id ->
+            coverPrefs.getBoolean("${id}_customCoverLocked", false) &&
+                coverPrefs.contains("${id}_coverColorArgb") &&
+                coverPrefs.getString("${id}_coverImageUri", null).isNullOrBlank()
+        }
     }
 
     init {
@@ -159,15 +163,10 @@ class PlaylistPreferencesRepository @Inject constructor(
                 val file = java.io.File(path)
                 file.isFile && file.length() > 0L
             }
-            val defaultCoverImage = cachedCover
-                ?: ytPlaylistInfo.coverHref.takeIf { it.isNotBlank() && it != "__REMOVED__" }
-            val hasCustomLock = coverPrefs.getBoolean("${pId}_customCoverLocked", false) ||
-                coverPrefs.getBoolean("${ytPlaylistInfo.id}_customCoverLocked", false)
-            val savedCoverRaw = coverPrefs.getString("${pId}_coverImageUri", null) ?: coverPrefs.getString("${ytPlaylistInfo.id}_coverImageUri", null)
-            val savedCoverImageUri = when (savedCoverRaw) {
-                null, "", "__REMOVED__" -> null
-                else -> savedCoverRaw
-            }
+            val remoteCover = ytPlaylistInfo.coverHref.takeIf { it.isNotBlank() && it != "__REMOVED__" }
+            val hasCustomLock = hasCustomCoverOverride(pId)
+            val savedCover = coverPrefs.getString("${pId}_coverImageUri", null)
+                ?.takeIf { it.startsWith("/") && java.io.File(it).isFile }
             val coverColor = when {
                 coverPrefs.contains("${pId}_coverColorArgb") -> coverPrefs.getInt("${pId}_coverColorArgb", 0)
                 coverPrefs.contains("${ytPlaylistInfo.id}_coverColorArgb") -> coverPrefs.getInt("${ytPlaylistInfo.id}_coverColorArgb", 0)
@@ -218,7 +217,9 @@ class PlaylistPreferencesRepository @Inject constructor(
                 lastModified = mTime,
                 isAiGenerated = false,
                 isQueueGenerated = false,
-                coverImageUri = if (hasCustomLock) savedCoverImageUri else (defaultCoverImage ?: savedCoverImageUri),
+                coverImageUri = if (hasCustomLock) null else remoteCover ?: cachedCover ?: savedCover,
+                coverRevision = ytPlaylistInfo.lastSyncTimestamp,
+                offlineCoverPath = if (hasCustomLock) null else cachedCover,
                 coverColorArgb = coverColor,
                 coverIconName = coverIcon,
                 coverShapeType = coverShape,
@@ -356,7 +357,8 @@ class PlaylistPreferencesRepository @Inject constructor(
     suspend fun updatePlaylist(
         playlist: Playlist,
         isUserCustomization: Boolean = false,
-        youtubeCoverUrl: String? = null
+        youtubeCoverUrl: String? = null,
+        refreshArtwork: Boolean = false
     ) {
         ensureMigratedIfNeeded()
         val normalizedId = playlist.id.removePrefix("VL")
@@ -366,18 +368,20 @@ class PlaylistPreferencesRepository @Inject constructor(
                 ?: playlistRepository.getPlaylistById("VL$normalizedId")
             if (ytPlaylist != null) {
                 val info = ytPlaylist.info
-                val coverUrl = youtubeCoverUrl?.takeIf { it.isNotBlank() } ?: info.coverHref
-                if (info.title != playlist.name || info.coverHref != coverUrl) {
+                val coverUrl = youtubeCoverUrl ?: info.coverHref
+                val refreshCover = refreshArtwork || (isUserCustomization && youtubeCoverUrl != null)
+                if (info.title != playlist.name || info.coverHref != coverUrl || refreshCover) {
                     playlistRepository.insertPlaylist(
                         info.copy(
                             title = playlist.name,
                             coverHref = coverUrl,
-                            coverPath = info.coverPath.takeIf { info.coverHref == coverUrl }
+                            coverPath = info.coverPath.takeIf { info.coverHref == coverUrl && !isUserCustomization },
+                            lastSyncTimestamp = if (refreshCover) System.currentTimeMillis() else info.lastSyncTimestamp
                         )
                     )
                 }
                 val currentSongIds = ytPlaylist.songs.map { "youtube_${it.youtubeId}" }
-                if (currentSongIds != playlist.songIds) {
+                if (!isUserCustomization && currentSongIds != playlist.songIds) {
                     playlistRepository.deleteCrossRefsByPlaylistId(ytPlaylist.info.id)
                     val refs = playlist.songIds.mapIndexed { index, songIdStr ->
                         val rawYtId = songIdStr.removePrefix("youtube_")
@@ -393,25 +397,19 @@ class PlaylistPreferencesRepository @Inject constructor(
                     localPlaylistDao.upsertPlaylist(playlist.toEntity().copy(id = existingLocal.id))
                 }
                 val currentLocalSongIds = localPlaylistDao.getSongIdsForPlaylist(existingLocal.id)
-                if (currentLocalSongIds != playlist.songIds) {
+                if (!isUserCustomization && currentLocalSongIds != playlist.songIds) {
                     localPlaylistDao.replacePlaylistSongs(existingLocal.id, playlist.songIds)
                 }
             }
 
             val cleanCoverUri = playlist.coverImageUri?.takeIf { it.isNotBlank() && it != "__REMOVED__" }
-            val wasLocked = hasCustomCoverOverride(playlist.id)
             if (isUserCustomization) {
-                val shouldLockCustom = !cleanCoverUri.isNullOrBlank() || playlist.coverColorArgb != null
+                val shouldLockCustom = cleanCoverUri == null && playlist.coverColorArgb != null
                 coverPrefs.edit().apply {
                     putBoolean("${normalizedId}_customCoverLocked", shouldLockCustom)
-                    putBoolean("${playlist.id}_customCoverLocked", shouldLockCustom)
-                    if (cleanCoverUri != null) {
-                        putString("${normalizedId}_coverImageUri", cleanCoverUri)
-                        putString("${playlist.id}_coverImageUri", cleanCoverUri)
-                    } else {
-                        remove("${normalizedId}_coverImageUri")
-                        remove("${playlist.id}_coverImageUri")
-                    }
+                    remove("VL${normalizedId}_customCoverLocked")
+                    putString("${normalizedId}_coverImageUri", cleanCoverUri?.takeIf { it.startsWith("/") })
+                    remove("VL${normalizedId}_coverImageUri")
                     if (playlist.coverColorArgb != null) {
                         putInt("${normalizedId}_coverColorArgb", playlist.coverColorArgb)
                         putInt("${playlist.id}_coverColorArgb", playlist.coverColorArgb)
@@ -450,17 +448,6 @@ class PlaylistPreferencesRepository @Inject constructor(
                     } else {
                         remove("${normalizedId}_coverShapeDetail4")
                         remove("${playlist.id}_coverShapeDetail4")
-                    }
-                }.apply()
-                _coverCustomizationVersion.value += 1L
-            } else if (!wasLocked) {
-                coverPrefs.edit().apply {
-                    if (cleanCoverUri != null) {
-                        putString("${normalizedId}_coverImageUri", cleanCoverUri)
-                        putString("${playlist.id}_coverImageUri", cleanCoverUri)
-                    } else {
-                        remove("${normalizedId}_coverImageUri")
-                        remove("${playlist.id}_coverImageUri")
                     }
                 }.apply()
                 _coverCustomizationVersion.value += 1L

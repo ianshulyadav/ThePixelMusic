@@ -96,6 +96,7 @@ data class BrowseResponse(
         val musicEditablePlaylistDetailHeaderRenderer: MusicEditablePlaylistDetailHeaderRenderer?,
         val musicVisualHeaderRenderer: MusicVisualHeaderRenderer?,
         val musicHeaderRenderer: MusicHeaderRenderer?,
+        val musicResponsiveHeaderRenderer: unshoo.ianshulyadav.pixelmusic.innertube.models.MusicResponsiveHeaderRenderer? = null,
     ) {
         @Serializable
         data class MusicImmersiveHeaderRenderer(
@@ -151,6 +152,7 @@ data class BrowseResponse(
         @Serializable
         data class MicroformatDataRenderer(
             val urlCanonical: String?,
+            val thumbnail: ThumbnailRenderer? = null,
         )
     }
 }
