@@ -24,7 +24,6 @@ import androidx.core.net.toUri
 import com.unshoo.pixelmusic.data.database.FavoritesDao
 import com.unshoo.pixelmusic.data.database.MusicDao
 import com.unshoo.pixelmusic.data.database.SearchHistoryDao
-import com.unshoo.pixelmusic.data.database.SearchHistoryEntity
 import com.unshoo.pixelmusic.data.database.AlbumEntity
 import com.unshoo.pixelmusic.data.database.ArtistEntity
 import com.unshoo.pixelmusic.data.database.SourceType
@@ -1015,9 +1014,7 @@ class MusicRepositoryImpl @Inject constructor(
 
     override suspend fun addSearchHistoryItem(query: String) {
         withContext(Dispatchers.IO) {
-            searchHistoryDao.deleteByQuery(query)
-            searchHistoryDao.insert(SearchHistoryEntity(query = query, timestamp = System.currentTimeMillis()))
-            searchHistoryDao.pruneOldSearches(keepCount = 25)
+            searchHistoryDao.recordSearch(query)
         }
     }
 

@@ -42,6 +42,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.unshoo.pixelmusic.data.model.SearchHistoryItem
+import com.unshoo.pixelmusic.data.preferences.RecentSearchPick
 import com.unshoo.pixelmusic.presentation.components.bounceClick
 import com.unshoo.pixelmusic.ui.theme.GoogleSansRounded
 import com.unshoo.pixelmusic.ui.theme.LocalPixelMusicDarkTheme
@@ -351,19 +352,14 @@ fun RecentSearchesSection(
     onItemDelete: (String) -> Unit,
     onClearAll: () -> Unit,
     modifier: Modifier = Modifier,
-    picks: List<com.unshoo.pixelmusic.data.preferences.RecentSearchPick> = emptyList(),
-    onPickClick: (com.unshoo.pixelmusic.data.preferences.RecentSearchPick) -> Unit = {},
-    onPickDelete: (com.unshoo.pixelmusic.data.preferences.RecentSearchPick) -> Unit = {}
+    picks: List<RecentSearchPick> = emptyList(),
+    onPickClick: (RecentSearchPick) -> Unit = {},
+    onPickDelete: (RecentSearchPick) -> Unit = {}
 ) {
     if (picks.isEmpty() && searchHistory.isEmpty()) return
 
     val mixedEntries = remember(picks, searchHistory) {
-        buildList {
-            picks.forEach { add(RecentSearchEntry.Pick(it)) }
-            searchHistory.forEach { add(RecentSearchEntry.Query(it)) }
-        }
-            .sortedByDescending { it.timestamp }
-            .take(12)
+        mergeRecentSearches(picks, searchHistory)
     }
 
     Column(
@@ -407,7 +403,10 @@ fun RecentSearchesSection(
                 is RecentSearchEntry.Pick -> RecentSearchPickItem(
                     pick = entry.pick,
                     onClick = { onPickClick(entry.pick) },
-                    onDelete = { onPickDelete(entry.pick) }
+                    onDelete = {
+                        entry.query?.let { onItemDelete(it.query) }
+                        onPickDelete(entry.pick)
+                    }
                 )
                 is RecentSearchEntry.Query -> RecentSearchQueryItem(
                     query = entry.item.query,
@@ -419,11 +418,32 @@ fun RecentSearchesSection(
     }
 }
 
-private sealed interface RecentSearchEntry {
+internal fun mergeRecentSearches(
+    picks: List<RecentSearchPick>,
+    history: List<SearchHistoryItem>
+): List<RecentSearchEntry> {
+    // Keep the newest spelling of each query, including history saved before deduplication.
+    val queries = history.sortedBy { it.timestamp }.associateBy { it.query.trim().lowercase() }
+    val pickedTitles = picks.mapTo(mutableSetOf()) { it.title.trim().lowercase() }
+    return buildList<RecentSearchEntry> {
+        picks.forEach { pick ->
+            val query = queries[pick.title.trim().lowercase()]
+            add(RecentSearchEntry.Pick(pick, query))
+        }
+        queries.forEach { (key, item) ->
+            if (key !in pickedTitles) add(RecentSearchEntry.Query(item))
+        }
+    }.sortedByDescending { it.timestamp }.take(12)
+}
+
+internal sealed interface RecentSearchEntry {
     val timestamp: Long
 
-    data class Pick(val pick: com.unshoo.pixelmusic.data.preferences.RecentSearchPick) : RecentSearchEntry {
-        override val timestamp: Long get() = pick.timestamp
+    data class Pick(
+        val pick: RecentSearchPick,
+        val query: SearchHistoryItem?
+    ) : RecentSearchEntry {
+        override val timestamp: Long get() = maxOf(pick.timestamp, query?.timestamp ?: 0L)
     }
 
     data class Query(val item: SearchHistoryItem) : RecentSearchEntry {
@@ -494,16 +514,16 @@ private fun RecentSearchQueryItem(
 
 @Composable
 private fun RecentSearchPickItem(
-    pick: com.unshoo.pixelmusic.data.preferences.RecentSearchPick,
+    pick: RecentSearchPick,
     onClick: () -> Unit,
     onDelete: () -> Unit
 ) {
-    val isArtist = pick.type == com.unshoo.pixelmusic.data.preferences.RecentSearchPick.Type.ARTIST
+    val isArtist = pick.type == RecentSearchPick.Type.ARTIST
     val typeLabel = when (pick.type) {
-        com.unshoo.pixelmusic.data.preferences.RecentSearchPick.Type.SONG -> "Song"
-        com.unshoo.pixelmusic.data.preferences.RecentSearchPick.Type.ARTIST -> "Artist"
-        com.unshoo.pixelmusic.data.preferences.RecentSearchPick.Type.ALBUM -> "Album"
-        com.unshoo.pixelmusic.data.preferences.RecentSearchPick.Type.PLAYLIST -> "Playlist"
+        RecentSearchPick.Type.SONG -> "Song"
+        RecentSearchPick.Type.ARTIST -> "Artist"
+        RecentSearchPick.Type.ALBUM -> "Album"
+        RecentSearchPick.Type.PLAYLIST -> "Playlist"
     }
     val artShape = if (isArtist) CircleShape else androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
     Surface(

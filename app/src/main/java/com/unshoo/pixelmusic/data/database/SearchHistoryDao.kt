@@ -17,7 +17,7 @@ interface SearchHistoryDao {
     @Query("SELECT * FROM search_history ORDER BY timestamp DESC LIMIT :limit")
     suspend fun getRecentSearches(limit: Int): List<SearchHistoryEntity>
 
-    @Query("DELETE FROM search_history WHERE query = :query")
+    @Query("DELETE FROM search_history WHERE TRIM(query) = TRIM(:query) COLLATE NOCASE")
     suspend fun deleteByQuery(query: String)
 
     @Query("DELETE FROM search_history")
@@ -34,6 +34,15 @@ interface SearchHistoryDao {
 
     @Query("SELECT * FROM search_history ORDER BY timestamp DESC")
     suspend fun getAll(): List<SearchHistoryEntity>
+
+    @Transaction
+    suspend fun recordSearch(query: String) {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return
+        deleteByQuery(trimmed)
+        insert(SearchHistoryEntity(query = trimmed, timestamp = System.currentTimeMillis()))
+        pruneOldSearches()
+    }
 
     @Transaction
     suspend fun replaceAll(items: List<SearchHistoryEntity>) {

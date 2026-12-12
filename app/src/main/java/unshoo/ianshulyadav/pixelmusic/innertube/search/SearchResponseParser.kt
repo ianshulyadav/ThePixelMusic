@@ -14,7 +14,10 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.put
+import unshoo.ianshulyadav.pixelmusic.innertube.models.Artist
+import unshoo.ianshulyadav.pixelmusic.innertube.models.ArtistItem
 import unshoo.ianshulyadav.pixelmusic.innertube.models.MusicResponsiveListItemRenderer
+import unshoo.ianshulyadav.pixelmusic.innertube.models.SongItem
 import unshoo.ianshulyadav.pixelmusic.innertube.models.YTItem
 
 /**
@@ -53,12 +56,18 @@ internal object SearchResponseParser {
         var correctedQuery: String? = null
 
         fun consumeCard(card: JsonObject) {
+            val parent = SearchCardParser.fromCardJson(card)
             if (featured == null) {
-                featured = SearchCardParser.fromCardJson(card)
+                featured = parent
                 featureCardType = card.cardTypeLabel()
             }
             card["contents"].objects().forEach { element ->
-                element.singleObject("musicResponsiveListItemRenderer")?.let(::parseRow)?.let(relatedToFeatured::add)
+                val row = element.singleObject("musicResponsiveListItemRenderer")?.let(::parseRow)
+                    ?: return@forEach
+                // YouTube can omit the byline for tracks nested under their artist.
+                relatedToFeatured += if (parent is ArtistItem && row is SongItem && row.artists.isEmpty()) {
+                    row.copy(artists = listOf(Artist(name = parent.title, id = parent.id)))
+                } else row
             }
         }
 
