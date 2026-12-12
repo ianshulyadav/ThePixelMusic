@@ -823,7 +823,7 @@ class PlayerViewModel @Inject constructor(
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
-            initialValue = LyricsSourcePreference.EMBEDDED_FIRST
+            initialValue = LyricsSourcePreference.API_FIRST
         )
 
     val immersiveLyricsEnabled: StateFlow<Boolean> = userPreferencesRepository.immersiveLyricsEnabledFlow
@@ -7992,9 +7992,13 @@ class PlayerViewModel @Inject constructor(
     private fun preCacheLyricsForSongs(songs: List<Song>, sourcePref: LyricsSourcePreference) {
         preCacheLyricsJob?.cancel()
         preCacheLyricsJob = viewModelScope.launch(Dispatchers.IO) {
+            // Avoid starting network lookups for every skipped track.
+            kotlinx.coroutines.delay(1500)
             songs.forEach { song ->
                 try {
                     musicRepository.getLyrics(song = song, sourcePreference = sourcePref)
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     Log.w("PlayerViewModel", "Failed to pre-cache lyrics for song ${song.title}: ${e.message}")
                 }

@@ -24,12 +24,7 @@ import com.unshoo.pixelmusic.utils.LogUtils
 import com.unshoo.pixelmusic.utils.LyricsUtils
 import com.unshoo.pixelmusic.utils.NetworkRetryUtils
 import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import retrofit2.HttpException
 import java.io.File
@@ -39,7 +34,6 @@ import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.text.Normalizer
 import java.util.Locale
-import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.abs
@@ -47,6 +41,12 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 
 import java.util.concurrent.atomic.AtomicInteger
+import com.unshoo.pixelmusic.data.network.lyrics.LyricsRequestGate
+import com.unshoo.pixelmusic.data.network.lyrics.LyricsRateLimited
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -75,11 +75,6 @@ private data class RemoteSearchStrategy(
     val request: suspend () -> Array<LrcLibResponse>?
 )
 
-private data class RemoteSearchBatch(
-    val strategyName: String,
-    val responses: List<LrcLibResponse>
-)
-
 private enum class RemoteLyricsMatchMode {
     AUTOMATIC,
     CANDIDATE
@@ -95,7 +90,8 @@ class LyricsRepositoryImpl @Inject constructor(
     @ApplicationContext private val context: Context,
     private val lrcLibApiService: LrcLibApiService,
     private val lyricsDao: com.unshoo.pixelmusic.data.database.LyricsDao,
-    private val okHttpClient: OkHttpClient
+    private val okHttpClient: OkHttpClient,
+    private val lastwaveFirst: Flow<Boolean> = flowOf(false)
 ) : LyricsRepository {
 
 
@@ -105,9 +101,7 @@ class LyricsRepositoryImpl @Inject constructor(
         // Cache sizes (matching Rhythm)
         private const val MAX_LYRICS_CACHE_SIZE = 150
         
-        // API rate limiting constants (matching Rhythm)
-        private const val LRCLIB_MIN_DELAY = 100L
-        private const val MAX_CALLS_PER_MINUTE = 30
+        private const val LASTWAVE = "Lastwave Lyrics"
         private const val AMLLDB_NCM_LYRICS_BASE_URL = "https://amlldb.bikonoo.com/lyrics/ncm-lyrics/"
         private const val BETTER_LYRICS_URL = "https://lyrics-api.boidu.dev/getLyrics"
         private const val KUGOU_BASE_URL = "https://krcs.kugou.com"
@@ -186,65 +180,52 @@ class LyricsRepositoryImpl @Inject constructor(
         )
     }
 
-    // Repository scope for background tasks
-    private val repositoryScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
     // Thread-safe LRU cache to avoid race conditions across concurrent lyrics requests.
     private val lyricsCache = LruCache<String, Lyrics>(MAX_LYRICS_CACHE_SIZE)
-
-    // Thread-safe rate limiting state.
-    private val lastApiCalls = ConcurrentHashMap<String, Long>()
-    private val apiCallCounts = ConcurrentHashMap<String, Int>()
 
     // Gson for JSON cache
     private val gson = Gson()
 
-    /**
-     * Executes multiple remote search strategies in parallel and returns the first non-empty result set.
-     * This keeps search responsive while preserving the existing "first useful strategy wins" behavior.
-     */
-    private suspend fun runSearchStrategiesFast(
-        strategies: List<RemoteSearchStrategy>
-    ): List<LrcLibResponse> = coroutineScope {
-        if (strategies.isEmpty()) return@coroutineScope emptyList()
+    private fun providerError(error: Exception): LyricsException? {
+        val message = when {
+            error is CancellationException -> throw error
+            error is LyricsRateLimited -> R.string.lrclib_busy
+            error is HttpException && error.code() == 402 -> R.string.lrclib_denied
+            else -> return null
+        }
+        return LyricsException(context.getString(message), error)
+    }
 
-        val channel = Channel<RemoteSearchBatch>(capacity = strategies.size)
-        val jobs = strategies.map { strategy ->
-            launch {
-                val responses = runCatching {
-                    withNetworkRetry(operationName = "lrclib_strategy:${strategy.name}") {
-                        strategy.request()
-                    }
-                }.getOrElse { error ->
-                    Log.d(
-                        TAG,
-                        "Strategy ${strategy.name} failed after retries: ${error.message}"
-                    )
-                    null
-                }
-                    ?.toList()
-                    .orEmpty()
-                channel.trySend(
-                    RemoteSearchBatch(
-                        strategyName = strategy.name,
-                        responses = responses
-                    )
-                )
+    private val lrclibGate = LyricsRequestGate()
+    private val lastwaveGate = LyricsRequestGate()
+
+    private suspend fun runStrategies(strategies: List<RemoteSearchStrategy>): List<LrcLibResponse> {
+        for (strategy in strategies) {
+            val results = lrclibGate.request { strategy.request() }.orEmpty().filter(::hasLyrics)
+            if (results.isNotEmpty()) {
+                Log.d(TAG, "Lyrics match via ${strategy.name}")
+                return results.distinctBy { it.id }
             }
         }
+        return emptyList()
+    }
 
-        repeat(strategies.size) {
-            val batch = channel.receive()
-            if (batch.responses.isNotEmpty()) {
-                Log.d(TAG, "Fast search hit from strategy: ${batch.strategyName} (${batch.responses.size} results)")
-                jobs.forEach { it.cancel() }
-                channel.close()
-                return@coroutineScope batch.responses.distinctBy { it.id }
-            }
+    private suspend fun lastwave(title: String, artist: String?, song: Song? = null): LyricsSearchResult? {
+        if (artist.isNullOrBlank() || title.isBlank() || !lastwaveFirst.first()) return null
+        try {
+            val seconds = song?.duration?.div(1000)?.toInt()?.takeIf { it > 0 }
+            val record = lastwaveGate.request { lrcLibApiService.getLastwaveLyrics(title, artist, seconds) }
+                ?: return null
+            if (song != null && rankRemoteLyricsMatches(song, listOf(record), RemoteLyricsMatchMode.AUTOMATIC).isEmpty()) return null
+            val raw = record.syncedLyrics?.takeIf { it.isNotBlank() } ?: record.plainLyrics ?: return null
+            val parsed = parsedProviderLyrics(raw, LASTWAVE) ?: return null
+            return LyricsSearchResult(record, parsed.lyrics.copy(provider = LASTWAVE), raw)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.d(TAG, "Lastwave unavailable, falling back", e)
+            return null
         }
-
-        channel.close()
-        emptyList()
     }
 
     private suspend fun <T> withNetworkRetry(
@@ -271,50 +252,6 @@ class LyricsRepositoryImpl @Inject constructor(
 
     private fun Int.isRetryableHttpStatusCode(): Boolean {
         return this == 429 || this in 500..599
-    }
-
-    /**
-     * Calculate delay needed before next API call (matching Rhythm)
-     */
-    private fun calculateApiDelay(apiName: String, currentTime: Long): Long {
-        val lastCall = lastApiCalls[apiName] ?: 0L
-        val minDelay = when (apiName.lowercase()) {
-            "lrclib" -> LRCLIB_MIN_DELAY
-            else -> 250L
-        }
-
-        val timeSinceLastCall = currentTime - lastCall
-        if (timeSinceLastCall < minDelay) {
-            return minDelay - timeSinceLastCall
-        }
-
-        // Check if we're making too many calls per minute
-        val callsInLastMinute = apiCallCounts[apiName] ?: 0
-        if (callsInLastMinute >= MAX_CALLS_PER_MINUTE) {
-            // Exponential backoff
-            return minDelay * 2
-        }
-
-        return 0L
-    }
-
-    /**
-     * Update last API call timestamp (matching Rhythm)
-     */
-    private fun updateLastApiCall(apiName: String, timestamp: Long) {
-        lastApiCalls[apiName] = timestamp
-
-        // Update call count for rate limiting
-        val currentCount = apiCallCounts[apiName] ?: 0
-        apiCallCounts[apiName] = currentCount + 1
-
-        // Reset counter every minute
-        if (currentCount == 0) {
-            repositoryScope.launch {
-                delay(60000)
-                apiCallCounts[apiName] = 0
-            }
-        }
     }
 
     /**
@@ -457,6 +394,9 @@ class LyricsRepositoryImpl @Inject constructor(
             )
         }
 
+        lastwave(providerTitle(song), providerArtist(song), song)?.let {
+            return@withContext saveProviderLyrics(song, ProviderLyrics(it.rawLyrics, it.lyrics, LASTWAVE))
+        }
         return@withContext fetchFromRemoteProviders(song)
     }
 
@@ -765,15 +705,6 @@ class LyricsRepositoryImpl @Inject constructor(
 
     /** LRCLIB search with several query strategies; saves the match it returns. */
     private suspend fun fetchFromLrcLib(song: Song): Lyrics? = withContext(Dispatchers.IO) {
-        // Apply rate limiting
-        val currentTime = System.currentTimeMillis()
-        val delayNeeded = calculateApiDelay("lrclib", currentTime)
-        if (delayNeeded > 0) {
-            Log.d(TAG, "Rate limiting: waiting ${delayNeeded}ms before API call")
-            delay(delayNeeded)
-        }
-        updateLastApiCall("lrclib", System.currentTimeMillis())
-
         try {
             val cleanArtist = song.displayArtist.trim().replace(Regex("\\(.*?\\)"), "").trim()
             val cleanTitle = song.title.trim().replace(Regex("\\(.*?\\)"), "").trim()
@@ -811,7 +742,7 @@ class LyricsRepositoryImpl @Inject constructor(
                 }
             }
 
-            var results = runSearchStrategiesFast(searchStrategies)
+            var results = runStrategies(searchStrategies)
 
             // Strategy 4: Aggressive fallback - remove artist and trim title at separators
             if (results.isEmpty()) {
@@ -822,7 +753,7 @@ class LyricsRepositoryImpl @Inject constructor(
                      if (superCleanTitle.isNotEmpty()) {
                           Log.d(TAG, "Strategy 4: Searching with super simplified title: '$superCleanTitle' (no artist)")
                           val fallbackResults = runCatching {
-                                withNetworkRetry(operationName = "lrclib_super_clean_search") {
+                                lrclibGate.request {
                                     lrcLibApiService.searchLyrics(trackName = superCleanTitle)
                                 }
                           }.getOrNull()
@@ -1553,12 +1484,12 @@ class LyricsRepositoryImpl @Inject constructor(
 
             // First, try the search API which is more flexible, then pick the best match
             val searchResult = searchRemote(song)
+            searchResult.exceptionOrNull()?.let { if (it !is NoLyricsFoundException) return@withContext Result.failure(it) }
             if (searchResult.isSuccess) {
                 val (_, results) = searchResult.getOrThrow()
                 if (results.isNotEmpty()) {
                     // Pick the first result (already sorted by synced priority)
-                    val first = results.first()
-                    val best = first.copy(lyrics = first.lyrics.copy(provider = PROVIDER_LRCLIB))
+                    val best = results.first()
                     val rawLyricsToSave = best.rawLyrics
 
                     lyricsDao.insert(
@@ -1566,7 +1497,7 @@ class LyricsRepositoryImpl @Inject constructor(
                              songId = com.unshoo.pixelmusic.utils.YouTubeIdUtils.safeSongIdToLong(song.id),
                              content = rawLyricsToSave,
                              isSynced = !best.lyrics.synced.isNullOrEmpty(),
-                             source = "$REMOTE_SOURCE_PREFIX$PROVIDER_LRCLIB"
+                             source = REMOTE_SOURCE_PREFIX + (best.lyrics.provider ?: PROVIDER_LRCLIB)
                          )
                     )
 
@@ -1579,7 +1510,7 @@ class LyricsRepositoryImpl @Inject constructor(
             }
 
             // Fallback: Try the exact match API (less likely to succeed, but worth a shot)
-            val response = withNetworkRetry(operationName = "lrclib_get_lyrics") {
+            val response = lrclibGate.request {
                 lrcLibApiService.getLyrics(
                     trackName = song.title,
                     artistName = song.displayArtist,
@@ -1620,6 +1551,7 @@ class LyricsRepositoryImpl @Inject constructor(
                 Result.failure(NoLyricsFoundException())
             }
         } catch (e: Exception) {
+            providerError(e)?.let { return@withContext Result.failure(it) }
             LogUtils.e(this@LyricsRepositoryImpl, e, "Error fetching lyrics from remote")
             when {
                 e is HttpException && e.code() == 404 -> Result.failure(NoLyricsFoundException())
@@ -1640,8 +1572,9 @@ class LyricsRepositoryImpl @Inject constructor(
             val cleanTitle = song.title.trim()
             val cleanArtist = song.displayArtist.trim()
 
-            // FAST STRATEGY: run all requests in parallel, keep first non-empty batch
-            // FAST STRATEGY: run all requests in parallel, keep first non-empty batch
+            lastwave(cleanTitle, cleanArtist, song)?.let {
+                return@withContext Result.success(combinedQuery to listOf(it))
+            }
             val strategies = buildList {
                 add(RemoteSearchStrategy("query+artist") {
                     lrcLibApiService.searchLyrics(query = combinedQuery, artistName = cleanArtist)
@@ -1667,7 +1600,7 @@ class LyricsRepositoryImpl @Inject constructor(
                 })
             }
 
-            val uniqueResults = runSearchStrategiesFast(strategies)
+            val uniqueResults = runStrategies(strategies)
 
             if (uniqueResults.isNotEmpty()) {
                 val rankedMatches = rankRemoteLyricsMatches(
@@ -1678,7 +1611,7 @@ class LyricsRepositoryImpl @Inject constructor(
                 val results = rankedMatches.mapNotNull { match ->
                     val response = match.response
                     val rawLyrics = response.syncedLyrics ?: response.plainLyrics ?: return@mapNotNull null
-                    val parsedLyrics = LyricsUtils.parseLyrics(rawLyrics).copy(areFromRemote = true)
+                    val parsedLyrics = LyricsUtils.parseLyrics(rawLyrics).copy(areFromRemote = true, provider = PROVIDER_LRCLIB)
                     if (!parsedLyrics.isValid()) {
                         LogUtils.w(this@LyricsRepositoryImpl, "Parsed lyrics are empty for: ${song.title}")
                         return@mapNotNull null
@@ -1701,6 +1634,7 @@ class LyricsRepositoryImpl @Inject constructor(
                 Result.failure(NoLyricsFoundException(combinedQuery))
             }
         } catch (e: Exception) {
+            providerError(e)?.let { return@withContext Result.failure(it) }
             LogUtils.e(this@LyricsRepositoryImpl, e, "Error searching remote for lyrics")
             when {
                 e is SocketTimeoutException -> Result.failure(LyricsException(context.getString(R.string.lyrics_fetch_timeout), e))
@@ -1734,8 +1668,10 @@ class LyricsRepositoryImpl @Inject constructor(
                 }
             }
 
-            // Run both in parallel and take the first non-empty result set.
-            val responses = runSearchStrategiesFast(strategies)
+            lastwave(cleanTitle, cleanArtist)?.let {
+                return@withContext Result.success(query to listOf(it))
+            }
+            val responses = runStrategies(strategies)
 
             if (responses.isEmpty()) {
                 return@withContext Result.failure(NoLyricsFoundException(query))
@@ -1743,7 +1679,7 @@ class LyricsRepositoryImpl @Inject constructor(
 
             val results = responses.mapNotNull { response ->
                 val rawLyrics = response.syncedLyrics ?: response.plainLyrics ?: return@mapNotNull null
-                val parsed = LyricsUtils.parseLyrics(rawLyrics).copy(areFromRemote = true)
+                val parsed = LyricsUtils.parseLyrics(rawLyrics).copy(areFromRemote = true, provider = PROVIDER_LRCLIB)
                 if (!parsed.isValid()) return@mapNotNull null
 
                 LyricsSearchResult(response, parsed, rawLyrics)
@@ -1755,13 +1691,14 @@ class LyricsRepositoryImpl @Inject constructor(
                 Result.success(Pair(query, results))
             }
         } catch (e: Exception) {
+            providerError(e)?.let { return@withContext Result.failure(it) }
             LogUtils.e(this@LyricsRepositoryImpl, e, "Manual search failed")
             Result.failure(LyricsException(context.getString(R.string.failed_to_search_for_lyrics), e)
             )
         }
     }
 
-    override suspend fun updateLyrics(songId: Long, lyricsContent: String): Unit = withContext(Dispatchers.IO) {
+    override suspend fun updateLyrics(songId: Long, lyricsContent: String, provider: String?): Unit = withContext(Dispatchers.IO) {
         LogUtils.d(this@LyricsRepositoryImpl, "Updating lyrics for songId: $songId")
 
         val parsedLyrics = LyricsUtils.parseLyrics(lyricsContent)
@@ -1775,12 +1712,12 @@ class LyricsRepositoryImpl @Inject constructor(
                  songId = songId,
                  content = lyricsContent,
                  isSynced = parsedLyrics.synced?.isNotEmpty() == true,
-                 source = "manual"
+                 source = provider?.let { REMOTE_SOURCE_PREFIX + it } ?: "manual"
              )
         )
 
         val cacheKey = generateCacheKey(songId.toString())
-        lyricsCache.put(cacheKey, parsedLyrics.copy(provider = PROVIDER_MANUAL))
+        lyricsCache.put(cacheKey, parsedLyrics.copy(provider = provider ?: PROVIDER_MANUAL, areFromRemote = provider != null))
         LogUtils.d(this@LyricsRepositoryImpl, "Updated and cached lyrics for songId: $songId")
     }
 

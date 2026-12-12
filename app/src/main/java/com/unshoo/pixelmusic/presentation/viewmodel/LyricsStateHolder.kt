@@ -310,9 +310,8 @@ class LyricsStateHolder @Inject constructor(
             _searchUiState.value = LyricsSearchUiState.Success(result.lyrics)
 
             // 1. Update DB cache
-            currentSong.id.toLongOrNull()?.let { songId ->
-                musicRepository.updateLyrics(songId, result.rawLyrics)
-            }
+            val songId = com.unshoo.pixelmusic.utils.YouTubeIdUtils.safeSongIdToLong(currentSong.id)
+            musicRepository.updateLyrics(songId, result.rawLyrics, result.lyrics.provider)
 
             // 2. Attempt metadata write-back to the audio file
             val refreshedAlbumArtUri = persistLyricsToFileMetadataIfPossible(currentSong, result.rawLyrics)

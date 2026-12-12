@@ -20,7 +20,7 @@ interface LyricsRepository {
      */
     suspend fun getLyrics(
         song: Song,
-        sourcePreference: LyricsSourcePreference = LyricsSourcePreference.EMBEDDED_FIRST,
+        sourcePreference: LyricsSourcePreference = LyricsSourcePreference.API_FIRST,
         forceRefresh: Boolean = false
     ): Lyrics?
     
@@ -42,7 +42,7 @@ interface LyricsRepository {
     /**
      * Update lyrics for a song in the database.
      */
-    suspend fun updateLyrics(songId: Long, lyricsContent: String)
+    suspend fun updateLyrics(songId: Long, lyricsContent: String, provider: String? = null)
     
     /**
      * Reset lyrics for a song (remove from database and cache).

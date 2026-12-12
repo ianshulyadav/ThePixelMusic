@@ -349,12 +349,14 @@ object AppModule {
     fun provideLyricsRepository(
         @ApplicationContext context: Context,
         lrcLibApiService: LrcLibApiService,
+        preferences: UserPreferencesRepository,
         lyricsDao: LyricsDao,
         okHttpClient: OkHttpClient
     ): LyricsRepository {
         return LyricsRepositoryImpl(
             context = context,
             lrcLibApiService = lrcLibApiService,
+            lastwaveFirst = preferences.lastwaveFirstFlow,
             lyricsDao = lyricsDao,
             okHttpClient = okHttpClient
         )
@@ -568,7 +570,7 @@ object AppModule {
         val lrclibClient = okHttpClient.newBuilder()
             .addInterceptor { chain ->
                 val request = chain.request().newBuilder()
-                    .header("Lrclib-App-Id", "IG5ZfRuBNoh4cPj5SwIpbSgESiSS9YZpDJNlB8FP98Q")
+                    .header("User-Agent", "PixelMusic/${BuildConfig.VERSION_NAME} (https://github.com/ianshulyadav/ThePixelMusic)")
                     .build()
                 chain.proceed(request)
             }

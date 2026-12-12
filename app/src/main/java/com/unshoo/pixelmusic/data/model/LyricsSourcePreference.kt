@@ -22,11 +22,11 @@ enum class LyricsSourcePreference(val displayName: String) {
     
     companion object {
         fun fromOrdinal(ordinal: Int): LyricsSourcePreference {
-            return values().getOrElse(ordinal) { EMBEDDED_FIRST }
+            return values().getOrElse(ordinal) { API_FIRST }
         }
         
         fun fromName(name: String?): LyricsSourcePreference {
-            return values().find { it.name == name } ?: EMBEDDED_FIRST
+            return values().find { it.name == name } ?: API_FIRST
         }
     }
 }

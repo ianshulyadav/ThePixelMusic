@@ -378,6 +378,7 @@ constructor(
         val LYRICS_SYNC_OFFSETS = stringPreferencesKey("lyrics_sync_offsets_json")
 
         // Lyrics Source Preference
+        val LASTWAVE_FIRST = booleanPreferencesKey("lastwave_first")
         val LYRICS_SOURCE_PREFERENCE = stringPreferencesKey("lyrics_source_preference")
         val AUTO_SCAN_LRC_FILES = booleanPreferencesKey("auto_scan_lrc_files")
 
@@ -1114,6 +1115,12 @@ constructor(
     // ===== End Lyrics Sync Offset Settings =====
 
     // ===== Lyrics Source Preference Settings =====
+
+    val lastwaveFirstFlow = dataStore.data.map { it[PreferencesKeys.LASTWAVE_FIRST] ?: false }
+
+    suspend fun setLastwaveFirst(enabled: Boolean) {
+        dataStore.edit { it[PreferencesKeys.LASTWAVE_FIRST] = enabled }
+    }
 
     val lyricsSourcePreferenceFlow: Flow<LyricsSourcePreference> =
             dataStore.data.map { preferences ->

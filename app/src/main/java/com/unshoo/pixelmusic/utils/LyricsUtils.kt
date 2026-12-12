@@ -1181,6 +1181,7 @@ fun lyricsProviderUrl(provider: String): String? = when {
     provider.startsWith("NetEase") -> "https://music.163.com/"
     provider.startsWith("KuGou") -> "https://www.kugou.com/"
     provider.startsWith("YouTube Music") -> "https://music.youtube.com/"
+    provider.startsWith("Lastwave Lyrics") -> "https://clashgram.org"
     provider.startsWith("LRCLIB") -> "https://lrclib.net/"
     else -> null
 }

@@ -356,7 +356,7 @@ interface MusicRepository {
 
     suspend fun getLyrics(
         song: Song,
-        sourcePreference: LyricsSourcePreference = LyricsSourcePreference.EMBEDDED_FIRST,
+        sourcePreference: LyricsSourcePreference = LyricsSourcePreference.API_FIRST,
         forceRefresh: Boolean = false
     ): Lyrics?
 
@@ -378,7 +378,7 @@ interface MusicRepository {
      */
     suspend fun searchRemoteLyricsByQuery(title: String, artist: String? = null): Result<Pair<String, List<LyricsSearchResult>>>
 
-    suspend fun updateLyrics(songId: Long, lyrics: String)
+    suspend fun updateLyrics(songId: Long, lyrics: String, provider: String? = null)
 
     suspend fun resetLyrics(songId: Long)
 

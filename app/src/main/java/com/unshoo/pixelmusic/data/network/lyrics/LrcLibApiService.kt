@@ -7,6 +7,13 @@ import retrofit2.http.Query
  * Interfaz de Retrofit para interactuar con la API de LRCLIB.
  */
 interface LrcLibApiService {
+    @GET("https://clashgram.org/api/get")
+    suspend fun getLastwaveLyrics(
+        @Query("track_name") title: String,
+        @Query("artist_name") artist: String,
+        @Query("duration") seconds: Int?
+    ): LrcLibResponse?
+
 
     /**
      * Busca la letra de una canción utilizando sus metadatos.

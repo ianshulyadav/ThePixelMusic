@@ -107,7 +107,8 @@ data class SettingsUiState(
     val crossfadeDuration: Int = 2000,
     val persistentShuffleEnabled: Boolean = false,
     val folderBackGestureNavigation: Boolean = true,
-    val lyricsSourcePreference: LyricsSourcePreference = LyricsSourcePreference.EMBEDDED_FIRST,
+    val lastwaveFirst: Boolean = false,
+    val lyricsSourcePreference: LyricsSourcePreference = LyricsSourcePreference.API_FIRST,
     val autoScanLrcFiles: Boolean = false,
     val blockedDirectories: Set<String> = emptySet(),
     val availableModels: List<GeminiModel> = emptyList(),
@@ -260,6 +261,7 @@ private sealed interface SettingsUiUpdate {
         val crossfadeDuration: Int,
         val persistentShuffleEnabled: Boolean,
         val folderBackGestureNavigation: Boolean,
+        val lastwaveFirst: Boolean,
         val lyricsSourcePreference: LyricsSourcePreference,
         val autoScanLrcFiles: Boolean,
         val blockedDirectories: Set<String>,
@@ -725,7 +727,8 @@ class SettingsViewModel @Inject constructor(
                 userPreferencesRepository.scrobbleDelayPercentFlow,
                 userPreferencesRepository.scrobbleMinSongDurationFlow,
                 userPreferencesRepository.scrobbleDelaySecondsFlow,
-                userPreferencesRepository.dynamicIslandEnabledFlow
+                userPreferencesRepository.dynamicIslandEnabledFlow,
+                userPreferencesRepository.lastwaveFirstFlow
             ) { values ->
                 SettingsUiUpdate.Group2(
                     keepPlayingInBackground = values[0] as Boolean,
@@ -755,7 +758,8 @@ class SettingsViewModel @Inject constructor(
                     scrobbleDelayPercent = values[24] as Float,
                     scrobbleMinSongDuration = values[25] as Int,
                     scrobbleDelaySeconds = values[26] as Int,
-                    dynamicIslandEnabled = values[27] as Boolean
+                    dynamicIslandEnabled = values[27] as Boolean,
+                    lastwaveFirst = values[28] as Boolean
                 )
             }.collect { update ->
                 _uiState.update { state ->
@@ -769,6 +773,7 @@ class SettingsViewModel @Inject constructor(
                         crossfadeDuration = update.crossfadeDuration,
                         persistentShuffleEnabled = update.persistentShuffleEnabled,
                         folderBackGestureNavigation = update.folderBackGestureNavigation,
+                        lastwaveFirst = update.lastwaveFirst,
                         lyricsSourcePreference = update.lyricsSourcePreference,
                         autoScanLrcFiles = update.autoScanLrcFiles,
                         blockedDirectories = update.blockedDirectories,
@@ -1607,6 +1612,10 @@ fun setBeta05CleanInstallDisclaimerDismissed(dismissed: Boolean) {
         viewModelScope.launch {
             userPreferencesRepository.setFolderBackGestureNavigation(enabled)
         }
+    }
+
+    fun setLastwaveFirst(enabled: Boolean) {
+        viewModelScope.launch { userPreferencesRepository.setLastwaveFirst(enabled) }
     }
 
     fun setLyricsSourcePreference(preference: LyricsSourcePreference) {
