@@ -750,7 +750,10 @@ fun AppNavigation(
 
             composable(
                 route = Screen.AlbumDetail.route,
-                arguments = listOf(navArgument("albumId") { type = NavType.StringType }),
+                arguments = listOf(
+                    navArgument("albumId") { type = NavType.StringType },
+                    navArgument("editions") { type = NavType.StringType; defaultValue = "" }
+                ),
                 enterTransition = { enterTransition() },
                 exitTransition = { exitTransition() },
                 popEnterTransition = { popEnterTransition() },
@@ -761,6 +764,7 @@ fun AppNavigation(
                     ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
                         AlbumDetailScreen(
                             albumId = albumId,
+                            editions = backStackEntry.arguments?.getString("editions").orEmpty(),
                             navController = navController,
                             playerViewModel = playerViewModel
                         )

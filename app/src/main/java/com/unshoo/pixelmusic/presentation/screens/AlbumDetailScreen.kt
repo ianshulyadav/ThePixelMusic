@@ -113,7 +113,10 @@ import com.unshoo.pixelmusic.presentation.viewmodel.AlbumDetailViewModel
 import com.unshoo.pixelmusic.presentation.viewmodel.PlayerViewModel
 import com.unshoo.pixelmusic.presentation.viewmodel.PlaylistViewModel
 import com.unshoo.pixelmusic.utils.formatSongCount
-import com.unshoo.pixelmusic.utils.shapes.RoundedStarShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
+import androidx.compose.ui.res.painterResource
+import com.unshoo.pixelmusic.data.database.SourceType
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import androidx.compose.ui.res.stringResource
@@ -139,18 +142,27 @@ import com.unshoo.pixelmusic.presentation.components.MultiSelectionBottomSheet
 import com.unshoo.pixelmusic.presentation.components.subcomps.SelectionActionRow
 import androidx.compose.foundation.layout.Row
 
-private const val UseSharedCollapsibleTopBarProbe = true
+
 
 @androidx.annotation.OptIn(UnstableApi::class)
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AlbumDetailScreen(
     albumId: String,
+    editions: String,
     navController: NavController,
     playerViewModel: PlayerViewModel,
     viewModel: AlbumDetailViewModel = hiltViewModel(),
     playlistViewModel: PlaylistViewModel = hiltViewModel()
 ) {
+    val sources = remember(editions) {
+        editions.split(',').mapNotNull { entry ->
+            val id = entry.substringBefore(':').toLongOrNull() ?: return@mapNotNull null
+            val source = entry.substringAfter(':', "").toIntOrNull() ?: return@mapNotNull null
+            id to source
+        }
+    }
+    val index = sources.indexOfFirst { it.first.toString() == albumId }
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val stablePlayerState by playerViewModel.stablePlayerState.collectAsStateWithLifecycle()
     val favoriteIds by playerViewModel.favoriteSongIds.collectAsStateWithLifecycle()
@@ -549,85 +561,69 @@ fun AlbumDetailScreen(
                         }
                     }
 
-                    if (UseSharedCollapsibleTopBarProbe) {
-                        SharedAlbumTopBarProbe(
-                            album = album,
-                            songsCount = songs.size,
-                            collapseFraction = collapseFraction,
-                            headerHeight = currentTopBarHeightDp,
-                            headerImageRequestSize = headerImageRequestSize,
-                            onHeaderArtworkState = { state ->
-                                if (state is AsyncImagePainter.State.Success) {
-                                    headerArtworkLoaded = true
+                    val grouped = index >= 0 && sources.size > 1 && !isSelectionMode
+                    AlbumTopBar(
+                        album = album,
+                        songsCount = songs.size,
+                        collapseFraction = collapseFraction,
+                        headerHeight = currentTopBarHeightDp,
+                        headerImageRequestSize = headerImageRequestSize,
+                        onHeaderArtworkState = { state ->
+                            if (state is AsyncImagePainter.State.Success) {
+                                headerArtworkLoaded = true
+                            }
+                        },
+                        onBackPressed = {
+                            if (isSelectionMode) {
+                                multiSelectionState.clearSelection()
+                            } else {
+                                navController.popBackStack()
+                            }
+                        },
+                        onPlayClick = {
+                            if (songs.isNotEmpty()) {
+                                playerViewModel.playSongsShuffled(songs, album.title, startAtZero = true)
+                            }
+                        },
+                        grouped = grouped,
+                        actions = {
+                            if (grouped) {
+                                val source = sources[index].second
+                                val icon = when (source) {
+                                    SourceType.YOUTUBE -> R.drawable.ic_youtube
+                                    SourceType.TELEGRAM -> R.drawable.telegram
+                                    else -> R.drawable.rounded_folder_24
                                 }
-                            },
-                            onBackPressed = {
-                                if (isSelectionMode) {
-                                    multiSelectionState.clearSelection()
-                                } else {
-                                    navController.popBackStack()
-                                }
-                            },
-                            onPlayClick = {
-                                if (songs.isNotEmpty()) {
-                                    playerViewModel.playSongsShuffled(songs, album.title, startAtZero = true)
-                                }
-                            },
-                            actions = {
-                                IconButton(onClick = {
-                                    if (isSelectionMode) {
-                                        showMultiSelectionSheet = true
-                                    } else {
-                                        showActionsMenu = true
-                                    }
+                                AlbumHeaderButton(leading = true, onClick = {
+                                    val next = sources[(index + 1) % sources.size].first
+                                    navController.navigateSafelyReplacing(
+                                        Screen.AlbumDetail.createRoute(next, editions), Screen.AlbumDetail.route
+                                    )
                                 }) {
-                                    Icon(Icons.Rounded.MoreVert, contentDescription = "Options")
-                                }
-                                if (!isSelectionMode) {
-                                    albumDropdownMenu()
+                                    Icon(
+                                        painterResource(icon), stringResource(R.string.switch_album_edition),
+                                        modifier = Modifier.size(22.dp),
+                                        tint = when (source) {
+                                            SourceType.YOUTUBE -> Color.Unspecified
+                                            SourceType.TELEGRAM -> Color(0xFF29A9EB)
+                                            else -> MaterialTheme.colorScheme.onSurface
+                                        }
+                                    )
                                 }
                             }
-                        )
-                    } else {
-                        CollapsingAlbumTopBar(
-                            album = album,
-                            songsCount = songs.size,
-                            collapseFraction = collapseFraction,
-                            headerHeight = currentTopBarHeightDp,
-                            headerImageRequestSize = headerImageRequestSize,
-                            onHeaderArtworkState = { state ->
-                                if (state is AsyncImagePainter.State.Success) {
-                                    headerArtworkLoaded = true
+                            Box {
+                                val open = {
+                                    if (isSelectionMode) showMultiSelectionSheet = true else showActionsMenu = true
                                 }
-                            },
-                            onBackPressed = {
-                                if (isSelectionMode) {
-                                    multiSelectionState.clearSelection()
-                                } else {
-                                    navController.popBackStack()
-                                }
-                            },
-                            onPlayClick = {
-                                if (songs.isNotEmpty()) {
-                                    playerViewModel.playSongsShuffled(songs, album.title, startAtZero = true)
-                                }
-                            },
-                            actions = {
-                                IconButton(onClick = {
-                                    if (isSelectionMode) {
-                                        showMultiSelectionSheet = true
-                                    } else {
-                                        showActionsMenu = true
-                                    }
-                                }) {
+                                val menu: @Composable () -> Unit = {
                                     Icon(Icons.Rounded.MoreVert, contentDescription = "Options")
                                 }
-                                if (!isSelectionMode) {
-                                    albumDropdownMenu()
-                                }
+                                if (grouped) AlbumHeaderButton(leading = false, onClick = open, content = menu)
+                                else IconButton(onClick = open) { menu() }
+                                if (!isSelectionMode) albumDropdownMenu()
                             }
-                        )
-                    }
+                        }
+                    )
                 }
             }
         }
@@ -887,7 +883,26 @@ fun AlbumDetailScreen(
 }
 
 @Composable
-private fun SharedAlbumTopBarProbe(
+private fun AlbumHeaderButton(
+    leading: Boolean,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    val start = if (leading) 24.dp else 6.dp
+    val end = if (leading) 6.dp else 24.dp
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.size(48.dp),
+        shape = RoundedCornerShape(topStart = start, bottomStart = start, topEnd = end, bottomEnd = end),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = MaterialTheme.colorScheme.onSurface
+    ) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { content() }
+    }
+}
+
+@Composable
+private fun AlbumTopBar(
     album: Album,
     songsCount: Int,
     collapseFraction: Float,
@@ -896,6 +911,7 @@ private fun SharedAlbumTopBarProbe(
     onHeaderArtworkState: ((AsyncImagePainter.State) -> Unit)? = null,
     onBackPressed: () -> Unit,
     onPlayClick: () -> Unit,
+    grouped: Boolean,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
     val surfaceColor = MaterialTheme.colorScheme.surface
@@ -970,7 +986,7 @@ private fun SharedAlbumTopBarProbe(
             containerColor = surfaceColor.copy(alpha = solidAlpha),
             collapsedTitleStartPadding = 68.dp,
             expandedTitleStartPadding = 24.dp,
-            collapsedTitleEndPadding = 24.dp,
+            collapsedTitleEndPadding = if (grouped) 106.dp else 56.dp,
             expandedTitleEndPadding = 136.dp,
             containerHeightRange = 112.dp to 56.dp,
             titleStyle = MaterialTheme.typography.headlineMedium.copy(
@@ -991,7 +1007,7 @@ private fun SharedAlbumTopBarProbe(
 
         LargeExtendedFloatingActionButton(
             onClick = onPlayClick,
-            shape = RoundedStarShape(sides = 8, curve = 0.05, rotation = 0f),
+            shape = RoundedCornerShape(24.dp),
             modifier = Modifier
                 .align(shuffleAlignment)
                 .statusBarsPadding()
@@ -1010,192 +1026,8 @@ private fun SharedAlbumTopBarProbe(
                 .align(Alignment.TopEnd)
                 .statusBarsPadding()
                 .padding(end = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
             content = actions
         )
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun CollapsingAlbumTopBar(
-    album: Album,
-    songsCount: Int,
-    collapseFraction: Float,
-    headerHeight: Dp,
-    headerImageRequestSize: Size,
-    onHeaderArtworkState: ((AsyncImagePainter.State) -> Unit)? = null,
-    onBackPressed: () -> Unit,
-    onPlayClick: () -> Unit,
-    actions: @Composable RowScope.() -> Unit = {}
-) {
-    val surfaceColor = MaterialTheme.colorScheme.surface
-    val statusBarColor =
-        if (LocalPixelMusicDarkTheme.current) Color.Black.copy(alpha = 0.6f) else Color.White.copy(
-            alpha = 0.4f
-        )
-
-    // Animation Values
-    val fabScale = 1f - collapseFraction
-    val backgroundAlpha = collapseFraction
-    val headerContentAlpha = 1f - (collapseFraction * 2).coerceAtMost(1f)
-    val showExpandedArtwork = headerContentAlpha > 0.01f
-    val headerOverlayBrush = remember(surfaceColor, headerContentAlpha) {
-        Brush.verticalGradient(
-            colors = listOf(
-                Color.Transparent,
-                surfaceColor.copy(alpha = 0.30f * headerContentAlpha),
-                surfaceColor.copy(alpha = 0.90f * headerContentAlpha),
-                surfaceColor.copy(alpha = headerContentAlpha)
-            )
-        )
-    }
-    val statusBarBrush = remember(statusBarColor) {
-        Brush.verticalGradient(
-            colors = listOf(
-                statusBarColor,
-                Color.Transparent
-            )
-        )
-    }
-    val solidAlpha = (collapseFraction * 2f).coerceIn(0f, 1f)
-    val expandedStatusBarFallback = remember(statusBarColor, surfaceColor) {
-        statusBarColor.compositeOver(surfaceColor)
-    }
-    val fallbackStatusBarColor = remember(expandedStatusBarFallback, surfaceColor, solidAlpha) {
-        lerpColor(expandedStatusBarFallback, surfaceColor, solidAlpha)
-    }
-
-    // Title animation
-    val titleScale = lerp(1f, 0.75f, collapseFraction)
-    val titlePaddingStart = lerp(24.dp, 58.dp, collapseFraction)
-    val titleMaxLines = if (collapseFraction < 0.5f) 2 else 1
-    val titleVerticalBias = lerp(1f, -1f, collapseFraction)
-    val animatedTitleAlignment =
-        BiasAlignment(horizontalBias = -1f, verticalBias = titleVerticalBias)
-    val titleContainerHeight = lerp(88.dp, 56.dp, collapseFraction)
-    val yOffsetCorrection = lerp((titleContainerHeight / 2) - 64.dp, 0.dp, collapseFraction)
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(headerHeight)
-            .clipToBounds()
-    ) {
-        PixelMusicStatusBarStyle(color = fallbackStatusBarColor)
-
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(headerHeight)
-                .background(surfaceColor.copy(alpha = backgroundAlpha))
-        ) {
-            if (showExpandedArtwork) {
-                SmartImage(
-                    model = album.albumArtUriString,
-                    contentDescription = stringResource(R.string.album_cover_for, album.title),
-                    contentScale = ContentScale.Crop,
-                    targetSize = headerImageRequestSize,
-                    allowHardware = true,
-                    crossfadeDurationMillis = 0,
-                    alpha = headerContentAlpha,
-                    onState = onHeaderArtworkState,
-                    modifier = Modifier.fillMaxSize()
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(headerOverlayBrush)
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(80.dp)
-                    .background(statusBarBrush)
-                    .align(Alignment.TopCenter)
-            )
-
-            // Top bar content (buttons, title, etc.)
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .statusBarsPadding()
-            ) {
-                FilledIconButton(
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(start = 12.dp, top = 4.dp),
-                    onClick = onBackPressed,
-                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
-                ) {
-                    Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.auth_cd_back))
-                }
-
-                Box(
-                    modifier = Modifier
-                        .align(animatedTitleAlignment)
-                        .height(titleContainerHeight)
-                        .fillMaxWidth()
-                        .offset(y = yOffsetCorrection)
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .align(Alignment.CenterStart)
-                            .padding(start = titlePaddingStart, end = 120.dp)
-                            .graphicsLayer {
-                                scaleX = titleScale
-                                scaleY = titleScale
-                            },
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Text(
-                            text = album.title,
-                            style = MaterialTheme.typography.headlineMedium.copy(
-                                fontSize = 26.sp,
-                                textGeometricTransform = TextGeometricTransform(scaleX = 1.2f),
-                            ),
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = titleMaxLines,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = stringResource(
-                                R.string.album_detail_meta_line,
-                                album.artist,
-                                formatSongCount(songsCount)
-                            ),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-
-                LargeExtendedFloatingActionButton(
-                    onClick = onPlayClick,
-                    shape = RoundedStarShape(sides = 8, curve = 0.05, rotation = 0f),
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(16.dp)
-                        .graphicsLayer {
-                            scaleX = fabScale
-                            scaleY = fabScale
-                            alpha = fabScale
-                        }
-                ) {
-                    Icon(Icons.Rounded.Shuffle, contentDescription = stringResource(R.string.cd_shuffle_play_album))
-                }
-
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .statusBarsPadding()
-                        .padding(end = 4.dp),
-                    content = actions
-                )
-            }
-        }
     }
 }

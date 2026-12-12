@@ -8,8 +8,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.SurroundSound
+import androidx.compose.ui.res.painterResource
+import com.unshoo.pixelmusic.R
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -70,7 +70,7 @@ internal fun PlayerAudioDetailsBadge(
             horizontalArrangement = Arrangement.Center,
         ) {
             if (isDolbyAtmos) {
-                Icon(Icons.Rounded.SurroundSound, contentDescription = null, modifier = Modifier.size(14.dp))
+                Icon(painterResource(R.drawable.dolby_mark), contentDescription = null, modifier = Modifier.size(20.dp, 14.dp))
                 Spacer(Modifier.width(4.dp))
             }
             Text(

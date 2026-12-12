@@ -514,4 +514,5 @@
     <string name="setcat_oem_background_title">Allow background activity</string>
     <string name="setcat_oem_background_subtitle">Your phone stops apps cleared from Recents. Turn on \"High background power consumption\" (or \"Allow background activity\") for this app, and lock it in Recents, so music keeps playing.</string>
     <string name="toast_oem_background_unavailable">Open Settings › Battery › Background power consumption and allow this app</string>
+    <string name="switch_album_edition">Switch album source</string>
 </resources>

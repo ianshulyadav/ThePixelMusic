@@ -27,9 +27,6 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.TextButton
-import com.unshoo.pixelmusic.data.database.SourceType
 import androidx.compose.material3.Button
 import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -101,7 +98,7 @@ fun LibraryAlbumsTab(
     bottomBarHeight: Dp,
     isListView: Boolean,
     currentAlbumSortOption: SortOption,
-    onAlbumClick: (Long) -> Unit,
+    onAlbumClick: (Album) -> Unit,
     isRefreshing: Boolean,
     onRefresh: () -> Unit,
     isSelectionMode: Boolean = false,
@@ -111,40 +108,6 @@ fun LibraryAlbumsTab(
     getSelectionIndex: (Long) -> Int? = { null },
     storageFilter: StorageFilter = StorageFilter.ALL
 ) {
-    var sourceChoice by remember(storageFilter) { mutableStateOf<Album?>(null) }
-    sourceChoice?.let { album ->
-        AlertDialog(
-            onDismissRequest = { sourceChoice = null },
-            title = { Text(album.title) },
-            text = {
-                Column {
-                    album.editions.forEach { edition ->
-                        val source = when (edition.source) {
-                            SourceType.LOCAL -> stringResource(R.string.visibility_local)
-                            SourceType.TELEGRAM -> stringResource(R.string.library_storage_filter_telegram)
-                            SourceType.YOUTUBE -> "YouTube Music"
-                            SourceType.GDRIVE -> "Google Drive"
-                            SourceType.NETEASE -> "NetEase Music"
-                            SourceType.QQMUSIC -> "QQ Music"
-                            SourceType.NAVIDROME -> "Navidrome"
-                            SourceType.JELLYFIN -> "Jellyfin"
-                            else -> stringResource(R.string.library_storage_filter_online)
-                        }
-                        TextButton(onClick = {
-                            sourceChoice = null
-                            onAlbumClick(edition.id)
-                        }) {
-                            Text("$source · ${stringResource(R.string.dash_song_count, edition.songCount)}")
-                        }
-                    }
-                }
-            },
-            confirmButton = {},
-            dismissButton = {
-                TextButton(onClick = { sourceChoice = null }) { Text(stringResource(android.R.string.cancel)) }
-            }
-        )
-    }
     val gridState = rememberLazyGridState()
     val listState = rememberLazyListState()
     val context = LocalContext.current
@@ -376,10 +339,7 @@ fun LibraryAlbumsTab(
                                             playerViewModel.themeStateHolder.getAlbumColorSchemeFlow(album.albumArtUriString ?: "")
                                         }
                                         val rememberedOnClick = remember(album, onAlbumClick) {
-                                            {
-                                                if (album.editions.isEmpty()) onAlbumClick(album.id)
-                                                else sourceChoice = album
-                                            }
+                                            { onAlbumClick(album) }
                                         }
                                         val rememberedOnLongPress = remember(album.id, onAlbumLongPress) {
                                             { onAlbumLongPress(album) }
@@ -459,10 +419,7 @@ fun LibraryAlbumsTab(
                                             playerViewModel.themeStateHolder.getAlbumColorSchemeFlow(album.albumArtUriString ?: "")
                                         }
                                         val rememberedOnClick = remember(album, onAlbumClick) {
-                                            {
-                                                if (album.editions.isEmpty()) onAlbumClick(album.id)
-                                                else sourceChoice = album
-                                            }
+                                            { onAlbumClick(album) }
                                         }
                                         val rememberedOnLongPress = remember(album.id, onAlbumLongPress) {
                                             { onAlbumLongPress(album) }

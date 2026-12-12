@@ -1552,10 +1552,11 @@ fun LibraryScreen(
                                         val recommendedAlbums by libraryViewModel.recommendedAlbums
                                             .collectAsStateWithLifecycle(initialValue = emptyList())
 
-                                        val stableOnAlbumClick: (Long) -> Unit = remember(navController) {
-                                            { albumId: Long ->
+                                        val stableOnAlbumClick: (Album) -> Unit = remember(navController) {
+                                            { album: Album ->
+                                                val editions = album.editions.joinToString(",") { "${it.id}:${it.source}" }
                                                 navController.navigateSafelyReplacing(
-                                                    route = Screen.AlbumDetail.createRoute(albumId),
+                                                    route = Screen.AlbumDetail.createRoute(album.id, editions),
                                                     patternToPop = Screen.AlbumDetail.route
                                                 )
                                             }
