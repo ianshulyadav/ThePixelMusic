@@ -349,7 +349,7 @@ fun TelegramDashboardScreen(
 
         channelPendingRemoval?.let { channel ->
             val channelLabel = channel.title.ifBlank {
-                channel.username?.let { "@$it" } ?: channel.chatId.toString()
+                channel.username?.let { "@" + it.removePrefix("@") } ?: channel.chatId.toString()
             }
             AlertDialog(
                 onDismissRequest = { channelPendingRemoval = null },
@@ -416,7 +416,7 @@ private fun ExpressiveChannelItem(
             ?.takeIf { it.isNotEmpty() }
             ?.let { if (it.startsWith("@")) it else "@$it" }
     }
-    val publicChannelFallback = stringResource(R.string.presentation_batch_f_public_channel_fallback)
+    val chatFallback = channel.chatId.toString()
     val lastSyncLabel = remember(channel.lastSyncTime, context) {
         formatLastSyncLabel(context, channel.lastSyncTime)
     }
@@ -479,7 +479,7 @@ private fun ExpressiveChannelItem(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = usernameLabel ?: publicChannelFallback,
+                        text = usernameLabel ?: chatFallback,
                         style = MaterialTheme.typography.bodyMedium,
                         fontFamily = GoogleSansRounded,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -707,7 +707,7 @@ private fun ChannelActionsBottomSheet(
     onDelete: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val publicChannelFallback = stringResource(R.string.presentation_batch_f_public_channel_fallback)
+    val chatFallback = channel.chatId.toString()
     val usernameLabel = remember(channel.username) {
         channel.username
             ?.trim()
@@ -737,7 +737,7 @@ private fun ChannelActionsBottomSheet(
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = usernameLabel ?: publicChannelFallback,
+                text = usernameLabel ?: chatFallback,
                 style = MaterialTheme.typography.bodyMedium,
                 fontFamily = GoogleSansRounded,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -2,7 +2,6 @@ package com.unshoo.pixelmusic.presentation.telegram.auth
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.unshoo.pixelmusic.data.model.Song
 import com.unshoo.pixelmusic.data.repository.MusicRepository
 import com.unshoo.pixelmusic.data.telegram.TdlibRequestException
 import com.unshoo.pixelmusic.data.telegram.TelegramRepository
@@ -45,8 +44,6 @@ class TelegramLoginViewModel @Inject constructor(
     )
     val events = _events.asSharedFlow()
 
-    private val _playbackRequest = MutableSharedFlow<Song>(extraBufferCapacity = 1)
-    val playbackRequest = _playbackRequest.asSharedFlow()
 
     init {
         observeAuthorizationErrors()
@@ -157,31 +154,6 @@ class TelegramLoginViewModel @Inject constructor(
 
         runAuthAction(loadingMessage = "Verifying password...") {
             telegramRepository.checkAuthenticationPasswordAwait(password)
-        }
-    }
-
-    fun downloadAndPlay(song: Song) {
-        val fileId = song.telegramFileId ?: return
-        _uiState.update {
-            it.copy(
-                isLoading = true,
-                loadingMessage = "Preparing playback...",
-                inlineError = null
-            )
-        }
-
-        viewModelScope.launch {
-            val localPath = telegramRepository.downloadFileAwait(fileId)
-            _uiState.update { state -> state.copy(isLoading = false, loadingMessage = "") }
-
-            if (localPath != null) {
-                val playableSong = song.copy(path = localPath, contentUriString = localPath)
-                _playbackRequest.tryEmit(playableSong)
-            } else {
-                val message = "Could not download this track. Please try again."
-                _uiState.update { state -> state.copy(inlineError = message) }
-                _events.tryEmit(message)
-            }
         }
     }
 

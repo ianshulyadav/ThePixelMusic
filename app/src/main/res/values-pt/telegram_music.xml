@@ -1,0 +1,8 @@
+<resources>
+    <string name="telegram_music_search_hint">Pesquise seus canais e grupos do Telegram, inclusive os privados.</string>
+    <string name="telegram_music_query">Nome, \@usuário ou link</string>
+    <string name="telegram_music_search_help">Digite o nome ou cole um link do Telegram. Para chats privados, entre primeiro pelo Telegram. Toque em um resultado para sincronizar os áudios.</string>
+    <string name="telegram_music_channel">Canal</string>
+    <string name="telegram_music_group">Grupo</string>
+    <string name="telegram_music_sync">Sincronizar</string>
+</resources>

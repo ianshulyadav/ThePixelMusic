@@ -2,20 +2,19 @@ package com.unshoo.pixelmusic.presentation.telegram.channel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.unshoo.pixelmusic.data.model.Song
+import com.unshoo.pixelmusic.data.telegram.TelegramMusicChat
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import com.unshoo.pixelmusic.data.repository.MusicRepository
 import com.unshoo.pixelmusic.data.telegram.TelegramRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
-import org.drinkless.tdlib.TdApi
 import javax.inject.Inject
 
 import com.unshoo.pixelmusic.presentation.viewmodel.ConnectivityStateHolder
 import com.unshoo.pixelmusic.data.database.TelegramChannelEntity
-import com.unshoo.pixelmusic.data.database.TelegramTopicEntity
 
 @HiltViewModel
 class TelegramChannelSearchViewModel @Inject constructor(
@@ -29,13 +28,9 @@ class TelegramChannelSearchViewModel @Inject constructor(
     private val _searchQuery = MutableStateFlow("")
     val searchQuery = _searchQuery.asStateFlow()
 
-    private val _resolvedUsername = MutableStateFlow<String?>(null)
-
-    private val _foundChat = MutableStateFlow<TdApi.Chat?>(null)
-    val foundChat = _foundChat.asStateFlow()
-
-    private val _songs = MutableStateFlow<List<Song>>(emptyList())
-    val songs = _songs.asStateFlow()
+    private val _matches = MutableStateFlow<List<TelegramMusicChat>>(emptyList())
+    val matches = _matches.asStateFlow()
+    private var searchJob: Job? = null
 
     private val _isLoading = MutableStateFlow(false)
     val isLoading = _isLoading.asStateFlow()
@@ -44,72 +39,60 @@ class TelegramChannelSearchViewModel @Inject constructor(
     private val _statusMessage = MutableStateFlow<String?>(null)
     val statusMessage = _statusMessage.asStateFlow()
 
-    private val _playbackRequest = kotlinx.coroutines.flow.MutableSharedFlow<Song>(extraBufferCapacity = 1)
-    val playbackRequest = _playbackRequest.asSharedFlow()
-
-    private fun extractUsername(input: String): String {
-        val trimmed = input.trim()
-        return when {
-            trimmed.contains("t.me/") -> "@" + trimmed
-                .substringAfterLast("t.me/")
-                .substringBefore("?")
-                .substringBefore("/")
-                .removePrefix("@")
-            trimmed.startsWith("@") -> trimmed
-            else -> "@$trimmed"
-        }
-    }
     fun onQueryChanged(query: String) {
         _searchQuery.value = query
+        _matches.value = emptyList()
+        _statusMessage.value = null
     }
 
     fun searchChannel() {
-        val query = _searchQuery.value
-        if (query.isNotEmpty()) {
-            _isLoading.value = true
-            _statusMessage.value = null
-            _foundChat.value = null
-            _songs.value = emptyList()
-
-            val resolvedUsername = extractUsername(query)
-            _resolvedUsername.value = resolvedUsername
-
-            viewModelScope.launch {
-                val chat = telegramRepository.searchPublicChat(resolvedUsername)
-                _isLoading.value = false
-
-                if (chat != null) {
-                    _foundChat.value = chat
-                    fetchSongs(chat.id)
-                } else {
-                    _statusMessage.value = "Channel not found"
+        val query = _searchQuery.value.trim()
+        if (query.isEmpty() || _isLoading.value) return
+        _isLoading.value = true
+        _matches.value = emptyList()
+        _statusMessage.value = null
+        searchJob = viewModelScope.launch {
+            try {
+                val results = telegramRepository.searchMusicChats(query)
+                _matches.value = results
+                if (results.isEmpty()) {
+                    _statusMessage.value = "No matching channels or groups. For private chats, join in Telegram first."
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _statusMessage.value = "Could not find this chat. Check the link, connection and Telegram membership."
+            } finally {
+                _isLoading.value = false
             }
         }
     }
 
-    private fun fetchSongs(chatId: Long) {
+    fun syncChat(chatId: Long) {
+        if (_isLoading.value || _matches.value.none { it.id == chatId }) return
         _isLoading.value = true
-        _statusMessage.value = "Syncing songs from channel..."
+        _matches.value = emptyList()
+        _searchQuery.value = ""
+        _statusMessage.value = "Syncing songs from Telegram…"
 
         viewModelScope.launch {
             try {
-                val isForum = telegramRepository.isForum(chatId)
-                val chat = _foundChat.value ?: return@launch
-
+                val chat = telegramRepository.requireMusicChat(chatId)
                 val allSongs = telegramRepository.getAudioMessages(chatId)
                 musicRepository.replaceTelegramSongsForChannel(chatId, allSongs)
 
-                var localPhotoPath: String? = null
-                val photoFileId = chat.photo?.small?.id
-                if (photoFileId != null) {
-                    localPhotoPath = telegramRepository.downloadFileAwait(photoFileId)
+                val localPhotoPath = try {
+                    chat.photoFileId?.let { telegramRepository.downloadFileAwait(it) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null // Optional avatar downloads must not block audio sync.
                 }
 
                 val baseEntity = TelegramChannelEntity(
                     chatId = chat.id,
                     title = chat.title,
-                    username = _resolvedUsername.value,
+                    username = chat.username,
                     songCount = allSongs.size,
                     lastSyncTime = System.currentTimeMillis(),
                     photoPath = localPhotoPath
@@ -118,7 +101,7 @@ class TelegramChannelSearchViewModel @Inject constructor(
                 // Always save base entity first for channel playlist
                 musicRepository.saveTelegramChannel(baseEntity)
 
-                if (isForum) {
+                if (chat.isForum) {
                     val topics = telegramRepository.getForumTopics(chatId)
                     if (topics.isNotEmpty()) {
                         musicRepository.replaceTopicsForChannel(chatId, topics)
@@ -147,8 +130,10 @@ class TelegramChannelSearchViewModel @Inject constructor(
                 } else {
                     _statusMessage.value = "Success! ${allSongs.size} songs added to library. You can close this window."
                 }
-            } catch (e: Exception) {
-                _statusMessage.value = "Sync failed: ${e.message}"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _statusMessage.value = "Sync failed. Check your connection and access to this Telegram chat."
             } finally {
                 // Guarantee the unified-table sync runs even if forum ingestion threw
                 // partway through the topic loop. Without this, topic songs persisted
@@ -156,40 +141,16 @@ class TelegramChannelSearchViewModel @Inject constructor(
                 // next unrelated sync. KEEP policy means this is a no-op while another
                 // sync is still in flight.
                 runCatching { musicRepository.requestTelegramUnifiedSync() }
-                _songs.value = emptyList()
                 _isLoading.value = false
             }
         }
     }
 
-    fun downloadAndPlay(song: Song) {
-        if (song.telegramFileId == null) return
-
-        _isLoading.value = true
-        _statusMessage.value = "Downloading ${song.title}..."
-
-        viewModelScope.launch {
-            val localPath = telegramRepository.downloadFileAwait(song.telegramFileId)
-            _isLoading.value = false
-
-            if (localPath != null) {
-                // Create a new Song with the local path
-                val playableSong = song.copy(path = localPath, contentUriString = localPath)
-                musicRepository.saveTelegramSongs(listOf(playableSong)) // Update DB with path
-                _playbackRequest.tryEmit(playableSong)
-                _statusMessage.value = "Playing..."
-            } else {
-                _statusMessage.value = "Failed to download song"
-            }
-        }
-    }
-
-    fun resetState() {
+    fun dismiss() {
+        searchJob?.cancel()
+        searchJob = null
         _searchQuery.value = ""
-        _foundChat.value = null
-        _songs.value = emptyList()
-        _isLoading.value = false
-        _statusMessage.value = null
-        _resolvedUsername.value = null
+        _matches.value = emptyList()
+        if (!_isLoading.value) _statusMessage.value = null
     }
 }

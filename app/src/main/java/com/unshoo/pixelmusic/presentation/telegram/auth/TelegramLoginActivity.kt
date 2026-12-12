@@ -1,7 +1,6 @@
 package com.unshoo.pixelmusic.presentation.telegram.auth
 
 import android.content.Context
-import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -103,7 +102,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.unshoo.pixelmusic.MainActivity
 import com.unshoo.pixelmusic.R
 import com.unshoo.pixelmusic.presentation.telegram.channel.TelegramChannelSearchSheet
 import com.unshoo.pixelmusic.presentation.telegram.dashboard.TelegramDashboardScreen
@@ -178,32 +176,16 @@ fun TelegramLoginScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var showSearchSheet by remember { mutableStateOf(false) }
 
-    if (showSearchSheet) {
-        TelegramChannelSearchSheet(
-            onDismissRequest = { showSearchSheet = false },
-            onSongSelected = { song -> viewModel.downloadAndPlay(song) }
-        )
+    if (showSearchSheet && authState is TdApi.AuthorizationStateReady) {
+        TelegramChannelSearchSheet(onDismissRequest = { showSearchSheet = false })
     }
 
-    val context = LocalContext.current
     val defaultWorkingMessage = stringResource(R.string.presentation_batch_f_working)
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(Unit) {
         viewModel.events.collect { message ->
             snackbarHostState.showSnackbar(message)
-        }
-    }
-
-    LaunchedEffect(Unit) {
-        viewModel.playbackRequest.collect { song ->
-            val intent = Intent(context, MainActivity::class.java).apply {
-                action = "com.unshoo.pixelmusic.ACTION_PLAY_SONG"
-                putExtra("song", song as android.os.Parcelable)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            }
-            context.startActivity(intent)
-            onFinish()
         }
     }
 

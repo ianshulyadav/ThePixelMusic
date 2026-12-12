@@ -1,0 +1,8 @@
+<resources>
+    <string name="telegram_music_search_hint">Search your Telegram channels and groups, including private ones.</string>
+    <string name="telegram_music_query">Name, \@username or link</string>
+    <string name="telegram_music_search_help">Enter the chat name or paste a Telegram link. For private chats, join in Telegram first. Tap a result to sync its audio.</string>
+    <string name="telegram_music_channel">Channel</string>
+    <string name="telegram_music_group">Group</string>
+    <string name="telegram_music_sync">Sync</string>
+</resources>

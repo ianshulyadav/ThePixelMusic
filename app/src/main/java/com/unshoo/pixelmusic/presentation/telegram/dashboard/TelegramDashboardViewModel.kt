@@ -57,12 +57,13 @@ class TelegramDashboardViewModel @Inject constructor(
             _statusMessage.value = "Syncing ${channel.title}..."
 
             try {
-                val isForum = telegramRepository.isForum(channel.chatId)
+                val chat = telegramRepository.requireMusicChat(channel.chatId)
+                val refreshed = channel.copy(title = chat.title, username = chat.username)
 
-                if (isForum) {
-                    syncForumChannel(channel)
+                if (chat.isForum) {
+                    syncForumChannel(refreshed)
                 } else {
-                    syncFlatChannel(channel)
+                    syncFlatChannel(refreshed)
                 }
             } catch (e: Exception) {
                 _statusMessage.value = "Sync failed: ${e.message}"

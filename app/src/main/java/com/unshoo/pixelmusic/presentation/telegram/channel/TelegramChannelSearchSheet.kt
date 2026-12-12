@@ -57,7 +57,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
 import com.unshoo.pixelmusic.R
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
-import com.unshoo.pixelmusic.data.model.Song
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.ListItem
+import androidx.compose.ui.platform.LocalFocusManager
 import com.unshoo.pixelmusic.ui.theme.GoogleSansRounded
 import kotlinx.coroutines.delay
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
@@ -66,12 +70,11 @@ import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 @Composable
 fun TelegramChannelSearchSheet(
     onDismissRequest: () -> Unit,
-    onSongSelected: (Song) -> Unit,
     viewModel: TelegramChannelSearchViewModel = hiltViewModel()
 ) {
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
-    val foundChat by viewModel.foundChat.collectAsStateWithLifecycle()
-    val songs by viewModel.songs.collectAsStateWithLifecycle()
+    val matches by viewModel.matches.collectAsStateWithLifecycle()
+    val focusManager = LocalFocusManager.current
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
     val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
     val isOnline by viewModel.isOnline.collectAsStateWithLifecycle()
@@ -91,8 +94,10 @@ fun TelegramChannelSearchSheet(
     )
 
     ModalBottomSheet(
-        onDismissRequest = onDismissRequest,
-//        },
+        onDismissRequest = {
+            viewModel.dismiss()
+            onDismissRequest()
+        },
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surface,
         dragHandle = {
@@ -139,7 +144,7 @@ fun TelegramChannelSearchSheet(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 Text(
-                    text = stringResource(R.string.presentation_batch_f_add_channel_sheet_subtitle),
+                    text = stringResource(R.string.telegram_music_search_hint),
                     style = MaterialTheme.typography.bodyLarge,
                     fontFamily = GoogleSansRounded,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -154,11 +159,12 @@ fun TelegramChannelSearchSheet(
                 ) {
                     OutlinedTextField(
 
+                        enabled = !isLoading,
                         value = searchQuery,
                         onValueChange = viewModel::onQueryChanged,
                         placeholder = {
                             Text(
-                                stringResource(R.string.presentation_batch_f_channel_search_placeholder),
+                                stringResource(R.string.telegram_music_query),
                                 fontFamily = GoogleSansRounded
                             )
                         },
@@ -184,7 +190,10 @@ fun TelegramChannelSearchSheet(
                     val searchButtonEnabled = !isLoading && searchQuery.isNotBlank()
 
                     FilledIconButton(
-                        onClick = viewModel::searchChannel,
+                        onClick = {
+                            focusManager.clearFocus()
+                            viewModel.searchChannel()
+                        },
                         enabled = searchButtonEnabled,
                         modifier = Modifier.size(56.dp),
                         colors = IconButtonDefaults.filledIconButtonColors(
@@ -236,6 +245,22 @@ fun TelegramChannelSearchSheet(
                                     fontFamily = GoogleSansRounded,
                                     color = MaterialTheme.colorScheme.primary
                                 )
+                            }
+                        }
+                        matches.isNotEmpty() -> {
+                            LazyColumn(Modifier.fillMaxSize()) {
+                                items(matches, key = { it.id }) { chat ->
+                                    val kind = stringResource(
+                                        if (chat.isChannel) R.string.telegram_music_channel else R.string.telegram_music_group
+                                    )
+                                    val label = chat.username?.let { "@$it" } ?: chat.id.toString()
+                                    ListItem(
+                                        headlineContent = { Text(chat.title) },
+                                        supportingContent = { Text("$kind · $label") },
+                                        trailingContent = { Text(stringResource(R.string.telegram_music_sync)) },
+                                        modifier = Modifier.clickable { viewModel.syncChat(chat.id) }
+                                    )
+                                }
                             }
                         }
                         statusMessage != null -> {
@@ -302,7 +327,7 @@ fun TelegramChannelSearchSheet(
 
                                     MediumExtendedFloatingActionButton(
                                         onClick = {
-                                            viewModel.resetState()
+                                            viewModel.dismiss()
                                             onDismissRequest()
                                         },
                                         text = {
@@ -357,7 +382,7 @@ fun TelegramChannelSearchSheet(
                                 Spacer(modifier = Modifier.height(8.dp))
 
                                 Text(
-                                    text = stringResource(R.string.presentation_batch_f_search_channel_body),
+                                    text = stringResource(R.string.telegram_music_search_help),
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontFamily = GoogleSansRounded,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
