@@ -190,6 +190,83 @@ data class DeviceCapabilitySongRow(
     val sourceType: Int
 )
 
+// Filter each source before grouping, so a local-only view never offers cloud albums.
+// SQLite's single MAX selects the complete row for the largest edition (local wins ties).
+// Keep each source ID and count for navigation, without changing the underlying albums.
+private const val LIBRARY_ALBUMS = """
+    WITH visible AS (
+        SELECT
+            albums.id AS id,
+            albums.title AS title,
+            albums.artist_name AS artist_name,
+            albums.artist_id AS artist_id,
+            albums.album_artist AS album_artist,
+            albums.album_art_uri_string AS album_art_uri_string,
+            CASE WHEN :filterMode IN (0, 3, 4) AND EXISTS (
+                SELECT 1 FROM library_membership saved WHERE saved.song_key = 'album_' || albums.id
+            ) THEN albums.song_count ELSE COUNT(songs.id) END AS song_count,
+            albums.date_added AS date_added,
+            albums.year AS year,
+            COALESCE(MIN(songs.source_type), 7) AS provider,
+            LOWER(TRIM(albums.title)) AS title_key,
+            LOWER(TRIM(COALESCE(NULLIF(TRIM(albums.album_artist), ''), albums.artist_name))) AS artist_key
+        FROM albums
+        LEFT JOIN songs ON albums.id = songs.album_id
+        WHERE (:applyDirectoryFilter = 0 OR songs.id < 0 OR songs.id IS NULL OR songs.parent_directory_path IN (:allowedParentDirs))
+        AND (
+            songs.source_type = 0
+            OR songs.is_favorite = 1
+            OR (songs.file_path IS NOT NULL AND songs.file_path != '')
+            OR EXISTS (SELECT 1 FROM playlist_songs ps WHERE ps.song_id = CAST(songs.id AS TEXT))
+            OR EXISTS (SELECT 1 FROM playlist_songs ps WHERE ps.song_id = REPLACE(songs.content_uri_string, 'youtube://', 'youtube_'))
+            OR EXISTS (SELECT 1 FROM library_membership lm3 WHERE lm3.song_key = 'album_' || CAST(albums.id AS TEXT))
+        )
+        AND (
+            :filterMode = 0
+            OR (
+                :filterMode = 1
+                AND (songs.source_type = 0 OR (songs.file_path IS NOT NULL AND songs.file_path != ''))
+            )
+            OR (
+                :filterMode = 2
+                AND songs.source_type = 1
+            )
+            OR (
+                :filterMode = 3
+                AND (songs.source_type = 7 OR songs.id IS NULL)
+            )
+            OR (:filterMode = 4 AND (songs.source_type != 0 OR songs.id IS NULL))
+        )
+        GROUP BY
+            albums.id,
+            albums.title,
+            albums.artist_name,
+            albums.artist_id,
+            albums.album_artist,
+            albums.album_art_uri_string,
+            albums.date_added,
+            albums.year
+        HAVING COUNT(songs.id) >= :minTracks OR EXISTS (SELECT 1 FROM library_membership lm4 WHERE lm4.song_key = 'album_' || CAST(albums.id AS TEXT))
+    ), ambiguous AS (
+        SELECT title_key, artist_key
+        FROM visible
+        GROUP BY title_key, artist_key
+        HAVING COUNT(*) > COUNT(DISTINCT provider)
+    )
+    SELECT id, title, artist_name, artist_id, album_artist, album_art_uri_string,
+           song_count, date_added, year,
+           GROUP_CONCAT(id || ':' || provider || ':' || song_count) AS editions
+    FROM visible AS albums
+    LEFT JOIN ambiguous AS duplicates
+        ON duplicates.title_key = albums.title_key AND duplicates.artist_key = albums.artist_key
+    GROUP BY albums.title_key, albums.artist_key,
+        CASE WHEN duplicates.title_key IS NOT NULL
+               OR albums.title_key IN ('', 'unknown', 'unknown album')
+               OR albums.artist_key IN ('', 'unknown', 'unknown artist')
+             THEN id END
+    HAVING MAX(PRINTF('%012d:%d:%020d', song_count, 9 - provider, id)) IS NOT NULL
+"""
+
 @Dao
 interface MusicDao {
 
@@ -1301,56 +1378,7 @@ interface MusicDao {
     ): PagingSource<Int, SongEntity>
 
     // --- Album Queries ---
-    @Query("""
-        SELECT
-            albums.id AS id,
-            albums.title AS title,
-            albums.artist_name AS artist_name,
-            albums.artist_id AS artist_id,
-            albums.album_artist AS album_artist,
-            albums.album_art_uri_string AS album_art_uri_string,
-            CASE WHEN :filterMode IN (0, 3, 4) AND EXISTS (
-                SELECT 1 FROM library_membership saved WHERE saved.song_key = 'album_' || albums.id
-            ) THEN albums.song_count ELSE COUNT(songs.id) END AS song_count,
-            albums.date_added AS date_added,
-            albums.year AS year
-        FROM albums
-        LEFT JOIN songs ON albums.id = songs.album_id
-        WHERE (:applyDirectoryFilter = 0 OR songs.id < 0 OR songs.id IS NULL OR songs.parent_directory_path IN (:allowedParentDirs))
-        AND (
-            songs.source_type = 0
-            OR songs.is_favorite = 1
-            OR (songs.file_path IS NOT NULL AND songs.file_path != '')
-            OR EXISTS (SELECT 1 FROM playlist_songs ps WHERE ps.song_id = CAST(songs.id AS TEXT))
-            OR EXISTS (SELECT 1 FROM playlist_songs ps WHERE ps.song_id = REPLACE(songs.content_uri_string, 'youtube://', 'youtube_'))
-            OR EXISTS (SELECT 1 FROM library_membership lm3 WHERE lm3.song_key = 'album_' || CAST(albums.id AS TEXT))
-        )
-        AND (
-            :filterMode = 0
-            OR (
-                :filterMode = 1
-                AND (songs.source_type = 0 OR (songs.file_path IS NOT NULL AND songs.file_path != ''))
-            )
-            OR (
-                :filterMode = 2
-                AND songs.source_type = 1
-            )
-            OR (
-                :filterMode = 3
-                AND (songs.source_type = 7 OR songs.id IS NULL)
-            )
-            OR (:filterMode = 4 AND (songs.source_type != 0 OR songs.id IS NULL))
-        )
-        GROUP BY
-            albums.id,
-            albums.title,
-            albums.artist_name,
-            albums.artist_id,
-            albums.album_artist,
-            albums.album_art_uri_string,
-            albums.date_added,
-            albums.year
-        HAVING COUNT(songs.id) >= :minTracks OR EXISTS (SELECT 1 FROM library_membership lm4 WHERE lm4.song_key = 'album_' || CAST(albums.id AS TEXT))
+    @Query(LIBRARY_ALBUMS + """
         ORDER BY albums.title ASC
     """)
     fun getAlbums(
@@ -1358,58 +1386,9 @@ interface MusicDao {
         applyDirectoryFilter: Boolean,
         filterMode: Int,
         minTracks: Int
-    ): Flow<List<AlbumEntity>>
+    ): Flow<List<LibraryAlbumRow>>
 
-    @Query("""
-        SELECT
-            albums.id AS id,
-            albums.title AS title,
-            albums.artist_name AS artist_name,
-            albums.artist_id AS artist_id,
-            albums.album_artist AS album_artist,
-            albums.album_art_uri_string AS album_art_uri_string,
-            CASE WHEN :filterMode IN (0, 3, 4) AND EXISTS (
-                SELECT 1 FROM library_membership saved WHERE saved.song_key = 'album_' || albums.id
-            ) THEN albums.song_count ELSE COUNT(songs.id) END AS song_count,
-            albums.date_added AS date_added,
-            albums.year AS year
-        FROM albums
-        LEFT JOIN songs ON albums.id = songs.album_id
-        WHERE (:applyDirectoryFilter = 0 OR songs.id < 0 OR songs.id IS NULL OR songs.parent_directory_path IN (:allowedParentDirs))
-        AND (
-            songs.source_type = 0
-            OR songs.is_favorite = 1
-            OR (songs.file_path IS NOT NULL AND songs.file_path != '')
-            OR EXISTS (SELECT 1 FROM playlist_songs ps WHERE ps.song_id = CAST(songs.id AS TEXT))
-            OR EXISTS (SELECT 1 FROM playlist_songs ps WHERE ps.song_id = REPLACE(songs.content_uri_string, 'youtube://', 'youtube_'))
-            OR EXISTS (SELECT 1 FROM library_membership lm3 WHERE lm3.song_key = 'album_' || CAST(albums.id AS TEXT))
-        )
-        AND (
-            :filterMode = 0
-            OR (
-                :filterMode = 1
-                AND (songs.source_type = 0 OR (songs.file_path IS NOT NULL AND songs.file_path != ''))
-            )
-            OR (
-                :filterMode = 2
-                AND songs.source_type = 1
-            )
-            OR (
-                :filterMode = 3
-                AND (songs.source_type = 7 OR songs.id IS NULL)
-            )
-            OR (:filterMode = 4 AND (songs.source_type != 0 OR songs.id IS NULL))
-        )
-        GROUP BY
-            albums.id,
-            albums.title,
-            albums.artist_name,
-            albums.artist_id,
-            albums.album_artist,
-            albums.album_art_uri_string,
-            albums.date_added,
-            albums.year
-        HAVING COUNT(songs.id) >= :minTracks OR EXISTS (SELECT 1 FROM library_membership lm4 WHERE lm4.song_key = 'album_' || CAST(albums.id AS TEXT))
+    @Query(LIBRARY_ALBUMS + """
         ORDER BY
             CASE WHEN :sortOrder = 'album_title_az' THEN albums.title END COLLATE NOCASE ASC,
             CASE WHEN :sortOrder = 'album_title_za' THEN albums.title END COLLATE NOCASE DESC,
@@ -1430,7 +1409,7 @@ interface MusicDao {
         filterMode: Int,
         sortOrder: String,
         minTracks: Int
-    ): PagingSource<Int, AlbumEntity>
+    ): PagingSource<Int, LibraryAlbumRow>
 
     @Query("""
         SELECT

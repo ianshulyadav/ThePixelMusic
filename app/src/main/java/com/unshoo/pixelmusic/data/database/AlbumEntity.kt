@@ -2,6 +2,8 @@ package com.unshoo.pixelmusic.data.database
 
 import androidx.room.ColumnInfo
 import androidx.room.Entity
+import androidx.room.Embedded
+import com.unshoo.pixelmusic.data.model.AlbumEdition
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.unshoo.pixelmusic.data.model.Album
@@ -64,4 +66,16 @@ fun Album.toEntity(artistIdForAlbum: Long): AlbumEntity { // Necesitamos pasar e
         year = this.year,
         albumArtist = this.albumArtist
     )
+}
+
+data class LibraryAlbumRow(@Embedded val album: AlbumEntity, val editions: String) {
+    fun toAlbum(): Album {
+        val result = album.toAlbum()
+        if (',' !in editions) return result
+        val sources = editions.split(',').map {
+            val (id, source, count) = it.split(':')
+            AlbumEdition(id.toLong(), source.toInt(), count.toInt())
+        }
+        return result.copy(editions = sources.sortedBy { it.source })
+    }
 }
