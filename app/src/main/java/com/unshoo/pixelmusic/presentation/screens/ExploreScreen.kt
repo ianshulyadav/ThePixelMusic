@@ -309,6 +309,9 @@ fun ExploreScreen(
     val isPlaying by remember(playerViewModel) {
         playerViewModel.stablePlayerState.map { it.isPlaying }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = playerViewModel.stablePlayerState.value.isPlaying)
+    val queueName by remember(playerViewModel) {
+        playerViewModel.playerUiState.map { it.currentQueueSourceName }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = playerViewModel.playerUiState.value.currentQueueSourceName)
     val currentSongId by remember(playerViewModel) {
         playerViewModel.stablePlayerState.map { it.currentSong?.id }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = playerViewModel.stablePlayerState.value.currentSong?.id)
@@ -1178,16 +1181,22 @@ fun ExploreScreen(
                                             ) { i -> exploreViewModel.playTracksQueue(allTracks, i, playerViewModel, title) }
                                         }
                                     )
+                                    fun isActive(card: CommunityData) = queueName == card.playlist.title &&
+                                        card.tracks.any { currentSongId == "youtube_${it.videoId}" }
+
                                     ExploreCommunityRail(
                                         cards = communityCards.map { c ->
                                             ExploreCommunityCard(
-                                                header = ExploreCardItem(c.playlist.id, c.playlist.title, c.playlist.author?.name ?: "Community playlist", c.playlist.thumbnail),
+                                                header = ExploreCardItem(c.playlist.id, c.playlist.title, c.playlist.author?.name ?: "Community playlist", c.playlist.thumbnail,
+                                                    isPlaying = isPlaying && isActive(c)
+                                                ),
                                                 tracks = c.tracks.take(3).map { trackCard(it.videoId, it.title, it.artist, it.artworkUrl, "youtube_${it.videoId}") }
                                             )
                                         },
                                         onPlayClick = { ci ->
                                             val c = communityCards[ci]
-                                            exploreViewModel.playTracksQueue(c.tracks, 0, playerViewModel, c.playlist.title)
+                                            if (isActive(c)) playerViewModel.playPause()
+                                            else exploreViewModel.playTracksQueue(c.tracks, 0, playerViewModel, c.playlist.title)
                                         },
                                         onCardClick = { ci ->
                                             navController.navigateSafely(Screen.PlaylistDetail.createRoute(communityCards[ci].playlist.id.removePrefix("VL")))

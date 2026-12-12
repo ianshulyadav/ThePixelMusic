@@ -33,6 +33,8 @@ import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.ui.res.stringResource
+import com.unshoo.pixelmusic.R
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -1079,7 +1081,13 @@ private fun ExploreCommunityCardView(
                     },
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Rounded.PlayArrow, contentDescription = "Play ${card.header.title}", tint = colors.container, modifier = Modifier.size(22.dp))
+                val action = stringResource(if (card.header.isPlaying) R.string.cd_pause else R.string.cd_play)
+                Icon(
+                    if (card.header.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    contentDescription = "$action ${card.header.title}",
+                    tint = colors.container,
+                    modifier = Modifier.size(22.dp)
+                )
             }
         }
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
