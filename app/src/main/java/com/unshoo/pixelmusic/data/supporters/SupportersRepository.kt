@@ -79,8 +79,8 @@ class SupportersRepository @Inject constructor(
     }
 
     companion object {
-        /** Repository that holds metadata/supporters/supporters.json (this source tree's origin). */
-        const val SUPPORTERS_REPO_NAME = "ThePixelMusic"
+        /** Repository that holds metadata/supporters/supporters.json (public release repo). */
+        const val SUPPORTERS_REPO_NAME = "PixelMusic"
         const val SUPPORTERS_RAW_URL =
             "https://raw.githubusercontent.com/${AppUpdateRepository.GITHUB_REPO_OWNER}/" +
                 "$SUPPORTERS_REPO_NAME/main/metadata/supporters/supporters.json"
