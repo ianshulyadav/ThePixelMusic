@@ -374,6 +374,9 @@ object LosslessStreamResolver {
     /** True when [uri] came out of this resolver (any source, any scheme). */
     fun isLosslessUri(uri: String?): Boolean {
         if (uri.isNullOrBlank()) return false
+        // JioSaavn AAC links also have a freshness deadline. They belong to the
+        // compressed cache and must never be recorded or replayed as FLAC.
+        if (uri.contains("saavncdn.com", true) || uri.contains("jiosaavn.com", true)) return false
         if (uriFreshness.containsKey(uri)) return true
         return LosslessSchemeRoutingDataSource.isCustomLosslessScheme(uri) ||
             AddonStreamRegistry.isInlineManifestUri(uri) ||
@@ -1477,7 +1480,7 @@ object LosslessStreamResolver {
 
     // ── Apple Music ───────────────────────────────────────────────────────────────────────────
 
-    private suspend fun resolveAppleStream(
+    internal suspend fun resolveAppleStream(
         context: Context,
         request: Request,
         settings: SourceSettings,

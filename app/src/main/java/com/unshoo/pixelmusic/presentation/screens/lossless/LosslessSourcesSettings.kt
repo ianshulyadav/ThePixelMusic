@@ -60,7 +60,6 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -235,6 +234,7 @@ fun LosslessSourcesSettings(
 
             LosslessSubScreen.APPLE_MUSIC -> {
                 AppleMusicModuleScreen(
+                    search = viewModel::searchTestSongs,
                     state = state,
                     poolCounts = poolCounts,
                     isBusy = AudioSourceType.APPLE.name in busy,
@@ -252,6 +252,7 @@ fun LosslessSourcesSettings(
 
             LosslessSubScreen.MONOCHROME -> {
                 MonochromeModuleScreen(
+                    search = viewModel::searchTestSongs,
                     state = state,
                     isBusy = AudioSourceType.MONOCHROME.name in busy,
                     checkResult = checkResults[AudioSourceType.MONOCHROME],
@@ -667,8 +668,8 @@ private fun ModulesHubScreen(
             else -> "Not signed in"
         }
         ModuleCard(
-            icon = Icons.Rounded.MusicNote,
-            iconContainerColor = Color(0xFFFC3C44),
+            icon = null,
+            iconContainerColor = Color.Transparent,
             iconColor = Color.White,
             title = "Apple Music",
             subtitle = appleSubtitle,
@@ -965,7 +966,7 @@ private data class OrderItemData(
     val id: String,
     val title: String,
     val subtitle: String,
-    val icon: ImageVector,
+    val icon: ImageVector?,
     val iconBg: Color,
     val iconColor: Color,
     val isEnabled: Boolean,
@@ -1048,8 +1049,8 @@ private fun ProviderOrderBottomSheet(
                 id = UnifiedSourceId.APPLE,
                 title = "Apple Music",
                 subtitle = "AAC / HE-AAC stream",
-                icon = Icons.Rounded.MusicNote,
-                iconBg = Color(0xFFFC3C44),
+                icon = null,
+                iconBg = Color.Transparent,
                 iconColor = Color.White,
                 isEnabled = state.appleEnabled,
                 onToggle = onToggleApple
@@ -1213,7 +1214,9 @@ private fun ProviderOrderBottomSheet(
                                     modifier = Modifier.size(38.dp)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
-                                        if (item.monogram != null) {
+                                        if (item.icon == null) {
+                                            AppleMusicIcon(Modifier.size(38.dp))
+                                        } else if (item.monogram != null) {
                                             Text(
                                                 text = item.monogram,
                                                 style = MaterialTheme.typography.titleMedium,
@@ -1559,20 +1562,7 @@ private fun ArchiveTunePoolScreen(
                         .padding(18.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = Color(0xFFFC3C44),
-                        modifier = Modifier.size(42.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.MusicNote,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                    }
+                    AppleMusicIcon(Modifier.size(42.dp))
                     Spacer(Modifier.width(14.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
@@ -2601,7 +2591,7 @@ private fun JioSaavnModuleScreen(
 
 @Composable
 private fun ModuleCard(
-    icon: ImageVector,
+    icon: ImageVector?,
     iconContainerColor: Color,
     iconColor: Color,
     title: String,
@@ -2630,7 +2620,7 @@ private fun ModuleCard(
                 modifier = Modifier.size(46.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(
+                    if (icon == null) AppleMusicIcon(Modifier.size(46.dp)) else Icon(
                         imageVector = icon,
                         contentDescription = null,
                         tint = iconColor,

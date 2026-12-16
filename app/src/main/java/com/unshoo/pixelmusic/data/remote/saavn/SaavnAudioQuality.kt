@@ -27,7 +27,7 @@ enum class SaavnAudioQuality(val apiValue: String, val bitrateKbps: Int, val lab
         }
 
         fun fromStreamingQuality(quality: StreamingAudioQuality): SaavnAudioQuality = when (quality) {
-            StreamingAudioQuality.HIGH -> QUALITY_320
+            StreamingAudioQuality.HIGH, StreamingAudioQuality.LOSSLESS -> QUALITY_320
             StreamingAudioQuality.MEDIUM -> QUALITY_160
             StreamingAudioQuality.LOW -> QUALITY_96
             StreamingAudioQuality.AUTO -> AUTO

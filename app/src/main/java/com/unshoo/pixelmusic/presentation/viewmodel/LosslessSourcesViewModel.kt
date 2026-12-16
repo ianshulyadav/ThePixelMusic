@@ -1,6 +1,7 @@
 package com.unshoo.pixelmusic.presentation.viewmodel
 
 import android.content.Context
+import com.unshoo.pixelmusic.data.feed.FeedInnerTubeApi
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
@@ -131,6 +132,7 @@ data class PoolCounts(
 class LosslessSourcesViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val dataStore: DataStore<Preferences>,
+    private val catalog: FeedInnerTubeApi,
 ) : ViewModel() {
 
     private companion object {
@@ -333,6 +335,8 @@ class LosslessSourcesViewModel @Inject constructor(
             val report = PoolAccountManager.fetchPoolStatus(uiState.value.poolBaseUrl)
             _poolStatusReport.value = report
         }
+
+    suspend fun searchTestSongs(query: String) = catalog.searchSongs(query, limit = 5)
 
     fun checkSource(source: AudioSourceType) =
         withBusy(source.name) {

@@ -7,6 +7,7 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.TransferListener
 import timber.log.Timber
+import java.io.EOFException
 import java.io.InterruptedIOException
 
 /**
@@ -44,12 +45,11 @@ class ChunkedDataSource(
         baseSpec = dataSpec
         position = dataSpec.position
 
-        val uriStr = dataSpec.uri.toString()
-        val isYoutubeHost = uriStr.contains("googlevideo.com", ignoreCase = true) ||
-            uriStr.contains("youtube.com", ignoreCase = true)
-
-        val total = dataSpec.uri.getQueryParameter("clen")?.toLongOrNull()
-        if (!isYoutubeHost || total == null) {
+        val host = dataSpec.uri.host.orEmpty()
+        val total = if (host == "googlevideo.com" || host.endsWith(".googlevideo.com", true)) {
+            dataSpec.uri.getQueryParameter("clen")?.toLongOrNull()
+        } else null
+        if (total == null || position >= total) {
             passthrough = true
             chunkOpen = true
             try {
@@ -82,6 +82,7 @@ class ChunkedDataSource(
             .setLength(length)
             .build()
         try {
+            chunkOpen = true
             upstream.open(spec)
         } catch (e: Exception) {
             if (e !is InterruptedIOException) {
@@ -97,10 +98,10 @@ class ChunkedDataSource(
             throw e
         }
         chunkRemaining = length
-        chunkOpen = true
     }
 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+        if (length == 0) return 0
         if (passthrough) return upstream.read(buffer, offset, length)
         if (bytesRemaining == 0L) return C.RESULT_END_OF_INPUT
 
@@ -118,7 +119,8 @@ class ChunkedDataSource(
             }
             chunkRemaining = 0L
         }
-        return C.RESULT_END_OF_INPUT
+        // EOF would permanently commit a truncated track to SimpleCache.
+        throw EOFException("Stream stopped at byte $position with $bytesRemaining bytes remaining")
     }
 
     private fun closeChunk() {
@@ -144,7 +146,7 @@ class ChunkedDataSource(
     companion object {
         private const val TAG = "ChunkedDataSource"
         private const val MAX_EMPTY_RANGES = 3
-        const val DEFAULT_MAX_RANGE_BYTES = 2L * 1024 * 1024 // 2 MB
+        const val DEFAULT_MAX_RANGE_BYTES = 1024L * 1024 // 1 MiB
     }
 
     class Factory(

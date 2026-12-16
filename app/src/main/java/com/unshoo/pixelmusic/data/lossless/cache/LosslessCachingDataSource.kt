@@ -29,6 +29,7 @@ class LosslessCachingDataSource(
     private var fileOutputStream: FileOutputStream? = null
     private var cacheKey: String? = null
     private var bytesWritten: Long = 0L
+    private var expectedBytes = C.LENGTH_UNSET.toLong()
     private var cachingAborted: Boolean = false
     private var isPlayingFromCacheFile: Boolean = false
     private var localFileSource: FileDataSource? = null
@@ -72,10 +73,10 @@ class LosslessCachingDataSource(
         val contentLength = upstream.open(dataSpec)
 
         // 5. Setup sequential file capture only if reading from byte 0
-        if (rawKey != null && dataSpec.position == 0L) {
+        if (rawKey != null && dataSpec.position == 0L && dataSpec.length == C.LENGTH_UNSET.toLong()) {
+            expectedBytes = contentLength
             try {
-                val temp = LosslessFileCache.getTempFile(context, rawKey)
-                if (temp.exists()) temp.delete()
+                val temp = File.createTempFile("capture-", ".part", LosslessFileCache.getCacheDir(context))
                 tempFile = temp
                 fileOutputStream = FileOutputStream(temp)
                 bytesWritten = 0L
@@ -107,6 +108,10 @@ class LosslessCachingDataSource(
                 abortCapture()
             }
         } else if (bytesRead == C.RESULT_END_OF_INPUT && !cachingAborted) {
+            if (expectedBytes != C.LENGTH_UNSET.toLong() && bytesWritten < expectedBytes) {
+                abortCapture()
+                throw java.io.EOFException("Lossless stream ended at $bytesWritten of $expectedBytes bytes")
+            }
             commitCapture()
         }
         return bytesRead

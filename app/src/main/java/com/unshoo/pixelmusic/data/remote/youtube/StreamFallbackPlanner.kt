@@ -68,10 +68,9 @@ object StreamFallbackPlanner {
         val youtubeBeforeSaavn = ytIdx >= 0 && saavnIdx >= 0 && ytIdx < saavnIdx
         val forceYoutubeOnly = forceYoutubeOverride || (overrideId == null && youtubeBeforeSaavn)
 
-        val explicitLowData = input.userConfiguredQuality == StreamingAudioQuality.LOW
-        // AUTO's network estimate controls the fallback bitrate. Only an explicit Low
-        // setting opts out of the configured source chain on a tap or the next track.
-        val canUseLosslessByPolicy = hasLosslessOverride || (input.isOnline && !explicitLowData)
+        // AUTO adapts the fallback bitrate without skipping the user's provider order.
+        val canUseLosslessByPolicy = hasLosslessOverride ||
+            (input.isOnline && input.userConfiguredQuality.prefersLossless)
 
         val tryLossless = input.allowLossless &&
             input.losslessEnabled &&

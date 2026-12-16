@@ -17,7 +17,6 @@ import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
-import android.net.NetworkRequest
 import android.net.wifi.WifiManager
 import android.os.Build
 import androidx.core.content.ContextCompat
@@ -195,70 +194,35 @@ class ConnectivityStateHolder @Inject constructor(
 
         updateBluetoothEnabledState()
 
-        // Register WiFi network callback
+        // A cellular network can stay connected while Wi-Fi carries audio. Only the
+        // default route should determine quality, metering and the playback budget.
         networkCallback = object : ConnectivityManager.NetworkCallback() {
-            // Track all valid networks to handle rapid switching
-            private val availableNetworks = mutableSetOf<Network>()
-
-            override fun onAvailable(network: Network) {
-                // Network is available, but waiting for capability check
-            }
+            private var current = activeNetwork
 
             override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
-                val hasInternet = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                val isValidated = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-                
-                if (hasInternet && isValidated) {
-                    availableNetworks.add(network)
-                } else {
-                    availableNetworks.remove(network)
-                }
-                
-                checkConnectivity()
-                
-                // Update metered state based on current network capabilities
-                _isMeteredNetwork.value = !networkCapabilities.hasCapability(
-                    NetworkCapabilities.NET_CAPABILITY_NOT_METERED
-                )
+                if (current != network) reportStablePlayback()
+                current = network
+                _isMeteredNetwork.value = !networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
                 _linkDownstreamBandwidthKbps.value = networkCapabilities.linkDownstreamBandwidthKbps
                     .takeIf { it > 0 } ?: DEFAULT_BANDWIDTH_KBPS
-                // A capability change usually means a real network change (e.g. Wi-Fi <-> mobile) -
-                // give the new network a clean slate rather than carrying over stall history from
-                // whatever connection was active before.
-                reportStablePlayback()
-                
-                if (networkCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
-                    _isWifiEnabled.value = true
-                    updateWifiInfo()
-                }
+                _isWifiEnabled.value = networkCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+                if (_isWifiEnabled.value) updateWifiInfo() else _wifiName.value = null
+                _isOnline.value = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                    networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
             }
 
             override fun onLost(network: Network) {
-                availableNetworks.remove(network)
-                checkConnectivity()
-                
-                val currentNetwork = connectivityManager.activeNetwork
-                val caps = connectivityManager.getNetworkCapabilities(currentNetwork)
-                _isWifiEnabled.value = caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
-                if (!_isWifiEnabled.value) _wifiName.value = null
-                // Default to metered when network is lost or fallback to cellular
-                _isMeteredNetwork.value = caps?.hasCapability(
-                    NetworkCapabilities.NET_CAPABILITY_NOT_METERED
-                ) != true
-                _linkDownstreamBandwidthKbps.value = caps?.linkDownstreamBandwidthKbps
-                    ?.takeIf { it > 0 } ?: DEFAULT_BANDWIDTH_KBPS
+                if (network != current) return
+                current = null
+                _isOnline.value = false
+                _isWifiEnabled.value = false
+                _wifiName.value = null
+                _isMeteredNetwork.value = true
+                _linkDownstreamBandwidthKbps.value = DEFAULT_BANDWIDTH_KBPS
                 reportStablePlayback()
             }
-            
-            private fun checkConnectivity() {
-                _isOnline.value = availableNetworks.isNotEmpty()
-            }
         }
-        
-        val request = NetworkRequest.Builder()
-            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-            .build()
-        connectivityManager.registerNetworkCallback(request, networkCallback!!)
+        connectivityManager.registerDefaultNetworkCallback(networkCallback!!)
 
         // Register receivers
         wifiStateReceiver = object : BroadcastReceiver() {

@@ -1458,10 +1458,20 @@ fun SettingsCategoryScreen(
                             }
 
                             SettingsSubsection(title = stringResource(R.string.setcat_streaming_title)) {
+                                val qualityOptions = StreamingAudioQuality.entries.associate { quality ->
+                                    quality.name to when (quality) {
+                                        StreamingAudioQuality.LOSSLESS -> stringResource(R.string.setcat_quality_lossless)
+                                        else -> quality.label
+                                    }
+                                }
                                 ThemeSelectorItem(
                                     label = stringResource(R.string.setcat_streaming_audio_quality_wifi_title),
-                                    description = stringResource(R.string.setcat_streaming_audio_quality_wifi_desc),
-                                    options = StreamingAudioQuality.entries.associate { it.name to it.label },
+                                    description = stringResource(
+                                        if (!uiState.isLosslessAvailable && uiState.streamingAudioQualityWifi == StreamingAudioQuality.LOSSLESS)
+                                            R.string.setcat_lossless_unavailable
+                                        else R.string.setcat_streaming_audio_quality_wifi_desc
+                                    ),
+                                    options = qualityOptions,
                                     selectedKey = uiState.streamingAudioQualityWifi.name,
                                     onSelectionChanged = { key ->
                                         settingsViewModel.setStreamingAudioQualityWifi(StreamingAudioQuality.valueOf(key))
@@ -1470,8 +1480,15 @@ fun SettingsCategoryScreen(
                                 )
                                 ThemeSelectorItem(
                                     label = stringResource(R.string.setcat_streaming_audio_quality_mobile_title),
-                                    description = stringResource(R.string.setcat_streaming_audio_quality_mobile_desc),
-                                    options = StreamingAudioQuality.entries.associate { it.name to it.label },
+                                    description = stringResource(
+                                        when {
+                                            uiState.forceHighQualityOnMobile -> R.string.setcat_mobile_quality_forced
+                                            !uiState.isLosslessAvailable && uiState.streamingAudioQualityMobile == StreamingAudioQuality.LOSSLESS ->
+                                                R.string.setcat_lossless_unavailable
+                                            else -> R.string.setcat_streaming_audio_quality_mobile_desc
+                                        }
+                                    ),
+                                    options = qualityOptions,
                                     selectedKey = uiState.streamingAudioQualityMobile.name,
                                     onSelectionChanged = { key ->
                                         settingsViewModel.setStreamingAudioQualityMobile(StreamingAudioQuality.valueOf(key))

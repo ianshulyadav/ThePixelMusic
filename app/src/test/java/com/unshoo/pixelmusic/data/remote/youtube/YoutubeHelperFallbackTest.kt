@@ -150,6 +150,30 @@ class YoutubeHelperFallbackTest {
     }
 
     @Test
+    fun `wifi high and forced mobile lossless use FLAC while mobile medium stays capped`() = runTest {
+        every { prefsRepo.streamingAudioQualityWifiFlow } returns flowOf(StreamingAudioQuality.HIGH)
+        every { prefsRepo.streamingAudioQualityMobileFlow } returns flowOf(StreamingAudioQuality.MEDIUM)
+        saavnEnabledFlow.value = false
+        coEvery { LosslessStreamResolver.resolve(any(), any(), any(), any()) } returns LosslessStreamResolver.Result(
+            mediaId = testSong().youtubeId,
+            uri = losslessUrl, mimeType = "audio/flac", codecs = "flac",
+            bitrate = 1_411_200, sampleRate = 44_100, bitDepth = 16,
+            contentLength = 30_000_000L, label = "FLAC", source = AudioSourceType.MONOCHROME,
+        )
+        isMeteredFlow.value = false
+        assertEquals(losslessUrl, YoutubeHelper.getSongPlayerUrl(context, testSong()))
+        isMeteredFlow.value = true
+        assertEquals(ytUrl, YoutubeHelper.getSongPlayerUrl(context, testSong(), isNextInQueue = true))
+        coVerify(exactly = 1) { YoutubeHelper.getSongUrlFromYoutube(any(), any(), 1, false, 128, false) }
+
+        every { prefsRepo.streamingAudioQualityWifiFlow } returns flowOf(StreamingAudioQuality.LOW)
+        every { prefsRepo.streamingAudioQualityMobileFlow } returns flowOf(StreamingAudioQuality.LOSSLESS)
+        every { prefsRepo.forceHighQualityOnMobileFlow } returns flowOf(true)
+        assertEquals(losslessUrl, YoutubeHelper.getSongPlayerUrl(context, testSong("anotherSong"), isNextInQueue = true))
+        coVerify(exactly = 2) { LosslessStreamResolver.resolve(any(), any(), any(), any()) }
+    }
+
+    @Test
     fun `auto mobile taps and queue advances wait for a slower preferred stream`() = runTest {
         coEvery { LosslessStreamResolver.resolve(any(), any(), any(), any()) } coAnswers {
             kotlinx.coroutines.delay(7_000)

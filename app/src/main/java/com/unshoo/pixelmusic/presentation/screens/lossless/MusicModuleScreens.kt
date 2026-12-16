@@ -7,6 +7,16 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.res.painterResource
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.unshoo.pixelmusic.data.lossless.constants.AudioSourceType
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -14,7 +24,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -41,6 +50,7 @@ import kotlin.math.sin
 @Composable
 internal fun AppleMusicModuleScreen(
     state: LosslessSourcesUiState,
+    search: SongSearch,
     poolCounts: PoolCounts,
     isBusy: Boolean,
     checkResult: SourceCheckResult?,
@@ -55,7 +65,7 @@ internal fun AppleMusicModuleScreen(
 ) {
     val signedIn = state.appleMediaUserToken.isNotBlank()
     ModulePage(
-        "Apple Music", Icons.Rounded.MusicNote, stringResource(R.string.module_apple_details),
+        "Apple Music", AudioSourceType.APPLE, stringResource(R.string.module_apple_details),
         state.appleEnabled && state.losslessEnabled, onToggleEnabled, onOrder,
     ) {
         SectionTitle(stringResource(R.string.module_account))
@@ -83,13 +93,14 @@ internal fun AppleMusicModuleScreen(
             QualityRow(stringResource(R.string.module_he_aac), low) { onSelectQuality(AppleMusicQuality.AAC) }
         }
         Hint(stringResource(R.string.module_quality_hint))
-        CheckAction(stringResource(R.string.module_test_apple), isBusy, checkResult, onCheckServer)
+        ModuleDiagnostics(AudioSourceType.APPLE, search, isBusy, checkResult, onCheckServer)
     }
 }
 
 @Composable
 internal fun MonochromeModuleScreen(
     state: LosslessSourcesUiState,
+    search: SongSearch,
     isBusy: Boolean,
     checkResult: SourceCheckResult?,
     onToggleEnabled: (Boolean) -> Unit,
@@ -98,7 +109,7 @@ internal fun MonochromeModuleScreen(
     onOrder: () -> Unit,
 ) {
     ModulePage(
-        "Monochrome", Icons.Rounded.GraphicEq, stringResource(R.string.module_mono_details),
+        "Monochrome", AudioSourceType.MONOCHROME, stringResource(R.string.module_mono_details),
         state.monochromeEnabled && state.losslessEnabled, onToggleEnabled, onOrder,
     ) {
         SectionTitle(stringResource(R.string.module_servers))
@@ -118,15 +129,45 @@ internal fun MonochromeModuleScreen(
                 Text(stringResource(R.string.module_edit_servers))
             }
         }
-        CheckAction(stringResource(R.string.module_test_mono), isBusy, checkResult, onCheckServer)
-        Hint(stringResource(R.string.module_mono_hint))
+        ModuleDiagnostics(AudioSourceType.MONOCHROME, search, isBusy, checkResult, onCheckServer)
+    }
+}
+
+@Composable
+internal fun AppleMusicIcon(modifier: Modifier) {
+    Image(painterResource(R.drawable.apple_music), null, modifier.clip(RoundedCornerShape(23)))
+}
+
+@Composable
+private fun AppleMusicBanner(name: String) {
+    Box(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(32.dp))
+            .background(Brush.linearGradient(listOf(Color(0xFF390D2E), Color(0xFF94103C), Color(0xFFD92D49))))
+    ) {
+        Canvas(Modifier.matchParentSize()) {
+            val disc = Offset(size.width * 0.90f, size.height * 0.24f)
+            val radius = size.height * 0.86f
+            drawCircle(Color(0xFF400C2D).copy(alpha = 0.46f), radius, disc)
+            repeat(10) { groove ->
+                drawCircle(Color.White.copy(alpha = 0.14f), radius * (0.45f + groove * 0.055f), disc,
+                    style = Stroke(1.dp.toPx()))
+            }
+            drawCircle(Color(0xFFFF6371), radius * 0.36f, disc)
+            drawCircle(Color(0xFF580C31), radius * 0.068f, disc)
+            drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color(0xAA260618))))
+        }
+        Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            AppleMusicIcon(Modifier.size(72.dp))
+            Text(name, Modifier.semantics { heading() }, color = Color.White,
+                style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+        }
     }
 }
 
 @Composable
 private fun ModulePage(
     name: String,
-    icon: ImageVector,
+    source: AudioSourceType,
     summary: String,
     enabled: Boolean,
     toggle: (Boolean) -> Unit,
@@ -137,29 +178,33 @@ private fun ModulePage(
     val fill by animateColorAsState(if (enabled) colors.primaryContainer else colors.surfaceContainerHigh, label = "moduleFill")
     val corner by animateDpAsState(if (enabled) 28.dp else 16.dp, spring(), label = "moduleCorner")
     Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(Modifier.fillMaxWidth()) {
-            Surface(shape = RoundedCornerShape(32.dp), color = colors.secondaryContainer) {
-                Canvas(Modifier.fillMaxWidth().height(116.dp)) {
-                    drawRect(Brush.linearGradient(listOf(colors.tertiaryContainer, colors.primaryContainer)))
-                    val step = size.width / 48
-                    repeat(48) { index ->
-                        val x = step * (index + 0.5f)
-                        val amplitude = size.height * (0.035f + 0.30f * abs(sin(index * 0.31f) * sin(index * 0.14f)))
-                        drawLine(colors.onPrimaryContainer.copy(alpha = 0.20f),
-                            Offset(x, center.y - amplitude), Offset(x, center.y + amplitude),
-                            strokeWidth = step * 0.54f, cap = StrokeCap.Round)
+        if (source == AudioSourceType.APPLE) {
+            AppleMusicBanner(name)
+        } else {
+            Box(Modifier.fillMaxWidth()) {
+                Surface(shape = RoundedCornerShape(32.dp), color = colors.secondaryContainer) {
+                    Canvas(Modifier.fillMaxWidth().height(116.dp)) {
+                        drawRect(Brush.linearGradient(listOf(colors.tertiaryContainer, colors.primaryContainer)))
+                        val step = size.width / 48
+                        repeat(48) { index ->
+                            val x = step * (index + 0.5f)
+                            val amplitude = size.height * (0.035f + 0.30f * abs(sin(index * 0.31f) * sin(index * 0.14f)))
+                            drawLine(colors.onPrimaryContainer.copy(alpha = 0.20f),
+                                Offset(x, center.y - amplitude), Offset(x, center.y + amplitude),
+                                strokeWidth = step * 0.54f, cap = StrokeCap.Round)
+                        }
                     }
                 }
+                Surface(
+                    modifier = Modifier.padding(start = 16.dp, top = 68.dp).size(80.dp),
+                    color = colors.primary, shape = MaterialShapes.Cookie12Sided.toShape(),
+                ) {
+                    Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.GraphicEq, null, Modifier.size(40.dp)) }
+                }
             }
-            Surface(
-                modifier = Modifier.padding(start = 16.dp, top = 68.dp).size(80.dp),
-                color = colors.primary, shape = MaterialShapes.Cookie12Sided.toShape(),
-            ) {
-                Box(contentAlignment = Alignment.Center) { Icon(icon, null, Modifier.size(40.dp)) }
-            }
+            Text(name, Modifier.padding(horizontal = 8.dp).semantics { heading() },
+                style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
         }
-        Text(name, Modifier.padding(horizontal = 8.dp).semantics { heading() },
-            style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
         Hint(summary)
         Spacer(Modifier.height(4.dp))
         Surface(
@@ -226,9 +271,18 @@ private fun QualityRow(title: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun CheckAction(label: String, busy: Boolean, result: SourceCheckResult?, check: () -> Unit) {
+private fun ModuleDiagnostics(
+    source: AudioSourceType,
+    search: SongSearch,
+    busy: Boolean,
+    result: SourceCheckResult?,
+    check: () -> Unit,
+) {
+    val mono = source == AudioSourceType.MONOCHROME
+    val label = stringResource(if (mono) R.string.module_test_mono else R.string.module_test_apple)
+    var running by remember { mutableStateOf(false) }
     SectionTitle(stringResource(R.string.module_more))
-    FilledTonalButton(onClick = check, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+    FilledTonalButton(onClick = check, enabled = !busy && !running, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
         if (busy) LoadingIndicator(Modifier.size(24.dp)) else Icon(Icons.Outlined.Refresh, null)
         Spacer(Modifier.width(10.dp))
         Text(if (busy) stringResource(R.string.module_testing) else label)
@@ -238,4 +292,6 @@ private fun CheckAction(label: String, busy: Boolean, result: SourceCheckResult?
             style = MaterialTheme.typography.bodyMedium,
             color = if (result.healthy) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
     }
+    if (mono) Hint(stringResource(R.string.module_mono_hint))
+    ModuleSongTest(source, search, busy) { running = it }
 }

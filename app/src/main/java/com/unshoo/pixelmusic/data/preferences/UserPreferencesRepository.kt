@@ -1361,7 +1361,7 @@ constructor(
 
     // ===== Streaming & Data Optimization =====
 
-    /** Audio quality when on WiFi. Default: HIGH (256 kbps). */
+    /** Audio quality when on WiFi. Defaults to Auto. */
     val streamingAudioQualityWifiFlow: Flow<StreamingAudioQuality> =
         dataStore.data.map { preferences ->
             StreamingAudioQuality.fromName(preferences[PreferencesKeys.STREAMING_AUDIO_QUALITY_WIFI])
@@ -1372,10 +1372,10 @@ constructor(
             preferences[PreferencesKeys.STREAMING_AUDIO_QUALITY_WIFI] = quality.name
         }
     }
-    /** Audio quality when on mobile data. Default: LOW (fast start on weak networks). */
+    /** Audio quality when on mobile data. Defaults to Auto. */
     val streamingAudioQualityMobileFlow: Flow<StreamingAudioQuality> =
         dataStore.data.map { preferences ->
-            StreamingAudioQuality.fromNameOrLow(
+            StreamingAudioQuality.fromName(
                 preferences[PreferencesKeys.STREAMING_AUDIO_QUALITY_MOBILE]
             )
         }
@@ -1386,7 +1386,7 @@ constructor(
         }
     }
 
-    /** If true, ignore metered network and stream at WiFi quality regardless. Default: false. */
+    /** If true, use at least High on metered networks. Default: false. */
     val forceHighQualityOnMobileFlow: Flow<Boolean> =
         dataStore.data.map { preferences ->
             preferences[PreferencesKeys.FORCE_HIGH_QUALITY_ON_MOBILE] ?: false

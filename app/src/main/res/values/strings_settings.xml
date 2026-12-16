@@ -387,12 +387,15 @@
 
     <!-- Playback Streaming & Optimization -->
     <string name="setcat_streaming_title">Streaming &amp; Data Saving</string>
+    <string name="setcat_quality_lossless">Lossless</string>
+    <string name="setcat_lossless_unavailable">Enable a source in Lossless Sources to play lossless audio. Until then, the best available stream plays.</string>
+    <string name="setcat_mobile_quality_forced">Force high quality is on. Low, Medium and Auto will play at High or better.</string>
     <string name="setcat_streaming_audio_quality_wifi_title">WiFi Streaming Quality</string>
-    <string name="setcat_streaming_audio_quality_wifi_desc">Select audio quality when streaming on WiFi networks.</string>
+    <string name="setcat_streaming_audio_quality_wifi_desc">High and Lossless try enabled lossless sources first, then the best available alternative.</string>
     <string name="setcat_streaming_audio_quality_mobile_title">Mobile Data Streaming Quality</string>
-    <string name="setcat_streaming_audio_quality_mobile_desc">Select audio quality when streaming on mobile or metered networks.</string>
+    <string name="setcat_streaming_audio_quality_mobile_desc">Lossless uses more mobile data. Choose Low or Medium to limit data use.</string>
     <string name="setcat_force_high_quality_mobile_title">Force high quality on mobile data</string>
-    <string name="setcat_force_high_quality_mobile_desc">Stream in high quality even when connected to mobile or metered networks.</string>
+    <string name="setcat_force_high_quality_mobile_desc">Use at least High on metered networks. If either quality is Lossless, prefer Lossless.</string>
     <string name="setcat_cache_liked_songs_title">Cache liked songs offline</string>
     <string name="setcat_cache_liked_songs_desc">Automatically download audio of liked YouTube songs for offline playback.</string>
     <string name="setcat_album_art_quality_wifi_title">WiFi Album Art Quality</string>

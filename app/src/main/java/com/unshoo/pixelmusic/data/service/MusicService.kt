@@ -109,7 +109,6 @@ import com.unshoo.pixelmusic.di.AppScope
 import com.unshoo.pixelmusic.presentation.viewmodel.ListeningStatsTracker
 import com.unshoo.pixelmusic.data.remote.youtube.AutoQueueManager
 import com.unshoo.pixelmusic.data.remote.youtube.QueuePreloadManager
-import com.unshoo.pixelmusic.data.remote.youtube.ExoCache
 import com.unshoo.pixelmusic.data.remote.youtube.DatastoreRepository as YoutubeDatastoreRepository
 import kotlin.math.abs
 import java.io.ByteArrayOutputStream
@@ -160,8 +159,6 @@ class MusicService : MediaLibraryService() {
     lateinit var appScope: CoroutineScope
     @Inject
     lateinit var youtubeDatastoreRepository: YoutubeDatastoreRepository
-    @Inject
-    lateinit var exoCache: ExoCache
     @Inject
     lateinit var engagementDao: com.unshoo.pixelmusic.data.database.EngagementDao
 
@@ -602,7 +599,7 @@ class MusicService : MediaLibraryService() {
 
         // Attach YouTube radio-mode auto-queue and stream-URL preloader immediately
         AutoQueueManager.attach({ engine.masterPlayer }, this@MusicService, youtubeDatastoreRepository, serviceScope, musicDao, engagementDao, engine::forceRefreshQueueSnapshot, userPreferencesRepository)
-        QueuePreloadManager.attach(engine.masterPlayer, this@MusicService, youtubeDatastoreRepository, serviceScope, exoCache, engine)
+        QueuePreloadManager.attach(engine.masterPlayer, this@MusicService, youtubeDatastoreRepository, serviceScope, engine)
 
         serviceScope.launch {
             controller.initialize()
@@ -1803,6 +1800,7 @@ class MusicService : MediaLibraryService() {
     }
 
     // Prevent infinite re-resolve loops on permanent stream failures.
+    private val maxStreamRecoveries = 3
     private var streamRecoveryAttempts = 0
     private var lastStreamRecoveryMediaId: String? = null
 
@@ -2196,7 +2194,6 @@ class MusicService : MediaLibraryService() {
                         if (!stillRecoveringCurrentItem()) return@launch
                         val position = player.currentPosition.coerceAtLeast(0L)
                         val isMidTrack = position > 3_000L
-                        val maxAttempts = if (isMidTrack) 6 else 3
 
                         if (!isLosslessStream && mediaId != null && mediaId == losslessFallbackMediaId) {
                             // Lossless already failed for this song and now its fallback failed too.
@@ -2220,7 +2217,7 @@ class MusicService : MediaLibraryService() {
                             return@launch
                         }
 
-                        if (streamRecoveryAttempts >= maxAttempts) {
+                        if (streamRecoveryAttempts >= maxStreamRecoveries) {
                             Timber.tag(TAG).w("Stream recovery exhausted for %s (midTrack=%b); handling gracefully", mediaId, isMidTrack)
                             withContext(Dispatchers.Main.immediate) {
                                 streamRecoveryAttempts = 0
@@ -2298,9 +2295,8 @@ class MusicService : MediaLibraryService() {
                             try {
                                 val position = player.currentPosition.coerceAtLeast(0L)
                                 val isMidTrack = position > 3_000L
-                                val maxAttempts = if (isMidTrack) 5 else 2
                                 val fallbackFailed = isLosslessStream || mediaId == losslessFallbackMediaId
-                                if (streamRecoveryAttempts >= maxAttempts || fallbackFailed) {
+                                if (streamRecoveryAttempts >= maxStreamRecoveries || fallbackFailed) {
                                     Timber.tag(TAG).w("Recovery exhausted after $streamRecoveryAttempts attempts (midTrack=%b, fallbackFailed=%b); skipping", isMidTrack, fallbackFailed)
                                     streamRecoveryAttempts = 0
                                     lastStreamRecoveryMediaId = null

@@ -213,8 +213,8 @@ class TransitionController @Inject constructor(
                         return@collectLatest
                     }
 
-                    Timber.tag("TransitionDebug").d("Preparing next track for overlap: %s", nextMediaItem.mediaId)
-                    engine.prepareNext(transitionTarget)
+                    // One upcoming audio loader at a time. The standby deck owns the overlap.
+                    engine.setOverlapScheduled(true)
 
                     // Wait for the player to report a valid duration.
                     var duration = player.duration
@@ -242,6 +242,17 @@ class TransitionController @Inject constructor(
                         .coerceAtMost(maxFadeDuration)
 
                     val transitionPoint = duration - effectiveDuration
+                    // Preparing a paused deck at track start can fill an entire second
+                    // buffer and let a signed URL expire before the fade.
+                    while (isActive) {
+                        val remaining = transitionPoint - player.currentPosition
+                        if (player.isPlaying && remaining <= 30_000L &&
+                            (remaining <= 10_000L || engine.bufferedAheadMs >= 15_000L || player.bufferedPosition >= duration)
+                        ) break
+                        delay(500L)
+                    }
+                    if (!isActive || player !== engine.masterPlayer || player.currentMediaItem?.mediaId != currentMediaItem.mediaId) return@collectLatest
+                    engine.prepareNext(transitionTarget)
 
                     Timber.tag("TransitionDebug").d(
                         "Scheduled %s at %d ms (SongDur: %d). Fade duration: %d ms",

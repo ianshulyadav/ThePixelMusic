@@ -10,10 +10,17 @@ package com.unshoo.pixelmusic.data.lossless
 
 import android.content.Context
 import androidx.media3.common.MediaItem
-import androidx.media3.common.MimeTypes
+import androidx.media3.common.C
+import androidx.media3.datasource.DefaultDataSource
+import com.unshoo.pixelmusic.data.addons.AddonStreamRegistry
+import com.unshoo.pixelmusic.data.addons.MonochromeSessions
+import com.unshoo.pixelmusic.data.feed.ArtistHelper
+import com.unshoo.pixelmusic.data.lossless.applemusic.AppleMusicDrm
+import com.unshoo.pixelmusic.data.lossless.audiosource.DirectStream
+import com.unshoo.pixelmusic.data.lossless.playback.LosslessSchemeRoutingDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.unshoo.pixelmusic.data.addons.MonochromeInstancePool
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -374,48 +381,117 @@ object SourceCheckService {
     }
 
     private suspend fun checkMonochrome(context: Context): SourceCheckResult {
-        val custom = LosslessStreamResolver.readSettings(context).monochromeInstances.joinToString("\n")
-        var problem = "Could not find the song on the configured servers."
-        return try {
-            val stream = runInterruptible(Dispatchers.IO) {
-                MonochromeInstancePool.resolve(
-                    httpClient = LosslessStreamResolver.httpClient,
-                    title = "Never Fold",
-                    artists = listOf("Sidhu Moose Wala"),
-                    album = null,
-                    durationMs = null,
-                    testing = true,
-                    customInstancesRaw = custom,
-                    report = { problem = it },
-                )
-            } ?: return SourceCheckResult(SourceCheckStatus.DEGRADED, problem)
+        val result = testSong(context, AudioSourceType.MONOCHROME, "Never Fold", "Sidhu Moose Wala")
+        val playback = result.error ?: "Decoded 2 seconds on this device."
+        return SourceCheckResult(
+            if (result.played) SourceCheckStatus.READY else SourceCheckStatus.DEGRADED,
+            listOfNotNull(result.recording, result.quality, playback).joinToString("\n"),
+        )
+    }
 
-            val recording = listOfNotNull(stream.matchedTitle, stream.matchedArtist).joinToString(" · ")
-            val quality = "${stream.label} · ${stream.bitDepth}-bit / ${stream.sampleRate?.div(1000.0)} kHz"
-            val decoded = decodeSample(context, stream.uri)
-            if (decoded) LosslessStreamResolver.markMonochromeUp()
-            val playback = if (decoded) "Decoded 2 seconds on this device." else "Could not decode the audio on this device."
-            SourceCheckResult(
-                if (decoded) SourceCheckStatus.READY else SourceCheckStatus.DEGRADED,
-                "$recording\n$quality\n$playback",
+    data class SongTest(
+        val recording: String? = null,
+        val quality: String? = null,
+        val played: Boolean = false,
+        val error: String? = null,
+    )
+
+    // Use a unique ID for test licenses. Never change a song override, the queue or a playback URL.
+    suspend fun testSong(
+        context: Context,
+        source: AudioSourceType,
+        title: String,
+        artist: String,
+        album: String? = null,
+        durationMs: Long? = null,
+        onStream: (SongTest) -> Unit = {},
+    ): SongTest {
+        val id = "test-" + java.util.UUID.randomUUID()
+        val request = LosslessStreamResolver.Request(id, title, ArtistHelper.splitArtists(artist), album, durationMs)
+        var progress = SongTest()
+        var problem = "No matching recording on the configured servers."
+        return try {
+            val stream = withTimeoutOrNull(if (source == AudioSourceType.APPLE) 30_000L else 75_000L) {
+                withContext(Dispatchers.IO) {
+                    val settings = LosslessStreamResolver.readSettings(context)
+                    when (source) {
+                        AudioSourceType.MONOCHROME -> runInterruptible {
+                            MonochromeInstancePool.resolve(
+                                httpClient = LosslessStreamResolver.httpClient,
+                                title = title,
+                                artists = request.artists,
+                                album = album,
+                                durationMs = durationMs,
+                                testing = true,
+                                customInstancesRaw = settings.monochromeInstances.joinToString("\n"),
+                                report = { problem = it },
+                            )
+                        }
+                        AudioSourceType.APPLE -> {
+                            if (AppleMusicAudioProvider.mediaUserToken() == null) {
+                                problem = "Sign in to Apple Music to test a song."
+                                return@withContext null
+                            }
+                            problem = "Couldn’t open this song. Check your subscription or try another recording."
+                            LosslessStreamResolver.resolveAppleStream(context, request, settings, trusted = false)
+                        }
+                        else -> error("Unsupported module")
+                    }
+                }
+            } ?: return progress.copy(error = problem)
+            progress = SongTest(
+                recording = listOfNotNull(stream.matchedTitle ?: title, stream.matchedArtist ?: artist)
+                    .filter { it.isNotBlank() }.joinToString(" · "),
+                quality = stream.testQuality(),
             )
+            onStream(progress)
+            val decoded = decodeSample(context, id, stream)
+            if (decoded && source == AudioSourceType.MONOCHROME) LosslessStreamResolver.markMonochromeUp()
+            progress.copy(played = decoded, error = if (decoded) null else "Couldn’t decode two seconds on this device.")
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            SourceCheckResult(SourceCheckStatus.UNREACHABLE, "Could not complete the Monochrome playback check.")
+            progress.copy(error = "Couldn’t complete the playback check. Try again.")
+        } finally {
+            if (source == AudioSourceType.APPLE) AppleMusicDrm.clear(id)
         }
+    }
+
+    internal fun DirectStream.testQuality(): String {
+        if (source == AudioSourceType.APPLE) {
+            val rate = label.takeLastWhile { it.isDigit() }
+            val codec = if (codecs == "mp4a.40.5") "HE-AAC" else "AAC"
+            return if (rate.isBlank()) codec else "$codec · $rate kbps"
+        }
+        return listOfNotNull(
+            if ((bitDepth ?: 0) >= 24 || (sampleRate ?: 0) > 48_000) "Hi-Res FLAC" else "FLAC",
+            bitDepth?.let { "$it-bit" },
+            sampleRate?.let { "${it / 1000.0} kHz" },
+        ).joinToString(" · ")
     }
 
     // Verify real decoding without requesting audio focus or changing the user's queue.
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-    private suspend fun decodeSample(context: Context, url: String): Boolean = withContext(Dispatchers.Main) {
+    private suspend fun decodeSample(context: Context, id: String, stream: DirectStream): Boolean = withContext(Dispatchers.Main) {
         val player = ExoPlayer.Builder(context.applicationContext).build()
         try {
-            val factory = OkHttpDataSource.Factory(LosslessStreamResolver.httpClient)
-                .setUserAgent(MonochromeInstancePool.USER_AGENT)
-            val item = MediaItem.Builder().setUri(url).setMimeType(MimeTypes.AUDIO_FLAC).build()
+            val apple = stream.source == AudioSourceType.APPLE
+            val client = LosslessStreamResolver.httpClient
+            val http = OkHttpDataSource.Factory(
+                if (apple) client else client.newBuilder()
+                    .addInterceptor(MonochromeSessions.shared.interceptor(testing = true)).build()
+            )
+            if (!apple) http.setUserAgent(MonochromeInstancePool.USER_AGENT)
+            val router = LosslessSchemeRoutingDataSource.create(DefaultDataSource.Factory(context, http), http, client)
+            val factory = DefaultMediaSourceFactory(context).setDataSourceFactory(router)
+            val item = MediaItem.Builder().setMediaId(id).setUri(stream.uri)
+                .setMimeType(AddonStreamRegistry.containerMimeOf(stream.uri) ?: stream.mimeType)
+            if (apple) {
+                factory.setDrmSessionManagerProvider(AppleMusicDrm.drmSessionManagerProvider)
+                item.setDrmConfiguration(MediaItem.DrmConfiguration.Builder(C.WIDEVINE_UUID).setMultiSession(true).build())
+            }
             player.volume = 0f
-            player.setMediaSource(ProgressiveMediaSource.Factory(factory).createMediaSource(item))
+            player.setMediaSource(factory.createMediaSource(item.build()))
             player.prepare()
             player.play()
             withTimeoutOrNull(18_000L) {

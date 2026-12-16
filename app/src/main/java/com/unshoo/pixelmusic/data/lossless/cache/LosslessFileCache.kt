@@ -68,11 +68,6 @@ object LosslessFileCache {
             file.isFile && file.extension == "flac" && file.length() >= MIN_VALID_FLAC_BYTES
         }?.toList().orEmpty()
 
-    fun getTempFile(context: Context, key: String): File {
-        val clean = cleanKey(key)
-        return File(getCacheDir(context), "$clean.flac.part")
-    }
-
     /**
      * Atomically commits a fully captured temp file into the permanent complete-file cache.
      */

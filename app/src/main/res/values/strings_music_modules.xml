@@ -32,4 +32,18 @@
     <string name="module_testing">Checking…</string>
     <string name="module_mono_hint">Plays two seconds of Never Fold muted to check FLAC decoding. If Monochrome asks for verification, tap the box at the top of the screen.</string>
     <string name="module_switch_failed">Couldn’t open the selected source. The current stream is unchanged.</string>
+    <string name="module_test_title">Test the module</string>
+    <string name="module_test_hint">Pick a song to check the stream and play two seconds muted. Your queue stays unchanged.</string>
+    <string name="module_test_search">Search any song</string>
+    <string name="module_test_clear">Clear search and stop test</string>
+    <string name="module_test_empty">No songs found. Try a title or artist.</string>
+    <string name="module_search_retry">Search failed. Try again</string>
+    <string name="module_test_find">Find the song</string>
+    <string name="module_test_stream">Stream</string>
+    <string name="module_test_play">Play</string>
+    <string name="module_test_opening">Looking for a playable stream…</string>
+    <string name="module_test_decoding">Decoding the start of the song, muted…</string>
+    <string name="module_test_decoded">Decoded 2 seconds on this device</string>
+    <string name="module_test_passed">Passed</string>
+    <string name="module_test_failed">Failed</string>
 </resources>

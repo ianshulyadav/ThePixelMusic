@@ -78,7 +78,7 @@ class LosslessSourcesViewModelTest {
                 prefs[AddonsEnabledKey] = true
             }
 
-            val viewModel = LosslessSourcesViewModel(context = context, dataStore = dataStore)
+            val viewModel = LosslessSourcesViewModel(context = context, dataStore = dataStore, catalog = mockk())
 
             // 1. Turning main Lossless switch ON auto-enables Monochrome.
             viewModel.setLosslessEnabled(true)

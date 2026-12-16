@@ -20,7 +20,6 @@ import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
@@ -65,6 +64,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import com.unshoo.pixelmusic.data.preferences.StreamingAudioQuality
 import kotlinx.coroutines.async
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -108,13 +111,7 @@ class DualPlayerEngine @Inject constructor(
     private val userPreferencesRepository: UserPreferencesRepository
 ) {
     private companion object {
-        private const val LOSSLESS_STALL_FALLBACK_TIMEOUT_MS = 4_000L
-        /**
-         * Monochrome's track server can take a few seconds to answer; ParallelRangeDataSource
-         * hedges slow ranges within ~1.5-2 s, so a stream still stuck after 8 s is not recovering
-         * and the song falls back to YouTube instead of loading on.
-         */
-        private const val MONOCHROME_STALL_FALLBACK_TIMEOUT_MS = 8_000L
+        private const val LOSSLESS_STALL_FALLBACK_TIMEOUT_MS = 8_000L
         /** Past this position a lossless failure falls back to YouTube without trying other lossless sources. */
         private const val MID_SONG_THRESHOLD_MS = 3_000L
         private const val DUCK_FACTOR = 0.2f
@@ -144,19 +141,8 @@ class DualPlayerEngine @Inject constructor(
         private const val LOAD_THREAD_RESOLVE_AWAIT_MS = 25_000L
         /** Extra resolve time granted when the lossless chain runs before the YouTube step. */
         private const val LOSSLESS_RESOLVE_EXTRA_MS = com.unshoo.pixelmusic.data.remote.youtube.YoutubeHelper.LOSSLESS_INLINE_BUDGET_MS
-        /**
-         * Byte ceiling for the forward buffer. With prioritizeTimeOverSizeThresholds=true the player
-         * always fills minBufferMs, then keeps loading up to maxBufferMs only while under this cap.
-         * AAC/Opus (~4.8MB per 150s) never reach it, so they keep the long time-based buffer; FLAC
-         * (16/44 ~15MB per 120s, 24/96 ~24MB per 64s) is bounded by bytes. This makes one profile
-         * safe for every source, independent of the lossless toggle.
-         */
-        private const val TARGET_BUFFER_BYTES = 24 * 1024 * 1024
-        // Upgraded HTTP timeouts (InnerTune/ViMusic parity): 15s connect / 20s read to prevent
-        // premature SocketTimeoutException on weak connections or during concurrent downloads.
-        private const val HTTP_CONNECT_TIMEOUT_MS = 15_000
-        private const val HTTP_READ_TIMEOUT_MS = 20_000
-        private const val FIRST_CHUNK_PRECACHE_BYTES = 1024L * 1024L // 1MB â€” standard audio (~50s audio cushion)
+        private const val HTTP_CONNECT_TIMEOUT_MS = 10_000
+        private const val HTTP_READ_TIMEOUT_MS = 10_000
         private val LOCAL_MEDIA_SCHEMES = setOf("content", "file", "android.resource")
         private val YOUTUBE_ID_REGEX = Regex("^[A-Za-z0-9_-]{11}$")
 
@@ -167,7 +153,7 @@ class DualPlayerEngine @Inject constructor(
                 .readTimeout(HTTP_READ_TIMEOUT_MS.toLong(), java.util.concurrent.TimeUnit.MILLISECONDS)
                 .connectionPool(okhttp3.ConnectionPool(8, 5, java.util.concurrent.TimeUnit.MINUTES))
                 .followRedirects(true)
-                .followSslRedirects(true)
+                .followSslRedirects(false)
                 .retryOnConnectionFailure(true)
                 // Same routing as before: the default ProxySelector honours the system properties
                 // AppProxyManager sets; HTTP proxy credentials (HttpURLConnection used the JVM
@@ -206,7 +192,6 @@ class DualPlayerEngine @Inject constructor(
     private var transitionJob: Job? = null
     private var bufferingFallbackJob: Job? = null
     private var transitionRunning = false
-    private var preResolutionJob: Job? = null
     private var queueSnapshot: List<MediaItem> = emptyList()
     private data class PreparedQueueWindow(
         val snapshot: List<MediaItem>,
@@ -487,7 +472,6 @@ class DualPlayerEngine @Inject constructor(
                 cancelNext()
             }
 
-            currentMasterYoutubeId = mediaItem?.let(::youtubeIdOf)
             val uri = mediaItem?.localConfiguration?.uri
             if (uri?.scheme == "telegram") {
                 scope.launch {
@@ -500,37 +484,6 @@ class DualPlayerEngine @Inject constructor(
                 telegramCacheManager.setActivePlayback(null)
             }
 
-            // --- Pre-Resolve Next/Prev Tracks with Debounce to prevent flooding ---
-            preResolutionJob?.cancel()
-            preResolutionJob = scope.launch {
-                delay(150) // Reduced from 600ms for faster online stream pre-resolution
-                try {
-                    val currentIndex = playerA.currentMediaItemIndex
-                    if (currentIndex != C.INDEX_UNSET) {
-                        val nextUri = if (currentIndex + 1 < playerA.mediaItemCount) {
-                            playerA.getMediaItemAt(currentIndex + 1).localConfiguration?.uri
-                        } else null
-                        val prevUri = if (currentIndex - 1 >= 0) {
-                            playerA.getMediaItemAt(currentIndex - 1).localConfiguration?.uri
-                        } else null
-                        val itemsToPreResolve = listOfNotNull(nextUri, prevUri)
-
-                        for (uriToResolve in itemsToPreResolve) {
-                            val scheme = uriToResolve.scheme
-                            if (scheme == "telegram" || scheme == "netease" || scheme == "qqmusic" || scheme == "gdrive") {
-                                resolveCloudUri(uriToResolve)
-                            } else if (scheme == "youtube" && uriToResolve == nextUri) {
-                                // Pre-resolve immediate next track outside activeResolutions with
-                                // isNextInQueue=true so it never poisons the cache
-                                // with a 3s YouTube fallback and fast skips abort it immediately.
-                                preResolveNeighborYoutube(uriToResolve)
-                            }
-                        }
-                    }
-                } catch (e: Exception) {
-                    Timber.tag("DualPlayerEngine").w(e, "Error during pre-resolution in onMediaItemTransition")
-                }
-            }
         }
 
         override fun onTimelineChanged(timeline: Timeline, reason: Int) {
@@ -1002,16 +955,14 @@ class DualPlayerEngine @Inject constructor(
             loadErrorInfo: androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy.LoadErrorInfo
         ): Long {
             val http = findHttpResponseException(loadErrorInfo.exception)
-            // Every attempt already ran the full resolver chain (cache, Saavn, all YouTube
-            // clients, up to LOAD_THREAD_RESOLVE_AWAIT_MS). Retrying that forever is what kept
-            // unplayable tracks "buffering" indefinitely; after one retry hand the error to the
-            // player so MusicService's bounded recovery can retry/skip/pause.
+            // The complete provider chain and the emergency fallback have already run.
+            // Let MusicService handle exhaustion instead of spending the whole budget again.
             var unresolvedCause: Throwable? = loadErrorInfo.exception
             while (unresolvedCause != null && unresolvedCause !is UnresolvableStreamException) {
                 unresolvedCause = unresolvedCause.cause
             }
             if (unresolvedCause != null) {
-                return if (loadErrorInfo.errorCount <= 1) 1_000L else C.TIME_UNSET
+                return C.TIME_UNSET
             }
             if (http != null && http.responseCode in REFUSED_STREAM_CODES) {
                 val failingUrl = http.dataSpec.uri.toString()
@@ -1032,9 +983,6 @@ class DualPlayerEngine @Inject constructor(
         }
     }
 
-    /** mediaId of the master player's current item, readable from IO threads. */
-    @Volatile private var currentMasterYoutubeId: String? = null
-
     private var isReleased = false
     private var auxiliaryErrorListener: Player.Listener? = null
     internal val resolvedUriCache = LruCache<String, Uri>(100)
@@ -1044,7 +992,7 @@ class DualPlayerEngine @Inject constructor(
     private val failedLocalYoutubeSources = LruCache<String, Boolean>(128)
 
     /** Fire-and-forget stream resolve used by the non-blocking ResolvingDataSource path. */
-    fun kickBackgroundResolve(uri: Uri) {
+    fun kickBackgroundResolve(uri: Uri, item: MediaItem? = null) {
         val uriString = uri.toString()
         // A cached entry only short-circuits while still usable; an expired or refused one must
         // trigger a fresh resolve instead of silently blocking it.
@@ -1053,7 +1001,7 @@ class DualPlayerEngine @Inject constructor(
         }
         // Always funnel through resolveCloudUri so in-flight requests are deduped.
         scope.launch(Dispatchers.IO) {
-            runCatching { resolveCloudUri(uri) }
+            runCatching { resolveCloudUri(uri, sourceItem = item) }
                 .onFailure { Timber.tag("DualPlayerEngine").w(it, "Background resolve failed for %s", uriString) }
         }
     }
@@ -1209,21 +1157,14 @@ class DualPlayerEngine @Inject constructor(
         return item.buildUpon().setUri(Uri.parse(source)).setMimeType(null).setCustomCacheKey(null).build()
     }
 
-    /**
-     * Called when the effective lossless switch changes (master toggle or enabled-addon set).
-     * Every cached decision was made under the previous policy, so purge them and point queued
-     * items that were already pre-resolved back at their youtube:// source; they re-resolve under
-     * the new policy when they play. When lossless is switched OFF while a lossless stream is
-     * playing, hand the current track over to YouTube in place so the toggle takes effect now.
-     */
-    private fun onLosslessPolicyChanged(enabled: Boolean) {
-        Timber.tag("DualPlayerEngine").i("Lossless policy changed -> enabled=%b; purging stream decisions", enabled)
+    // Re-select future tracks without disturbing the decoder or byte offsets of the active one.
+    private fun onStreamPolicyChanged(resetProviders: Boolean) {
+        Timber.tag("DualPlayerEngine").i("Streaming policy changed, refreshing queued sources")
         com.unshoo.pixelmusic.data.remote.youtube.YoutubeHelper.invalidateAllStreamCaches()
-        LosslessStreamResolver.clearAll()
+        if (resetProviders) LosslessStreamResolver.clearAll()
         resolvedUriCache.evictAll()
         activeResolutions.values.forEach { it.cancel() }
         activeResolutions.clear()
-        cancelPreCacheJobs()
         if (!::playerA.isInitialized || playerA.mediaItemCount == 0) {
             activePlaybackResolvedUris.clear()
             return
@@ -1252,6 +1193,15 @@ class DualPlayerEngine @Inject constructor(
                 .build()
         }
 
+        // Media3 may have a prepared period even when the queue still holds youtube://.
+        // Recreate that source as well so a network change cannot reuse its old samples.
+        val next = playerA.nextMediaItemIndex
+        if (!transitionRunning && next != C.INDEX_UNSET && next != currentIndex) {
+            val upcoming = playerA.getMediaItemAt(next)
+            if (upcoming.localConfiguration?.uri?.scheme == "youtube") {
+                playerA.replaceMediaItem(next, upcoming)
+            }
+        }
         val count = playerA.mediaItemCount
         fun resetRange(from: Int, to: Int) {
             if (from >= to) return
@@ -1267,125 +1217,11 @@ class DualPlayerEngine @Inject constructor(
             resetRange(0, currentIndex)
         }
 
+        com.unshoo.pixelmusic.data.remote.youtube.QueuePreloadManager.refresh()
         // The current song is intentionally left untouched: swapping its source mid-song means a
         // gap plus a re-buffer. The new policy applies seamlessly from the next track (whose queue
         // entry was reset above and whose crossfade standby was cancelled).
     }
-
-    fun warmPlaybackNeighbors(mediaItems: List<MediaItem>, startIndex: Int) {
-        if (startIndex !in mediaItems.indices) return
-        val warm = buildList {
-            if (startIndex + 1 <= mediaItems.lastIndex) add(startIndex + 1)
-            if (startIndex - 1 >= 0) add(startIndex - 1)
-        }
-        for (idx in warm) {
-            val isImmediateNext = (idx == startIndex + 1)
-            scope.launch(Dispatchers.IO) {
-                runCatching {
-                    val resolved = preResolveForPlayback(mediaItems[idx], isNextInQueue = isImmediateNext)
-                    resolved.localConfiguration?.uri?.toString()?.let { u ->
-                        if (!LosslessStreamResolver.isLosslessUri(u) && !u.contains("monochrome.st/track/")) {
-                            val key = mediaItems[idx].mediaId.removePrefix("youtube_").takeIf { it.isNotBlank() }
-                            if (u.startsWith("http")) preCacheFirstChunk(u, key)
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private val preCacheHttpFactory by lazy {
-        DefaultHttpDataSource.Factory()
-            .setUserAgent(
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
-                    "(KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36"
-            )
-            .setConnectTimeoutMs(HTTP_CONNECT_TIMEOUT_MS)
-            .setReadTimeoutMs(HTTP_READ_TIMEOUT_MS)
-            .setAllowCrossProtocolRedirects(true)
-    }
-
-    private val preCacheDataSourceFactory by lazy {
-        val upstream = DefaultDataSource.Factory(context, preCacheHttpFactory)
-        CacheDataSource.Factory()
-            .setCache(exoCache.cache)
-            .setUpstreamDataSourceFactory(upstream)
-            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
-    }
-
-    private val activePreCacheJobs = java.util.concurrent.ConcurrentHashMap<String, Job>()
-
-    fun cancelPreCacheJobs() {
-        activePreCacheJobs.values.forEach { it.cancel() }
-        activePreCacheJobs.clear()
-    }
-
-    /**
-     * Pre-cache the first chunk of a stream into SimpleCache for instant playback start.
-     * Ported from SpatialFlow AudioPlaybackService.preCacheFirstChunk.
-     */
-    fun preCacheFirstChunk(streamUrl: String, cacheKey: String? = null) {
-        if (!streamUrl.startsWith("http")) return
-        // Lossless streams must never be chunk-cached; they must stream as one continuous file.
-        if (LosslessStreamResolver.isLosslessUri(streamUrl) ||
-            streamUrl.contains("monochrome.st/track/") ||
-            streamUrl.endsWith(".flac", ignoreCase = true) ||
-            LosslessSchemeRoutingDataSource.isCustomLosslessScheme(streamUrl)
-        ) {
-            return
-        }
-        val chunkSize = FIRST_CHUNK_PRECACHE_BYTES
-        // Must match the key the player reads with (format-aware); otherwise the warmed bytes are
-        // never found, or a different format's bytes are found under the bare video id.
-        val formatKey = cacheKey?.let { streamCacheKey(it.substringBefore('#'), streamUrl) }
-        if (formatKey != null && runCatching { exoCache.cache.isCached(formatKey, 0, chunkSize) }.getOrDefault(false)) return
-        val jobKey = formatKey ?: streamUrl
-        val job = scope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
-            try {
-                currentCoroutineContext().ensureActive()
-                val dataSource = preCacheDataSourceFactory.createDataSource()
-                val dataSpecBuilder = DataSpec.Builder()
-                    .setUri(Uri.parse(streamUrl))
-                    .setPosition(0)
-                    .setLength(chunkSize)
-                if (formatKey != null) {
-                    dataSpecBuilder.setKey(formatKey)
-                }
-                val profile = StreamClientUtils.resolveRequestProfile(streamUrl)
-                val headers = buildMap {
-                    put("User-Agent", profile.userAgent)
-                    profile.origin?.let { put("Origin", it) }
-                    profile.referer?.let { put("Referer", it) }
-                }
-                if (headers.isNotEmpty()) {
-                    dataSpecBuilder.setHttpRequestHeaders(headers)
-                }
-                val dataSpec = dataSpecBuilder.build()
-                currentCoroutineContext().ensureActive()
-                androidx.media3.datasource.cache.CacheWriter(
-                    dataSource,
-                    dataSpec,
-                    /* temporaryBuffer= */ null,
-                    /* progressListener= */ null
-                ).cache()
-                Timber.tag("DualPlayerEngine").d(
-                    "Pre-cached first %dKB of stream for key=%s",
-                    chunkSize / 1024,
-                    formatKey
-                )
-            } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                Timber.tag("DualPlayerEngine").d("preCacheFirstChunk skipped: %s", e.message)
-            }
-        }
-        if (activePreCacheJobs.putIfAbsent(jobKey, job) != null) {
-            job.cancel()
-            return
-        }
-        job.invokeOnCompletion { activePreCacheJobs.remove(jobKey, job) }
-        job.start()
-    }
-
 
     fun registerLocalPath(youtubeUri: String, filePath: String) {
         if (filePath.isNotBlank()) {
@@ -1500,6 +1336,19 @@ class DualPlayerEngine @Inject constructor(
 
     private fun startPreferenceCollectors() {
         scope.launch {
+            combine(
+                userPreferencesRepository.streamingAudioQualityWifiFlow,
+                userPreferencesRepository.streamingAudioQualityMobileFlow,
+                connectivityStateHolder.isMeteredNetwork,
+                userPreferencesRepository.forceHighQualityOnMobileFlow,
+                userPreferencesRepository.enableSaavnStreamingFlow,
+            ) { wifi, mobile, metered, forceHigh, saavn ->
+                Triple(StreamingAudioQuality.forNetwork(wifi, mobile, metered, forceHigh), metered, saavn)
+            }.distinctUntilChanged().drop(1).collect {
+                onStreamPolicyChanged(resetProviders = false)
+            }
+        }
+        scope.launch {
             userPreferencesRepository.audioOffloadEnabledFlow.collect { enabled ->
                 if (audioOffloadEnabled != enabled) {
                     audioOffloadEnabled = enabled
@@ -1517,7 +1366,7 @@ class DualPlayerEngine @Inject constructor(
                 val before = previous
                 previous = enabled
                 if (before != null && before != enabled) {
-                    runCatching { onLosslessPolicyChanged(enabled) }
+                    runCatching { onStreamPolicyChanged(resetProviders = true) }
                         .onFailure { Timber.tag("DualPlayerEngine").w(it, "Lossless policy refresh failed") }
                 }
             }
@@ -1670,11 +1519,7 @@ class DualPlayerEngine @Inject constructor(
         if (!LosslessStreamResolver.isLosslessUri(playingUri)) return
 
         val watchedMediaId = currentItem.mediaId
-        val timeoutMs = if (ParallelRangeDataSource.handles(playingUri)) {
-            MONOCHROME_STALL_FALLBACK_TIMEOUT_MS
-        } else {
-            LOSSLESS_STALL_FALLBACK_TIMEOUT_MS
-        }
+        val timeoutMs = LOSSLESS_STALL_FALLBACK_TIMEOUT_MS
         losslessStallFallbackJob = scope.launch {
             delay(timeoutMs)
             if (transitionRunning || player !== playerA) return@launch
@@ -2165,7 +2010,6 @@ class DualPlayerEngine @Inject constructor(
                         }
                     }
 
-                    kickBackgroundResolve(uri)
                     try {
                         val awaited = kotlinx.coroutines.runBlocking {
                             kotlinx.coroutines.withTimeoutOrNull(LOAD_THREAD_RESOLVE_AWAIT_MS) {
@@ -2283,23 +2127,14 @@ class DualPlayerEngine @Inject constructor(
         // Complete-file caching layer: streams unhindered on first play while sequentially recording to disk;
         // subsequent replays read 100% complete local FLAC files with 0 MB network data and instant seeking.
         val losslessCachingFactory = LosslessCachingDataSource.Factory(context, losslessRoutingFactory)
-        // Monochrome's track server throttles and drops single connections (20-350 kB/s, below
-        // FLAC's ~115 kB/s at times): fetch it over parallel ranges, with the same complete-file
-        // capture on top so replays stay offline.
-        // HTTP/1.1 so every range gets its own TCP connection: over HTTP/2 OkHttp would multiplex
-        // them onto one connection and they would share that connection's throttle.
-        // Slow ranges are hedged by ParallelRangeDataSource itself after ~1.5-2 s; the read
-        // timeout only frees connections that went silent, matching the 8 s lossless stall limit.
-        val parallelRangeClient = playbackHttpClient.newBuilder()
-            .addInterceptor(com.unshoo.pixelmusic.data.addons.MonochromeSessions.shared.interceptor())
-            .protocols(listOf(okhttp3.Protocol.HTTP_1_1))
-            .connectionPool(okhttp3.ConnectionPool(8, 1, java.util.concurrent.TimeUnit.MINUTES))
-            .readTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
-            .retryOnConnectionFailure(true)
-            .build()
-        val monochromeCachingFactory = LosslessCachingDataSource.Factory(
+        // Only legacy /track/ URLs need a session on audio requests.
+        val legacyMonoFactory = LosslessCachingDataSource.Factory(
             context,
-            ParallelRangeDataSource.Factory(parallelRangeClient)
+            androidx.media3.datasource.okhttp.OkHttpDataSource.Factory(
+                playbackHttpClient.newBuilder()
+                    .addInterceptor(com.unshoo.pixelmusic.data.addons.MonochromeSessions.shared.interceptor())
+                    .build()
+            )
         )
 
         val cacheDataSourceFactory = CacheDataSource.Factory()
@@ -2334,7 +2169,7 @@ class DualPlayerEngine @Inject constructor(
                     val factory = when {
                         dataSpec.uri.scheme == "file" || dataSpec.uri.scheme == "content" -> directHttpDataSourceFactory
                         bypassCompleteFile -> losslessRoutingFactory
-                        ParallelRangeDataSource.handles(uriStr) -> monochromeCachingFactory
+                        uriStr.contains("monochrome.st/track/", ignoreCase = true) -> legacyMonoFactory
                         isLossless -> losslessCachingFactory
                         else -> cacheDataSourceFactory
                     }
@@ -2365,48 +2200,12 @@ class DualPlayerEngine @Inject constructor(
             .setMp3ExtractorFlags(Mp3Extractor.FLAG_ENABLE_CONSTANT_BITRATE_SEEKING)
             .setConstantBitrateSeekingEnabled(true)
 
-        // BUGFIX (adaptive buffering): previously just metered-vs-unmetered, which treats a fast
-        // 5G connection the same as a barely-there one just because both are "mobile data". Now
-        // tiered by the OS's real link-speed estimate, with an additional "recently unstable"
-        // override driven by actual rebuffer events reported by this player (see
-        // reportPlaybackStall() below) - live ground truth beats a link-speed guess. A fast link
-        // gets a short startup buffer for a quick start; a weak or currently-unstable one gets a
-        // longer one, trading a bit of startup time for fewer mid-song stalls, matching "prefer
-        // uninstalled playback over saving a few hundred ms at startup".
-        val bandwidthKbps = connectivityStateHolder.linkDownstreamBandwidthKbps.value
-        val isRecentlyUnstable = connectivityStateHolder.isNetworkRecentlyUnstable.value
-        data class BufferProfile(val minMs: Int, val maxMs: Int, val forPlaybackMs: Int, val afterRebufferMs: Int)
-        // Industry-standard audio streaming buffer window (ViMusic/InnerTune/ArchiveTune parity):
-        // Previous maxMs of 25sâ€“40s caused ExoPlayer to halt downloads after 25s, so playback ran
-        // completely out of buffer at ~30s on weak links or during concurrent downloads.
-        // Expanding maxMs to 90sâ€“120s lets the player continuously bank up to 2 minutes of audio,
-        // while minMs (20sâ€“30s) starts fetching the next chunk long before the buffer is endangered.
-        val profile = when {
-            // afterRebuffer = how much audio must be re-banked before resuming after a stall.
-            // 2â€“4 s made every hiccup feel like a long freeze; 1.5â€“3 s resumes sooner while still
-            // leaving enough cushion (minMs keeps refilling in the background) to avoid a stall loop.
-            isRecentlyUnstable -> BufferProfile(45_000, 150_000, 500, 3_000)
-            bandwidthKbps < 1_000 -> BufferProfile(40_000, 150_000, 400, 2_500)
-            bandwidthKbps < 5_000 -> BufferProfile(30_000, 150_000, 350, 2_000)
-            else -> BufferProfile(25_000, 150_000, 250, 1_500)
-        }
-
-        // BUGFIX: the buffer profile used to be chosen from the lossless *toggle* at player-build
-        // time. Players are only rebuilt on Hi-Fi/offload changes, so after flipping the toggle the
-        // old profile stuck: YouTube AAC was capped at 45s (more rebuffering) with lossless on, and
-        // FLAC ran on the uncapped 150s time-based profile with lossless off (heap spikes on
-        // 24-bit streams). It also ran a blocking DataStore read on the calling thread.
-        // A byte-capped, time-prioritised profile adapts to the actual bitrate of whatever plays.
+        // The active loader reads ahead through the same cache in the background.
+        // Time takes priority over the byte target for high-bitrate FLAC.
         val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(
-                profile.minMs,
-                profile.maxMs,
-                profile.forPlaybackMs,
-                profile.afterRebufferMs
-            )
-            .setTargetBufferBytes(TARGET_BUFFER_BYTES)
+            .setBufferDurationsMs(15_000, 60_000, 1_500, 3_000)
+            .setTargetBufferBytes(6 * 1024 * 1024)
             .setPrioritizeTimeOverSizeThresholds(true)
-            .setBackBuffer(20_000, /* retainBackBufferFromKeyframe = */ true)
             .build()
 
         fun createMediaSourceFactory(): DefaultMediaSourceFactory =
@@ -2422,26 +2221,31 @@ class DualPlayerEngine @Inject constructor(
             .build().apply {
                 // Physical queue order drives both playback and crossfade, including later insertions.
                 setShuffleOrder(androidx.media3.exoplayer.source.ShuffleOrder.UnshuffledShuffleOrder(0))
-                // BUGFIX (adaptive buffering): feed real rebuffer events back into
-                // ConnectivityStateHolder so the *next* buffer-profile decision above (next
-                // track, or next time this player is rebuilt) can react to it. A true mid-stream
-                // LoadControl swap would need a custom LoadControl implementation - a larger,
-                // separate change - so this closes the loop at track/rebuild boundaries instead,
-                // which is where DefaultLoadControl's buffer targets can actually be changed.
                 var hasStartedThisItem = false
+                var bufferingSince = 0L
                 addListener(object : Player.Listener {
                     override fun onPlaybackStateChanged(playbackState: Int) {
                         when (playbackState) {
                             Player.STATE_READY -> {
+                                if (bufferingSince != 0L) {
+                                    Timber.tag("PlaybackTiming").d(
+                                        "%s took %d ms, buffered %d ms",
+                                        if (hasStartedThisItem) "Rebuffer" else "Startup",
+                                        SystemClock.elapsedRealtime() - bufferingSince,
+                                        (bufferedPosition - currentPosition).coerceAtLeast(0L),
+                                    )
+                                    bufferingSince = 0L
+                                }
                                 if (hasStartedThisItem) {
                                     connectivityStateHolder.reportStablePlayback()
                                 }
                                 hasStartedThisItem = true
                             }
                             Player.STATE_BUFFERING -> {
+                                bufferingSince = SystemClock.elapsedRealtime()
                                 // Only a genuine rebuffer (mid-playback stall), not the initial
                                 // buffer-up before a track's first STATE_READY.
-                                if (hasStartedThisItem) {
+                                if (hasStartedThisItem && SystemClock.elapsedRealtime() - lastSeekAtMs > 2_000L) {
                                     connectivityStateHolder.reportPlaybackStall()
                                 }
                             }
@@ -2514,6 +2318,31 @@ class DualPlayerEngine @Inject constructor(
         return buildPlayer().also { aux ->
             attachAuxiliaryErrorListener(aux)
             playerB = aux
+        }
+    }
+
+    private var queuePreloadEnabled = false
+    private var overlapScheduled = false
+
+    internal fun setOverlapScheduled(scheduled: Boolean) {
+        overlapScheduled = scheduled
+        updatePlaylistPreload()
+    }
+
+    internal fun setQueuePreloadEnabled(enabled: Boolean) {
+        queuePreloadEnabled = enabled
+        updatePlaylistPreload()
+    }
+
+    private fun updatePlaylistPreload() {
+        if (!::playerA.isInitialized || isReleased) return
+        // Crossfade owns its own standby deck. For normal playback let Media3 retain the
+        // next period's samples, including FLAC, without opening a second audio renderer.
+        val config = if (queuePreloadEnabled && !overlapScheduled && preparedQueueWindow == null && !transitionRunning) {
+            ExoPlayer.PreloadConfiguration(5_000_000L)
+        } else ExoPlayer.PreloadConfiguration.DEFAULT
+        if (playerA.preloadConfiguration.targetPreloadDurationUs != config.targetPreloadDurationUs) {
+            playerA.setPreloadConfiguration(config)
         }
     }
 
@@ -2667,14 +2496,7 @@ class DualPlayerEngine @Inject constructor(
             Timber.tag("DualPlayerEngine").i("Stream URL needs initial resolution on resume for %s", originalUriStr)
             val sourceUri = Uri.parse(originalUriStr)
             val freshItem = withContext(Dispatchers.IO) {
-                val resolved = resolveMediaItem(currentItem.buildUpon().setUri(sourceUri).build())
-                resolved.localConfiguration?.uri?.toString()?.let { u ->
-                    if (!LosslessStreamResolver.isLosslessUri(u) && !u.contains("monochrome.st/track/")) {
-                        val key = currentItem.mediaId.removePrefix("youtube_").takeIf { it.isNotBlank() }
-                        if (u.startsWith("http")) preCacheFirstChunk(u, key)
-                    }
-                }
-                resolved
+                resolveMediaItem(currentItem.buildUpon().setUri(sourceUri).build())
             }
             withContext(Dispatchers.Main.immediate) {
                 if (::playerA.isInitialized && playerA.currentMediaItem?.mediaId == currentItem.mediaId) {
@@ -2719,14 +2541,7 @@ class DualPlayerEngine @Inject constructor(
             }
             if (effectiveSourceUri.scheme in REMOTE_MEDIA_SCHEMES) {
                 val freshItem = withContext(Dispatchers.IO) {
-                    val resolved = resolveMediaItem(currentItem.buildUpon().setUri(effectiveSourceUri).build())
-                    resolved.localConfiguration?.uri?.toString()?.let { u ->
-                        if (!LosslessStreamResolver.isLosslessUri(u) && !u.contains("monochrome.st/track/")) {
-                            val key = currentItem.mediaId.removePrefix("youtube_").takeIf { it.isNotBlank() }
-                            if (u.startsWith("http")) preCacheFirstChunk(u, key)
-                        }
-                    }
-                    resolved
+                    resolveMediaItem(currentItem.buildUpon().setUri(effectiveSourceUri).build())
                 }
                 withContext(Dispatchers.Main.immediate) {
                     if (::playerA.isInitialized && playerA.currentMediaItem?.mediaId == currentItem.mediaId) {
@@ -2781,6 +2596,7 @@ class DualPlayerEngine @Inject constructor(
         uri: Uri,
         isNextInQueue: Boolean = false,
         lockForActivePlayback: Boolean = true,
+        sourceItem: MediaItem? = null,
     ): Uri = withContext(Dispatchers.IO) {
         val uriString = uri.toString()
 
@@ -2822,11 +2638,12 @@ class DualPlayerEngine @Inject constructor(
                 } else {
                     STREAM_RESOLVE_TIMEOUT_MS + 4_000L
                 }
+                val startedAt = SystemClock.elapsedRealtime()
                 val resolved = withTimeoutOrNull(timeoutMs) {
                     when (uri.scheme) {
                         "telegram" -> resolveTelegramUriAsync(uri, uriString)
                         "gdrive" -> resolveGDriveUriAsync(uriString)
-                        "youtube" -> resolveYoutubeUriAsync(uriString, isNextInQueue = isNextInQueue)
+                        "youtube" -> resolveYoutubeUriAsync(uriString, isNextInQueue, sourceItem)
                         "monochrome" -> {
                             val trackId = Uri.decode(uriString.removePrefix("monochrome://").substringBefore('?').trimEnd('/'))
                             val audio = kotlinx.coroutines.runInterruptible(Dispatchers.IO) {
@@ -2838,6 +2655,15 @@ class DualPlayerEngine @Inject constructor(
                         else -> null
                     }
                 }
+                currentCoroutineContext().ensureActive()
+                val source = when {
+                    resolved == null -> "unavailable"
+                    resolved.scheme in LOCAL_MEDIA_SCHEMES -> "local"
+                    LosslessStreamResolver.isLosslessUri(resolved.toString()) -> "lossless"
+                    com.unshoo.pixelmusic.data.remote.youtube.YoutubeHelper.isSaavnUrl(resolved.toString()) -> "JioSaavn"
+                    else -> uri.scheme
+                }
+                Timber.tag("PlaybackTiming").d("Resolve %s in %d ms, next=%b", source, SystemClock.elapsedRealtime() - startedAt, isNextInQueue)
                 if (resolved != null) {
                     if (resolved.scheme != "file" && resolved.scheme != "content") {
                         resolvedUriCache.put(uriString, resolved)
@@ -2955,39 +2781,17 @@ class DualPlayerEngine @Inject constructor(
         gdriveStreamProxy.resolveGDriveUri(uriString)?.let { Uri.parse(it) }
     }
 
-    private suspend fun preResolveNeighborYoutube(uri: Uri) = withContext(Dispatchers.IO) {
-        val uriString = uri.toString()
-        if (resolveLocalDiskFile(uriString) != null) return@withContext
-        val youtubeId = uriString.removePrefix("youtube://")
-        activePlaybackResolvedUris[uriString]?.let { if (isResolvedUriFresh(uriString, it) && !needsSourceUpgrade(uri, it, true)) return@withContext }
-        resolvedUriCache.get(uriString)?.let { cached ->
-            val needsUpgrade = com.unshoo.pixelmusic.data.remote.youtube.YoutubeHelper.shouldUpgradeCachedStream(
-                context = context,
-                videoId = youtubeId,
-                cachedUrl = cached.toString(),
-                isNextInQueue = true,
-            )
-            if (isResolvedUriFresh(uriString, cached) && !needsUpgrade) return@withContext
-        }
-        val outerTimeoutMs = LOAD_THREAD_RESOLVE_AWAIT_MS
-        val resolved = withTimeoutOrNull(outerTimeoutMs) {
-            resolveCloudUri(uri, isNextInQueue = true, lockForActivePlayback = false)
-        }
-        if (resolved != null && resolved != uri && resolved.scheme != "file" && resolved.scheme != "content") {
-            resolvedUriCache.put(uriString, resolved)
-        }
-    }
-
     private suspend fun resolveYoutubeUriAsync(
         uriString: String,
         isNextInQueue: Boolean = false,
+        sourceItem: MediaItem? = null,
     ): Uri? = withContext(Dispatchers.IO) {
         val youtubeId = uriString.removePrefix("youtube://")
         val skipLocalAudio = failedLocalYoutubeSources.get(uriString) == true
         try {
             val isLosslessEnabled = LosslessStreamResolver.isEnabled(context)
 
-            val matchingItem = queueSnapshot.firstOrNull {
+            val matchingItem = sourceItem ?: queueSnapshot.firstOrNull {
                 it.mediaId == youtubeId ||
                     it.mediaId == "youtube_$youtubeId" ||
                     it.requestMetadata.mediaUri?.toString() == uriString ||
@@ -3067,7 +2871,7 @@ class DualPlayerEngine @Inject constructor(
                     resolvedPath.startsWith("file:") ||
                     resolvedPath.startsWith("apple-pending:") -> {
                     if (resolvedPath.contains("monochrome.st/track/")) {
-                        LosslessStreamResolver.markUriFresh(resolvedPath)
+                        LosslessStreamResolver.markUriFresh(resolvedPath, LosslessStreamResolver.MONOCHROME_LINK_TTL_MS)
                     }
                     Uri.parse(resolvedPath)
                 }
@@ -3082,15 +2886,7 @@ class DualPlayerEngine @Inject constructor(
                     localFilePathCache.put(uriString, resolvedPath)
                     Uri.fromFile(java.io.File(resolvedPath))
                 }
-                else -> {
-                    // Cache warming is for NEIGHBOUR tracks only. For the track the player is about
-                    // to open, a parallel 1MB pre-cache competes with the player's own request for
-                    // the same bytes (double bandwidth, locked cache spans) and slows the start.
-                    if (youtubeId != currentMasterYoutubeId) {
-                        preCacheFirstChunk(resolvedPath, youtubeId)
-                    }
-                    Uri.parse(resolvedPath)
-                }
+                else -> Uri.parse(resolvedPath)
             }
         } catch (cancel: kotlinx.coroutines.CancellationException) {
             throw cancel
@@ -3111,10 +2907,7 @@ class DualPlayerEngine @Inject constructor(
             }
             when {
                 low.isNullOrBlank() -> null
-                low.startsWith("http") -> {
-                    preCacheFirstChunk(low, youtubeId)
-                    Uri.parse(low)
-                }
+                low.startsWith("http") -> Uri.parse(low)
                 java.io.File(low).isFile -> Uri.fromFile(java.io.File(low))
                 else -> null
             }
@@ -3140,7 +2933,7 @@ class DualPlayerEngine @Inject constructor(
                 }
             }
         }
-        val resolvedUri = resolveCloudUri(uri, isNextInQueue = isNextInQueue, lockForActivePlayback = !isNextInQueue)
+        val resolvedUri = resolveCloudUri(uri, isNextInQueue = isNextInQueue, lockForActivePlayback = !isNextInQueue, sourceItem = mediaItem)
         if (resolvedUri == uri) return mediaItem
         if (resolvedUri.scheme == "file" || resolvedUri.scheme == "content") {
             return mediaItem.buildUpon().setUri(resolvedUri).setMimeType(null).setCustomCacheKey(null).build()
@@ -3163,7 +2956,7 @@ class DualPlayerEngine @Inject constructor(
             else -> mediaItem.mediaId.removePrefix("youtube_").takeIf { it.isNotBlank() }
         }
         // If this track is already 100% complete in the lossless disk cache, serve directly from file
-        val cachedComplete = cleanId?.let { LosslessFileCache.getCompleteFile(context, it) }
+        val cachedComplete = cleanId?.takeIf { isLossless }?.let { LosslessFileCache.getCompleteFile(context, it) }
         if (cachedComplete != null) {
             return mediaItem.buildUpon()
                 .setUri(Uri.fromFile(cachedComplete))
@@ -3273,6 +3066,7 @@ class DualPlayerEngine @Inject constructor(
                 prepareQueueSources(remaining)
             } else null
             preparedQueueWindow = PreparedQueueWindow(snapshot, start, end, surroundingSources)
+            updatePlaylistPreload()
             onNextPlayerPreparedListeners.forEach { it(auxiliaryPlayer) }
         } catch (cancel: kotlinx.coroutines.CancellationException) {
             throw cancel
@@ -3282,15 +3076,12 @@ class DualPlayerEngine @Inject constructor(
         }
     }
 
-    fun getPreparedNextMediaId(): String? {
-        return playerB?.takeIf { it.mediaItemCount > 0 }?.currentMediaItem?.mediaId
-    }
-
     fun cancelNext() {
         if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
             android.os.Handler(android.os.Looper.getMainLooper()).post { cancelNext() }
             return
         }
+        overlapScheduled = false
         val shouldPublishMasterPlayer = transitionRunning
         transitionJob?.cancel()
         transitionJob = null
@@ -3312,6 +3103,7 @@ class DualPlayerEngine @Inject constructor(
             }
         }
         incomingTrackReplayGainVolume = null
+        updatePlaylistPreload()
         setPauseAtEndOfMediaItems(false)
         if (shouldPublishMasterPlayer) onTransitionFinishedListeners.forEach { it() }
     }
@@ -3335,6 +3127,7 @@ class DualPlayerEngine @Inject constructor(
                 if (transitionJob === currentCoroutineContext()[Job]) {
                     transitionJob = null
                     transitionRunning = false
+                    updatePlaylistPreload()
                     incomingTrackReplayGainVolume = null
                     onTransitionFinishedListeners.forEach { it() }
                 }
@@ -3364,14 +3157,7 @@ class DualPlayerEngine @Inject constructor(
                     if (sourceUri.scheme in REMOTE_MEDIA_SCHEMES) {
                         try {
                             val freshItem = withContext(Dispatchers.IO) {
-                                val resolved = resolveMediaItem(bItem.buildUpon().setUri(sourceUri).build())
-                                resolved.localConfiguration?.uri?.toString()?.let { u ->
-                                    if (!LosslessStreamResolver.isLosslessUri(u) && !u.contains("monochrome.st/track/")) {
-                                        val key = bItem.mediaId.removePrefix("youtube_").takeIf { it.isNotBlank() }
-                                        if (u.startsWith("http")) preCacheFirstChunk(u, key)
-                                    }
-                                }
-                                resolved
+                                resolveMediaItem(bItem.buildUpon().setUri(sourceUri).build())
                             }
                             val bIdx = auxiliaryPlayer.currentMediaItemIndex
                             val bPos = auxiliaryPlayer.currentPosition
@@ -3532,7 +3318,6 @@ class DualPlayerEngine @Inject constructor(
         playerB = outgoingPlayer
         resetPreparedWindowState()
         refreshQueueSnapshotFromMaster()
-        currentMasterYoutubeId = playerA.currentMediaItem?.let(::youtubeIdOf)
         _isPlaybackBufferingState.value = playerA.playbackState == Player.STATE_BUFFERING
 
         playerA.pauseAtEndOfMediaItems = false
@@ -3650,9 +3435,7 @@ class DualPlayerEngine @Inject constructor(
         transitionJob = null
         transitionRunning = false
         incomingTrackReplayGainVolume = null
-        preResolutionJob?.cancel()
         cancelAudioOffloadFallback()
-        cancelPreCacheJobs()
         scope.coroutineContext[Job]?.cancel()
         abandonAudioFocus()
         isDucked = false

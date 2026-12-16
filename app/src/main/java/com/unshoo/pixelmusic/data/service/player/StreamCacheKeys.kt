@@ -1,8 +1,8 @@
 package com.unshoo.pixelmusic.data.service.player
 
 /**
- * One rule for the SimpleCache key of a streamed track, shared by the player, the first-chunk
- * pre-cacher and the queue preloader: video id plus format (itag), or the source for non-YouTube
+ * One rule for the SimpleCache key of a streamed track, shared by the player and the
+ * queue preloader: video id plus format (itag), or the source for non-YouTube
  * CDNs. Keying by video id alone let a refreshed URL in a different format (Opus vs AAC, or a
  * JioSaavn file) stitch onto the old format's cached spans: corrupt audio, parser errors and a
  * reload loop. Same-format refreshes keep reusing the cached bytes.
