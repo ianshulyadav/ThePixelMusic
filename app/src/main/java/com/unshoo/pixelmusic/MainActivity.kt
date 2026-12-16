@@ -473,6 +473,8 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
+                    com.unshoo.pixelmusic.presentation.components.WebCheckCardHost()
+
                     // Show crash report dialog if needed
                     if (showCrashReportDialog && crashLogData != null) {
                         CrashReportDialog(

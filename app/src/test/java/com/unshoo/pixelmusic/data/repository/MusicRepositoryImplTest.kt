@@ -5,6 +5,7 @@ import com.unshoo.pixelmusic.data.database.MusicDao
 import com.unshoo.pixelmusic.data.database.SearchHistoryDao
 import com.unshoo.pixelmusic.data.database.SongEntity // Necesario para datos de prueba
 import com.unshoo.pixelmusic.data.database.AlbumEntity
+import com.unshoo.pixelmusic.data.database.LibraryAlbumRow
 import com.unshoo.pixelmusic.data.database.ArtistEntity
 import com.unshoo.pixelmusic.data.model.Song // Para verificar el mapeo
 import com.unshoo.pixelmusic.data.preferences.PlaylistPreferencesRepository
@@ -203,7 +204,8 @@ class MusicRepositoryImplTest {
                 else -> album
             }
         }.filter { it.id == 201L || it.id == 203L }
-        every { mockMusicDao.getAlbums(any(), eq(true), any(), any()) } returns flowOf(expectedAlbums)
+        every { mockMusicDao.getAlbums(any(), eq(true), any(), any()) } returns
+            flowOf(expectedAlbums.map { LibraryAlbumRow(it, editions = "") })
 
         every { mockUserPreferencesRepository.allowedDirectoriesFlow } returns flowOf(allowedDirs)
         every { mockUserPreferencesRepository.initialSetupDoneFlow } returns flowOf(true)

@@ -62,6 +62,15 @@ class MonochromeInstancePoolTest {
                         )
                         .build()
 
+                    url == "https://tracks.monochrome.st/track/998877?s=verified" &&
+                        chain.request().header("Range") == "bytes=0-41" -> Response.Builder()
+                        .request(chain.request())
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(206)
+                        .message("Partial Content")
+                        .body("fLaC".toResponseBody())
+                        .build()
+
                     else -> error("Unexpected probe URL: $url")
                 }
             })
@@ -69,6 +78,11 @@ class MonochromeInstancePoolTest {
 
         val stream = MonochromeInstancePool.resolve(
             httpClient = client,
+            sessions = MonochromeSessionManager(
+                check = { error("Should reuse stored session") },
+                client = client,
+                load = { """{"session":"verified","expires":4102444800}""" },
+            ),
             title = "Blinding Lights",
             artists = listOf("The Weeknd"),
             album = null,
@@ -80,6 +94,36 @@ class MonochromeInstancePoolTest {
         assertEquals(AudioSourceType.MONOCHROME, stream!!.source)
         assertEquals("https://tracks.monochrome.st/track/998877", stream.uri)
         assertFalse(AddonHealthTracker.isAvailable("mono:https://wolf.qqdl.site"))
+    }
+
+    @Test
+    fun `a search hit must open as FLAC and reports the STREAMINFO quality`() {
+        var head = "<html>challenge</html>".encodeToByteArray()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val body = when (chain.request().url.encodedPath) {
+                "/search/tracks" -> """{"tracks":[{"trackId":"123","title":"Get Lucky","artistNames":["Daft Punk"]}]}""".toResponseBody()
+                "/track/123" -> head.toResponseBody()
+                else -> error("Unexpected route")
+            }
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200)
+                .message("OK").body(body).build()
+        }.build()
+        val sessions = MonochromeSessionManager({ error("unexpected challenge") }, client,
+            load = { """{"session":"verified","expires":4102444800}""" })
+        fun resolve() = MonochromeInstancePool.resolve(
+            client, "Get Lucky", listOf("Daft Punk"), null, null, sessions = sessions,
+        )
+        assertEquals(null, resolve())
+        head = ByteArray(42).apply {
+            "fLaC".encodeToByteArray().copyInto(this)
+            this[18] = 0x17
+            this[19] = 0x70
+            this[20] = 0x03
+            this[21] = 0x70
+        }
+        val stream = resolve()
+        assertEquals(96_000, stream?.sampleRate)
+        assertEquals(24, stream?.bitDepth)
     }
 
     @Test

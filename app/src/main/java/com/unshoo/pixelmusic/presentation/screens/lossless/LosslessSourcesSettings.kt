@@ -107,7 +107,6 @@ import androidx.navigation.NavController
 import com.unshoo.pixelmusic.data.addons.AddonCheckReport
 import com.unshoo.pixelmusic.data.addons.AddonHealthTracker
 import com.unshoo.pixelmusic.data.addons.InstalledAddon
-import com.unshoo.pixelmusic.data.addons.MonochromeInstancePool
 import com.unshoo.pixelmusic.data.addons.UnifiedSourceId
 import com.unshoo.pixelmusic.data.lossless.LosslessStreamResolver
 import com.unshoo.pixelmusic.data.lossless.SourceCheckResult

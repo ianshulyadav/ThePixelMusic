@@ -458,6 +458,7 @@ dependencies {
 
 
     // Testing (Unit)
+    testImplementation("org.json:json:20200518")
     testImplementation(libs.junit.jupiter.api)
     testImplementation(libs.junit.jupiter.params)
     testRuntimeOnly(libs.junit.jupiter.engine)

@@ -1096,7 +1096,11 @@ object YoutubeHelper {
                         val late = withTimeoutOrNull((budgetMs - headStartMs).coerceAtLeast(0L)) {
                             lossless.await()
                         }
-                        if (!late.isNullOrBlank()) {
+                        // A first-time Turnstile prompt needs longer than the ordinary fallback budget.
+                        val verified = late ?: if (!lossless.isCompleted && com.unshoo.pixelmusic.data.addons.MonochromeSessions.waiting) {
+                            withTimeoutOrNull(12_000L - budgetMs) { lossless.await() }
+                        } else null
+                        if (!verified.isNullOrBlank()) {
                             fallback.cancel()
                             StreamFallbackPlanner.recordCacheTier(
                                 listOf(targetCacheKey, "${videoId}_high"),
@@ -1106,7 +1110,7 @@ object YoutubeHelper {
                                     StreamFallbackPlanner.ResolutionTier.LOSSLESS_CHECKED
                                 },
                             )
-                            late
+                            verified
                         } else {
                             losslessProbed = lossless.isCompleted
                             lossless.cancel()
@@ -1565,7 +1569,7 @@ object YoutubeHelper {
                 resolved
             }
             if (result == null) {
-                if (!timedOut && unifiedOverride == null) {
+                if (!timedOut && unifiedOverride == null && !com.unshoo.pixelmusic.data.addons.MonochromeSessions.waiting) {
                     onUnavailable?.invoke()
                 }
                 return null

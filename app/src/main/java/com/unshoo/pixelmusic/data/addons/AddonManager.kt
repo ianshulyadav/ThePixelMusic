@@ -591,7 +591,7 @@ object AddonManager {
         if (candidates.isEmpty()) return null
         if (!fastConcurrent || candidates.size == 1) {
             for (sourceId in candidates) {
-                val res = withTimeoutOrNull(perSourceTimeoutMs) { block(sourceId) }
+                val res = withTimeoutOrNull(sourceTimeout(sourceId, perSourceTimeoutMs)) { block(sourceId) }
                 if (res != null) return sourceId to res
             }
             return null
@@ -603,6 +603,10 @@ object AddonManager {
         }
         return null
     }
+
+    // Allow the first Monochrome check (8 s) plus search and stream open.
+    private fun sourceTimeout(id: String, configured: Long) =
+        if (id == UnifiedSourceId.MONOCHROME) maxOf(configured, 12_000L) else configured
 
     private suspend fun <T : Any> runHedgedWave(
         wave: List<String>,
@@ -621,7 +625,7 @@ object AddonManager {
                             return@async
                         }
                     }
-                    val value = withTimeoutOrNull(perSourceTimeoutMs) { block(sourceId) }
+                    val value = withTimeoutOrNull(sourceTimeout(sourceId, perSourceTimeoutMs)) { block(sourceId) }
                     slots[idx].complete(value)
                 } catch (c: CancellationException) {
                     slots[idx].complete(null)

@@ -68,7 +68,7 @@ object SourceCheckService {
                             status = SourceCheckStatus.READY,
                             summary = "Managed individually in Developer Options -> Addons.",
                         )
-                    AudioSourceType.MONOCHROME -> checkMonochrome()
+                    AudioSourceType.MONOCHROME -> checkMonochrome(context)
                     AudioSourceType.TIDAL -> checkTidal(context)
                     AudioSourceType.QOBUZ -> checkQobuz(context)
                     AudioSourceType.DEEZER -> checkDeezer(context)
@@ -378,7 +378,7 @@ object SourceCheckService {
         }
     }
 
-    private fun checkMonochrome(): SourceCheckResult {
+    private suspend fun checkMonochrome(context: Context): SourceCheckResult {
         val start = System.currentTimeMillis()
         return try {
             val stream = com.unshoo.pixelmusic.data.addons.MonochromeInstancePool.resolve(
@@ -387,6 +387,8 @@ object SourceCheckService {
                 artists = listOf("Daft Punk"),
                 album = null,
                 durationMs = null,
+                testing = true,
+                customInstancesRaw = LosslessStreamResolver.readSettings(context).monochromeInstances.joinToString("\n"),
             )
             val latency = System.currentTimeMillis() - start
             if (stream != null) {

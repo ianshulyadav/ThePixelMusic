@@ -2262,6 +2262,7 @@ class DualPlayerEngine @Inject constructor(
         // Slow ranges are hedged by ParallelRangeDataSource itself after ~1.5-2 s; the read
         // timeout only frees connections that went silent, matching the 8 s lossless stall limit.
         val parallelRangeClient = playbackHttpClient.newBuilder()
+            .addInterceptor(com.unshoo.pixelmusic.data.addons.MonochromeSessions.shared.interceptor())
             .protocols(listOf(okhttp3.Protocol.HTTP_1_1))
             .connectionPool(okhttp3.ConnectionPool(8, 1, java.util.concurrent.TimeUnit.MINUTES))
             .readTimeout(8, java.util.concurrent.TimeUnit.SECONDS)

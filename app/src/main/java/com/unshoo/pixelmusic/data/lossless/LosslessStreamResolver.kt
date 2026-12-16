@@ -1640,6 +1640,7 @@ object LosslessStreamResolver {
                     artists = request.artists,
                     album = request.album,
                     durationMs = request.durationMs,
+                    isrc = request.isrc,
                     customInstancesRaw = settings.monochromeInstances.joinToString("\n"),
                     trustedOverride = trusted,
                 )

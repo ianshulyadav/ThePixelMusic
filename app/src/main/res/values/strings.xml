@@ -367,4 +367,6 @@
     <string name="setcat_announcement_preview_sample_button">Visit website</string>
     <string name="setcat_birthday_preview_title">Preview birthday surprise</string>
     <string name="setcat_birthday_preview_subtitle">Show the birthday popup now, for testing</string>
+    <string name="web_check_title">Quick check for Monochrome</string>
+    <string name="web_check_body">Tap the box so Monochrome can play</string>
 </resources>

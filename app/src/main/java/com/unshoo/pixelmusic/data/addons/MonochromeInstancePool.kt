@@ -1,9 +1,10 @@
+// Adapted from Mochy Music 10.2.2 (87696b2), GPL-3.0. See THIRD_PARTY_NOTICES.md.
 package com.unshoo.pixelmusic.data.addons
 
 import com.unshoo.pixelmusic.data.lossless.audiosource.DirectStream
-import com.unshoo.pixelmusic.data.lossless.audiosource.TitleMatch
 import com.unshoo.pixelmusic.data.lossless.constants.AudioSourceType
 import okhttp3.Call
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
@@ -18,11 +19,10 @@ import java.util.concurrent.CopyOnWriteArrayList
 /**
  * Multi-instance Monochrome FLAC / Hi-Res resolver with automatic mirror failover.
  *
- * Implements Monochrome's full upstream mirror list (`monochrome-music/monochrome` +
- * `Mochy-Music/MonochromeModule.kt`) across all three active server shapes:
+ * Built-in streamer and custom mirror protocols:
  *  1. **HiFi API v2** (`/search/?s={q}` + `/track/?id={id}&quality=HI_RES_LOSSLESS` returning
  *     `OriginalTrackUrl` or base64 JSON/MPD `manifest`).
- *  2. **Monochrome Streamer** (`/search/tracks?q={q}&limit=6` + `/track/{id}`).
+ *  2. **Monochrome Streamer** (`/search/tracks?q={q}&limit=8` + `/track/{id}`).
  *  3. **Monochrome Relay** (`/search?q={q}` + `/s/{id}?q=flac` with `X-Relay-Client: relay/2`).
  *
  * Unreachable or 5xx instances enter [AddonHealthTracker] cooldown so subsequent songs skip dead
@@ -30,21 +30,10 @@ import java.util.concurrent.CopyOnWriteArrayList
  */
 object MonochromeInstancePool {
     private const val TAG = "MonochromePool"
-    private const val BROWSER_UA =
+    internal const val BROWSER_UA =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
             "(KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36"
 
-    /**
-     * BUGFIX (Monochrome stopped working after v1.8.11): `tracks.monochrome.st` — the only server
-     * v1.8.11 used, and the one that works — was moved to the END of this list while resolve() only
-     * tried the first 4 entries, sequentially, on a client with 15s connect / 30s read timeouts.
-     * Dead mirrors ate the whole lossless budget so Monochrome never answered. It is first again,
-     * mirrors are probed in parallel, and probes use short timeouts.
-     */
-    // The *.monochrome.tf and triton.squid.wtf mirrors no longer exist (NXDOMAIN on every DNS),
-    // and the *.qqdl.site domains are parked ad pages that answer every path with an HTML
-    // redirect. Probing them cost time on each song and sent search queries to an ad network.
-    // Users can still add their own mirrors in the custom instance setting.
     val DEFAULT_INSTANCES: List<String> = listOf(
         "https://tracks.monochrome.st",
     )
@@ -58,10 +47,11 @@ object MonochromeInstancePool {
     }
 
     /** Search/track-metadata probes must fail fast; dead mirrors must not burn the lossless budget. */
-    private fun probeClient(base: OkHttpClient): OkHttpClient = base.newBuilder()
+    private fun probeClient(base: OkHttpClient, sessions: MonochromeSessionManager, testing: Boolean): OkHttpClient = base.newBuilder()
         .connectTimeout(3, java.util.concurrent.TimeUnit.SECONDS)
         .readTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
-        .callTimeout(7, java.util.concurrent.TimeUnit.SECONDS)
+        .callTimeout(if (testing) 70L else 16L, java.util.concurrent.TimeUnit.SECONDS)
+        .apply { interceptors().add(0, sessions.interceptor(testing)) }
         .retryOnConnectionFailure(false)
         .build()
 
@@ -93,7 +83,7 @@ object MonochromeInstancePool {
         var cleanJsonParsed: Boolean = false
     }
 
-    fun resolve(
+    internal fun resolve(
         httpClient: OkHttpClient,
         title: String,
         artists: List<String>,
@@ -102,12 +92,14 @@ object MonochromeInstancePool {
         isrc: String? = null,
         customInstancesRaw: String? = null,
         trustedOverride: Boolean = false,
+        testing: Boolean = false,
+        sessions: MonochromeSessionManager = MonochromeSessions.shared,
     ): DirectStream? {
         val query = AddonTrackMatcher.buildSearchQuery(title, artists)
         if (query.isBlank()) return null
-        val encoded = URLEncoder.encode(query, "UTF-8")
+        val encoded = URLEncoder.encode(query, "UTF-8").replace("+", "%20")
 
-        val client = probeClient(httpClient)
+        val client = probeClient(httpClient, sessions, testing)
         val instances = activeInstances(customInstancesRaw).take(PARALLEL_PROBES * MAX_WAVES)
         val activeCalls = CopyOnWriteArrayList<Call>()
         for (wave in instances.chunked(PARALLEL_PROBES)) {
@@ -170,16 +162,15 @@ object MonochromeInstancePool {
             // One protocol per server family: probing all three shapes on every mirror tripled
             // the latency of every dead or non-matching host.
             when {
-                base.contains("monochrome.st", ignoreCase = true) ->
+                MonochromeSessionManager.gated(base.toHttpUrl()) ->
                     tryStreamerProtocol(client, base, encoded, title, artists, album, durationMs, isrc, trustedOverride, activeCalls, attempt)
+                base.contains("relay", ignoreCase = true) ->
+                    tryRelayProtocol(client, base, encoded, title, artists, album, durationMs, isrc, trustedOverride, activeCalls, attempt)
                 else ->
                     tryHifiApiProtocol(client, base, encoded, title, artists, album, durationMs, isrc, trustedOverride, activeCalls, attempt)
-                        ?: if (base.contains("relay", ignoreCase = true)) {
-                            tryRelayProtocol(client, base, encoded, title, artists, album, durationMs, isrc, trustedOverride, activeCalls, attempt)
-                        } else null
             }
         }.onFailure { err ->
-            if (err is IOException) {
+            if (err is IOException && err !is MonochromeCheckPending) {
                 AddonHealthTracker.recordFailure(healthKey, err.message ?: "Unreachable")
             }
             Timber.tag(TAG).d(err, "Monochrome instance %s failed for '%s'", base, title)
@@ -202,10 +193,10 @@ object MonochromeInstancePool {
         isrc: String?,
         trustedOverride: Boolean,
         activeCalls: CopyOnWriteArrayList<Call>,
-        attempt: ProbeAttempt? = null,
+        attempt: ProbeAttempt,
     ): DirectStream? {
         val searchUrl = "$base/search/?s=$encodedQuery"
-        val body = getStringOrThrowOn5xx(httpClient, searchUrl, "mono:$base", activeCalls) ?: return null
+        val body = getCatalogJson(httpClient, searchUrl, "mono:$base", activeCalls) ?: return null
         val root = runCatching { JSONObject(body) }.getOrNull() ?: run {
             AddonHealthTracker.recordFailure("mono:$base", "Malformed JSON")
             return null
@@ -213,7 +204,7 @@ object MonochromeInstancePool {
         val items: JSONArray = root.optJSONObject("data")?.optJSONArray("items")
             ?: root.optJSONArray("items")
             ?: return null
-        attempt?.cleanJsonParsed = true
+        attempt.cleanJsonParsed = true
 
         val candidates = ArrayList<AddonTrackCandidate>()
         for (i in 0 until minOf(items.length(), 15)) {
@@ -251,19 +242,19 @@ object MonochromeInstancePool {
         ).firstOrNull()?.candidate ?: return null
 
         for (qualityTier in listOf("HI_RES_LOSSLESS", "LOSSLESS")) {
-            val trackBody = getStringOrThrowOn5xx(
+            val trackBody = getCatalogJson(
                 httpClient,
                 "$base/track/?id=${winner.id}&quality=$qualityTier",
                 "mono:$base",
                 activeCalls,
             ) ?: continue
-            val parsedStream = parseHifiTrackManifest(trackBody, winner)
+            val parsedStream = parseHifiTrackManifest(trackBody, winner, base)
             if (parsedStream != null) return parsedStream
         }
         return null
     }
 
-    internal fun parseHifiTrackManifest(rawBody: String, winner: AddonTrackCandidate): DirectStream? {
+    private fun parseHifiTrackManifest(rawBody: String, winner: AddonTrackCandidate, base: String): DirectStream? {
         val root = runCatching { JSONObject(rawBody) }.getOrNull() ?: return null
         val dataObj = root.optJSONObject("data") ?: root
 
@@ -292,7 +283,7 @@ object MonochromeInstancePool {
             val addonStream = AddonResolvedStream(
                 addonId = "monochrome",
                 addonName = "Monochrome (FLAC)",
-                url = "https://api.monochrome.tf",
+                url = base,
                 audioMimeType = "audio/flac",
                 codecs = "flac",
                 transport = AddonTransport.DASH,
@@ -349,20 +340,20 @@ object MonochromeInstancePool {
         isrc: String?,
         trustedOverride: Boolean,
         activeCalls: CopyOnWriteArrayList<Call>,
-        attempt: ProbeAttempt? = null,
+        attempt: ProbeAttempt,
     ): DirectStream? {
-        val body = getStringOrThrowOn5xx(httpClient, "$base/search/tracks?q=$encodedQuery&limit=6", "mono:$base", activeCalls)
+        val body = getCatalogJson(httpClient, "$base/search/tracks?q=$encodedQuery&limit=8", "mono:$base", activeCalls)
             ?: return null
         val tracks = runCatching { JSONObject(body).optJSONArray("tracks") }.getOrNull() ?: run {
             AddonHealthTracker.recordFailure("mono:$base", "Malformed JSON")
             return null
         }
-        attempt?.cleanJsonParsed = true
+        attempt.cleanJsonParsed = true
         val candidates = ArrayList<AddonTrackCandidate>()
         for (i in 0 until tracks.length()) {
             val item = tracks.optJSONObject(i) ?: continue
             if (!item.optBoolean("playable", true)) continue
-            val trackId = item.optString("id").ifBlank { item.optString("trackId") }.trim()
+            val trackId = item.optString("trackId").ifBlank { item.optString("id") }.trim()
             val itemTitle = item.optString("title").trim()
             if (trackId.isEmpty() || itemTitle.isEmpty()) continue
             val itemArtists = HttpAddonClient.parseArtists(item)
@@ -373,7 +364,7 @@ object MonochromeInstancePool {
                     id = trackId,
                     title = itemTitle,
                     artists = itemArtists,
-                    album = item.optString("albumTitle").ifBlank { null },
+                    album = item.optString("albumTitle").ifBlank { item.optString("releaseTitle").ifBlank { null } },
                     durationMs = effDur,
                     isrc = item.optString("isrc").ifBlank { null },
                 )
@@ -389,12 +380,8 @@ object MonochromeInstancePool {
             trustedOverride = trustedOverride,
         ).firstOrNull()?.candidate ?: return null
 
-        return buildMonochromeDirectStream(
-            uri = "$base/track/${winner.id}",
-            winner = winner,
-            sampleRate = 44_100,
-            bitDepth = 16,
-        )
+        val url = base.toHttpUrl().newBuilder().addPathSegment("track").addPathSegment(winner.id).build()
+        return probeFlac(httpClient, url.toString(), winner, activeCalls)
     }
 
     private fun tryRelayProtocol(
@@ -408,18 +395,19 @@ object MonochromeInstancePool {
         isrc: String?,
         trustedOverride: Boolean,
         activeCalls: CopyOnWriteArrayList<Call>,
-        attempt: ProbeAttempt? = null,
+        attempt: ProbeAttempt,
     ): DirectStream? {
-        val body = getStringOrThrowOn5xx(
+        val body = getCatalogJson(
             httpClient = httpClient,
-            url = "$base/search?q=$encodedQuery",
+            url = "$base/search?q=$encodedQuery&n=8",
             healthKey = "mono:$base",
             activeCalls = activeCalls,
             extraHeaders = mapOf("X-Relay-Client" to "relay/2"),
         ) ?: return null
 
-        val candidates = HttpAddonClient(httpClient).parseTracksPayload(body)
-        attempt?.cleanJsonParsed = true
+        val rows = JSONObject(body).optJSONArray("data") ?: return null
+        val candidates = HttpAddonClient(httpClient).parseTracksPayload(rows.toString())
+        attempt.cleanJsonParsed = true
         val winner = AddonTrackMatcher.rankCandidates(
             wantedTitle = title,
             wantedArtists = artists,
@@ -430,25 +418,48 @@ object MonochromeInstancePool {
             trustedOverride = trustedOverride,
         ).firstOrNull()?.candidate ?: return null
 
-        val streamUrl = "$base/s/${winner.id}?q=flac"
-        AddonStreamRegistry.register(
-            AddonResolvedStream(
-                addonId = "monochrome",
-                addonName = "Monochrome (FLAC)",
-                url = streamUrl,
-                headers = mapOf("X-Relay-Client" to "relay/2", "User-Agent" to BROWSER_UA),
-                audioMimeType = "audio/flac",
-                codecs = "flac",
-                transport = AddonTransport.PROGRESSIVE,
-                isLossless = true,
-            )
-        )
-        return buildMonochromeDirectStream(
-            uri = streamUrl,
-            winner = winner,
-            sampleRate = 44_100,
-            bitDepth = 16,
-        )
+        val url = base.toHttpUrl().newBuilder().addPathSegment("s").addPathSegment(winner.id)
+            .addQueryParameter("q", "flac").build()
+        return probeFlac(httpClient, url.toString(), winner, activeCalls, relay = true)
+    }
+
+    private fun probeFlac(
+        client: OkHttpClient,
+        url: String,
+        winner: AddonTrackCandidate,
+        activeCalls: CopyOnWriteArrayList<Call>,
+        relay: Boolean = false,
+    ): DirectStream? {
+        val request = Request.Builder().url(url)
+            .header("Range", "bytes=0-41")
+            .header("User-Agent", BROWSER_UA)
+            .apply { if (relay) header("X-Relay-Client", "relay/2") }
+            .build()
+        val call = client.newCall(request)
+        activeCalls.add(call)
+        try {
+            call.execute().use { response ->
+                if (response.code == 429) AddonHealthTracker.noteOriginRateLimit(url, response.header("Retry-After"))
+                if (!response.isSuccessful) return null
+                val stream = if (relay) {
+                    val link = response.header("X-Relay-Stream") ?: return null
+                    val origin = request.url.newBuilder().encodedPath("/").query(null).build()
+                    if (!link.startsWith(origin.toString())) return null
+                    link
+                } else url
+                val bytes = response.peekBody(42).bytes()
+                if (bytes.size < 4 || bytes.decodeToString(0, 4) != "fLaC") return null
+                if (bytes.size < 26) return buildMonochromeDirectStream(stream, winner, 44_100, 16)
+                fun byte(i: Int) = bytes[i].toInt() and 0xff
+                val rate = (byte(18) shl 12) or (byte(19) shl 4) or (byte(20) shr 4)
+                val bits = (((byte(20) and 1) shl 4) or (byte(21) shr 4)) + 1
+                return if (rate in 8_000..768_000 && bits in 8..32) {
+                    buildMonochromeDirectStream(stream, winner, rate, bits)
+                } else buildMonochromeDirectStream(stream, winner, 44_100, 16)
+            }
+        } finally {
+            activeCalls.remove(call)
+        }
     }
 
     private fun buildMonochromeDirectStream(
@@ -471,11 +482,11 @@ object MonochromeInstancePool {
         bitDepth = bitDepth,
     )
 
-    private fun getStringOrThrowOn5xx(
+    private fun getCatalogJson(
         httpClient: OkHttpClient,
         url: String,
         healthKey: String,
-        activeCalls: CopyOnWriteArrayList<Call>? = null,
+        activeCalls: CopyOnWriteArrayList<Call>,
         extraHeaders: Map<String, String> = emptyMap(),
     ): String? {
         val req = Request.Builder()
@@ -485,7 +496,7 @@ object MonochromeInstancePool {
             .apply { extraHeaders.forEach { (k, v) -> header(k, v) } }
             .build()
         val call = httpClient.newCall(req)
-        activeCalls?.add(call)
+        activeCalls.add(call)
         try {
             call.execute().use { resp ->
                 if (resp.code == 429) {
@@ -499,7 +510,7 @@ object MonochromeInstancePool {
                 }
                 if (!resp.isSuccessful) return null
                 val contentType = resp.header("Content-Type").orEmpty()
-                val text = resp.body?.string()?.takeIf { it.isNotBlank() } ?: return null
+                val text = resp.body.string().takeIf { it.isNotBlank() } ?: return null
                 if (contentType.contains("html", ignoreCase = true) || text.trimStart().startsWith("<")) {
                     AddonHealthTracker.recordFailure(healthKey, "Non-JSON HTML response", permanentHint = true)
                     return null
@@ -507,7 +518,7 @@ object MonochromeInstancePool {
                 return text
             }
         } finally {
-            activeCalls?.remove(call)
+            activeCalls.remove(call)
         }
     }
 }
