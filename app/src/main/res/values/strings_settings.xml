@@ -446,8 +446,8 @@
     <string name="listenbrainz_logged_in_as">Logged in as %1$s</string>
     <string name="listenbrainz_login_dialog_title">Link ListenBrainz Account</string>
     <string name="listenbrainz_login_dialog_desc">Paste the user token from your ListenBrainz settings page. It lets PixelMusic send your listens and read your stats.</string>
-    <string name="setcat_telegram_artwork_title">Use online artwork for Telegram songs</string>
-    <string name="setcat_telegram_artwork_desc">Match Telegram tracks with YouTube Music to use high-quality cover art.</string>
+    <string name="setcat_telegram_artwork_title">Prefer online album art</string>
+    <string name="setcat_telegram_artwork_desc">Look up covers for Telegram audio. Turn off to use the artwork in the file or its Telegram thumbnail.</string>
     <string name="setcat_playback_client_title">Playback Client</string>
     <string name="setcat_playback_client_desc">Select stream client. Android VR is faster; Web Client uses YouTube Music.</string>
     <string name="setcat_playback_client_android_vr">Android VR (Default)</string>

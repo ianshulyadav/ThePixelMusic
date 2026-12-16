@@ -502,16 +502,34 @@ class PlayerViewModel @Inject constructor(
                 }
             }
 
-            // No longer refreshing artwork on every completed Telegram download: that fired for
-            // the audio file and prefetched tracks too, wiping the cover from cache each time and
-            // making the mini player flicker. artworkUpdated already signals real art changes.
+            launch {
+                var lastPreference: Boolean? = null
+                userPreferencesRepository.telegramUseOnlineAlbumArtFlow.collect { online ->
+                    val song = playbackStateHolder.stablePlayerState.value.currentSong
+                    val uri = song?.albumArtUriString?.substringBefore('?')
+                    if (lastPreference != null && uri?.startsWith("telegram_art://") == true) {
+                        refreshedTelegramArt.clear()
+                        refreshArtwork(uri, force = true)
+                    }
+                    lastPreference = online
+                }
+            }
+            launch {
+                telegramRepository.songFileUpdated.collect { id ->
+                    // Re-check embedded tags when this track finishes downloading.
+                    val uri = "telegram_art://" + id.replace('_', '/')
+                    if (playbackStateHolder.stablePlayerState.value.currentSong?.albumArtUriString?.substringBefore('?') == uri &&
+                        !userPreferencesRepository.telegramUseOnlineAlbumArtFlow.first()
+                    ) refreshArtwork(uri, force = true)
+                }
+            }
         }
     }
 
     /** Telegram covers already refreshed this session; each is refreshed at most once. */
     private val refreshedTelegramArt = java.util.Collections.synchronizedSet(mutableSetOf<String>())
 
-    private suspend fun refreshArtwork(updatedArtUri: String) {
+    private suspend fun refreshArtwork(updatedArtUri: String, force: Boolean = false) {
         val currentState = playbackStateHolder.stablePlayerState.value
         val currentSong = currentState.currentSong
         // Check if it matches, ignoring query params for comparison
@@ -524,10 +542,11 @@ class PlayerViewModel @Inject constructor(
         // gets exactly one swap-in (its own one-shot key); other upgrades (TDLib thumbnail) are
         // ignored once the YT cover exists, so the art changes at most once and never flickers.
         val artKey = updatedUriClean.removePrefix("telegram_art://").replace('/', '_')
-        val hasYtmCover = java.io.File(context.cacheDir, "telegram_ytm_art_${artKey}.jpg").let { it.exists() && it.length() > 0 }
+        val hasYtmCover = userPreferencesRepository.telegramUseOnlineAlbumArtFlow.first() &&
+            java.io.File(context.cacheDir, "telegram_ytm_art_${artKey}.jpg").let { it.exists() && it.length() > 0 }
         val refreshKey = if (hasYtmCover) "ytm:$updatedUriClean" else updatedUriClean
-        if (!hasYtmCover && refreshedTelegramArt.contains("ytm:$updatedUriClean")) return
-        if (currentUriClean == updatedUriClean && refreshedTelegramArt.add(refreshKey)) {
+        if (!force && !hasYtmCover && refreshedTelegramArt.contains("ytm:$updatedUriClean")) return
+        if (currentUriClean == updatedUriClean && (force || refreshedTelegramArt.add(refreshKey))) {
             Timber.d("PlayerViewModel: Embedded art updated for current song, forcing refresh")
             
             // 1. Invalidate Coil cache for the BASE uri (without params)
@@ -543,9 +562,6 @@ class PlayerViewModel @Inject constructor(
             // Remove from Disk Cache
             context.imageLoader.diskCache?.remove(baseUri)
 
-            // 2. Extract Colors (using base URI)
-            themeStateHolder.extractAndGenerateColorScheme(updatedArtUri.toUri(), updatedArtUri, isPreload = false)
-            
             // 3. FORCE UI REFRESH by updating the URI with a version timestamp
             // This forces SmartImage to see a "new" model and reload.
             // We keep the quality param if it exists, or add a version param.
@@ -555,12 +571,12 @@ class PlayerViewModel @Inject constructor(
                 "$updatedArtUri?v=${System.currentTimeMillis()}"
             }
             
-            val updatedSong = currentSong.copy(albumArtUriString = newUri)
-            
-            // Update State
             playbackStateHolder.updateStablePlayerState { state ->
-                state.copy(currentSong = updatedSong)
+                val playing = state.currentSong
+                if (playing?.id == currentSong.id) state.copy(currentSong = playing.copy(albumArtUriString = newUri))
+                else state
             }
+            themeStateHolder.extractAndGenerateColorScheme(newUri.toUri(), newUri, isPreload = false)
         }
     }
 

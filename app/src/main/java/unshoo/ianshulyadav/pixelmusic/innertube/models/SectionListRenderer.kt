@@ -86,6 +86,7 @@ data class SectionListRenderer(
     ) {
         @Serializable
         data class ItemSectionContent(
+            val musicCarouselShelfRenderer: MusicCarouselShelfRenderer? = null,
             val musicResponsiveListItemRenderer: MusicResponsiveListItemRenderer? = null,
             val musicCardShelfRenderer: MusicCardShelfRenderer? = null,
             val gridRenderer: GridRenderer? = null,

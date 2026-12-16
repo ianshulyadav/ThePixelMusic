@@ -50,6 +50,12 @@ class LocalArtworkUriTest {
     }
 
     @Test
+    fun telegramAudioBypassesPreviouslyMatchedWebCover() {
+        assertThat(LocalArtworkUri.resolveSongArtworkUri("https://example.com/cover.jpg", -1, "telegram://-123/456"))
+            .isEqualTo("telegram_art://-123/456")
+    }
+
+    @Test
     fun parseSongId_readsStableSongUri() {
         val songId = LocalArtworkUri.parseSongId(LocalArtworkUri.buildSongUri(99L))
 

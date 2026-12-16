@@ -29,7 +29,9 @@ class PlaybackHistoryModuleHandler @Inject constructor(
                 endTimestamp = event.endTimestamp,
                 title = event.title,
                 artist = event.artist,
-                thumbnail = event.thumbnail
+                thumbnail = event.thumbnail,
+                genre = event.genre,
+                album = event.album
             )
         }
         gson.toJson(entries)
@@ -54,7 +56,9 @@ class PlaybackHistoryModuleHandler @Inject constructor(
                     endTimestamp = entry.endTimestamp,
                     title = entry.title,
                     artist = entry.artist,
-                    thumbnail = entry.thumbnail
+                    thumbnail = entry.thumbnail,
+                    genre = entry.genre,
+                    album = entry.album
                 )
             },
             clearExisting = true

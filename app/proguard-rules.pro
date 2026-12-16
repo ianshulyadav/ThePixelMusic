@@ -72,6 +72,7 @@
 -keep class * extends com.google.gson.reflect.TypeToken
 -keep class com.unshoo.pixelmusic.data.preferences.PreferenceBackupEntry { *; }
 -keep class com.unshoo.pixelmusic.data.backup.model.** { *; }
+-keep class com.unshoo.pixelmusic.data.stats.PlaybackStatsRepository$PlaybackEvent { *; }
 -keep class com.unshoo.pixelmusic.data.backup.module.** { *; }
 # Backup payload entities are part of the persisted .pxpl contract.
 -keep class com.unshoo.pixelmusic.data.database.FavoritesEntity { *; }

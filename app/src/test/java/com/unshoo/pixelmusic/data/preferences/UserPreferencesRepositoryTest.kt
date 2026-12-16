@@ -1,6 +1,15 @@
 package com.unshoo.pixelmusic.data.preferences
 
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.emptyPreferences
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -12,15 +21,28 @@ import java.nio.file.Files
 
 class UserPreferencesRepositoryTest {
 
+    // Android DataStore 1.0 uses File.renameTo, which cannot replace an existing
+    // destination on Windows. Use the real store for the disk round trip below.
+    private fun TestScope.testPreferences(directory: java.nio.file.Path): DataStore<Preferences> {
+        if (java.io.File.separatorChar != '\\') {
+            return PreferenceDataStoreFactory.create(scope = backgroundScope) {
+                directory.resolve("settings.preferences_pb").toFile()
+            }
+        }
+        return object : DataStore<Preferences> {
+            override val data = MutableStateFlow(emptyPreferences())
+            override suspend fun updateData(transform: suspend (Preferences) -> Preferences): Preferences {
+                return transform(data.value).also { data.value = it }
+            }
+        }
+    }
+
     @Test
     fun `clearPreferencesExceptKeys preserves initial setup completion`() = runTest {
         val tempDir = Files.createTempDirectory("user-preferences-repository-test")
         try {
             val repository = UserPreferencesRepository(
-                dataStore = PreferenceDataStoreFactory.create(
-                    scope = backgroundScope,
-                    produceFile = { tempDir.resolve("settings.preferences_pb").toFile() }
-                ),
+                dataStore = testPreferences(tempDir),
                 json = Json
             )
 
@@ -41,10 +63,7 @@ class UserPreferencesRepositoryTest {
         val tempDir = Files.createTempDirectory("user-preferences-repository-test")
         try {
             val repository = UserPreferencesRepository(
-                dataStore = PreferenceDataStoreFactory.create(
-                    scope = backgroundScope,
-                    produceFile = { tempDir.resolve("settings.preferences_pb").toFile() }
-                ),
+                dataStore = testPreferences(tempDir),
                 json = Json
             )
 
@@ -74,10 +93,7 @@ class UserPreferencesRepositoryTest {
         val tempDir = Files.createTempDirectory("user-preferences-repository-test")
         try {
             val repository = UserPreferencesRepository(
-                dataStore = PreferenceDataStoreFactory.create(
-                    scope = backgroundScope,
-                    produceFile = { tempDir.resolve("settings.preferences_pb").toFile() }
-                ),
+                dataStore = testPreferences(tempDir),
                 json = Json
             )
 
@@ -108,10 +124,7 @@ class UserPreferencesRepositoryTest {
         val tempDir = Files.createTempDirectory("user-preferences-repository-test")
         try {
             val repository = UserPreferencesRepository(
-                dataStore = PreferenceDataStoreFactory.create(
-                    scope = backgroundScope,
-                    produceFile = { tempDir.resolve("settings.preferences_pb").toFile() }
-                ),
+                dataStore = testPreferences(tempDir),
                 json = Json
             )
 
@@ -150,14 +163,34 @@ class UserPreferencesRepositoryTest {
     }
 
     @Test
+    fun `Telegram artwork defaults to online and remembers the selected source`() = runTest {
+        val tempDir = Files.createTempDirectory("user-preferences-repository-test")
+        try {
+            val file = tempDir.resolve("settings.preferences_pb").toFile()
+            val job = SupervisorJob(backgroundScope.coroutineContext[Job])
+            val store = PreferenceDataStoreFactory.create(scope = CoroutineScope(backgroundScope.coroutineContext + job)) { file }
+            val repository = UserPreferencesRepository(dataStore = store, json = Json)
+            assertTrue(repository.telegramUseOnlineAlbumArtFlow.first())
+            repository.setTelegramUseOnlineAlbumArt(false)
+            job.cancelAndJoin()
+
+            val reopened = PreferenceDataStoreFactory.create(scope = backgroundScope) { file }
+            val restored = UserPreferencesRepository(dataStore = reopened, json = Json)
+            assertFalse(restored.telegramUseOnlineAlbumArtFlow.first())
+            assertTrue(restored.exportPreferencesForBackup().any {
+                it.key == "telegram_use_online_album_art" && it.booleanValue == false
+            })
+        } finally {
+            tempDir.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
     fun `showScrollbarFlow defaults to true and persists toggled state`() = runTest {
         val tempDir = Files.createTempDirectory("user-preferences-repository-test")
         try {
             val repository = UserPreferencesRepository(
-                dataStore = PreferenceDataStoreFactory.create(
-                    scope = backgroundScope,
-                    produceFile = { tempDir.resolve("settings.preferences_pb").toFile() }
-                ),
+                dataStore = testPreferences(tempDir),
                 json = Json
             )
 
@@ -178,10 +211,7 @@ class UserPreferencesRepositoryTest {
         val tempDir = Files.createTempDirectory("user-preferences-repository-test")
         try {
             val repository = UserPreferencesRepository(
-                dataStore = PreferenceDataStoreFactory.create(
-                    scope = backgroundScope,
-                    produceFile = { tempDir.resolve("settings.preferences_pb").toFile() }
-                ),
+                dataStore = testPreferences(tempDir),
                 json = Json
             )
 

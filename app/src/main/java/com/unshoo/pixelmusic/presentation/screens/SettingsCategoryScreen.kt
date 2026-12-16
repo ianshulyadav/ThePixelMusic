@@ -93,6 +93,7 @@ import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.BlurOn
 import androidx.compose.material.icons.outlined.Style
+import androidx.compose.material.icons.outlined.Album
 import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
@@ -1028,6 +1029,13 @@ fun SettingsCategoryScreen(
                                         leadingIcon = { Icon(Icons.Rounded.Fullscreen, null, tint = MaterialTheme.colorScheme.secondary) }
                                     )
                                 }
+                                SwitchSettingItem(
+                                    title = stringResource(R.string.setcat_telegram_artwork_title),
+                                    subtitle = stringResource(R.string.setcat_telegram_artwork_desc),
+                                    checked = uiState.telegramUseOnlineAlbumArt,
+                                    onCheckedChange = settingsViewModel::setTelegramUseOnlineAlbumArt,
+                                    leadingIcon = { Icon(Icons.Outlined.Album, null, tint = MaterialTheme.colorScheme.secondary) }
+                                )
                                 SettingsItem(
                                     title = stringResource(R.string.setcat_album_art_palette_title),
                                     subtitle = stringResource(R.string.setcat_album_art_palette_subtitle, uiState.albumArtPaletteStyle.label),

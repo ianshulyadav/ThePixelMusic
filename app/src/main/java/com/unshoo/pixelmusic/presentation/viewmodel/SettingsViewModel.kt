@@ -175,7 +175,7 @@ data class SettingsUiState(
     val audioOffloadEnabled: Boolean = false,
     val deduplicateQueueEntries: Boolean = true,
     val preferTelegramAlternative: Boolean = false,
-    val telegramUseOnlineAlbumArt: Boolean = false,
+    val telegramUseOnlineAlbumArt: Boolean = true,
     val listenBrainzToken: String = "",
     val listenBrainzUsername: String = "",
     val listenBrainzScrobblingEnabled: Boolean = false,

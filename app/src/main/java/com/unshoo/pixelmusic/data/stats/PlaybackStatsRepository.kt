@@ -1,14 +1,17 @@
 package com.unshoo.pixelmusic.data.stats
 
 import android.content.Context
-import android.util.AtomicFile
 import com.google.gson.Gson
-import com.google.gson.JsonElement
+import com.google.gson.annotations.SerializedName
+import com.google.gson.stream.JsonToken
 import com.unshoo.pixelmusic.data.model.Song
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
-import java.io.FileNotFoundException
 import java.io.FileOutputStream
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -40,25 +43,26 @@ class PlaybackStatsRepository @Inject constructor(
 
     private val gson = Gson()
     private val historyFile = File(context.filesDir, "playback_history.json")
-    private val atomicHistoryFile = AtomicFile(historyFile)
+    private val backupFile = File(context.filesDir, "playback_history.json.bak")
+    private val pendingFile = File(context.filesDir, "playback_history.json.new")
     private val fileLock = Any()
     private val _refreshVersion = MutableStateFlow(0L)
     val refreshFlow: StateFlow<Long> = _refreshVersion.asStateFlow()
 
     private val sessionGapThresholdMs = TimeUnit.MINUTES.toMillis(30)
 
+    // Older minified builds wrote the R8 field names. Accept those on read only.
     data class PlaybackEvent(
-        val songId: String,
-        val timestamp: Long,
-        val durationMs: Long,
-        val startTimestamp: Long? = null,
-        val endTimestamp: Long? = null,
-        val title: String? = null,
-        val artist: String? = null,
-        val thumbnail: String? = null,
-        // Rich metadata stored so stats work even if the song is later removed from library
-        val genre: String? = null,
-        val album: String? = null
+        @SerializedName("songId", alternate = ["a"]) val songId: String,
+        @SerializedName("timestamp", alternate = ["b"]) val timestamp: Long,
+        @SerializedName("durationMs", alternate = ["c"]) val durationMs: Long,
+        @SerializedName("startTimestamp", alternate = ["d"]) val startTimestamp: Long? = null,
+        @SerializedName("endTimestamp", alternate = ["e"]) val endTimestamp: Long? = null,
+        @SerializedName("title", alternate = ["f"]) val title: String? = null,
+        @SerializedName("artist", alternate = ["g"]) val artist: String? = null,
+        @SerializedName("thumbnail", alternate = ["h"]) val thumbnail: String? = null,
+        @SerializedName("genre", alternate = ["i"]) val genre: String? = null,
+        @SerializedName("album", alternate = ["j"]) val album: String? = null
     )
 
     data class PlaybackHistoryEntry(
@@ -205,10 +209,6 @@ class PlaybackStatsRepository @Inject constructor(
             album = safeAlbum
         )
         val writeSucceeded = updateEventsAtomically { events ->
-            val cutoff = sanitizedEvent.endMillis() - MAX_HISTORY_AGE_MS
-            if (cutoff > 0) {
-                events.removeAll { it.endMillis() < cutoff }
-            }
             events += sanitizedEvent
             events
         }
@@ -263,10 +263,6 @@ class PlaybackStatsRepository @Inject constructor(
             album = safeAlbum
         )
         val writeSucceeded = updateEventsAtomically { events ->
-            val cutoff = sanitizedEvent.endMillis() - MAX_HISTORY_AGE_MS
-            if (cutoff > 0) {
-                events.removeAll { it.endMillis() < cutoff }
-            }
             events += sanitizedEvent
             events
         }
@@ -277,11 +273,7 @@ class PlaybackStatsRepository @Inject constructor(
     suspend fun recordPlaybackBatch(batch: List<PlaybackEvent>) = withContext(Dispatchers.IO) {
         if (batch.isEmpty()) return@withContext
         val writeSucceeded = updateEventsAtomically { events ->
-            val maxCutoff = batch.maxOf { it.endMillis() } - MAX_HISTORY_AGE_MS
-            if (maxCutoff > 0) {
-                events.removeAll { it.endMillis() < maxCutoff }
-            }
-            events += batch
+            events += batch.filter { it.songId.isNotBlank() }.map(::sanitizeEvent)
             events
         }
         if (writeSucceeded) {
@@ -664,7 +656,9 @@ class PlaybackStatsRepository @Inject constructor(
     }
 
     suspend fun exportEventsForBackup(): List<PlaybackEvent> = withContext(Dispatchers.IO) {
-        readEvents().map { event -> sanitizeEvent(event) }
+        synchronized(fileLock) {
+            readHistoryStateLocked()?.events ?: throw IOException("Cannot export unreadable playback history")
+        }
     }
 
     suspend fun loadPlaybackHistory(limit: Int = DEFAULT_PLAYBACK_HISTORY_LIMIT): List<PlaybackHistoryEntry> = withContext(Dispatchers.IO) {
@@ -712,6 +706,7 @@ class PlaybackStatsRepository @Inject constructor(
         events: List<PlaybackEvent>,
         clearExisting: Boolean = true
     ) = withContext(Dispatchers.IO) {
+        require(events.all { !it.songId.isNullOrBlank() }) { "Missing song ID in playback history" }
         val writeSucceeded = updateEventsAtomically(
             allowOverwriteOnCorrupt = clearExisting
         ) { existingEvents ->
@@ -729,124 +724,44 @@ class PlaybackStatsRepository @Inject constructor(
                 .toMutableList()
             merged
         }
-        if (writeSucceeded) {
-            notifyStatsChanged()
-        }
+        if (!writeSucceeded) throw IOException("Failed to restore playback history")
+        notifyStatsChanged()
     }
 
     fun requestRefresh() {
         notifyStatsChanged()
     }
 
-    private sealed interface ReadHistoryResult {
-        data class Events(val events: MutableList<PlaybackEvent>) : ReadHistoryResult
-        data object CorruptOrUnreadable : ReadHistoryResult
+    private data class History(val events: MutableList<PlaybackEvent>, val fromPrimary: Boolean)
+
+    private fun readEvents(): List<PlaybackEvent> = synchronized(fileLock) {
+        readHistoryStateLocked()?.events.orEmpty()
     }
 
-    private fun readEvents(): List<PlaybackEvent> {
-        return synchronized(fileLock) {
-            when (val result = readHistoryStateLocked()) {
-                is ReadHistoryResult.Events -> result.events
-                ReadHistoryResult.CorruptOrUnreadable -> emptyList()
-            }
-        }
-    }
-
-    private fun backupHistoryFile(): File? =
-        historyFile.parentFile?.let { File(it, "${historyFile.name}.bak") }
-
-    private fun readFileTextSafely(file: File): Pair<String?, Boolean> {
-        if (!file.exists()) return null to false
-        return runCatching {
-            file.bufferedReader(Charsets.UTF_8).use { it.readText() } to false
-        }.getOrElse { throwable ->
-            if (throwable !is FileNotFoundException) {
-                Timber.e(throwable, "Failed reading playback history file: %s", file.name)
-            }
-            null to (throwable !is FileNotFoundException)
-        }
-    }
-
-    private fun readHistoryStateLocked(): ReadHistoryResult {
-        val backupFile = backupHistoryFile()
-        val (primaryText, primaryReadFailed) = if (historyFile.exists()) {
-            readFileTextSafely(historyFile)
-        } else {
-            null to false
-        }
-
-        if (!primaryText.isNullOrBlank()) {
-            val parsed = parseEventsStrict(primaryText)
-            if (parsed != null) {
-                return ReadHistoryResult.Events(parsed)
-            }
-        }
-
-        if (backupFile != null && backupFile.exists() && backupFile.length() > 0L) {
-            val (backupText, backupReadFailed) = readFileTextSafely(backupFile)
-            if (!backupText.isNullOrBlank()) {
-                val parsedBackup = parseEventsStrict(backupText)
-                if (parsedBackup != null) {
-                    Timber.w("Recovered playback history from AtomicFile backup")
-                    return ReadHistoryResult.Events(parsedBackup)
+    // A missing file is a fresh install. An unreadable file must never become an empty
+    // history on the next play. Parse incrementally to avoid building a second JSON tree.
+    private fun readHistoryStateLocked(): History? {
+        if (!historyFile.exists() && !backupFile.exists()) return History(mutableListOf(), false)
+        for (file in listOf(historyFile, backupFile)) {
+            if (!file.exists()) continue
+            try {
+                val events = mutableListOf<PlaybackEvent>()
+                gson.newJsonReader(file.bufferedReader()).use { reader ->
+                    reader.beginArray()
+                    while (reader.hasNext()) {
+                        val event = gson.fromJson<PlaybackEvent>(reader, PlaybackEvent::class.java)
+                        require(event != null && !event.songId.isNullOrBlank()) { "Missing playback song ID" }
+                        events += sanitizeEvent(event)
+                    }
+                    reader.endArray()
+                    require(reader.peek() == JsonToken.END_DOCUMENT)
                 }
-                return ReadHistoryResult.CorruptOrUnreadable
+                return History(events, file == historyFile)
+            } catch (e: Exception) {
+                Timber.e(e, "Cannot read %s", file.name)
             }
-            if (backupReadFailed) {
-                return ReadHistoryResult.CorruptOrUnreadable
-            }
         }
-
-        if (primaryReadFailed) {
-            return ReadHistoryResult.CorruptOrUnreadable
-        }
-        if (!primaryText.isNullOrBlank()) {
-            // Non-blank primary content existed and could not be parsed cleanly.
-            return ReadHistoryResult.CorruptOrUnreadable
-        }
-        if (historyFile.exists() && historyFile.length() > 0L && primaryText == null) {
-            return ReadHistoryResult.CorruptOrUnreadable
-        }
-        return ReadHistoryResult.Events(mutableListOf())
-    }
-
-    private fun parseEventsStrict(raw: String): MutableList<PlaybackEvent>? {
-        return runCatching {
-            val element = gson.fromJson(raw, JsonElement::class.java)
-            parseElementStrict(element)
-        }.getOrElse { throwable ->
-            Timber.e(throwable, "Failed parsing playback history")
-            null
-        }
-    }
-
-    private fun parseElementStrict(element: JsonElement?): MutableList<PlaybackEvent>? {
-        if (element == null || element.isJsonNull) return null
-        if (!element.isJsonArray) return null
-        val jsonArray = element.asJsonArray
-        val events = ArrayList<PlaybackEvent>(jsonArray.size())
-        var skippedInvalid = 0
-        for (item in jsonArray) {
-            if (item == null || !item.isJsonObject) {
-                skippedInvalid++
-                continue
-            }
-            val songIdPrimitive = item.asJsonObject.get("songId")
-            if (songIdPrimitive == null || !songIdPrimitive.isJsonPrimitive || songIdPrimitive.asString.isBlank()) {
-                skippedInvalid++
-                continue
-            }
-            val parsedItem = runCatching { gson.fromJson(item, PlaybackEvent::class.java) }.getOrNull()
-            if (parsedItem == null) {
-                skippedInvalid++
-                continue
-            }
-            events.add(sanitizeEvent(parsedItem))
-        }
-        if (jsonArray.size() > 0 && events.isEmpty() && skippedInvalid > 0) {
-            return null
-        }
-        return events.toMutableList()
+        return null
     }
 
     private fun sanitizeEvent(event: PlaybackEvent): PlaybackEvent {
@@ -1134,44 +1049,31 @@ class PlaybackStatsRepository @Inject constructor(
         transform: (MutableList<PlaybackEvent>) -> MutableList<PlaybackEvent>
     ): Boolean {
         return synchronized(fileLock) {
-            val existing = when (val result = readHistoryStateLocked()) {
-                is ReadHistoryResult.Events -> result.events
-                ReadHistoryResult.CorruptOrUnreadable -> {
-                    if (!allowOverwriteOnCorrupt) {
-                        Timber.e("Aborting playback history update to prevent overwriting unreadable/corrupt history")
-                        return@synchronized false
-                    }
-                    mutableListOf()
+            val existing = readHistoryStateLocked()
+            if (existing == null && !allowOverwriteOnCorrupt) {
+                Timber.e("Refusing to overwrite unreadable playback history")
+                return@synchronized false
+            }
+            val updated = transform(existing?.events ?: mutableListOf())
+            try {
+                // Only rotate a verified primary. A crash between the moves leaves the
+                // last complete history readable from .bak, including on Android 11+.
+                FileOutputStream(pendingFile).use { output ->
+                    val writer = output.bufferedWriter()
+                    gson.toJson(updated, writer)
+                    writer.flush()
+                    output.fd.sync()
                 }
+                if (existing?.fromPrimary == true) {
+                    Files.move(historyFile.toPath(), backupFile.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+                }
+                Files.move(pendingFile.toPath(), historyFile.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+                true
+            } catch (e: Exception) {
+                Timber.e(e, "Failed to persist playback history")
+                false
             }
-            val updatedEvents = transform(existing)
-            val payload = serializeEvents(updatedEvents)
-            writePayloadLocked(payload)
         }
-    }
-
-    private fun serializeEvents(events: List<PlaybackEvent>): ByteArray {
-        val sanitized = events.map { sanitizeEvent(it) }
-        return gson.toJson(sanitized).toByteArray(Charsets.UTF_8)
-    }
-
-    private fun writePayloadLocked(payload: ByteArray): Boolean {
-        var outputStream: FileOutputStream? = null
-        return runCatching {
-            val parent = historyFile.parentFile
-            if (parent != null && !parent.exists() && !parent.mkdirs()) {
-                Timber.w("Unable to ensure playback history directory: ${parent.absolutePath}")
-            }
-            outputStream = atomicHistoryFile.startWrite()
-            outputStream?.write(payload)
-            outputStream?.fd?.sync()
-            outputStream?.let { atomicHistoryFile.finishWrite(it) }
-            outputStream = null
-            true
-        }.onFailure { throwable ->
-            outputStream?.let { stream -> atomicHistoryFile.failWrite(stream) }
-            Timber.e(throwable, "Failed to persist playback history")
-        }.getOrDefault(false)
     }
 
     private fun accumulateTimelineEntries(
@@ -1400,7 +1302,6 @@ class PlaybackStatsRepository @Inject constructor(
         private const val DEFAULT_PLAYBACK_HISTORY_LIMIT = 500
         private const val MAX_PLAYBACK_HISTORY_LIMIT = 5_000
         const val UNKNOWN_ARTIST = "Unknown Artist"
-        private val MAX_HISTORY_AGE_MS = TimeUnit.DAYS.toMillis(730) // Keep roughly two years of history
         private const val SEGMENT_JOIN_TOLERANCE_MS = 0L
         /** Genre values that are placeholder/fallback and should not appear in top-genre stats. */
         val UNKNOWN_GENRE_KEYS: Set<String> = setOf(

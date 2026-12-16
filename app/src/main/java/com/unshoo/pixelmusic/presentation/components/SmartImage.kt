@@ -42,6 +42,7 @@ import coil.request.CachePolicy
 import coil.request.ImageRequest
 import coil.size.Size // Import Coil's Size
 import coil.memory.MemoryCache
+import com.unshoo.pixelmusic.data.image.TELEGRAM_ONLINE_ART
 import coil.compose.SubcomposeAsyncImage
 import coil.compose.SubcomposeAsyncImageContent
 import com.unshoo.pixelmusic.R
@@ -231,6 +232,9 @@ fun SmartImage(
     }
 
     // Size-qualified memory cache key so thumbnail and full-size bitmaps don't collide or evict each other
+    val telegramOnlineArt = if ((model is String || model is Uri) && model.toString().startsWith("telegram_art://")) {
+        SmartImageCache.telegramOnlineArt
+    } else null
     val memoryCacheKey = remember(model, requestTargetSize, isThumbnail) {
         if (model is String) {
             val w = (requestTargetSize.width as? coil.size.Dimension.Pixels)?.px ?: 0
@@ -257,6 +261,7 @@ fun SmartImage(
     val retryScope = rememberCoroutineScope()
 
     val request = remember(
+        telegramOnlineArt,
         artRetryNonce,
         context,
         model,
@@ -298,6 +303,7 @@ val isStableLocalArtwork = when (optimizedModel) {
         } else {
             ImageRequest.Builder(context)
                 .data(optimizedModel)
+                .apply { telegramOnlineArt?.let { setParameter(TELEGRAM_ONLINE_ART, it) } }
                 .crossfade(effectiveCrossfade)
                 .diskCachePolicy(effectiveDiskCachePolicy)
                 .memoryCachePolicy(if (useMemoryCache) CachePolicy.ENABLED else CachePolicy.DISABLED)
@@ -574,6 +580,7 @@ private fun Placeholder(
 }
 
 object SmartImageCache {
+    var telegramOnlineArt by androidx.compose.runtime.mutableStateOf(true)
     var isMeteredNetwork by androidx.compose.runtime.mutableStateOf(false)
     var albumArtQualityWifi by androidx.compose.runtime.mutableStateOf(AlbumArtQuality.ORIGINAL)
     var albumArtQualityMobile by androidx.compose.runtime.mutableStateOf(AlbumArtQuality.ORIGINAL)
@@ -610,6 +617,9 @@ object SmartImageCache {
         }
         cacheScope.launch {
             userPreferencesRepository.performanceModeEnabledFlow.collect { performanceModeEnabled = it }
+        }
+        cacheScope.launch {
+            userPreferencesRepository.telegramUseOnlineAlbumArtFlow.collect { telegramOnlineArt = it }
         }
     }
 }

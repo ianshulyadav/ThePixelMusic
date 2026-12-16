@@ -352,6 +352,7 @@ class PixelMusicApplication : Application(), ImageLoaderFactory, Configuration.P
                     .diskCache(base.diskCache)
                     .components {
                         add(localArtworkCoilFetcherFactory.get())
+                        add(com.unshoo.pixelmusic.data.image.TelegramArtworkInterceptor(userPreferencesRepository.get()))
                         add(telegramCoilFetcherFactory.get())
                         if (android.os.Build.VERSION.SDK_INT >= 28) {
                             add(coil.decode.ImageDecoderDecoder.Factory())

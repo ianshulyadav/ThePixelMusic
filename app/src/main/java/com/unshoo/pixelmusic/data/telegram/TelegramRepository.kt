@@ -224,7 +224,7 @@ class TelegramRepository @Inject constructor(
             is TdApi.MessageAudio -> {
                 val audio = content.audio
 
-                var albumArtPath: String? = null
+                val albumArtPath = "telegram_art://${message.chatId}/${message.id}"
                 var thumbnail = audio.albumCoverThumbnail
 
                 if (thumbnail == null && audio.externalAlbumCovers?.isNotEmpty() == true) {
@@ -232,7 +232,6 @@ class TelegramRepository @Inject constructor(
                 }
 
                 if (thumbnail != null) {
-                    albumArtPath = "telegram_art://${message.chatId}/${message.id}"
                     if (thumbnail.file.local.isDownloadingCompleted && thumbnail.file.local.path.isNotEmpty()) {
                         resolvedPathCache[thumbnail.file.id] = thumbnail.file.local.path
                     }
@@ -271,10 +270,9 @@ class TelegramRepository @Inject constructor(
                 }
 
                 if (isAudioMime || isAudioExtension) {
-                    var albumArtPath: String? = null
+                    val albumArtPath = "telegram_art://${message.chatId}/${message.id}"
                     val thumbnail = document.thumbnail
                     if (thumbnail != null) {
-                        albumArtPath = "telegram_art://${message.chatId}/${message.id}"
                         if (thumbnail.file.local.isDownloadingCompleted && thumbnail.file.local.path.isNotEmpty()) {
                             resolvedPathCache[thumbnail.file.id] = thumbnail.file.local.path
                         }
@@ -306,6 +304,10 @@ class TelegramRepository @Inject constructor(
             else -> null
         }
     }
+
+    suspend fun downloadedAudioPath(chatId: Long, messageId: Long): String? =
+        dao.getSongsByIds(listOf("${chatId}_$messageId")).first().firstOrNull()?.filePath
+            ?.takeIf { it.isNotBlank() && File(it).isFile }
 
     private val _artworkUpdated = MutableSharedFlow<String>(extraBufferCapacity = 16)
     val artworkUpdated: SharedFlow<String> = _artworkUpdated.asSharedFlow()

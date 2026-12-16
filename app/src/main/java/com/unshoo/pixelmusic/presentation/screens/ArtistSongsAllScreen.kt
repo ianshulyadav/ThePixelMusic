@@ -13,6 +13,8 @@ import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.res.stringResource
+import com.unshoo.pixelmusic.R
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -36,7 +38,6 @@ import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ArtistSongsAllScreen(
-    artistId: String,
     navController: NavController,
     playerViewModel: PlayerViewModel,
     viewModel: ArtistDetailViewModel = hiltViewModel(),
@@ -53,37 +54,15 @@ fun ArtistSongsAllScreen(
     var playlistSheetSongs by remember { mutableStateOf<List<Song>>(emptyList()) }
     val systemNavBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val bottomBarHeightDp = resolveNavBarOccupiedHeight(systemNavBarInset, navBarCompactMode)
-    var hasInitiatedLoad by remember { mutableStateOf(false) }
-
-    LaunchedEffect(artistId, uiState.isLoading) {
-        if (!uiState.isLoading) {
-            viewModel.loadAllPopularSongs()
-            hasInitiatedLoad = true
-        }
-    }
-
     val listState = rememberLazyListState()
-    val shouldLoadMore = remember {
-        derivedStateOf {
-            val layoutInfo = listState.layoutInfo
-            val totalItems = layoutInfo.totalItemsCount
-            val lastVisibleItemIndex = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            totalItems > 0 && lastVisibleItemIndex >= totalItems - 4
-        }
-    }
-
-    LaunchedEffect(shouldLoadMore.value) {
-        if (shouldLoadMore.value) {
-            viewModel.loadMorePopularSongs()
-        }
-    }
+    val loading = uiState.isLoading || uiState.isCatalogLoading
 
     Scaffold(
         topBar = {
             TopAppBar(
                 title = {
                     Text(
-                        text = "Popular Songs",
+                        text = stringResource(R.string.artist_popular_songs_title),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -92,7 +71,7 @@ fun ArtistSongsAllScreen(
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back"
+                            contentDescription = stringResource(R.string.cd_back)
                         )
                     }
                 },
@@ -103,7 +82,7 @@ fun ArtistSongsAllScreen(
         }
     ) { innerPadding ->
         when {
-            (!hasInitiatedLoad || uiState.isPopularSongsAllLoading) && uiState.popularSongsAll.isEmpty() -> {
+            loading && uiState.popularSongs.isEmpty() -> {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -113,7 +92,12 @@ fun ArtistSongsAllScreen(
                     ContainedLoadingIndicator()
                 }
             }
-            uiState.popularSongsAll.isEmpty() -> {
+            uiState.popularSongs.isEmpty() && (uiState.error != null || uiState.catalogIncomplete) -> {
+                Box(Modifier.fillMaxSize().padding(innerPadding), contentAlignment = Alignment.Center) {
+                    ArtistCatalogStatus(uiState, viewModel::retry)
+                }
+            }
+            uiState.popularSongs.isEmpty() -> {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -153,7 +137,7 @@ fun ArtistSongsAllScreen(
                     item(key = "shuffle_header") {
                         Button(
                             onClick = {
-                                val songs = uiState.popularSongsAll
+                                val songs = uiState.popularSongs
                                 if (songs.isNotEmpty()) {
                                     playerViewModel.playSongsShuffled(songs, uiState.artist?.name ?: "Popular Songs")
                                 }
@@ -183,7 +167,7 @@ fun ArtistSongsAllScreen(
                     }
 
                     items(
-                        items = uiState.popularSongsAll.distinctBy { it.id },
+                        items = uiState.popularSongs,
                         key = { song -> song.id }
                     ) { song ->
                         EnhancedSongListItem(
@@ -195,22 +179,13 @@ fun ArtistSongsAllScreen(
                                 showSongInfoBottomSheet = true
                             },
                             onClick = {
-                                playerViewModel.showAndPlaySong(song, uiState.popularSongsAll)
+                                playerViewModel.showAndPlaySong(song, uiState.popularSongs)
                             }
                         )
                     }
 
-                    if (uiState.isPopularSongsAllLoading) {
-                        item(key = "loading_indicator") {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(16.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                CircularProgressIndicator(modifier = Modifier.size(24.dp))
-                            }
-                        }
+                    item(key = "catalog_status") {
+                        ArtistCatalogStatus(uiState, viewModel::retry)
                     }
                 }
             }
@@ -224,7 +199,7 @@ fun ArtistSongsAllScreen(
         }
 
         if (currentSong != null) {
-            val removeFromListTrigger = remember(uiState.popularSongsAll) {
+            val removeFromListTrigger = remember(uiState.popularSongs) {
                 {
                     viewModel.removeSongFromAlbumSection(currentSong.id)
                 }

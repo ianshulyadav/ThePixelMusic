@@ -49,6 +49,7 @@ object SettingsSearchIndex {
         SettingsSearchEntry(SettingsCategory.APPEARANCE, R.string.setcat_player_theme_label, R.string.setcat_player_theme_desc),
         SettingsSearchEntry(SettingsCategory.APPEARANCE, R.string.setcat_show_player_file_info_title, R.string.setcat_show_player_file_info_subtitle),
         SettingsSearchEntry(SettingsCategory.APPEARANCE, R.string.setcat_fullscreen_player_title, R.string.setcat_fullscreen_player_subtitle),
+        SettingsSearchEntry(SettingsCategory.APPEARANCE, R.string.setcat_telegram_artwork_title, R.string.setcat_telegram_artwork_desc),
         SettingsSearchEntry(SettingsCategory.APPEARANCE, R.string.setcat_album_art_palette_title, null),
         SettingsSearchEntry(SettingsCategory.APPEARANCE, R.string.setcat_carousel_style_label, R.string.setcat_carousel_style_desc),
         SettingsSearchEntry(SettingsCategory.APPEARANCE, R.string.settings_seeker_animation_title, R.string.settings_seeker_animation_desc),

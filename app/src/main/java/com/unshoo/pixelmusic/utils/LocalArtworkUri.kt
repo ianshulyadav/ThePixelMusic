@@ -86,6 +86,10 @@ object LocalArtworkUri {
         songId: Long,
         contentUriString: String
     ): String? {
+        // Older syncs stored the matched YouTube URL directly, bypassing the source preference.
+        if (contentUriString.startsWith("telegram://") && storedUri?.startsWith("telegram_art://") != true) {
+            return "telegram_art://" + contentUriString.removePrefix("telegram://")
+        }
         if (!isLikelyLocalMedia(contentUriString)) {
             return storedUri?.takeIf { it.isNotBlank() }
         }

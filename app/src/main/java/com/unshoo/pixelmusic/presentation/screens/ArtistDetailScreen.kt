@@ -43,6 +43,12 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SurroundSound
+import androidx.compose.material.icons.rounded.People
+import androidx.compose.material.icons.rounded.VideoLibrary
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -108,14 +114,6 @@ import coil.size.Size
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 import androidx.compose.ui.res.stringResource
 import com.unshoo.pixelmusic.R
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.QueueMusic
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 
 private const val UseSharedCollapsibleTopBarProbe = true
 
@@ -155,9 +153,6 @@ fun ArtistDetailScreen(
     val isDarkTheme = LocalPixelMusicDarkTheme.current
     val baseColorScheme = MaterialTheme.colorScheme
 
-    // --- Dynamic color palette from pre-warmed ViewModel state ---
-    // artistColorScheme is set by the ViewModel BEFORE isLoading becomes false,
-    // so the very first composition already has the correct palette — no flash.
     val artistColorSchemePair by viewModel.artistColorScheme.collectAsStateWithLifecycle()
     val artistColorScheme = remember(artistColorSchemePair, isDarkTheme) {
         artistColorSchemePair?.let { pair -> if (isDarkTheme) pair.dark else pair.light }
@@ -279,11 +274,7 @@ fun ArtistDetailScreen(
                         modifier = Modifier.fillMaxSize().padding(16.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = uiState.error!!,
-                            color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.bodyLarge
-                        )
+                        ArtistCatalogStatus(uiState, viewModel::retry)
                     }
                 }
                 uiState.artist != null -> {
@@ -353,6 +344,7 @@ fun ArtistDetailScreen(
                                     }
                                     FilledTonalButton(
                                         onClick = { viewModel.toggleSubscription() },
+                                        modifier = Modifier.weight(1f, fill = false),
                                         colors = ButtonDefaults.filledTonalButtonColors(
                                             containerColor = if (isSubscribed) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.primary,
                                             contentColor = if (isSubscribed) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onPrimary
@@ -382,7 +374,7 @@ fun ArtistDetailScreen(
                                                     popularSongs = popularSongs
                                                 )
                                             },
-                                            modifier = Modifier.size(46.dp),
+                                            modifier = Modifier.size(48.dp),
                                             shape = CircleShape,
                                             colors = IconButtonDefaults.filledTonalIconButtonColors(
                                                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -402,15 +394,14 @@ fun ArtistDetailScreen(
                                             playerViewModel.playArtistSongsShuffledWithRelated(
                                                 artistName = artist.name,
                                                 initialArtistSongs = songs,
-                                                songsMoreEndpoint = uiState.songsMoreEndpoint,
                                                 isOnline = uiState.isOnlineArtist
                                             )
                                         },
-                                        modifier = Modifier.size(54.dp),
-                                        shape = CircleShape,
+                                        modifier = Modifier.size(56.dp),
+                                        shape = MaterialTheme.shapes.large,
                                         colors = IconButtonDefaults.filledIconButtonColors(
-                                            containerColor = MaterialTheme.colorScheme.onSurface,
-                                            contentColor = MaterialTheme.colorScheme.surface
+                                            containerColor = MaterialTheme.colorScheme.primary,
+                                            contentColor = MaterialTheme.colorScheme.onPrimary
                                         )
                                     ) {
                                         Icon(
@@ -427,7 +418,7 @@ fun ArtistDetailScreen(
                         val latestRelease = uiState.latestRelease
                         if (isOnlineArtist && latestRelease != null) {
                             item(key = "artist_latest_release", contentType = "artist_latest_release") {
-                                val label = if (uiState.latestReleaseType == "album") "Listen to the new album" else "Listen to the new single"
+                                val label = stringResource(if (uiState.latestReleaseType == "album") R.string.artist_latest_album else R.string.artist_latest_single)
                                 Card(
                                     onClick = {
                                         if (latestRelease.browseId != null) {
@@ -503,7 +494,7 @@ fun ArtistDetailScreen(
                                 ArtistSectionHeaderWithSeeAll(
                                     title = stringResource(R.string.artist_popular_songs_title),
                                     icon = Icons.Rounded.MusicNote,
-                                    showSeeAll = uiState.songsMoreEndpoint != null,
+                                    showSeeAll = popularSongs.size > 5 || uiState.isCatalogLoading,
                                     onSeeAllClick = {
                                         navController.navigateSafely(
                                             Screen.ArtistSongsAll.createRoute(artistId)
@@ -512,7 +503,7 @@ fun ArtistDetailScreen(
                                 )
                             }
                             itemsIndexed(
-                                items = if (isTransitionFinished) popularSongs else popularSongs.take(5),
+                                items = popularSongs.take(5),
                                 key = { idx, song -> "popular_${song.id}_$idx" },
                                 contentType = { _, _ -> "popular_song_item" }
                             ) { idx, song ->
@@ -521,7 +512,7 @@ fun ArtistDetailScreen(
                                     rank = idx + 1,
                                     isCurrentSong = stablePlayerState.currentSong?.id == song.id,
                                     isPlaying = stablePlayerState.isPlaying,
-                                    isLast = idx == popularSongs.size - 1,
+                                    isLast = idx == minOf(5, popularSongs.size) - 1,
                                     onSongClick = {
                                         playerViewModel.showAndPlaySong(song, popularSongs)
                                     },
@@ -536,91 +527,83 @@ fun ArtistDetailScreen(
                             }
                         }
 
-                        // ─── Albums Section (Online Artists only) ───
-                        if (isOnlineArtist && albumSections.isNotEmpty()) {
-                            item(key = "albums_header", contentType = "section_header") {
-                                ArtistSectionHeaderWithSeeAll(
-                                    title = stringResource(R.string.artist_albums_title),
-                                    icon = Icons.Rounded.Album,
-                                    showSeeAll = albumSections.size > 5,
-                                    onSeeAllClick = {
-                                        navController.navigateSafely(
-                                            Screen.ArtistAlbumsAll.createRoute(artistId, "albums")
-                                        )
-                                    }
-                                )
-                            }
-                            item(key = "albums_row", contentType = "albums_row") {
-                                LazyRow(
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    contentPadding = PaddingValues(horizontal = 0.dp, vertical = 8.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    items(
-                                        items = albumSections.take(5),
-                                        key = { section -> "album_card_${section.albumId}" }
-                                    ) { section ->
-                                        ArtistAlbumCard(
-                                            title = section.title,
-                                            year = section.year,
-                                            thumbnailUrl = section.albumArtUriString,
+                        if (isOnlineArtist) {
+                            fun releaseShelf(key: String, label: Int, releases: List<ArtistAlbumSection>) {
+                                if (releases.isEmpty()) return
+                                item(key = key, contentType = "release_shelf") {
+                                    ArtistSectionHeaderWithSeeAll(
+                                        title = stringResource(label),
+                                        icon = Icons.Rounded.Album,
+                                        showSeeAll = releases.size > 1 || uiState.isCatalogLoading,
+                                        onSeeAllClick = {
+                                            navController.navigateSafely(Screen.ArtistAlbumsAll.createRoute(artistId, key))
+                                        }
+                                    )
+                                    ArtistShelf(releases, { it.browseId ?: it.albumId }) { release ->
+                                        ArtistMediaCard(
+                                            title = release.title,
+                                            subtitle = release.year?.toString(),
+                                            image = release.albumArtUriString,
                                             onClick = {
-                                                section.browseId?.let { browseId ->
-                                                    navController.navigateSafely(
-                                                        Screen.AlbumDetail.createRoute(browseId)
-                                                    )
+                                                release.browseId?.let {
+                                                    navController.navigateSafely(Screen.AlbumDetail.createRoute(it))
                                                 }
                                             }
                                         )
                                     }
                                 }
                             }
-                            item(key = "albums_spacer", contentType = "spacer") {
-                                Spacer(modifier = Modifier.height(8.dp))
-                            }
-                        }
+                            releaseShelf("albums", R.string.artist_albums_title, albumSections)
+                            releaseShelf("singles", R.string.artist_singles_eps_title, singlesAndEPs)
 
-                        // ─── Singles & EPs Section (Online Artists only) ───
-                        if (isOnlineArtist && singlesAndEPs.isNotEmpty()) {
-                            item(key = "singles_header", contentType = "section_header") {
-                                ArtistSectionHeaderWithSeeAll(
-                                    title = stringResource(R.string.artist_singles_eps_title),
-                                    icon = Icons.Rounded.Album,
-                                    showSeeAll = singlesAndEPs.size > 5,
-                                    onSeeAllClick = {
-                                        navController.navigateSafely(
-                                            Screen.ArtistAlbumsAll.createRoute(artistId, "singles")
-                                        )
-                                    }
-                                )
-                            }
-                            item(key = "singles_row", contentType = "singles_row") {
-                                LazyRow(
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    contentPadding = PaddingValues(horizontal = 0.dp, vertical = 8.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    items(
-                                        items = singlesAndEPs.take(5),
-                                        key = { section -> "single_card_${section.albumId}" }
-                                    ) { section ->
-                                        ArtistAlbumCard(
-                                            title = section.title,
-                                            year = section.year,
-                                            thumbnailUrl = section.albumArtUriString,
-                                            onClick = {
-                                                section.browseId?.let { browseId ->
-                                                    navController.navigateSafely(
-                                                        Screen.AlbumDetail.createRoute(browseId)
-                                                    )
-                                                }
-                                            }
+                            if (uiState.videos.isNotEmpty()) {
+                                item(key = "artist_videos") {
+                                    ArtistSectionHeaderWithSeeAll(stringResource(R.string.artist_videos), Icons.Rounded.VideoLibrary, false)
+                                    ArtistShelf(uiState.videos, { it.id }) { video ->
+                                        ArtistMediaCard(
+                                            title = video.title,
+                                            subtitle = video.artist,
+                                            image = video.albumArtUriString,
+                                            video = true,
+                                            onClick = { playerViewModel.showAndPlaySong(video, uiState.videos) }
                                         )
                                     }
                                 }
                             }
-                            item(key = "singles_spacer", contentType = "spacer") {
-                                Spacer(modifier = Modifier.height(8.dp))
+                            if (uiState.playlists.isNotEmpty()) {
+                                item(key = "artist_playlists") {
+                                    ArtistSectionHeaderWithSeeAll(stringResource(R.string.dash_title_playlists), Icons.AutoMirrored.Rounded.QueueMusic, false)
+                                    ArtistShelf(uiState.playlists, { it.id }) { playlist ->
+                                        ArtistMediaCard(
+                                            title = playlist.title,
+                                            subtitle = playlist.author?.name,
+                                            image = playlist.thumbnail,
+                                            onClick = { navController.navigateSafely(Screen.FeedPlaylistDetail.createRoute(playlist.id)) }
+                                        )
+                                    }
+                                }
+                            }
+                            if (uiState.relatedArtists.isNotEmpty()) {
+                                item(key = "related_artists") {
+                                    ArtistSectionHeaderWithSeeAll(stringResource(R.string.artist_related), Icons.Rounded.People, false)
+                                    ArtistShelf(uiState.relatedArtists, { it.id }) { related ->
+                                        ArtistMediaCard(
+                                            title = related.title,
+                                            subtitle = related.monthlyListenerCountText ?: related.subscriberCountText,
+                                            image = related.thumbnail,
+                                            portrait = true,
+                                            onClick = { navController.navigateSafely(Screen.ArtistDetail.createRoute(related.id)) }
+                                        )
+                                    }
+                                }
+                            }
+                            item(key = "catalog_status") {
+                                ArtistCatalogStatus(uiState, viewModel::retry)
+                            }
+                            uiState.artistDescription?.takeIf { it.isNotBlank() }?.let { description ->
+                                item(key = "artist_about") {
+                                    ArtistAbout(description)
+                                }
                             }
                         }
 
@@ -758,7 +741,6 @@ fun ArtistDetailScreen(
                                 playerViewModel.playArtistSongsShuffledWithRelated(
                                     artistName = artist.name,
                                     initialArtistSongs = songs,
-                                    songsMoreEndpoint = uiState.songsMoreEndpoint,
                                     isOnline = uiState.isOnlineArtist
                                 )
                             },
@@ -782,7 +764,6 @@ fun ArtistDetailScreen(
                                 playerViewModel.playArtistSongsShuffledWithRelated(
                                     artistName = artist.name,
                                     initialArtistSongs = songs,
-                                    songsMoreEndpoint = uiState.songsMoreEndpoint,
                                     isOnline = uiState.isOnlineArtist
                                 )
                             },
@@ -897,34 +878,7 @@ fun ArtistDetailScreen(
 
 private fun ArtistAlbumSection.collapseKey(): String = "artist_album_${albumId}_${title}"
 
-@Composable
-private fun ArtistSectionHeader(
-    title: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    modifier: Modifier = Modifier
-) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(20.dp)
-        )
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface
-        )
-    }
-}
-
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ArtistSectionHeaderWithSeeAll(
     title: String,
@@ -934,40 +888,30 @@ private fun ArtistSectionHeaderWithSeeAll(
     modifier: Modifier = Modifier
 ) {
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(vertical = 12.dp),
+        modifier = modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp).heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(20.dp)
-            )
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
+        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
+            Icon(icon, null, modifier = Modifier.padding(8.dp).size(20.dp))
         }
+        Text(
+            text = title,
+            modifier = Modifier.weight(1f).semantics { heading() },
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface
+        )
         if (showSeeAll) {
-            androidx.compose.material3.TextButton(
+            val action = stringResource(R.string.artist_see_all, title)
+            FilledTonalButton(
                 onClick = onSeeAllClick,
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                shapes = ButtonDefaults.shapes(),
+                modifier = Modifier.semantics { contentDescription = action },
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
             ) {
-                Text(
-                    text = "See all",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.SemiBold
-                )
+                Text(stringResource(R.string.action_see_all))
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, Modifier.size(18.dp))
             }
         }
     }
@@ -1092,54 +1036,6 @@ private fun ArtistPopularSongItem(
                     modifier = Modifier.size(16.dp)
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun ArtistAlbumCard(
-    title: String,
-    year: Int?,
-    thumbnailUrl: String?,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Card(
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.6f)
-        ),
-        shape = AbsoluteSmoothCornerShape(16.dp, 60),
-        modifier = modifier
-            .width(140.dp)
-            .clickable(onClick = onClick)
-    ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            horizontalAlignment = Alignment.Start
-        ) {
-            SmartImage(
-                model = thumbnailUrl,
-                contentDescription = title,
-                modifier = Modifier
-                    .size(116.dp)
-                    .clip(RoundedCornerShape(10.dp))
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = year?.toString() ?: "",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
         }
     }
 }

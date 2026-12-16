@@ -42,9 +42,7 @@ data class TelegramSongEntity(
 fun TelegramSongEntity.resolveAlbumArtUri(): String? {
     val localFile = filePath.takeIf { it.isNotBlank() }?.let(::File)
     val hasLocalFile = localFile?.exists() == true
-    val baseUri = albumArtUriString?.substringBefore('?')?.takeIf { it.isNotBlank() }
-        ?: "telegram_art://$chatId/$messageId"
-
+    val baseUri = "telegram_art://$chatId/$messageId"
 
     val version = localFile?.lastModified()?.takeIf { hasLocalFile && it > 0L } ?: return baseUri
     return "$baseUri?v=$version"

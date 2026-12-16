@@ -33,5 +33,6 @@ data class GridRenderer(
     data class Item(
         val musicNavigationButtonRenderer: MusicNavigationButtonRenderer? = null,
         val musicTwoRowItemRenderer: MusicTwoRowItemRenderer? = null,
+        val continuationItemRenderer: ContinuationItemRenderer? = null,
     )
 }

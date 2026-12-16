@@ -14,7 +14,12 @@ import coil.fetch.FetchResult
 import coil.fetch.Fetcher
 import coil.fetch.SourceResult
 import coil.request.Options
+import coil.request.ImageResult
+import coil.intercept.Interceptor
+import coil.memory.MemoryCache
+import com.unshoo.pixelmusic.data.preferences.UserPreferencesRepository
 import com.unshoo.pixelmusic.data.telegram.TelegramRepository
+import kotlinx.coroutines.flow.first
 import okio.Path.Companion.toPath
 import org.drinkless.tdlib.TdApi
 import timber.log.Timber
@@ -30,6 +35,31 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.Dispatchers
 import java.util.concurrent.ConcurrentHashMap
 
+internal const val TELEGRAM_ONLINE_ART = "telegramOnlineArt"
+
+/** Choose the source before Coil checks memory, including for player and notification requests. */
+internal class TelegramArtworkInterceptor(
+    private val preferences: UserPreferencesRepository
+) : Interceptor {
+    override suspend fun intercept(chain: Interceptor.Chain): ImageResult {
+        val request = chain.request
+        val data = request.data
+        if (data !is String && data !is Uri || !data.toString().startsWith("telegram_art://")) {
+            return chain.proceed(request)
+        }
+        val online = preferences.telegramUseOnlineAlbumArtFlow.first()
+        val builder = request.newBuilder().setParameter(TELEGRAM_ONLINE_ART, online)
+        // Explicit keys bypass Coil's automatic parameter-based key generation.
+        request.memoryCacheKey?.let { key ->
+            builder.memoryCacheKey(MemoryCache.Key(key.key, key.extras + (TELEGRAM_ONLINE_ART to online.toString())))
+        }
+        request.placeholderMemoryCacheKey?.let { key ->
+            builder.placeholderMemoryCacheKey(MemoryCache.Key(key.key, key.extras + (TELEGRAM_ONLINE_ART to online.toString())))
+        }
+        return chain.proceed(builder.build())
+    }
+}
+
 /**
  * Custom Coil Fetcher for Telegram album art.
  * Handles URIs in format: telegram_art://chatId/messageId
@@ -43,7 +73,8 @@ class TelegramCoilFetcher(
     private val telegramRepository: TelegramRepository,
     private val cacheDir: File,
     private val telegramCacheManager: com.unshoo.pixelmusic.data.telegram.TelegramCacheManager?,
-    private val deezerApiService: DeezerApiService
+    private val deezerApiService: DeezerApiService,
+    private val preferOnline: Boolean
 ) : Fetcher {
 
     companion object {
@@ -72,6 +103,22 @@ class TelegramCoilFetcher(
 
         val key = "${chatId}_${messageId}"
         val isThumbRequest = uri.getQueryParameter("quality") == "thumb"
+
+        if (!preferOnline) {
+            // A cached web match must never mask the user's own artwork, even for placeholders.
+            if (!isThumbRequest) {
+                tryExtractEmbeddedArtIfSafe(chatId, messageId)?.let { path ->
+                    return SourceResult(
+                        source = coil.decode.ImageSource(path.toPath(), okio.FileSystem.SYSTEM),
+                        mimeType = null,
+                        dataSource = DataSource.DISK
+                    )
+                }
+            }
+            fastLocalResult(chatId, messageId, key, allowMinithumbnail = false)?.let { return it }
+            telegramRepository.enqueueHighQualityArtFetch(chatId, messageId)
+            return minithumbnailResult(chatId, messageId)
+        }
 
         // 0. YOUTUBE MUSIC ART (preferred): proper full-resolution album art matched by
         // title + artist. Resolved once, cached on disk, and returned before any low-res
@@ -115,7 +162,6 @@ class TelegramCoilFetcher(
         }
 
         val cachedDeezerFile = File(cacheDir, "telegram_deezer_art_${key}.jpg")
-        val cachedArtFile = File(cacheDir, "telegram_embedded_art_${key}.jpg")
 
         // 1. Anything full-size already available locally (never the blurry minithumbnail here:
         // returning it as the main image is what left the full player with a blurred cover).
@@ -123,7 +169,7 @@ class TelegramCoilFetcher(
 
         // 2. DEEP FETCH: short window for a quick Deezer / embedded-art match.
         val result = withTimeoutOrNull(2000L) {
-            performDeepFetch(chatId, messageId, key, cachedDeezerFile, cachedArtFile)
+            performDeepFetch(chatId, messageId, key, cachedDeezerFile)
         }
         if (result != null) return result
 
@@ -134,11 +180,13 @@ class TelegramCoilFetcher(
 
     /** Cached full-size covers, then TDLib's downloaded thumbnail, then (optionally) the minithumbnail. No network. */
     private suspend fun fastLocalResult(chatId: Long, messageId: Long, key: String, allowMinithumbnail: Boolean): FetchResult? {
-        val candidates = listOfNotNull(
-            telegramCacheManager?.getPersistentArtFile(chatId, messageId),
-            File(cacheDir, "telegram_deezer_art_${key}.jpg"),
-            File(cacheDir, "telegram_embedded_art_${key}.jpg"),
-        )
+        val embedded = File(cacheDir, "telegram_embedded_art_${key}.jpg")
+        val telegram = telegramCacheManager?.getPersistentArtFile(chatId, messageId)
+        val candidates = if (preferOnline) {
+            listOfNotNull(telegram, File(cacheDir, "telegram_deezer_art_${key}.jpg"), embedded)
+        } else {
+            listOfNotNull(embedded, telegram)
+        }
         candidates.firstOrNull { it.exists() && it.length() > 0 }?.let { file ->
             return SourceResult(
                 source = coil.decode.ImageSource(file.absolutePath.toPath(), okio.FileSystem.SYSTEM),
@@ -177,8 +225,7 @@ class TelegramCoilFetcher(
         chatId: Long,
         messageId: Long,
         key: String,
-        cachedDeezerFile: File,
-        cachedArtFile: File
+        cachedDeezerFile: File
     ): FetchResult? {
         val noDeezerMarker = File(cacheDir, "telegram_deezer_art_${key}_none")
         if (!noDeezerMarker.exists()) {
@@ -306,17 +353,18 @@ class TelegramCoilFetcher(
         return lock.withLock {
             if (cachedArtFile.exists() && cachedArtFile.length() > 0) return@withLock cachedArtFile.absolutePath
             
-            val message = telegramRepository.getMessage(chatId, messageId) ?: return@withLock null
-            val audioFileId = when (val c = message.content) {
-                is TdApi.MessageAudio -> c.audio.audio.id
-                is TdApi.MessageDocument -> c.document.document.id
-                else -> null
-            } ?: return@withLock null
-
-            val audioFile = telegramRepository.getFile(audioFileId)
-            if (audioFile?.local?.isDownloadingCompleted != true || audioFile.local.path.isNullOrEmpty()) return@withLock null
-
-            val extractedPath = extractAndCacheEmbeddedArt(audioFile.local.path, cachedArtFile, noArtMarker)
+            val audioPath = telegramRepository.downloadedAudioPath(chatId, messageId) ?: run {
+                val message = telegramRepository.getMessage(chatId, messageId) ?: return@withLock null
+                val audioFileId = when (val c = message.content) {
+                    is TdApi.MessageAudio -> c.audio.audio.id
+                    is TdApi.MessageDocument -> c.document.document.id
+                    else -> null
+                } ?: return@withLock null
+                val audioFile = telegramRepository.getFile(audioFileId)
+                if (audioFile?.local?.isDownloadingCompleted != true || audioFile.local.path.isNullOrEmpty()) return@withLock null
+                audioFile.local.path
+            }
+            val extractedPath = extractAndCacheEmbeddedArt(audioPath, cachedArtFile, noArtMarker)
             if (extractedPath != null) {
                 telegramCacheManager?.notifyEmbeddedArtExtracted(chatId, messageId)
             }
@@ -403,7 +451,10 @@ class TelegramCoilFetcher(
         override fun create(data: Uri, options: Options, imageLoader: ImageLoader): Fetcher? {
             if (data.scheme != "telegram_art") return null
             val cache = cacheDir ?: options.context.cacheDir.also { cacheDir = it }
-            return TelegramCoilFetcher(options.context, data, telegramRepository, cache, telegramCacheManager, deezerApiService)
+            return TelegramCoilFetcher(
+                options.context, data, telegramRepository, cache, telegramCacheManager, deezerApiService,
+                preferOnline = options.parameters.value<Boolean>(TELEGRAM_ONLINE_ART) ?: true
+            )
         }
     }
 }

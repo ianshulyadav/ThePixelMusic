@@ -632,8 +632,9 @@ constructor(
         }
     }
 
-    /** Telegram songs always use online artwork when a match exists (option removed). */
-    val telegramUseOnlineAlbumArtFlow: Flow<Boolean> = kotlinx.coroutines.flow.flowOf(true)
+    val telegramUseOnlineAlbumArtFlow: Flow<Boolean> = dataStore.data.map {
+        it[PreferencesKeys.TELEGRAM_USE_ONLINE_ALBUM_ART] ?: true
+    }.distinctUntilChanged()
 
     suspend fun setTelegramUseOnlineAlbumArt(enabled: Boolean) {
         dataStore.edit { preferences ->

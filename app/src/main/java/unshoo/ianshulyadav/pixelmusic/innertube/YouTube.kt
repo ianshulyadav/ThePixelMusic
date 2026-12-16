@@ -22,7 +22,6 @@ import unshoo.ianshulyadav.pixelmusic.innertube.models.MediaInfo
 import unshoo.ianshulyadav.pixelmusic.innertube.models.MusicResponsiveListItemRenderer
 import unshoo.ianshulyadav.pixelmusic.innertube.models.MusicTwoRowItemRenderer
 import unshoo.ianshulyadav.pixelmusic.innertube.models.MusicCarouselShelfRenderer
-import unshoo.ianshulyadav.pixelmusic.innertube.models.MusicPlaylistShelfRenderer
 import unshoo.ianshulyadav.pixelmusic.innertube.models.MusicShelfRenderer
 import unshoo.ianshulyadav.pixelmusic.innertube.models.PlaylistItem
 import unshoo.ianshulyadav.pixelmusic.innertube.models.SearchSuggestions
@@ -521,16 +520,23 @@ object YouTube {
         val response = innerTube.browse(WEB_REMIX, browseId).body<BrowseResponse>()
         val immersiveHeader = response.header?.musicImmersiveHeaderRenderer
         val subscribeButtonRenderer = immersiveHeader?.subscriptionButton?.subscribeButtonRenderer
+        val contents = response.artistItemsSectionContents()
+        val responsive = response.header?.musicResponsiveHeaderRenderer
+            ?: contents.firstNotNullOfOrNull { it.musicResponsiveHeaderRenderer }
 
         ArtistPage(
             artist = ArtistItem(
                 id = browseId,
                 title = immersiveHeader?.title?.runs?.firstOrNull()?.text
                     ?: response.header?.musicVisualHeaderRenderer?.title?.runs?.firstOrNull()?.text
-                    ?: response.header?.musicHeaderRenderer?.title?.runs?.firstOrNull()?.text!!,
-                thumbnail = immersiveHeader?.thumbnail?.musicThumbnailRenderer?.getThumbnailUrl()
-                    ?: response.header?.musicVisualHeaderRenderer?.foregroundThumbnail?.musicThumbnailRenderer?.getThumbnailUrl()
-                    ?: response.header?.musicDetailHeaderRenderer?.thumbnail?.musicThumbnailRenderer?.getThumbnailUrl(),
+                    ?: response.header?.musicHeaderRenderer?.title?.runs?.firstOrNull()?.text
+                    ?: responsive?.title?.runs?.firstOrNull()?.text
+                    ?: response.header?.musicDetailHeaderRenderer?.title?.runs?.firstOrNull()?.text
+                    ?: error("Artist title unavailable"),
+                thumbnail = immersiveHeader?.thumbnail?.getThumbnailUrl()
+                    ?: response.header?.musicVisualHeaderRenderer?.foregroundThumbnail?.getThumbnailUrl()
+                    ?: response.header?.musicDetailHeaderRenderer?.thumbnail?.getThumbnailUrl()
+                    ?: responsive?.thumbnail?.getThumbnailUrl() ?: response.background?.getThumbnailUrl(),
                 channelId = subscribeButtonRenderer?.channelId,
                 playEndpoint = response.contents?.singleColumnBrowseResultsRenderer?.tabs?.firstOrNull()
                     ?.tabRenderer?.content?.sectionListRenderer?.contents?.firstOrNull()?.musicShelfRenderer
@@ -544,57 +550,44 @@ object YouTube {
                     ?: subscribeButtonRenderer?.subscriberCountWithSubscribeText?.runs?.firstOrNull()?.text,
                 monthlyListenerCountText = immersiveHeader?.monthlyListenerCount?.runs?.firstOrNull()?.text,
             ),
-            sections = response.contents?.singleColumnBrowseResultsRenderer?.tabs?.firstOrNull()
-                ?.tabRenderer?.content?.sectionListRenderer?.contents
-                ?.mapNotNull(ArtistPage::fromSectionListRendererContent)!!,
-            description = immersiveHeader?.description?.runs?.firstOrNull()?.text
+            sections = ArtistPage.fromSections(contents),
+            description = immersiveHeader?.description?.runs?.joinToString("") { it.text }
+                ?: response.header?.musicDetailHeaderRenderer?.description?.runs?.joinToString("") { it.text }
+                ?: contents.firstNotNullOfOrNull { it.musicDescriptionShelfRenderer?.description?.runs }
+                    ?.joinToString("") { it.text }
         )
     }
 
     suspend fun artistItems(endpoint: BrowseEndpoint): Result<ArtistItemsPage> = runCatching {
         val response = innerTube.browse(WEB_REMIX, endpoint.browseId, endpoint.params).body<BrowseResponse>()
-        val sectionContents = response.artistItemsSectionContents()
-        val gridRenderer = sectionContents.firstNotNullOfOrNull { it.findGridRenderer() }
-        if (gridRenderer != null) {
-            ArtistItemsPage(
-                title = gridRenderer.header?.gridHeaderRenderer?.title?.runs?.firstOrNull()?.text.orEmpty(),
-                items = gridRenderer.items.mapNotNull {
-                    it.musicTwoRowItemRenderer?.let { renderer ->
-                        ArtistItemsPage.fromMusicTwoRowItemRenderer(renderer)
-                    }
-                },
-                continuation = gridRenderer.continuations?.getContinuation()
-            )
-        } else {
-            val musicPlaylistShelfRenderer = sectionContents.firstNotNullOfOrNull { it.findMusicPlaylistShelfRenderer() }
-            val musicShelfRenderer = sectionContents.firstNotNullOfOrNull { it.findMusicShelfRenderer() }
-            val shelfContents = musicPlaylistShelfRenderer?.contents ?: musicShelfRenderer?.contents.orEmpty()
-            ArtistItemsPage(
-                title = response.header?.musicHeaderRenderer?.title?.runs?.firstOrNull()?.text
-                    ?: musicShelfRenderer?.title?.runs?.firstOrNull()?.text
-                    ?: "",
-                items = shelfContents.getItems().mapNotNull {
-                        ArtistItemsPage.fromMusicResponsiveListItemRenderer(it)
-                    },
-                continuation = shelfContents.getContinuation()
-                    ?: musicPlaylistShelfRenderer?.continuations?.getContinuation()
-                    ?: musicShelfRenderer?.continuations?.getContinuation()
-            )
-        }
+        val sections = ArtistPage.fromSections(response.artistItemsSectionContents())
+        ArtistItemsPage(
+            title = response.header?.musicHeaderRenderer?.title?.runs?.firstOrNull()?.text
+                ?: sections.firstOrNull()?.title.orEmpty(),
+            items = sections.flatMap { it.items }.distinctBy { it.id },
+            continuation = sections.firstNotNullOfOrNull { it.continuation }
+        )
     }
 
-    private fun BrowseResponse.artistItemsSectionContents(): List<SectionListRenderer.Content> =
-        contents?.singleColumnBrowseResultsRenderer?.tabs?.firstOrNull()
-            ?.tabRenderer?.content?.sectionListRenderer?.contents.orEmpty()
+    private fun List<GridRenderer.Item>.gridToken() = firstNotNullOfOrNull {
+        it.continuationItemRenderer?.continuationEndpoint?.continuationCommand?.token
+    }
 
-    private fun SectionListRenderer.Content.findGridRenderer(): GridRenderer? =
-        gridRenderer ?: itemSectionRenderer?.contents?.firstNotNullOfOrNull { it.gridRenderer }
+    private fun List<MusicShelfRenderer.Content>.artistItems() = mapNotNull {
+        it.musicTwoRowItemRenderer?.let(ArtistItemsPage::fromMusicTwoRowItemRenderer)
+            ?: it.musicResponsiveListItemRenderer?.let(ArtistItemsPage::fromMusicResponsiveListItemRenderer)
+    }
 
-    private fun SectionListRenderer.Content.findMusicPlaylistShelfRenderer(): MusicPlaylistShelfRenderer? =
-        musicPlaylistShelfRenderer
-
-    private fun SectionListRenderer.Content.findMusicShelfRenderer(): MusicShelfRenderer? =
-        musicShelfRenderer ?: itemSectionRenderer?.contents?.firstNotNullOfOrNull { it.musicShelfRenderer }
+    private fun BrowseResponse.artistItemsSectionContents(): List<SectionListRenderer.Content> = buildList {
+        addAll(contents?.sectionListRenderer?.contents.orEmpty())
+        contents?.singleColumnBrowseResultsRenderer?.tabs.orEmpty().forEach {
+            addAll(it.tabRenderer.content?.sectionListRenderer?.contents.orEmpty())
+        }
+        contents?.twoColumnBrowseResultsRenderer?.tabs.orEmpty().forEach {
+            addAll(it?.tabRenderer?.content?.sectionListRenderer?.contents.orEmpty())
+        }
+        addAll(contents?.twoColumnBrowseResultsRenderer?.secondaryContents?.sectionListRenderer?.contents.orEmpty())
+    }
 
     suspend fun artistItemsContinuation(continuation: String): Result<ArtistItemsContinuationPage> = runCatching {
         val response = innerTube.browse(WEB_REMIX, continuation = continuation).body<BrowseResponse>()
@@ -609,30 +602,43 @@ object YouTube {
                 }
                 ArtistItemsContinuationPage(
                     items = items,
-                    continuation = if (items.isEmpty()) null else gridContinuation.continuations?.getContinuation()
+                    continuation = gridContinuation.continuations?.getContinuation() ?: gridContinuation.items.gridToken()
+                )
+            }
+
+            response.continuationContents?.sectionListContinuation != null -> {
+                val page = response.continuationContents.sectionListContinuation
+                val sections = ArtistPage.fromSections(page.contents)
+                ArtistItemsContinuationPage(
+                    items = sections.flatMap { it.items },
+                    continuation = page.continuations?.getContinuation() ?: sections.firstNotNullOfOrNull { it.continuation }
+                )
+            }
+
+            response.continuationContents?.musicShelfContinuation != null -> {
+                val shelf = response.continuationContents.musicShelfContinuation
+                ArtistItemsContinuationPage(
+                    items = shelf.contents.orEmpty().artistItems(),
+                    continuation = shelf.continuations?.getContinuation() ?: shelf.contents?.getContinuation()
                 )
             }
 
             response.continuationContents?.musicPlaylistShelfContinuation != null -> {
                 val musicPlaylistShelfContinuation = response.continuationContents.musicPlaylistShelfContinuation
-                val items = musicPlaylistShelfContinuation.contents.getItems().mapNotNull {
-                    ArtistItemsPage.fromMusicResponsiveListItemRenderer(it)
-                }
                 ArtistItemsContinuationPage(
-                    items = items,
-                    continuation = if (items.isEmpty()) null else musicPlaylistShelfContinuation.continuations?.getContinuation()
+                    items = musicPlaylistShelfContinuation.contents.artistItems(),
+                    continuation = musicPlaylistShelfContinuation.continuations?.getContinuation()
+                        ?: musicPlaylistShelfContinuation.contents.getContinuation()
                 )
             }
 
             else -> {
-                val continuationItems = response.onResponseReceivedActions?.firstOrNull()
-                    ?.appendContinuationItemsAction?.continuationItems
-                val items = continuationItems?.getItems()?.mapNotNull {
-                    ArtistItemsPage.fromMusicResponsiveListItemRenderer(it)
-                } ?: emptyList()
+                val continuationItems = response.onResponseReceivedActions?.firstNotNullOfOrNull {
+                    it.appendContinuationItemsAction?.continuationItems
+                }
                 ArtistItemsContinuationPage(
-                    items = items,
-                    continuation = if (items.isEmpty()) null else continuationItems?.getContinuation()
+                    items = continuationItems.orEmpty().artistItems(),
+                    continuation = continuationItems?.getContinuation()
                 )
             }
         }

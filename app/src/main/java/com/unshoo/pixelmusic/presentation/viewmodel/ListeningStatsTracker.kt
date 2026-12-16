@@ -545,7 +545,6 @@ class ListeningStatsTracker @Inject constructor(
         val trackDuration = session.totalDurationMs
         val completedPlayback = isCompletedPlayback(
             listenedMs = listened,
-            lastPositionMs = session.lastKnownPositionMs,
             durationMs = trackDuration
         )
         val countedDuration = if (completedPlayback) {
@@ -699,11 +698,7 @@ class ListeningStatsTracker @Inject constructor(
         genre: String? = null,
         album: String? = null
     ) {
-        dailyMixManager.recordPlay(
-            songId = songId,
-            songDurationMs = listened,
-            timestamp = timestamp
-        )
+        // A failed library engagement update must not prevent recording listening history.
         playbackStatsRepository.recordPlayback(
             songId = songId,
             durationMs = listened,
@@ -713,6 +708,11 @@ class ListeningStatsTracker @Inject constructor(
             thumbnail = thumbnail,
             genre = genre,
             album = album
+        )
+        dailyMixManager.recordPlay(
+            songId = songId,
+            songDurationMs = listened,
+            timestamp = timestamp
         )
         // BUGFIX: removed the third remote writer that was here. It sent a state=ended
         // ping with a brand-new random CPN and len = listened/1000 (the listened time, not
@@ -781,18 +781,9 @@ class ListeningStatsTracker @Inject constructor(
         }
     }
 
-    /**
-     * Counts a play only when the device actually listened through the track.
-     *
-     * Both conditions are intentional: position alone can be satisfied by seeking to the end,
-     * while elapsed listening alone can be satisfied by a stuck stream or bad remote duration.
-     * Requiring both keeps YouTube/Cast metadata and remote watch-history timing from creating
-     * local plays. A small end tolerance accounts for players transitioning just before their
-     * final progress callback.
-     */
+    /** A seek changes the position, never the elapsed listening time. */
     private fun isCompletedPlayback(
         listenedMs: Long,
-        lastPositionMs: Long,
         durationMs: Long
     ): Boolean {
         // Minimum required listening threshold: 15 seconds (or 50% of short tracks under 30s)

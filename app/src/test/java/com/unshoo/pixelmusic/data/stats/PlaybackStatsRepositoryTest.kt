@@ -1,6 +1,8 @@
 package com.unshoo.pixelmusic.data.stats
 
 import com.google.common.truth.Truth.assertThat
+import com.google.gson.Gson
+import com.unshoo.pixelmusic.data.backup.module.PlaybackHistoryModuleHandler
 import com.unshoo.pixelmusic.data.model.ArtistRef
 import com.unshoo.pixelmusic.data.model.Song
 import java.io.File
@@ -17,6 +19,55 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 
 class PlaybackStatsRepositoryTest {
+
+    @Test
+    fun `release history survives upgrade new plays restart and backup restore`() = runTest {
+        val dir = createTempDirectory("release-stats").toFile()
+        val file = File(dir, "playback_history.json")
+        file.writeText("""[
+            {"a":"old","b":1600000000000,"c":30000,"d":1599999970000,"e":1600000000000,
+             "f":"Old track","g":"Singer","h":"cover","i":"Rock","j":"Record"},
+            {"songId":"named","timestamp":1600000050000,"durationMs":20000}
+        ]""")
+        val repository = createRepository(dir)
+        repository.recordPlayback("new", 45_000, 1_800_000_000_000)
+        val reopened = createRepository(dir)
+        val history = reopened.loadEventsSnapshot()
+        assertThat(history.map { it.songId }).containsExactly("old", "named", "new").inOrder()
+        assertThat(history.first().title).isEqualTo("Old track")
+        assertThat(history.first().artist).isEqualTo("Singer")
+        assertThat(history.first().durationMs).isEqualTo(30_000)
+        assertThat(history.first().album).isEqualTo("Record")
+        assertThat(file.readText()).contains("\"songId\":\"old\"")
+        val backup = PlaybackHistoryModuleHandler(reopened, Gson()).export()
+        val restored = createRepository()
+        PlaybackHistoryModuleHandler(restored, Gson()).restore(backup)
+        assertThat(restored.loadEventsSnapshot()).isEqualTo(history)
+    }
+
+    @Test
+    fun `last verified history survives a damaged primary and further writes`() = runTest {
+        val dir = createTempDirectory("stats-recovery").toFile()
+        val repository = createRepository(dir)
+        repository.recordPlayback("old", 45_000, 1_700_000_000_000)
+        repository.recordPlayback("latest", 20_000, 1_700_000_040_000)
+        File(dir, "playback_history.json").writeText("[{")
+        val recovered = createRepository(dir)
+        recovered.recordPlayback("new", 30_000, 1_700_000_100_000)
+        assertThat(recovered.loadEventsSnapshot().map { it.songId }).containsExactly("old", "new")
+    }
+
+    @Test
+    fun `unknown rows cannot be silently lost during recording or export`() = runTest {
+        val dir = createTempDirectory("stats-invalid").toFile()
+        val file = File(dir, "playback_history.json")
+        val original = """[{"songId":"valid","timestamp":50000,"durationMs":5000},{"unknown":true}]"""
+        file.writeText(original)
+        val repository = createRepository(dir)
+        repository.recordPlayback("new", 30_000, 100_000)
+        assertThat(file.readText()).isEqualTo(original)
+        assertThat(runCatching { repository.exportEventsForBackup() }.isFailure).isTrue()
+    }
 
     @Test
     fun `loadSummary excludes event that only touches the start boundary`() = runTest {

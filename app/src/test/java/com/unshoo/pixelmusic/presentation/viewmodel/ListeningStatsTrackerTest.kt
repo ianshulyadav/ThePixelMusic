@@ -5,6 +5,7 @@ import com.google.common.truth.Truth.assertThat
 import com.unshoo.pixelmusic.data.DailyMixManager
 import com.unshoo.pixelmusic.data.model.Song
 import com.unshoo.pixelmusic.data.stats.PlaybackStatsRepository
+import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
@@ -134,7 +135,7 @@ class ListeningStatsTrackerTest {
     }
 
     @Test
-    fun `partial playback does not create stats or engagement`() {
+    fun `a skip below fifteen seconds does not create stats or engagement`() {
         val tracker = ListeningStatsTracker(
             context = context,
             dailyMixManager = dailyMixManager,
@@ -145,10 +146,10 @@ class ListeningStatsTrackerTest {
         )
         val song = song(songId = "skipped-song", durationMs = 180_000L)
 
-        every { SystemClock.elapsedRealtime() } returnsMany listOf(1_000L, 31_000L, 31_000L)
+        every { SystemClock.elapsedRealtime() } returnsMany listOf(1_000L, 15_999L, 15_999L)
 
         tracker.onSongChanged(song, 0L, song.duration, true)
-        tracker.onProgress(positionMs = 30_000L, isPlaying = true)
+        tracker.onProgress(positionMs = 14_999L, isPlaying = true)
         tracker.finalizeCurrentSession(forceSynchronousPersistence = true)
 
         coVerify(exactly = 0) { dailyMixManager.recordPlay(any(), any(), any()) }
@@ -163,6 +164,22 @@ class ListeningStatsTrackerTest {
                 genre = any(),
                 album = any()
             )
+        }
+    }
+
+    @Test
+    fun `a qualified partial listen survives an engagement database failure`() {
+        val tracker = ListeningStatsTracker(
+            context, dailyMixManager, playbackStatsRepository, engagementDao, musicDao, userPreferencesRepository
+        )
+        val song = song("partial-song", 180_000L)
+        every { SystemClock.elapsedRealtime() } returnsMany listOf(1_000L, 31_000L, 31_000L)
+        coEvery { dailyMixManager.recordPlay(any(), any(), any()) } throws java.io.IOException("unavailable")
+        tracker.onSongChanged(song, 0L, song.duration, true)
+        tracker.onProgress(positionMs = 30_000L, isPlaying = true)
+        tracker.finalizeCurrentSession(forceSynchronousPersistence = true)
+        coVerify(exactly = 1) {
+            playbackStatsRepository.recordPlayback(song.id, 30_000L, any(), any(), any(), any(), any(), any())
         }
     }
 

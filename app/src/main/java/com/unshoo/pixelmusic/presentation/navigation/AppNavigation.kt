@@ -803,9 +803,12 @@ fun AppNavigation(
             ) { backStackEntry ->
                 val artistId = backStackEntry.arguments?.getString("artistId") ?: return@composable
                 val albumType = backStackEntry.arguments?.getString("type") ?: "albums"
+                val artistEntry = remember(backStackEntry) {
+                    runCatching { navController.getBackStackEntry(Screen.ArtistDetail.createRoute(artistId)) }.getOrNull()
+                }
                 ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
                     ArtistAlbumsAllScreen(
-                        artistId = artistId,
+                        viewModel = hiltViewModel(artistEntry ?: backStackEntry),
                         type = albumType,
                         navController = navController
                     )
@@ -822,9 +825,12 @@ fun AppNavigation(
                 popExitTransition = { popExitTransition() },
             ) { backStackEntry ->
                 val artistId = backStackEntry.arguments?.getString("artistId") ?: return@composable
+                val artistEntry = remember(backStackEntry) {
+                    runCatching { navController.getBackStackEntry(Screen.ArtistDetail.createRoute(artistId)) }.getOrNull()
+                }
                 ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
                     ArtistSongsAllScreen(
-                        artistId = artistId,
+                        viewModel = hiltViewModel(artistEntry ?: backStackEntry),
                         navController = navController,
                         playerViewModel = playerViewModel
                     )

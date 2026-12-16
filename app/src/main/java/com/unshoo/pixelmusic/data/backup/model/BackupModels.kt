@@ -25,7 +25,9 @@ data class PlaybackHistoryBackupEntry(
     val endTimestamp: Long? = null,
     val title: String? = null,
     val artist: String? = null,
-    val thumbnail: String? = null
+    val thumbnail: String? = null,
+    val genre: String? = null,
+    val album: String? = null
 )
 
 data class ArtistImageBackupEntry(
