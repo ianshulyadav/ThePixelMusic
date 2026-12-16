@@ -196,6 +196,7 @@ data class SettingsUiState(
     val proxyPort: Int = 8080,
     val proxyUsername: String = "",
     val proxyPassword: String = "",
+    val losslessStreamingEnabled: Boolean = false,
     val isLosslessAvailable: Boolean = false,
     val proxyTestState: ProxyTestUiState = ProxyTestUiState.Idle
 )
@@ -954,6 +955,12 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             aiPreferencesRepository.isSafeTokenLimitEnabled.collect { enabled ->
                 _uiState.update { it.copy(isSafeTokenLimitEnabled = enabled) }
+            }
+        }
+
+        viewModelScope.launch {
+            userPreferencesRepository.losslessStreamingEnabledFlow.collect { enabled ->
+                _uiState.update { it.copy(losslessStreamingEnabled = enabled) }
             }
         }
 

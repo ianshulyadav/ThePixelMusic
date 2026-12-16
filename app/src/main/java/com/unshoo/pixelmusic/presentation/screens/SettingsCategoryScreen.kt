@@ -1458,7 +1458,9 @@ fun SettingsCategoryScreen(
                             }
 
                             SettingsSubsection(title = stringResource(R.string.setcat_streaming_title)) {
-                                val qualityOptions = StreamingAudioQuality.entries.associate { quality ->
+                                val qualityOptions = StreamingAudioQuality.entries.filter {
+                                    it != StreamingAudioQuality.LOSSLESS || uiState.losslessStreamingEnabled
+                                }.associate { quality ->
                                     quality.name to when (quality) {
                                         StreamingAudioQuality.LOSSLESS -> stringResource(R.string.setcat_quality_lossless)
                                         else -> quality.label

@@ -3,6 +3,9 @@ package com.unshoo.pixelmusic.data.remote.youtube
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.preferencesOf
+import androidx.datastore.preferences.core.stringPreferencesKey
+import com.unshoo.pixelmusic.data.lossless.constants.LosslessStreamingEnabledKey
 import com.unshoo.pixelmusic.data.lossless.LosslessStreamResolver
 import com.unshoo.pixelmusic.data.preferences.StreamingAudioQuality
 import com.unshoo.pixelmusic.data.preferences.StreamingAudioQuality.*
@@ -29,6 +32,23 @@ class PlaybackPolicyTest {
         assertEquals(AUTO, preferences.streamingAudioQualityWifiFlow.first())
         assertEquals(AUTO, preferences.streamingAudioQualityMobileFlow.first())
         assertFalse(preferences.forceHighQualityOnMobileFlow.first())
+    }
+
+    @Test
+    fun savedLosslessQualityFollowsTheDeveloperSwitchOnBothNetworks() = runTest {
+        val store = mockk<DataStore<Preferences>>()
+        for (enabled in listOf(false, true)) {
+            every { store.data } returns flowOf(preferencesOf(
+                LosslessStreamingEnabledKey to enabled,
+                stringPreferencesKey("streaming_audio_quality_wifi") to LOSSLESS.name,
+                stringPreferencesKey("streaming_audio_quality_mobile") to LOSSLESS.name,
+            ))
+            val preferences = UserPreferencesRepository(store, Json)
+            val expected = if (enabled) LOSSLESS else AUTO
+            assertEquals(enabled, preferences.losslessStreamingEnabledFlow.first())
+            assertEquals(expected, preferences.streamingAudioQualityWifiFlow.first())
+            assertEquals(expected, preferences.streamingAudioQualityMobileFlow.first())
+        }
     }
 
     @Test

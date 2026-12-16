@@ -13,6 +13,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.unshoo.pixelmusic.data.lossless.constants.LosslessStreamingEnabledKey
 import androidx.media3.common.Player
 import com.unshoo.pixelmusic.data.model.PlaybackQueueSnapshot
 import com.unshoo.pixelmusic.data.model.PlaybackQueueHistoryEntry
@@ -1361,10 +1362,22 @@ constructor(
 
     // ===== Streaming & Data Optimization =====
 
+    val losslessStreamingEnabledFlow: Flow<Boolean> = dataStore.data
+        .map { it[LosslessStreamingEnabledKey] == true }
+        .distinctUntilChanged()
+
+    // Preserve the saved choice so turning lossless back on restores it.
+    private fun Preferences.streamingQuality(key: Preferences.Key<String>): StreamingAudioQuality {
+        val quality = StreamingAudioQuality.fromName(this[key])
+        return if (quality == StreamingAudioQuality.LOSSLESS && this[LosslessStreamingEnabledKey] != true) {
+            StreamingAudioQuality.AUTO
+        } else quality
+    }
+
     /** Audio quality when on WiFi. Defaults to Auto. */
     val streamingAudioQualityWifiFlow: Flow<StreamingAudioQuality> =
         dataStore.data.map { preferences ->
-            StreamingAudioQuality.fromName(preferences[PreferencesKeys.STREAMING_AUDIO_QUALITY_WIFI])
+            preferences.streamingQuality(PreferencesKeys.STREAMING_AUDIO_QUALITY_WIFI)
         }
 
     suspend fun setStreamingAudioQualityWifi(quality: StreamingAudioQuality) {
@@ -1375,9 +1388,7 @@ constructor(
     /** Audio quality when on mobile data. Defaults to Auto. */
     val streamingAudioQualityMobileFlow: Flow<StreamingAudioQuality> =
         dataStore.data.map { preferences ->
-            StreamingAudioQuality.fromName(
-                preferences[PreferencesKeys.STREAMING_AUDIO_QUALITY_MOBILE]
-            )
+            preferences.streamingQuality(PreferencesKeys.STREAMING_AUDIO_QUALITY_MOBILE)
         }
 
     suspend fun setStreamingAudioQualityMobile(quality: StreamingAudioQuality) {
