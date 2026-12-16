@@ -50,11 +50,11 @@ class MonochromeInstancePoolTest {
                         .body("<html><body>Redirecting...</body></html>".toResponseBody("text/html".toMediaType()))
                         .build()
 
-                    url.startsWith("https://tracks.monochrome.st/search/tracks") && !available.get() ->
+                    url.startsWith("https://conductor.monochrome.st/catalog/search/tracks") && !available.get() ->
                         Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
                             .code(200).message("OK").body("""{"tracks":[]}""".toResponseBody()).build()
 
-                    url.startsWith("https://tracks.monochrome.st/search/tracks") -> Response.Builder()
+                    url.startsWith("https://conductor.monochrome.st/catalog/search/tracks") -> Response.Builder()
                         .request(chain.request())
                         .protocol(Protocol.HTTP_1_1)
                         .code(200)
@@ -67,7 +67,11 @@ class MonochromeInstancePoolTest {
                         )
                         .build()
 
-                    url == "https://tracks.monochrome.st/track/998877?s=verified" &&
+                    url == "https://conductor.monochrome.st/v2/play/998877?q=lossless&s=verified" ->
+                        Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                            .code(200).message("OK").body("""{"url":"https://cdn.example/song.flac"}""".toResponseBody()).build()
+
+                    url == "https://cdn.example/song.flac" &&
                         chain.request().header("Range") == "bytes=0-41" -> Response.Builder()
                         .request(chain.request())
                         .protocol(Protocol.HTTP_1_1)
@@ -92,7 +96,7 @@ class MonochromeInstancePoolTest {
             artists = listOf("The Weeknd"),
             album = null,
             durationMs = 200_040L,
-            customInstancesRaw = "https://wolf.qqdl.site\nhttps://tracks.monochrome.st",
+            customInstancesRaw = "https://wolf.qqdl.site\nhttps://conductor.monochrome.st",
         )
 
         // Let both probes finish once. A winning stream may otherwise cancel the HTML mirror
@@ -103,7 +107,7 @@ class MonochromeInstancePoolTest {
         val stream = resolve("Blinding Lights")
         assertNotNull(stream)
         assertEquals(AudioSourceType.MONOCHROME, stream!!.source)
-        assertEquals("https://tracks.monochrome.st/track/998877", stream.uri)
+        assertEquals("https://cdn.example/song.flac", stream.uri)
         assertFalse(AddonHealthTracker.isAvailable("mono:https://wolf.qqdl.site"))
     }
 
@@ -112,8 +116,9 @@ class MonochromeInstancePoolTest {
         var head = "<html>challenge</html>".encodeToByteArray()
         val client = OkHttpClient.Builder().addInterceptor { chain ->
             val body = when (chain.request().url.encodedPath) {
-                "/search/tracks" -> """{"tracks":[{"trackId":"123","title":"Get Lucky","artistNames":["Daft Punk"]}]}""".toResponseBody()
-                "/track/123" -> head.toResponseBody()
+                "/catalog/search/tracks" -> """{"tracks":[{"trackId":"123","title":"Get Lucky","artistNames":["Daft Punk"]}]}""".toResponseBody()
+                "/v2/play/123" -> """{"url":"/audio/123"}""".toResponseBody()
+                "/audio/123" -> head.toResponseBody()
                 else -> error("Unexpected route")
             }
             Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200)
@@ -138,13 +143,56 @@ class MonochromeInstancePoolTest {
     }
 
     @Test
+    fun conductorMatchesNeverFoldAndRetriesUsingFailedRequestId() {
+        val reports = CountDownLatch(2)
+        val attempts = mutableListOf<String?>()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val req = chain.request()
+            val url = req.url
+            val body = when (url.encodedPath) {
+                "/catalog/search/tracks" -> {
+                    check(url.queryParameter("s") == null)
+                    """{"tracks":[{"trackId":"x:abc","title":"Never Fold","artistNames":["Sidhu Moose Wala"],"duration":180624,"playable":true}]}"""
+                }
+                "/v2/play/x%3Aabc" -> {
+                    check(url.queryParameter("s") == "verified" && url.queryParameter("q") == "lossless")
+                    attempts.add(url.queryParameter("failed"))
+                    if (attempts.size == 1) """{"url":"/audio/bad","rid":"first"}"""
+                    else """{"url":"https://cdn.example/audio/good","rid":"second"}"""
+                }
+                "/audio/bad" -> "html"
+                "/audio/good" -> {
+                    check(req.header("Range") == "bytes=0-41" && url.queryParameter("s") == null)
+                    "fLaC"
+                }
+                "/v2/report/first", "/v2/report/second" -> {
+                    check(req.method == "POST" && url.queryParameter("s") == null)
+                    reports.countDown()
+                    ""
+                }
+                else -> error("Unexpected route")
+            }
+            Response.Builder().request(req).protocol(Protocol.HTTP_1_1)
+                .code(200).message("OK").body(body.toResponseBody()).build()
+        }.build()
+        val sessions = MonochromeSessionManager({ error("unexpected challenge") }, client,
+            load = { """{"session":"verified","expires":4102444800}""" })
+        val stream = MonochromeInstancePool.resolve(
+            client, "Never Fold", listOf("Sidhu Moose Wala"), null, 180624L, sessions = sessions,
+        )
+        assertEquals("https://cdn.example/audio/good", stream?.uri)
+        assertEquals(listOf(null, "first"), attempts)
+        assertTrue(reports.await(3, TimeUnit.SECONDS))
+    }
+
+    @Test
     fun `rate limited mirror is deprioritized behind healthy custom instances`() {
-        AddonHealthTracker.noteOriginRateLimit("https://tracks.monochrome.st/track/1", "60")
+        AddonHealthTracker.noteOriginRateLimit("https://conductor.monochrome.st/track/1", "60")
 
         val active = MonochromeInstancePool.activeInstances("https://custom.mono.example")
 
         assertEquals("https://custom.mono.example", active.first())
-        assertFalse(active.contains("https://tracks.monochrome.st"))
+        assertFalse(active.contains("https://conductor.monochrome.st"))
     }
 
     @Test
@@ -185,7 +233,7 @@ class MonochromeInstancePoolTest {
                     artists = listOf("The Weeknd"),
                     album = null,
                     durationMs = 200_040L,
-                    customInstancesRaw = "https://tracks.monochrome.st",
+                    customInstancesRaw = "https://conductor.monochrome.st",
                 )
             }
         }
@@ -220,7 +268,7 @@ class MonochromeInstancePoolTest {
             .addInterceptor(Interceptor { chain ->
                 val url = chain.request().url
                 hitHosts.add(url.host)
-                val body = if (url.host == "tracks.monochrome.st") {
+                val body = if (url.host == "conductor.monochrome.st") {
                     """{"tracks":[]}"""
                 } else {
                     """{"data":{"items":[]}}"""
@@ -242,7 +290,7 @@ class MonochromeInstancePoolTest {
             artists = listOf("Unknown Artist"),
             album = null,
             durationMs = 180_000L,
-            customInstancesRaw = "https://tracks.monochrome.st\nhttps://api.monochrome.tf\nhttps://eu-central.monochrome.tf\nhttps://us-west.monochrome.tf\nhttps://arran.monochrome.tf",
+            customInstancesRaw = "https://conductor.monochrome.st\nhttps://api.monochrome.tf\nhttps://eu-central.monochrome.tf\nhttps://us-west.monochrome.tf\nhttps://arran.monochrome.tf",
         )
 
         assertEquals(null, result)
@@ -294,7 +342,7 @@ class MonochromeInstancePoolTest {
             artists = listOf("Artist"),
             album = null,
             durationMs = 180_000L,
-            customInstancesRaw = "https://tracks.monochrome.st\nhttps://api.monochrome.tf\nhttps://eu-central.monochrome.tf\nhttps://us-west.monochrome.tf",
+            customInstancesRaw = "https://conductor.monochrome.st\nhttps://api.monochrome.tf\nhttps://eu-central.monochrome.tf\nhttps://us-west.monochrome.tf",
         )
 
         assertNotNull(result)

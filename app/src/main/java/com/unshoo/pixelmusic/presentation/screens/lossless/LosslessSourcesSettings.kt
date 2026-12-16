@@ -657,7 +657,7 @@ private fun ModulesHubScreen(
             title = "Monochrome",
             subtitle = if (state.monochromeEnabled) "Enabled · Automatic FLAC quality" else "Off · No account needed",
             pillTag = null,
-            versionTag = "Built in · v2.2",
+            versionTag = "Built in · v3.0",
             onClick = { onOpenSubScreen(LosslessSubScreen.MONOCHROME) }
         )
 
@@ -2800,7 +2800,7 @@ private fun MonochromeServersDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    "The default instance is tracks.monochrome.st. Add your custom mirrors below (one URL per line):",
+                    "The default instance is conductor.monochrome.st. Add your custom mirrors below (one URL per line):",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

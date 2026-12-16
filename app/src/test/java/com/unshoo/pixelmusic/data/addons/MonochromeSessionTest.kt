@@ -23,7 +23,7 @@ class MonochromeSessionTest {
         val sent = mutableListOf<String?>()
         val api = OkHttpClient.Builder().addInterceptor { chain ->
             check(chain.request().method == "POST")
-            check(chain.request().url.toString() == "https://apiv2.monochrome.st/session")
+            check(chain.request().url.toString() == "https://conductor.monochrome.st/session")
             chain.reply("""{"session":"new+/=","expires":4102444800}""")
         }.build()
         val sessions = MonochromeSessionManager(
@@ -101,6 +101,20 @@ class MonochromeSessionTest {
             }.build()
         client.newCall(track.newBuilder().header("Range", "bytes=42-99").build()).execute().close()
         assertEquals(listOf(null, "valid"), requests)
+    }
+
+    @Test
+    fun conductorOnlyAuthenticatesSearchWhenRequested() {
+        val sent = mutableListOf<String?>()
+        val sessions = MonochromeSessionManager({ error("unexpected verification") }, OkHttpClient(),
+            load = { """{"session":"verified","expires":4102444800}""" })
+        val client = OkHttpClient.Builder().addInterceptor(sessions.interceptor()).addInterceptor { chain ->
+            sent.add(chain.request().url.queryParameter("s"))
+            chain.reply("{}", if (sent.size == 1) 401 else 200)
+        }.build()
+        client.newCall(Request.Builder().url("https://conductor.monochrome.st/catalog/search/tracks?q=test").build())
+            .execute().use { assertEquals(200, it.code) }
+        assertEquals(listOf(null, "verified"), sent)
     }
 
     @Test

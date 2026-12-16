@@ -4,6 +4,9 @@ package com.unshoo.pixelmusic.data.addons
 import com.unshoo.pixelmusic.data.lossless.audiosource.DirectStream
 import com.unshoo.pixelmusic.data.lossless.constants.AudioSourceType
 import okhttp3.Call
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -19,7 +22,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 /**
  * Multi-instance Monochrome FLAC / Hi-Res resolver with automatic mirror failover.
  *
- * Built-in streamer and custom mirror protocols:
+ * Built-in Conductor uses /catalog/search/tracks and /v2/play. Custom mirrors may also use:
  *  1. **HiFi API v2** (`/search/?s={q}` + `/track/?id={id}&quality=HI_RES_LOSSLESS` returning
  *     `OriginalTrackUrl` or base64 JSON/MPD `manifest`).
  *  2. **Monochrome Streamer** (`/search/tracks?q={q}&limit=8` + `/track/{id}`).
@@ -30,13 +33,9 @@ import java.util.concurrent.CopyOnWriteArrayList
  */
 object MonochromeInstancePool {
     private const val TAG = "MonochromePool"
-    internal const val BROWSER_UA =
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
-            "(KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36"
-
-    val DEFAULT_INSTANCES: List<String> = listOf(
-        "https://tracks.monochrome.st",
-    )
+    internal const val CONDUCTOR = "https://conductor.monochrome.st"
+    internal val USER_AGENT = "ThePixelMusic/" + com.unshoo.pixelmusic.BuildConfig.VERSION_NAME
+    val DEFAULT_INSTANCES = listOf(CONDUCTOR)
 
     /** Parallel probes per wave; the first matching stream wins and the rest are cancelled. */
     private const val PARALLEL_PROBES = 3
@@ -61,11 +60,10 @@ object MonochromeInstancePool {
             ?.map { it.trim().trimEnd('/') }
             ?.filter { it.startsWith("http://", true) || it.startsWith("https://", true) }
             .orEmpty()
-        val combined = (custom + DEFAULT_INSTANCES).distinct()
+        val combined = (custom + DEFAULT_INSTANCES).distinct().filterNot { AddonHealthTracker.isOriginRateLimited(it) }
         val now = System.currentTimeMillis()
         val healthy = combined.filter { instance ->
-            AddonHealthTracker.isAvailable("mono:$instance", now) &&
-                !AddonHealthTracker.isOriginRateLimited(instance, now)
+            AddonHealthTracker.isAvailable("mono:$instance", now)
         }.sortedBy { instance ->
             val st = AddonHealthTracker.stateOf("mono:$instance")
             if (st.avgLatencyMs > 0L) st.avgLatencyMs else 600L
@@ -95,6 +93,7 @@ object MonochromeInstancePool {
         testing: Boolean = false,
         forDownload: Boolean = false,
         sessions: MonochromeSessionManager = MonochromeSessions.shared,
+        report: (String) -> Unit = {},
     ): DirectStream? {
         val query = AddonTrackMatcher.buildSearchQuery(title, artists)
         if (query.isBlank()) return null
@@ -102,6 +101,7 @@ object MonochromeInstancePool {
 
         val client = probeClient(httpClient, sessions, testing, forDownload)
         val instances = activeInstances(customInstancesRaw).take(PARALLEL_PROBES * MAX_WAVES)
+        if (instances.isEmpty()) report("Server is rate limited. Please try again shortly.")
         val activeCalls = CopyOnWriteArrayList<Call>()
         for (wave in instances.chunked(PARALLEL_PROBES)) {
             if (Thread.currentThread().isInterrupted) {
@@ -110,7 +110,7 @@ object MonochromeInstancePool {
             val completion = java.util.concurrent.ExecutorCompletionService<ProbeOutcome>(probeExecutor)
             val futures = wave.map { base ->
                 completion.submit {
-                    probeInstance(client, base, encoded, title, artists, album, durationMs, isrc, trustedOverride, activeCalls)
+                    probeInstance(client, base, encoded, title, artists, album, durationMs, isrc, trustedOverride, activeCalls, report)
                 }
             }
             var cleanMisses = 0
@@ -155,6 +155,7 @@ object MonochromeInstancePool {
         isrc: String?,
         trustedOverride: Boolean,
         activeCalls: CopyOnWriteArrayList<Call>,
+        report: (String) -> Unit,
     ): ProbeOutcome {
         val healthKey = "mono:$base"
         val startedAt = System.currentTimeMillis()
@@ -164,13 +165,18 @@ object MonochromeInstancePool {
             // the latency of every dead or non-matching host.
             when {
                 MonochromeSessionManager.gated(base.toHttpUrl()) ->
-                    tryStreamerProtocol(client, base, encoded, title, artists, album, durationMs, isrc, trustedOverride, activeCalls, attempt)
+                    tryStreamerProtocol(client, base, encoded, title, artists, album, durationMs, isrc, trustedOverride, activeCalls, attempt, report)
                 base.contains("relay", ignoreCase = true) ->
                     tryRelayProtocol(client, base, encoded, title, artists, album, durationMs, isrc, trustedOverride, activeCalls, attempt)
                 else ->
                     tryHifiApiProtocol(client, base, encoded, title, artists, album, durationMs, isrc, trustedOverride, activeCalls, attempt)
             }
         }.onFailure { err ->
+            if (base == CONDUCTOR) report(when (err) {
+                is MonochromeCheckPending -> "Verification did not finish. Complete the browser check and retry."
+                is IOException -> "Could not reach Monochrome. Check your connection and retry."
+                else -> "Unexpected response from Monochrome."
+            })
             if (err is IOException && err !is MonochromeCheckPending) {
                 AddonHealthTracker.recordFailure(healthKey, err.message ?: "Unreachable")
             }
@@ -342,9 +348,14 @@ object MonochromeInstancePool {
         trustedOverride: Boolean,
         activeCalls: CopyOnWriteArrayList<Call>,
         attempt: ProbeAttempt,
+        report: (String) -> Unit,
     ): DirectStream? {
-        val body = getCatalogJson(httpClient, "$base/search/tracks?q=$encodedQuery&limit=8", "mono:$base", activeCalls)
-            ?: return null
+        val catalog = if (base == CONDUCTOR) "$base/catalog" else base
+        val body = getCatalogJson(httpClient, "$catalog/search/tracks?q=$encodedQuery&limit=8", "mono:$base", activeCalls)
+            ?: run {
+                report("Catalog search failed. Try again shortly.")
+                return null
+            }
         val tracks = runCatching { JSONObject(body).optJSONArray("tracks") }.getOrNull() ?: run {
             AddonHealthTracker.recordFailure("mono:$base", "Malformed JSON")
             return null
@@ -379,10 +390,103 @@ object MonochromeInstancePool {
             wantedIsrc = isrc,
             candidates = candidates,
             trustedOverride = trustedOverride,
-        ).firstOrNull()?.candidate ?: return null
+        ).firstOrNull()?.candidate ?: run {
+            report("No matching recording in the Monochrome catalog.")
+            return null
+        }
 
+        if (base == CONDUCTOR) return openConductor(httpClient, winner, activeCalls, report)
         val url = base.toHttpUrl().newBuilder().addPathSegment("track").addPathSegment(winner.id).build()
         return probeFlac(httpClient, url.toString(), winner, activeCalls)
+    }
+
+    // Conductor issues a short-lived audio URL. Only the control requests carry a session.
+    internal fun resolveTrack(client: OkHttpClient, id: String): String {
+        val candidate = AddonTrackCandidate(id = id, title = id, artists = emptyList())
+        return openConductor(probeClient(client, MonochromeSessions.shared, false, false),
+            candidate, CopyOnWriteArrayList(), {})?.uri ?: throw IOException("Monochrome track unavailable")
+    }
+
+    private fun openConductor(
+        client: OkHttpClient,
+        winner: AddonTrackCandidate,
+        calls: CopyOnWriteArrayList<Call>,
+        report: (String) -> Unit,
+    ): DirectStream? {
+        var failed: String? = null
+        repeat(3) {
+            if (Thread.currentThread().isInterrupted) return null
+            val url = CONDUCTOR.toHttpUrl().newBuilder().addPathSegments("v2/play")
+                .addEncodedPathSegment(URLEncoder.encode(winner.id, "UTF-8").replace("+", "%20"))
+                .addQueryParameter("q", "lossless")
+                .apply { failed?.let { addQueryParameter("failed", it) } }.build()
+            val request = Request.Builder().url(url).header("User-Agent", USER_AGENT)
+                .header("Accept", "application/json").build()
+            val call = client.newCall(request)
+            calls.add(call)
+            val data = try {
+                call.execute().use { response ->
+                    if (!response.isSuccessful) {
+                        if (response.code == 429) noteBusy(response)
+                        report(when (response.code) {
+                            401, 403 -> "Monochrome rejected the verification session."
+                            404 -> "No lossless recording available for ${winner.title}."
+                            429 -> "Monochrome is busy. Please retry later."
+                            else -> "Could not open the stream (HTTP ${response.code})."
+                        })
+                        return null
+                    }
+                    JSONObject(response.body.string())
+                }
+            } finally {
+                calls.remove(call)
+            }
+            val raw = data.optString("url").takeIf { it.isNotBlank() && it != "null" }
+            val audio = raw?.let { CONDUCTOR.toHttpUrl().resolve(it) }
+            if (audio == null || !audio.isHttps || audio.username.isNotEmpty() || audio.password.isNotEmpty()) {
+                report("Monochrome did not return a usable audio link.")
+                return null
+            }
+            val rid = data.optString("rid").takeIf { it.isNotBlank() && it != "null" }
+            val start = System.nanoTime()
+            var busy = false
+            val stream = try {
+                probeFlac(client, audio.toString(), winner, calls, onBusy = {
+                    busy = true
+                    noteBusy(it)
+                })
+            } catch (_: IOException) {
+                null
+            }
+            if (Thread.currentThread().isInterrupted) return null
+            if (rid != null) {
+                val ms = (System.nanoTime() - start) / 1_000_000
+                reportPlay(client, rid, stream != null, ms)
+            }
+            if (stream != null) return stream
+            report(if (busy) "Monochrome is busy. Please retry later." else "Could not open ${winner.title} as FLAC.")
+            if (busy || rid == null) return null
+            failed = rid
+        }
+        return null
+    }
+
+    internal fun noteBusy(response: Response) {
+        val seconds = response.header("Retry-After")?.toLongOrNull()
+            ?: runCatching { JSONObject(response.peekBody(4096).string()).optLong("retryAfter", 5) }.getOrDefault(5L)
+        AddonHealthTracker.noteOriginRateLimit(CONDUCTOR, seconds.coerceIn(1, 300).toString())
+    }
+
+    private fun reportPlay(client: OkHttpClient, rid: String, success: Boolean, ms: Long) {
+        val endpoint = CONDUCTOR.toHttpUrl().newBuilder().addPathSegments("v2/report").addPathSegment(rid).build()
+        val body = JSONObject().put("ok", success).put("ms", ms).put("lossless", success)
+            .toString().toRequestBody("text/plain".toMediaType())
+        probeExecutor.execute {
+            runCatching {
+                val request = Request.Builder().url(endpoint).header("User-Agent", USER_AGENT).post(body).build()
+                client.newCall(request).execute().close()
+            }
+        }
     }
 
     private fun tryRelayProtocol(
@@ -430,17 +534,20 @@ object MonochromeInstancePool {
         winner: AddonTrackCandidate,
         activeCalls: CopyOnWriteArrayList<Call>,
         relay: Boolean = false,
+        onBusy: ((Response) -> Unit)? = null,
     ): DirectStream? {
         val request = Request.Builder().url(url)
             .header("Range", "bytes=0-41")
-            .header("User-Agent", BROWSER_UA)
+            .header("User-Agent", USER_AGENT)
             .apply { if (relay) header("X-Relay-Client", "relay/2") }
             .build()
         val call = client.newCall(request)
         activeCalls.add(call)
         try {
             call.execute().use { response ->
-                if (response.code == 429) AddonHealthTracker.noteOriginRateLimit(url, response.header("Retry-After"))
+                if (response.code == 429) {
+                    onBusy?.invoke(response) ?: AddonHealthTracker.noteOriginRateLimit(url, response.header("Retry-After"))
+                }
                 if (!response.isSuccessful) return null
                 val stream = if (relay) {
                     val link = response.header("X-Relay-Stream") ?: return null
@@ -492,7 +599,7 @@ object MonochromeInstancePool {
     ): String? {
         val req = Request.Builder()
             .url(url)
-            .header("User-Agent", BROWSER_UA)
+            .header("User-Agent", USER_AGENT)
             .header("Accept", "application/json")
             .apply { extraHeaders.forEach { (k, v) -> header(k, v) } }
             .build()
@@ -501,7 +608,8 @@ object MonochromeInstancePool {
         try {
             call.execute().use { resp ->
                 if (resp.code == 429) {
-                    AddonHealthTracker.noteOriginRateLimit(url, resp.header("Retry-After"))
+                    if (url.startsWith("$CONDUCTOR/")) noteBusy(resp)
+                    else AddonHealthTracker.noteOriginRateLimit(url, resp.header("Retry-After"))
                     AddonHealthTracker.recordFailure(healthKey, "HTTP 429")
                     return null
                 }

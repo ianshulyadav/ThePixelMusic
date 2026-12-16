@@ -34,6 +34,7 @@ import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
+import com.unshoo.pixelmusic.data.addons.MonochromeInstancePool
 import com.unshoo.pixelmusic.data.lossless.LosslessStreamResolver
 import com.unshoo.pixelmusic.data.lossless.applemusic.AppleMusicDrm
 import com.unshoo.pixelmusic.data.lossless.playback.LosslessSchemeRoutingDataSource
@@ -2056,18 +2057,16 @@ class DualPlayerEngine @Inject constructor(
 
                 // 3. Custom cloud schemes
                 if (scheme == "monochrome") {
-                    val trackId = uri.host?.takeIf { it.isNotBlank() } ?: uriString.removePrefix("monochrome://")
-                    val directUri = Uri.parse("https://tracks.monochrome.st/track/$trackId")
-                    LosslessStreamResolver.markUriFresh(directUri.toString())
+                    val trackId = Uri.decode(uriString.removePrefix("monochrome://").substringBefore('?').trimEnd('/'))
+                    val directUri = activePlaybackResolvedUris[uriString] ?: Uri.parse(
+                        MonochromeInstancePool.resolveTrack(LosslessStreamResolver.httpClient, trackId)
+                    )
+                    LosslessStreamResolver.markUriFresh(directUri.toString(), LosslessStreamResolver.MONOCHROME_LINK_TTL_MS)
                     activePlaybackResolvedUris[uriString] = directUri
                     resolvedUriCache.put(uriString, directUri)
                     return dataSpec.buildUpon()
                         .setUri(directUri)
-                        .setHttpRequestHeaders(
-                            mapOf(
-                                "User-Agent" to "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36"
-                            )
-                        )
+                        .setHttpRequestHeaders(mapOf("User-Agent" to MonochromeInstancePool.USER_AGENT))
                         .build()
                 }
 
@@ -2799,8 +2798,12 @@ class DualPlayerEngine @Inject constructor(
                         "gdrive" -> resolveGDriveUriAsync(uriString)
                         "youtube" -> resolveYoutubeUriAsync(uriString, isNextInQueue = isNextInQueue)
                         "monochrome" -> {
-                            val trackId = uriString.substringAfter("monochrome://")
-                            Uri.parse("https://tracks.monochrome.st/track/$trackId")
+                            val trackId = Uri.decode(uriString.removePrefix("monochrome://").substringBefore('?').trimEnd('/'))
+                            val audio = kotlinx.coroutines.runInterruptible(Dispatchers.IO) {
+                                MonochromeInstancePool.resolveTrack(LosslessStreamResolver.httpClient, trackId)
+                            }
+                            LosslessStreamResolver.markUriFresh(audio, LosslessStreamResolver.MONOCHROME_LINK_TTL_MS)
+                            Uri.parse(audio)
                         }
                         else -> null
                     }

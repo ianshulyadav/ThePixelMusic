@@ -9,6 +9,16 @@
 package com.unshoo.pixelmusic.data.lossless
 
 import android.content.Context
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import com.unshoo.pixelmusic.data.addons.MonochromeInstancePool
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.withTimeoutOrNull
 import com.unshoo.pixelmusic.data.lossless.applemusic.AppleMusicAudioProvider
 import com.unshoo.pixelmusic.data.lossless.constants.AppleMusicMediaUserTokenKey
 import com.unshoo.pixelmusic.data.lossless.constants.AudioSourceType
@@ -364,36 +374,61 @@ object SourceCheckService {
     }
 
     private suspend fun checkMonochrome(context: Context): SourceCheckResult {
-        val start = System.currentTimeMillis()
+        val custom = LosslessStreamResolver.readSettings(context).monochromeInstances.joinToString("\n")
+        var problem = "Could not find the song on the configured servers."
         return try {
-            val stream = com.unshoo.pixelmusic.data.addons.MonochromeInstancePool.resolve(
-                httpClient = LosslessStreamResolver.httpClient,
-                title = "Get Lucky",
-                artists = listOf("Daft Punk"),
-                album = null,
-                durationMs = null,
-                testing = true,
-                customInstancesRaw = LosslessStreamResolver.readSettings(context).monochromeInstances.joinToString("\n"),
-            )
-            val latency = System.currentTimeMillis() - start
-            if (stream != null) {
-                LosslessStreamResolver.markMonochromeUp()
-                SourceCheckResult(
-                    status = SourceCheckStatus.READY,
-                    summary = "${stream.label} · ${stream.bitDepth}-bit / ${stream.sampleRate?.div(1000.0)} kHz · ${latency} ms",
+            val stream = runInterruptible(Dispatchers.IO) {
+                MonochromeInstancePool.resolve(
+                    httpClient = LosslessStreamResolver.httpClient,
+                    title = "Never Fold",
+                    artists = listOf("Sidhu Moose Wala"),
+                    album = null,
+                    durationMs = null,
+                    testing = true,
+                    customInstancesRaw = custom,
+                    report = { problem = it },
                 )
-            } else {
-                SourceCheckResult(
-                    status = SourceCheckStatus.DEGRADED,
-                    summary = "No playable stream. Complete the quick check if prompted, then try again.",
-                )
-            }
-        } catch (e: Exception) {
-            LosslessStreamResolver.markMonochromeDown()
+            } ?: return SourceCheckResult(SourceCheckStatus.DEGRADED, problem)
+
+            val recording = listOfNotNull(stream.matchedTitle, stream.matchedArtist).joinToString(" · ")
+            val quality = "${stream.label} · ${stream.bitDepth}-bit / ${stream.sampleRate?.div(1000.0)} kHz"
+            val decoded = decodeSample(context, stream.uri)
+            if (decoded) LosslessStreamResolver.markMonochromeUp()
+            val playback = if (decoded) "Decoded 2 seconds on this device." else "Could not decode the audio on this device."
             SourceCheckResult(
-                status = SourceCheckStatus.UNREACHABLE,
-                summary = "Failed to connect to Monochrome pool: ${e.message}",
+                if (decoded) SourceCheckStatus.READY else SourceCheckStatus.DEGRADED,
+                "$recording\n$quality\n$playback",
             )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            SourceCheckResult(SourceCheckStatus.UNREACHABLE, "Could not complete the Monochrome playback check.")
+        }
+    }
+
+    // Verify real decoding without requesting audio focus or changing the user's queue.
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    private suspend fun decodeSample(context: Context, url: String): Boolean = withContext(Dispatchers.Main) {
+        val player = ExoPlayer.Builder(context.applicationContext).build()
+        try {
+            val factory = OkHttpDataSource.Factory(LosslessStreamResolver.httpClient)
+                .setUserAgent(MonochromeInstancePool.USER_AGENT)
+            val item = MediaItem.Builder().setUri(url).setMimeType(MimeTypes.AUDIO_FLAC).build()
+            player.volume = 0f
+            player.setMediaSource(ProgressiveMediaSource.Factory(factory).createMediaSource(item))
+            player.prepare()
+            player.play()
+            withTimeoutOrNull(18_000L) {
+                while (player.currentPosition < 2_000L) {
+                    if (player.playerError != null || player.playbackState == androidx.media3.common.Player.STATE_ENDED) {
+                        return@withTimeoutOrNull false
+                    }
+                    delay(100)
+                }
+                true
+            } ?: false
+        } finally {
+            player.release()
         }
     }
 }

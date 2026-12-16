@@ -95,3 +95,5 @@ the property of the respective artists and labels; PixelMusic only displays them
 Monochrome verification, FLAC probing and the WebView prompt are adapted from [Mochy Music 10.2.2](https://github.com/realidkroo/Mochy-Music/tree/87696b28ebad5743a01f7d333387b81ed99a32bf), Monochrome module 2.2, WebCheckRunner and WebCheckCard. Copyright Mochy Music contributors. Distributed under the [GNU GPL version 3](https://github.com/realidkroo/Mochy-Music/blob/87696b28ebad5743a01f7d333387b81ed99a32bf/LICENSE).
 
 Apple Music sign-in and the Apple Music and Monochrome settings layouts also adapt the browser, sign-in sheet and module screen from the same Mochy Music release.
+
+The Conductor playback protocol and session handling are adapted from [Mochy Music Monochrome 3.0](https://github.com/realidkroo/Mochy-Music/tree/f7d75568d1576f533378f37f56ab43f754df9ad6/modules/monochrome) under GPL-3.0.

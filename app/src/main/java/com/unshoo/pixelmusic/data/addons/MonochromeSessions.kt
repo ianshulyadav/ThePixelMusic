@@ -70,11 +70,15 @@ internal class MonochromeSessionManager(
     fun interceptor(testing: Boolean = false, forDownload: Boolean = false) = Interceptor { chain ->
         val request = chain.request()
         val url = request.url
-        if (!gated(url) || !url.encodedPath.startsWith("/track/")) return@Interceptor chain.proceed(request)
+        val conductor = url.host == "conductor.monochrome.st"
+        val search = conductor && url.encodedPath == "/catalog/search/tracks"
+        val play = conductor && url.encodedPath.startsWith("/v2/play/")
+        val legacy = !conductor && url.encodedPath.startsWith("/track/")
+        if (!gated(url) || !(search || play || legacy)) return@Interceptor chain.proceed(request)
         // Some download endpoints still serve public ranges. Only request a session on rejection.
-        if (forDownload) {
+        if (search || forDownload) {
             val public = chain.proceed(request)
-            if (public.code != 401 && public.code != 403) return@Interceptor public
+            if (public.code != 401 && (search || public.code != 403)) return@Interceptor public
             public.close()
         }
         fun open(held: Session): Response {
@@ -82,7 +86,7 @@ internal class MonochromeSessionManager(
                 if (held.value.isNotEmpty()) addQueryParameter("s", held.value)
             }.build()
             return chain.proceed(request.newBuilder().url(signed)
-                .header("User-Agent", MonochromeInstancePool.BROWSER_UA).build())
+                .header("User-Agent", MonochromeInstancePool.USER_AGENT).build())
         }
         val held = acquire(testing)
         val response = open(held)
@@ -146,11 +150,12 @@ internal class MonochromeSessionManager(
     private fun exchange(): Session? {
         val token = check()?.takeIf { it.isNotBlank() } ?: return null
         val body = JSONObject().put("token", token).toString().toRequestBody("application/json".toMediaType())
-        val request = Request.Builder().url("https://apiv2.monochrome.st/session")
+        val request = Request.Builder().url("${MonochromeInstancePool.CONDUCTOR}/session")
             .header("Accept", "application/json")
-            .header("User-Agent", MonochromeInstancePool.BROWSER_UA)
+            .header("User-Agent", MonochromeInstancePool.USER_AGENT)
             .post(body).build()
         client.newCall(request).execute().use { response ->
+            if (response.code == 429) MonochromeInstancePool.noteBusy(response)
             if (!response.isSuccessful) return null
             val root = JSONObject(response.body.string())
             val value = if (root.isNull("session")) "" else root.optString("session")
@@ -161,7 +166,7 @@ internal class MonochromeSessionManager(
     }
 
     companion object {
-        private val hosts = setOf("apiv2.monochrome.st", "apiv2n2.monochrome.st", "search-api.monochrome.st",
+        private val hosts = setOf("conductor.monochrome.st", "apiv2.monochrome.st", "apiv2n2.monochrome.st", "search-api.monochrome.st",
             "tracks.monochrome.st", "senl.monochrome.st")
 
         fun gated(url: HttpUrl) = url.isHttps && url.port == 443 && url.host in hosts
