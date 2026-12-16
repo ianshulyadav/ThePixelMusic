@@ -141,9 +141,9 @@ class DualPlayerEngine @Inject constructor(
          * UI thread â€” whereas throwing early pushed ProgressiveMediaSource into exponential
          * retry back-off (1s â†’ 2s â†’ 4s), which was the multi-second audio-start regression.
          */
-        private const val LOAD_THREAD_RESOLVE_AWAIT_MS = 14_000L
+        private const val LOAD_THREAD_RESOLVE_AWAIT_MS = 25_000L
         /** Extra resolve time granted when the lossless chain runs before the YouTube step. */
-        private const val LOSSLESS_RESOLVE_EXTRA_MS = 3_500L
+        private const val LOSSLESS_RESOLVE_EXTRA_MS = com.unshoo.pixelmusic.data.remote.youtube.YoutubeHelper.LOSSLESS_INLINE_BUDGET_MS
         /**
          * Byte ceiling for the forward buffer. With prioritizeTimeOverSizeThresholds=true the player
          * always fills minBufferMs, then keeps loading up to maxBufferMs only while under this cap.
@@ -521,7 +521,7 @@ class DualPlayerEngine @Inject constructor(
                                 resolveCloudUri(uriToResolve)
                             } else if (scheme == "youtube" && uriToResolve == nextUri) {
                                 // Pre-resolve immediate next track outside activeResolutions with
-                                // isNextInQueue=true (9s lossless budget) so it never poisons the cache
+                                // isNextInQueue=true so it never poisons the cache
                                 // with a 3s YouTube fallback and fast skips abort it immediately.
                                 preResolveNeighborYoutube(uriToResolve)
                             }
@@ -843,6 +843,7 @@ class DualPlayerEngine @Inject constructor(
         resolvedUriCache.remove(uriString)
         activePlaybackResolvedUris.remove(uriString)
         activeResolutions.remove(uriString)?.cancel()
+        activeResolutions.remove("$uriString|next")?.cancel()
         StreamChoice.forget(uriString)
         val cleanId = when {
             uriString.startsWith("youtube://") -> uriString.removePrefix("youtube://")
@@ -1078,7 +1079,7 @@ class DualPlayerEngine @Inject constructor(
         return if (cached != null && isResolvedUriFresh(uriString, cached)) cached else null
     }
 
-    fun getCachedResolvedMediaItem(mediaItem: MediaItem): MediaItem? {
+    suspend fun getCachedResolvedMediaItem(mediaItem: MediaItem): MediaItem? {
         val uri = mediaItem.localConfiguration?.uri ?: return mediaItem
         if (uri.scheme == "file" || uri.scheme == "content") return mediaItem
         if (uri.scheme == "youtube" && failedLocalYoutubeSources.get(uri.toString()) != true &&
@@ -1086,6 +1087,7 @@ class DualPlayerEngine @Inject constructor(
                 ?.getString(com.unshoo.pixelmusic.utils.MediaItemBuilder.EXTERNAL_EXTRA_FILE_PATH).isNullOrBlank()
         ) return null // Check the mapped file before returning a cached stream.
         val resolved = getCachedResolvedUri(uri) ?: return null
+        if (needsSourceUpgrade(uri, resolved, false)) return null
         val builder = mediaItem.buildUpon().setUri(resolved)
         if (resolved.scheme == "content") return null // Verify document access on the I/O path.
         if (resolved.scheme == "file") {
@@ -1122,12 +1124,12 @@ class DualPlayerEngine @Inject constructor(
         }
         if (scheme == "http" || scheme == "https") {
             val ytId = youtubeIdOf(mediaItem)
-            val needsUpgrade = isNextInQueue && ytId != null &&
+            val needsUpgrade = ytId != null &&
                 com.unshoo.pixelmusic.data.remote.youtube.YoutubeHelper.shouldUpgradeCachedStream(
                     context = context,
                     videoId = ytId,
                     cachedUrl = uriString,
-                    isNextInQueue = true,
+                    isNextInQueue = isNextInQueue,
                 )
             if (isResolvedUriFresh(originalUriString, uri) && !needsUpgrade) {
                 return mediaItem
@@ -1137,7 +1139,7 @@ class DualPlayerEngine @Inject constructor(
             // the stale https URL itself and the item was returned unchanged (expired googlevideo /
             // saavn links handed straight to ExoPlayer -> 403 -> error-recovery loop). Fall back to
             // the item's YouTube id, the same way ensureFreshStreamForResume() does.
-            val sourceUri = Uri.parse(originalUriString).takeIf { it.scheme in REMOTE_MEDIA_SCHEMES }
+            val sourceUri = Uri.parse(originalUriString).takeIf { it.scheme in REMOTE_MEDIA_SCHEMES && it.scheme !in setOf("http", "https") }
                 ?: ytId?.let { Uri.parse("youtube://$it") }
             if (sourceUri != null) {
                 invalidateResolvedUri(uriString)
@@ -1156,6 +1158,26 @@ class DualPlayerEngine @Inject constructor(
             return mediaItem
         }
         return resolveMediaItem(mediaItem, isNextInQueue = isNextInQueue)
+    }
+
+    /** A user-selected stream is already resolved. Running automatic resolution again could
+     * substitute a downloaded file, a preloaded URL, or the automatic fallback source. */
+    internal fun selectedStreamItem(item: MediaItem, result: LosslessStreamResolver.Result): MediaItem {
+        val uri = Uri.parse(result.uri)
+        val original = "youtube://${result.mediaId}"
+        activePlaybackResolvedUris[original] = uri
+        resolvedUriCache.put(original, uri)
+        val builder = item.buildUpon()
+            .setUri(uri)
+            .setCustomCacheKey(null)
+            .setMimeType(result.containerMimeType ?: result.mimeType)
+            .setDrmConfiguration(null)
+        if (result.source == com.unshoo.pixelmusic.data.lossless.constants.AudioSourceType.APPLE &&
+            AppleMusicDrm.infoFor(result.mediaId) != null
+        ) {
+            builder.setDrmConfiguration(MediaItem.DrmConfiguration.Builder(C.WIDEVINE_UUID).setMultiSession(true).build())
+        }
+        return builder.build()
     }
 
     /** YouTube video id for [item], or null for local / non-YouTube sources. */
@@ -2195,6 +2217,14 @@ class DualPlayerEngine @Inject constructor(
                     }
                 }
 
+                // Pre-resolved URLs skip the youtube:// branch that attaches provider headers.
+                if (scheme == "https" && LosslessStreamResolver.isLosslessUri(uriString)) {
+                    val headers = com.unshoo.pixelmusic.data.addons.AddonStreamRegistry.headersFor(uriString)
+                    if (headers.isNotEmpty()) {
+                        return dataSpec.buildUpon().setHttpRequestHeaders(dataSpec.httpRequestHeaders + headers).build()
+                    }
+                }
+
                 // Inject request headers (User-Agent, Origin, Referer) on pre-resolved HTTPS Google Video streams
                 if (isGoogleVideoStream && (scheme == "https" || scheme == "http")) {
                     val profile = StreamClientUtils.resolveRequestProfile(uriString)
@@ -2740,6 +2770,13 @@ class DualPlayerEngine @Inject constructor(
         resolvedUriCache.put(youtubeUriString, resolved)
     }
 
+    private suspend fun needsSourceUpgrade(original: Uri, cached: Uri, next: Boolean): Boolean {
+        if (original.scheme != "youtube" || cached.scheme !in setOf("http", "https")) return false
+        return com.unshoo.pixelmusic.data.remote.youtube.YoutubeHelper.shouldUpgradeCachedStream(
+            context, original.toString().removePrefix("youtube://"), cached.toString(), next,
+        )
+    }
+
     suspend fun resolveCloudUri(
         uri: Uri,
         isNextInQueue: Boolean = false,
@@ -2760,20 +2797,13 @@ class DualPlayerEngine @Inject constructor(
         // Return active playback locked URI to prevent ExoPlayer from stuttering or re-loading due to mid-stream URL changes.
         // YouTube googlevideo URLs expire; after a long pause using a stale locked URL causes endless buffering.
         activePlaybackResolvedUris[uriString]?.let { lockedUri ->
-            if (isResolvedUriFresh(uriString, lockedUri)) return@withContext lockedUri
+            if (isResolvedUriFresh(uriString, lockedUri) && !needsSourceUpgrade(uri, lockedUri, isNextInQueue)) return@withContext lockedUri
             activePlaybackResolvedUris.remove(uriString)
             resolvedUriCache.remove(uriString)
         }
         
         resolvedUriCache.get(uriString)?.let { cachedUri ->
-            val youtubeId = if (uri.scheme == "youtube") uriString.removePrefix("youtube://") else null
-            val needsUpgrade = isNextInQueue && youtubeId != null &&
-                com.unshoo.pixelmusic.data.remote.youtube.YoutubeHelper.shouldUpgradeCachedStream(
-                    context = context,
-                    videoId = youtubeId,
-                    cachedUrl = cachedUri.toString(),
-                    isNextInQueue = true,
-                )
+            val needsUpgrade = needsSourceUpgrade(uri, cachedUri, isNextInQueue)
             if (isResolvedUriFresh(uriString, cachedUri) && !needsUpgrade) {
                 if (lockForActivePlayback) activePlaybackResolvedUris[uriString] = cachedUri
                 return@withContext cachedUri
@@ -2786,7 +2816,7 @@ class DualPlayerEngine @Inject constructor(
         val resolutionKey = if (isNextInQueue) "$uriString|next" else uriString
         val deferred = activeResolutions.computeIfAbsent(resolutionKey) {
             scope.async(Dispatchers.IO, start = kotlinx.coroutines.CoroutineStart.LAZY) {
-                val losslessExtraMs = if (isNextInQueue && uri.scheme == "youtube") 9_500L else LOSSLESS_RESOLVE_EXTRA_MS
+                val losslessExtraMs = if (uri.scheme == "youtube") LOSSLESS_RESOLVE_EXTRA_MS else 3_500L
                 val timeoutMs = losslessExtraMs + if (connectivityStateHolder.isMeteredNetwork.value) {
                     STREAM_RESOLVE_TIMEOUT_LOW_CONNECTIVITY_MS + 4_000L
                 } else {
@@ -2929,7 +2959,7 @@ class DualPlayerEngine @Inject constructor(
         val uriString = uri.toString()
         if (resolveLocalDiskFile(uriString) != null) return@withContext
         val youtubeId = uriString.removePrefix("youtube://")
-        activePlaybackResolvedUris[uriString]?.let { if (isResolvedUriFresh(uriString, it)) return@withContext }
+        activePlaybackResolvedUris[uriString]?.let { if (isResolvedUriFresh(uriString, it) && !needsSourceUpgrade(uri, it, true)) return@withContext }
         resolvedUriCache.get(uriString)?.let { cached ->
             val needsUpgrade = com.unshoo.pixelmusic.data.remote.youtube.YoutubeHelper.shouldUpgradeCachedStream(
                 context = context,
@@ -2939,7 +2969,7 @@ class DualPlayerEngine @Inject constructor(
             )
             if (isResolvedUriFresh(uriString, cached) && !needsUpgrade) return@withContext
         }
-        val outerTimeoutMs = if (connectivityStateHolder.isMeteredNetwork.value) 22_000L else 18_000L
+        val outerTimeoutMs = LOAD_THREAD_RESOLVE_AWAIT_MS
         val resolved = withTimeoutOrNull(outerTimeoutMs) {
             resolveCloudUri(uri, isNextInQueue = true, lockForActivePlayback = false)
         }
@@ -2998,7 +3028,7 @@ class DualPlayerEngine @Inject constructor(
             // lossless chain before the YouTube step; grant that time so the YouTube step is not
             // starved into the lowest-quality emergency path.
             val losslessExtraMs = if (isLosslessEnabled) {
-                if (isNextInQueue) 9_500L else LOSSLESS_RESOLVE_EXTRA_MS
+                LOSSLESS_RESOLVE_EXTRA_MS
             } else 0L
             val timeoutMs = losslessExtraMs + if (connectivityStateHolder.isMeteredNetwork.value) {
                 STREAM_RESOLVE_TIMEOUT_LOW_CONNECTIVITY_MS

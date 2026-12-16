@@ -34,7 +34,6 @@ class StreamFallbackPlannerTest {
         effectiveQuality: StreamingAudioQuality = StreamingAudioQuality.HIGH,
         userConfiguredQuality: StreamingAudioQuality = StreamingAudioQuality.AUTO,
         preferLowFirst: Boolean = false,
-        allowLosslessPreload: Boolean = true,
         isOnline: Boolean = true,
         unifiedSongOverride: String? = null,
         unifiedOrder: List<String> = UnifiedSourceId.DEFAULT_BUILTIN_ORDER,
@@ -48,7 +47,6 @@ class StreamFallbackPlannerTest {
         effectiveQuality = effectiveQuality,
         userConfiguredQuality = userConfiguredQuality,
         preferLowFirst = preferLowFirst,
-        allowLosslessPreload = allowLosslessPreload,
         isOnline = isOnline,
         unifiedSongOverride = unifiedSongOverride,
         unifiedOrder = unifiedOrder,
@@ -57,13 +55,24 @@ class StreamFallbackPlannerTest {
     )
 
     @Test
+    fun `AUTO on mobile respects the same source priority for taps and preloads`() {
+        for (next in listOf(false, true)) {
+            val plan = StreamFallbackPlanner.computePlan(baseInput(
+                isNextInQueue = next, effectiveQuality = StreamingAudioQuality.LOW,
+                userConfiguredQuality = StreamingAudioQuality.AUTO, preferLowFirst = true,
+            ))
+            assertTrue(plan.tryLossless)
+            assertTrue(plan.trySaavn)
+        }
+    }
+
+    @Test
     fun `next-song preload under AUTO mobile still checks lossless then JioSaavn when enabled`() {
         val plan = StreamFallbackPlanner.computePlan(
             baseInput(
                 effectiveQuality = StreamingAudioQuality.LOW,
                 userConfiguredQuality = StreamingAudioQuality.AUTO,
                 preferLowFirst = true,
-                allowLosslessPreload = false,
                 saavnEnabled = true,
                 isNextInQueue = true,
             )
@@ -98,7 +107,6 @@ class StreamFallbackPlannerTest {
                 effectiveQuality = StreamingAudioQuality.LOW,
                 userConfiguredQuality = StreamingAudioQuality.LOW,
                 preferLowFirst = true,
-                allowLosslessPreload = false,
                 isNextInQueue = true,
             )
         )
@@ -110,7 +118,6 @@ class StreamFallbackPlannerTest {
                 effectiveQuality = StreamingAudioQuality.LOW,
                 userConfiguredQuality = StreamingAudioQuality.LOW,
                 preferLowFirst = true,
-                allowLosslessPreload = false,
                 isNextInQueue = true,
                 unifiedSongOverride = "builtin:TIDAL",
             )
@@ -149,6 +156,9 @@ class StreamFallbackPlannerTest {
         assertTrue(orderedPlan.tryLossless)
         assertTrue(orderedPlan.youtubeBeforeSaavn)
         assertTrue(orderedPlan.forceYoutubeOnly)
+        assertTrue(StreamFallbackPlanner.needsCacheUpgrade(
+            ResolutionTier.FALLBACK_ONLY_NO_LOSSLESS, false, false, orderedPlan,
+        ))
         assertFalse(orderedPlan.trySaavn)
     }
 

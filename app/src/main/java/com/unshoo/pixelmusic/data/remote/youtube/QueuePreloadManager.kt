@@ -196,7 +196,8 @@ object QueuePreloadManager {
                     if (!streamUrl.isNullOrBlank() && (streamUrl.startsWith("http") ||
                             com.unshoo.pixelmusic.data.lossless.LosslessStreamResolver.isLosslessUri(streamUrl))) {
                         val ytUri = "youtube://$videoId"
-                        engineRef?.cachePreloadedStreamUri(ytUri, android.net.Uri.parse(streamUrl))
+                        // Deeper lookahead skips the source chain. Keep its URL only in the tier-aware cache.
+                        if (isImmediateNext) engineRef?.cachePreloadedStreamUri(ytUri, android.net.Uri.parse(streamUrl))
                         if (isImmediateNext &&
                             streamUrl.startsWith("http") &&
                             !com.unshoo.pixelmusic.data.lossless.LosslessStreamResolver.isLosslessUri(streamUrl) &&

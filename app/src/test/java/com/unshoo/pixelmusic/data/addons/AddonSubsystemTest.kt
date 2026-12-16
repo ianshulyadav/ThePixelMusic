@@ -12,6 +12,20 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AddonSubsystemTest {
+    @Test
+    fun concurrentLookupWaitsForHigherPrioritySource() = kotlinx.coroutines.runBlocking {
+        val winner = AddonManager.executeOrderedCandidates(listOf("first", "second"), true, 3000L) {
+            if (it == "first") kotlinx.coroutines.delay(1500L)
+            it
+        }
+        assertEquals("first", winner?.first)
+        val fallback = AddonManager.executeOrderedCandidates(listOf("first", "second"), true, 300L) {
+            if (it == "first") kotlinx.coroutines.delay(1000L)
+            it
+        }
+        assertEquals("second", fallback?.first)
+    }
+
 
     @Test
     fun unifiedOrder_placesInstalledAddonsFirstByDefault_andPreservesCustomOrder() {

@@ -31,4 +31,5 @@
     <string name="module_test_mono">Check server</string>
     <string name="module_testing">Checking…</string>
     <string name="module_mono_hint">Plays two seconds of Never Fold muted to check FLAC decoding. If Monochrome asks for verification, tap the box at the top of the screen.</string>
+    <string name="module_switch_failed">Couldn’t open the selected source. The current stream is unchanged.</string>
 </resources>

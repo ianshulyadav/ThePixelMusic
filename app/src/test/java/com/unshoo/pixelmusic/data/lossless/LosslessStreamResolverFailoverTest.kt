@@ -1,6 +1,10 @@
 package com.unshoo.pixelmusic.data.lossless
 
 import com.unshoo.pixelmusic.data.addons.AddonHealthTracker
+import com.unshoo.pixelmusic.data.addons.UnifiedSourceId
+import io.mockk.every
+import io.mockk.mockk
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -15,6 +19,28 @@ class LosslessStreamResolverFailoverTest {
         AddonHealthTracker.clearAll()
         LosslessStreamResolver.markMonochromeUp()
         LosslessStreamResolver.clearAll()
+    }
+
+    @Test
+    fun manualMonochromeRetryIgnoresPlayerCooldownAndDoesNotChangeAutomaticFallback() {
+        val settings = mockk<LosslessStreamResolver.SourceSettings>()
+        every { settings.losslessMasterEnabled } returns true
+        every { settings.monochromeEnabled } returns true
+        LosslessStreamResolver.markMonochromeDown()
+        assertEquals(listOf(UnifiedSourceId.MONOCHROME),
+            LosslessStreamResolver.manualCandidates(UnifiedSourceId.MONOCHROME, settings))
+        assertFalse(LosslessStreamResolver.isMonochromeUp())
+    }
+
+    @Test
+    fun disabledManualSourceNeverSubstitutesAnotherProvider() {
+        val settings = mockk<LosslessStreamResolver.SourceSettings>()
+        every { settings.losslessMasterEnabled } returns true
+        every { settings.monochromeEnabled } returns false
+        assertTrue(LosslessStreamResolver.manualCandidates(UnifiedSourceId.MONOCHROME, settings).isEmpty())
+        every { settings.monochromeEnabled } returns true
+        every { settings.losslessMasterEnabled } returns false
+        assertTrue(LosslessStreamResolver.manualCandidates(UnifiedSourceId.MONOCHROME, settings).isEmpty())
     }
 
     @Test

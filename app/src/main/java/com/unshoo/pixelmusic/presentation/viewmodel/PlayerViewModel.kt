@@ -78,6 +78,8 @@ import com.unshoo.pixelmusic.data.model.Lyrics
 import com.unshoo.pixelmusic.data.model.LyricsSourcePreference
 import com.unshoo.pixelmusic.data.model.SearchFilterType
 import com.unshoo.pixelmusic.data.model.Song
+import com.unshoo.pixelmusic.data.addons.UnifiedSourceId
+import com.unshoo.pixelmusic.data.lossless.LosslessStreamResolver
 import com.unshoo.pixelmusic.data.model.StorageFilter
 import com.unshoo.pixelmusic.data.model.SortOption
 import com.unshoo.pixelmusic.data.model.toLibraryTabIdOrNull
@@ -5028,6 +5030,8 @@ class PlayerViewModel @Inject constructor(
             isAtmos = isDolbyAtmos,
         )
 
+    private var sourceSwitchJob: Job? = null
+
     /**
      * Switches or pins [song] to a specific Addon or built-in source (`addon:<id>`, `builtin:<TYPE>`,
      * or `null` for Automatic Unified Chain) and hot-reloads the active player item in place while
@@ -5043,57 +5047,76 @@ class PlayerViewModel @Inject constructor(
             ?: song.id.removePrefix("youtube_")
         if (videoId.isBlank()) return
 
-        viewModelScope.launch {
-            withContext(Dispatchers.IO) {
-                com.unshoo.pixelmusic.data.lossless.LosslessStreamResolver
-                    .setUnifiedSongSourceOverride(context, videoId, unifiedSourceId)
-                com.unshoo.pixelmusic.data.remote.youtube.YoutubeHelper.invalidateStreamCache(videoId)
-                com.unshoo.pixelmusic.data.service.player.StreamChoice.forget(videoId)
-                dualPlayerEngine.invalidateResolvedUri("youtube://$videoId")
-                dualPlayerEngine.invalidateResolvedUri(videoId)
-            }
-
+        sourceSwitchJob?.cancel()
+        sourceSwitchJob = viewModelScope.launch {
             val controller = mediaController
             val master = dualPlayerEngine.masterPlayer
-            val activeIdx = controller?.currentMediaItemIndex ?: C.INDEX_UNSET
-            val currentItem = if (controller != null && activeIdx != C.INDEX_UNSET && activeIdx < master.mediaItemCount) {
-                runCatching { master.getMediaItemAt(activeIdx) }.getOrNull()
-            } else {
-                null
-            }
-            val currentCleanId = currentItem?.mediaId?.removePrefix("youtube_")?.removePrefix("monochrome_")
-            val isCurrentlyActive = currentItem != null &&
-                (currentCleanId == videoId || currentItem.mediaId == song.id)
+            val activeIdx = master.currentMediaItemIndex
+            val item = master.currentMediaItem
+            val active = controller != null && item != null && activeIdx != C.INDEX_UNSET &&
+                (dualPlayerEngine.youtubeIdOf(item) == videoId || item.mediaId == song.id ||
+                    item.mediaId.removePrefix("youtube_").removePrefix("monochrome_") == videoId)
+            val explicit = active && unifiedSourceId != null &&
+                unifiedSourceId != UnifiedSourceId.YOUTUBE && unifiedSourceId != UnifiedSourceId.JIOSAAVN
 
-            if (!isCurrentlyActive || controller == null) {
+            // A preload or an old fallback must not race a user-selected provider.
+            dualPlayerEngine.invalidateResolvedUri("youtube://$videoId")
+            dualPlayerEngine.invalidateResolvedUri(videoId)
+            if (!explicit) {
+                withContext(Dispatchers.IO) {
+                    LosslessStreamResolver.setUnifiedSongSourceOverride(context, videoId, unifiedSourceId)
+                }
+            }
+            if (!active) {
                 onPlayIfNotActive?.invoke()
                 return@launch
             }
 
-            val savedPos = controller.currentPosition.coerceAtLeast(0L)
-            val wasPlaying = controller.playWhenReady || controller.isPlaying
-            currentItem.localConfiguration?.uri?.toString()?.let { dualPlayerEngine.invalidateResolvedUri(it) }
-
-            val baseItem = currentItem.buildUpon()
-                .setUri(Uri.parse("youtube://$videoId"))
-                .setMimeType(null)
-                .setCustomCacheKey(null)
-                .build()
-
-            val reResolved = withContext(Dispatchers.IO) {
-                runCatching { dualPlayerEngine.preResolveForPlayback(baseItem) }.getOrDefault(baseItem)
+            val selected = if (explicit) {
+                LosslessStreamResolver.resolve(
+                    context = context,
+                    request = LosslessStreamResolver.Request(
+                        mediaId = videoId,
+                        title = song.title,
+                        artists = song.artists.map { it.name }.filter { it.isNotBlank() }
+                            .ifEmpty { listOf(song.artist) },
+                        album = song.album.takeIf { it.isNotBlank() },
+                        durationMs = song.duration.takeIf { it > 0L },
+                    ),
+                    manualSource = unifiedSourceId,
+                )
+            } else null
+            fun stillActive() = master === dualPlayerEngine.masterPlayer &&
+                master.currentMediaItemIndex == activeIdx && master.currentMediaItem?.mediaId == item.mediaId
+            if (!stillActive()) return@launch
+            if (explicit && selected == null) {
+                sendToast(context.getString(com.unshoo.pixelmusic.R.string.module_switch_failed))
+                return@launch
             }
-
-            withContext(Dispatchers.Main.immediate) {
-                if (activeIdx in 0 until master.mediaItemCount) {
-                    master.replaceMediaItem(activeIdx, reResolved)
-                    controller.prepare()
-                    controller.seekTo(activeIdx, savedPos)
-                    controller.playWhenReady = wasPlaying
-                    if (wasPlaying) controller.play()
-                    refreshPlaybackAudioMetadata(controller)
+            item.localConfiguration?.uri?.toString()?.let { dualPlayerEngine.invalidateResolvedUri(it) }
+            val replacement = if (selected != null) {
+                dualPlayerEngine.selectedStreamItem(item, selected)
+            } else {
+                val base = item.buildUpon()
+                    .setUri(Uri.parse("youtube://$videoId"))
+                    .setMimeType(null)
+                    .setDrmConfiguration(null)
+                    .setCustomCacheKey(null)
+                    .build()
+                withContext(Dispatchers.IO) {
+                    runCatching { dualPlayerEngine.preResolveForPlayback(base) }.getOrDefault(base)
                 }
             }
+
+            // Read these after verification so playback does not rewind or undo a pause.
+            if (!stillActive()) return@launch
+            val position = master.currentPosition.coerceAtLeast(0L)
+            val playWhenReady = master.playWhenReady
+            master.replaceMediaItem(activeIdx, replacement)
+            master.seekTo(activeIdx, position)
+            master.prepare()
+            master.playWhenReady = playWhenReady
+            refreshPlaybackAudioMetadata(controller)
         }
     }
 

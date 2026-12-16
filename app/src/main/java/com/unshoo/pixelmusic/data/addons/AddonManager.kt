@@ -21,12 +21,10 @@ import com.unshoo.pixelmusic.data.lossless.constants.TidalEnabledKey
 import com.unshoo.pixelmusic.data.lossless.constants.UnifiedSourceOrderKey
 import com.unshoo.pixelmusic.data.preferences.dataStore
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
-import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -62,7 +60,6 @@ object AddonManager {
     private const val TAG = "AddonManager"
     const val DEFAULT_PER_ADDON_TIMEOUT_MS = 6_500L
     private const val FAST_HEAD_START_MS = 120L
-    private const val RANK_GRACE_WINDOW_MS = 950L
     private const val WAVE_CONCURRENCY = 3
 
     private val SaavnEnabledPrefKey = booleanPreferencesKey("enable_saavn_streaming")
@@ -241,6 +238,8 @@ object AddonManager {
                 prefs[AudioSourceOrderKey] = builtInOnly.joinToString(",")
             }
         }
+        com.unshoo.pixelmusic.data.lossless.LosslessStreamResolver.clearAll()
+        com.unshoo.pixelmusic.data.remote.youtube.YoutubeHelper.invalidateAllStreamCaches()
     }
 
     suspend fun syncFromLegacyBuiltInOrder(context: Context, builtInOrder: List<AudioSourceType>) {
@@ -572,15 +571,8 @@ object AddonManager {
     }
 
     /**
-     * Executes an ordered list of source resolvers using either **Fast Hedged Concurrent Waves**
-     * (default) or strict sequential walking:
-     *
-     *  - Launches up to [WAVE_CONCURRENCY] (3) ordered candidates per wave with a small
-     *    [FAST_HEAD_START_MS] (120 ms) stagger per rank.
-     *  - If Rank #0 succeeds first, lower-ranked in-flight tasks are cancelled immediately.
-     *  - If Rank #1 succeeds while Rank #0 is still pending, Rank #0 gets up to
-     *    [RANK_GRACE_WINDOW_MS] (950 ms) to finish; if Rank #0 misses or exceeds the grace window,
-     *    Rank #1 wins immediately without blocking playback on a slow/cold endpoint!
+     * Resolve in saved order. Concurrent mode overlaps network work, but a lower
+     * priority result waits until earlier providers fail or reach their timeout.
      */
     suspend fun <T : Any> executeOrderedCandidates(
         candidates: List<String>,
@@ -613,73 +605,26 @@ object AddonManager {
         perSourceTimeoutMs: Long,
         block: suspend (String) -> T?,
     ): Pair<String, T>? = coroutineScope {
-        val slots = Array<CompletableDeferred<T?>>(wave.size) { CompletableDeferred() }
-        val jobs = wave.mapIndexed { idx, sourceId ->
+        val jobs = wave.mapIndexed { index, id ->
             async(Dispatchers.IO) {
+                if (index > 0) delay(index * FAST_HEAD_START_MS)
                 try {
-                    if (idx > 0) {
-                        delay(idx * FAST_HEAD_START_MS)
-                        // If a higher-ranked slot already produced a non-null stream, skip starting!
-                        if ((0 until idx).any { higher -> slots[higher].isCompleted && runCatching { slots[higher].getCompleted() }.getOrNull() != null }) {
-                            slots[idx].complete(null)
-                            return@async
-                        }
-                    }
-                    val value = withTimeoutOrNull(sourceTimeout(sourceId, perSourceTimeoutMs)) { block(sourceId) }
-                    slots[idx].complete(value)
-                } catch (c: CancellationException) {
-                    slots[idx].complete(null)
-                    throw c
-                } catch (_: Throwable) {
-                    slots[idx].complete(null)
+                    withTimeoutOrNull(sourceTimeout(id, perSourceTimeoutMs)) { block(id) }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
                 }
             }
         }
-
         try {
-            for (idx in wave.indices) {
-                // Wait for slot[idx], UNLESS a lower-ranked slot (j > idx) already succeeded and
-                // slot[idx] takes longer than RANK_GRACE_WINDOW_MS after that!
-                val currentSlot = slots[idx]
-                if (!currentSlot.isCompleted) {
-                    var waitedGraceMs = 0L
-                    while (!currentSlot.isCompleted) {
-                        val lowerReady = ((idx + 1) until wave.size).any { j ->
-                            slots[j].isCompleted && runCatching { slots[j].getCompleted() }.getOrNull() != null
-                        }
-                        if (lowerReady) {
-                            if (waitedGraceMs >= RANK_GRACE_WINDOW_MS) break
-                            delay(50L)
-                            waitedGraceMs += 50L
-                        } else {
-                            delay(35L)
-                        }
-                    }
-                }
-                if (currentSlot.isCompleted) {
-                    val result = runCatching { currentSlot.getCompleted() }.getOrNull()
-                    if (result != null) {
-                        return@coroutineScope wave[idx] to result
-                    }
-                }
-            }
-
-            // Pick the highest-ranked completed winner if Rank #0 timed out past grace window
-            for (idx in wave.indices) {
-                if (slots[idx].isCompleted) {
-                    val res = runCatching { slots[idx].getCompleted() }.getOrNull()
-                    if (res != null) return@coroutineScope wave[idx] to res
-                }
-            }
-            // Otherwise await remaining slots in rank order
-            for (idx in wave.indices) {
-                val res = slots[idx].await()
-                if (res != null) return@coroutineScope wave[idx] to res
+            for ((index, job) in jobs.withIndex()) {
+                val result = job.await() ?: continue
+                return@coroutineScope wave[index] to result
             }
             null
         } finally {
             jobs.forEach { it.cancel() }
-            coroutineContext.cancelChildren()
         }
     }
 

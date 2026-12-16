@@ -568,13 +568,17 @@ object LosslessStreamResolver {
         mediaId: String,
         unifiedSourceId: String?,
     ) {
+        saveSourceOverride(context, mediaId, unifiedSourceId)
+        clearResolved(mediaId)
+    }
+
+    private suspend fun saveSourceOverride(context: Context, mediaId: String, unifiedSourceId: String?) {
         context.dataStore.edit { prefs ->
             prefs[SongSourceOverrideKey] =
                 UnifiedSongSourceOverride.withOverride(prefs[SongSourceOverrideKey], mediaId, unifiedSourceId)
         }
         cachedPrefs = null
         clearFailedForTrack(mediaId)
-        clearResolved(mediaId)
     }
 
     suspend fun getUnifiedSongSourceOverride(context: Context, mediaId: String): String? {
@@ -757,6 +761,16 @@ object LosslessStreamResolver {
         return result
     }
 
+    internal fun manualCandidates(sourceId: String, settings: SourceSettings): List<String> {
+        // Let a user retry after a player failure. The HTTP layer still honors Retry-After.
+        val enabled = when (sourceId) {
+            UnifiedSourceId.MONOCHROME -> settings.losslessMasterEnabled && settings.monochromeEnabled
+            UnifiedSourceId.YOUTUBE, UnifiedSourceId.JIOSAAVN -> false
+            else -> isUnifiedEntryUsableForOverride(sourceId, settings, forDownload = false)
+        }
+        return if (enabled) listOf(sourceId) else emptyList()
+    }
+
     private fun isUnifiedEntryUsableForOverride(sourceId: String, s: SourceSettings, forDownload: Boolean): Boolean {
         if (UnifiedSourceId.isAddon(sourceId)) {
             val addonId = UnifiedSourceId.addonIdOrNull(sourceId) ?: return false
@@ -807,6 +821,7 @@ object LosslessStreamResolver {
         request: Request,
         lowDataMode: Boolean = false,
         forDownload: Boolean = false,
+        manualSource: String? = null,
     ): Result? =
         withContext(Dispatchers.IO) {
             val appContext = context.applicationContext
@@ -817,7 +832,7 @@ object LosslessStreamResolver {
             val mutex = inFlight.getOrPut(mediaId) { Mutex() }
             try {
                 mutex.withLock {
-                    runCatching { resolveLocked(appContext, request, lowDataMode, forDownload) }
+                    runCatching { resolveLocked(appContext, request, lowDataMode, forDownload, manualSource) }
                         .onFailure { Timber.tag(TAG).w(it, "Unified stream resolve crashed for %s", mediaId) }
                         .getOrNull()
                 }
@@ -836,11 +851,12 @@ object LosslessStreamResolver {
         request: Request,
         lowDataMode: Boolean,
         forDownload: Boolean,
+        manualSource: String?,
     ): Result? {
         val mediaId = request.mediaId
         val cleanMediaId = mediaId.removePrefix("youtube_").removePrefix("monochrome_")
         val settings = readSettings(context)
-        val unifiedOverride = UnifiedSongSourceOverride.get(settings.overrideRaw, mediaId)
+        val unifiedOverride = manualSource ?: UnifiedSongSourceOverride.get(settings.overrideRaw, mediaId)
 
         // 1. Instant offline cache check (only when no explicit source override is active)
         if (!forDownload && unifiedOverride == null) {
@@ -882,12 +898,13 @@ object LosslessStreamResolver {
         }
 
         val failedSourcesForSong = failedSourceIdsByTrack[cleanMediaId].orEmpty()
-        val isTrustedOverride = unifiedOverride != null && isUnifiedEntryUsableForOverride(unifiedOverride, settings, forDownload)
-
-        val candidateChain: List<String> = if (isTrustedOverride && unifiedOverride != null) {
-            listOf(unifiedOverride)
-        } else {
-            unifiedResolutionChain(settings, forDownload).filterNot { it in failedSourcesForSong }
+        val manualMono = manualSource == UnifiedSourceId.MONOCHROME
+        val isTrustedOverride = manualSource != null ||
+            (unifiedOverride != null && isUnifiedEntryUsableForOverride(unifiedOverride, settings, forDownload))
+        val candidateChain = when {
+            manualSource != null -> manualCandidates(manualSource, settings)
+            isTrustedOverride && unifiedOverride != null -> listOf(unifiedOverride)
+            else -> unifiedResolutionChain(settings, forDownload).filterNot { it in failedSourcesForSong }
         }
 
         if (candidateChain.isEmpty()) {
@@ -897,8 +914,9 @@ object LosslessStreamResolver {
 
         // 2. Fast in-memory stream cache check in priority order
         val now = System.currentTimeMillis()
-        if (!forDownload) {
-            for (sourceId in candidateChain) {
+        if (!forDownload && manualSource == null) {
+            // A cached lower-ranked stream must not skip an untried provider.
+            for (sourceId in candidateChain.take(1)) {
                 if (UnifiedSourceId.isAddon(sourceId)) {
                     val key = "$sourceId:$mediaId"
                     val cached = addonResultCache[key] ?: continue
@@ -928,13 +946,12 @@ object LosslessStreamResolver {
 
         // Load pool accounts only when at least one built-in pool-backed provider is in the chain
         val p = prefs(context)
-        val needsPool = candidateChain.any {
-            it in setOf("builtin:TIDAL", "builtin:QOBUZ", "builtin:DEEZER", "builtin:APPLE")
-        }
-        if (needsPool && (PoolAccountManager.hasReadKey || !p[PoolApiKeyKey].isNullOrBlank() || com.unshoo.pixelmusic.BuildConfig.SOURCE_PROVIDER_KEY.isNotBlank())) {
-            runCatching { PoolAccountManager.loadCached(context) }
-            runCatching { PoolAccountManager.refresh(context) }
-        }
+        // Refresh only when the wave actually reaches a pool-backed source.
+        // A slow pool must not consume the first provider's playback budget.
+        val poolRefresh = kotlinx.coroutines.sync.Mutex()
+        var poolReady = false
+        val poolConfigured = PoolAccountManager.hasReadKey || !p[PoolApiKeyKey].isNullOrBlank() ||
+            com.unshoo.pixelmusic.BuildConfig.SOURCE_PROVIDER_KEY.isNotBlank()
 
         val addonMap = settings.installedAddons.associateBy { it.id }
         Timber.tag(TAG).d(
@@ -948,7 +965,7 @@ object LosslessStreamResolver {
         val winner = AddonManager.executeOrderedCandidates(
             candidates = candidateChain,
             fastConcurrent = settings.addonsFastConcurrent,
-            perSourceTimeoutMs = settings.addonTimeoutMs,
+            perSourceTimeoutMs = if (manualMono) 75_000L else settings.addonTimeoutMs,
         ) { sourceId ->
             if (UnifiedSourceId.isAddon(sourceId)) {
                 val addonId = UnifiedSourceId.addonIdOrNull(sourceId) ?: return@executeOrderedCandidates null
@@ -969,9 +986,18 @@ object LosslessStreamResolver {
                 CandidateOutcome.AddonWin(resolved)
             } else {
                 val builtIn = UnifiedSourceId.builtInTypeOrNull(sourceId) ?: return@executeOrderedCandidates null
+                if (poolConfigured && builtIn != AudioSourceType.MONOCHROME) {
+                    poolRefresh.withLock {
+                        if (!poolReady) {
+                            runCatching { PoolAccountManager.loadCached(context) }
+                            runCatching { PoolAccountManager.refresh(context) }
+                            poolReady = true
+                        }
+                    }
+                }
                 val trusted = isTrustedOverride && unifiedOverride == sourceId
                 val stream: DirectStream? = when (builtIn) {
-                    AudioSourceType.MONOCHROME -> resolveMonochromeStream(request, settings, trusted, forDownload)
+                    AudioSourceType.MONOCHROME -> resolveMonochromeStream(request, settings, trusted, forDownload, manualMono)
                     AudioSourceType.TIDAL -> resolveTidalStream(context, request, settings)
                     AudioSourceType.QOBUZ -> resolveQobuzStream(request, settings)
                     AudioSourceType.DEEZER -> resolveDeezerStream(request, settings)
@@ -1016,6 +1042,12 @@ object LosslessStreamResolver {
 
         // A mirror probe can finish after the user turns lossless off.
         if (!isEnabled(context)) return null
+        if (manualSource != null) {
+            if (winner.first != manualSource) return null
+            saveSourceOverride(context, mediaId, manualSource)
+            // Keep newly registered Apple playback credentials for the selected stream.
+            if (manualSource != UnifiedSourceId.APPLE) AppleMusicDrm.clear(mediaId)
+        }
         return when (val outcome = winner.second) {
             is CandidateOutcome.AddonWin -> {
                 val r = outcome.resolved
@@ -1637,6 +1669,7 @@ object LosslessStreamResolver {
         settings: SourceSettings,
         trusted: Boolean,
         forDownload: Boolean,
+        manual: Boolean,
     ): DirectStream? {
         if (!settings.monochromeEnabled && !trusted) return null
         return try {
@@ -1649,6 +1682,7 @@ object LosslessStreamResolver {
                     durationMs = request.durationMs,
                     isrc = request.isrc,
                     forDownload = forDownload,
+                    testing = manual,
                     customInstancesRaw = settings.monochromeInstances.joinToString("\n"),
                     trustedOverride = trusted,
                 )
