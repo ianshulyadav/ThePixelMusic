@@ -10,6 +10,7 @@ package com.unshoo.pixelmusic.data.lossless
 
 import android.content.Context
 import com.unshoo.pixelmusic.data.lossless.applemusic.AppleMusicAudioProvider
+import com.unshoo.pixelmusic.data.lossless.constants.AppleMusicMediaUserTokenKey
 import com.unshoo.pixelmusic.data.lossless.constants.AudioSourceType
 import com.unshoo.pixelmusic.data.lossless.deezer.DeezerAudioProvider
 import com.unshoo.pixelmusic.data.lossless.pool.PoolAccountManager
@@ -18,10 +19,12 @@ import com.unshoo.pixelmusic.data.lossless.qobuz.QobuzToken
 import com.unshoo.pixelmusic.data.lossless.tidal.TidalAccountManager
 import com.unshoo.pixelmusic.data.lossless.tidal.TidalAudioProvider
 import com.unshoo.pixelmusic.data.lossless.tidal.TidalInstanceHealthManager
+import com.unshoo.pixelmusic.data.preferences.dataStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 
@@ -57,6 +60,10 @@ object SourceCheckService {
     /** Last verdict of the Source Pool feed probe. */
     val poolResult: StateFlow<SourceCheckResult?> = _poolResult.asStateFlow()
 
+    fun invalidate(source: AudioSourceType) {
+        _results.update { it - source }
+    }
+
     fun cachedResult(source: AudioSourceType): SourceCheckResult? = _results.value[source]
 
     suspend fun check(source: AudioSourceType, context: Context): SourceCheckResult {
@@ -72,7 +79,7 @@ object SourceCheckService {
                     AudioSourceType.TIDAL -> checkTidal(context)
                     AudioSourceType.QOBUZ -> checkQobuz(context)
                     AudioSourceType.DEEZER -> checkDeezer(context)
-                    AudioSourceType.APPLE -> checkAppleMusic()
+                    AudioSourceType.APPLE -> checkAppleMusic(context)
                     AudioSourceType.AMAZON ->
                         SourceCheckResult(
                             status = SourceCheckStatus.UNSUPPORTED,
@@ -274,44 +281,22 @@ object SourceCheckService {
         }
     }
 
-    private suspend fun checkAppleMusic(): SourceCheckResult {
-        val mediaToken = AppleMusicAudioProvider.mediaUserToken()
+    private suspend fun checkAppleMusic(context: Context): SourceCheckResult {
+        // A working pool account says nothing about the user's own sign-in.
+        val mediaToken = context.dataStore.data.first()[AppleMusicMediaUserTokenKey]?.takeIf { it.isNotBlank() }
+            ?: return SourceCheckResult(SourceCheckStatus.NOT_CONFIGURED, "Sign in to check your Apple Music account.")
         val devToken = AppleMusicAudioProvider.devToken()
-        if (mediaToken == null || devToken == null) {
-            val missing =
-                buildList {
-                    if (devToken == null) add("dev (Bearer) token")
-                    if (mediaToken == null) add("Media-User-Token")
-                }.joinToString(" and ")
-            val pool = PoolAccountManager.appleMusicAccounts()
-            if (pool.isNotEmpty()) {
-                return SourceCheckResult(
-                    status = SourceCheckStatus.DEGRADED,
-                    summary = "Signed in via the Source Pool (%d shared Apple Music account%s), but ".format(
-                        pool.size,
-                        if (pool.size == 1) "" else "s",
-                    ) +
-                        "playback also needs a developer token and none is set. Sign in once via " +
-                        "Sign in with Apple Music (web) — it fetches both tokens automatically.",
-                )
-            }
-            return SourceCheckResult(
-                status = SourceCheckStatus.NOT_CONFIGURED,
-                summary = "No $missing. Sign in via Sign in with Apple Music (web) " +
-                    "— the token pair is fetched automatically — or paste the tokens below.",
+            ?: return SourceCheckResult(SourceCheckStatus.NOT_CONFIGURED, "Sign in again to refresh Apple Music.")
+        val check = AppleMusicAudioProvider.checkStorefront(mediaToken, devToken)
+        return when {
+            check.id != null -> SourceCheckResult(
+                SourceCheckStatus.READY, "Apple Music verified · ${check.id.uppercase()} storefront",
             )
-        }
-        return runCatching {
-            val storefront = AppleMusicAudioProvider.resolveStorefront()
-            SourceCheckResult(
-                status = SourceCheckStatus.READY,
-                summary = "Apple Music reachable — storefront '$storefront' resolved from your token.",
+            check.rejected -> SourceCheckResult(
+                SourceCheckStatus.DEGRADED, "Apple Music rejected this session. Sign in again.",
             )
-        }.getOrElse {
-            SourceCheckResult(
-                status = SourceCheckStatus.UNREACHABLE,
-                summary = "Token present but the API rejected it (${it.message}). Sign in again — " +
-                    "a fresh token pair is fetched automatically.",
+            else -> SourceCheckResult(
+                SourceCheckStatus.UNREACHABLE, "Could not reach Apple Music. Try again later.",
             )
         }
     }
@@ -395,12 +380,12 @@ object SourceCheckService {
                 LosslessStreamResolver.markMonochromeUp()
                 SourceCheckResult(
                     status = SourceCheckStatus.READY,
-                    summary = "Monochrome pool answered in ${latency} ms · Ready [${stream.label}].",
+                    summary = "${stream.label} · ${stream.bitDepth}-bit / ${stream.sampleRate?.div(1000.0)} kHz · ${latency} ms",
                 )
             } else {
                 SourceCheckResult(
                     status = SourceCheckStatus.DEGRADED,
-                    summary = "Monochrome instances reached (${latency} ms) but returned no stream.",
+                    summary = "No playable stream. Complete the quick check if prompted, then try again.",
                 )
             }
         } catch (e: Exception) {

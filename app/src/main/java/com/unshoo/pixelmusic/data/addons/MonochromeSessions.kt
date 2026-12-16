@@ -67,10 +67,16 @@ internal class MonochromeSessionManager(
     private var retryAt = 0L
 
     // Keep session values out of media IDs, player caches and persisted download URLs.
-    fun interceptor(testing: Boolean = false) = Interceptor { chain ->
+    fun interceptor(testing: Boolean = false, forDownload: Boolean = false) = Interceptor { chain ->
         val request = chain.request()
         val url = request.url
         if (!gated(url) || !url.encodedPath.startsWith("/track/")) return@Interceptor chain.proceed(request)
+        // Some download endpoints still serve public ranges. Only request a session on rejection.
+        if (forDownload) {
+            val public = chain.proceed(request)
+            if (public.code != 401 && public.code != 403) return@Interceptor public
+            public.close()
+        }
         fun open(held: Session): Response {
             val signed = url.newBuilder().removeAllQueryParameters("s").apply {
                 if (held.value.isNotEmpty()) addQueryParameter("s", held.value)

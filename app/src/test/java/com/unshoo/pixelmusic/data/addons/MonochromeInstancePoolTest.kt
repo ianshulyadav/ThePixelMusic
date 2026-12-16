@@ -36,6 +36,7 @@ class MonochromeInstancePoolTest {
 
     @Test
     fun `html parked mirror enters cooldown while working monochrome server resolves flac`() {
+        val available = AtomicBoolean(false)
         val client = OkHttpClient.Builder()
             .addInterceptor(Interceptor { chain ->
                 val url = chain.request().url.toString()
@@ -48,6 +49,10 @@ class MonochromeInstancePoolTest {
                         .header("Content-Type", "text/html")
                         .body("<html><body>Redirecting...</body></html>".toResponseBody("text/html".toMediaType()))
                         .build()
+
+                    url.startsWith("https://tracks.monochrome.st/search/tracks") && !available.get() ->
+                        Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                            .code(200).message("OK").body("""{"tracks":[]}""".toResponseBody()).build()
 
                     url.startsWith("https://tracks.monochrome.st/search/tracks") -> Response.Builder()
                         .request(chain.request())
@@ -76,20 +81,26 @@ class MonochromeInstancePoolTest {
             })
             .build()
 
-        val stream = MonochromeInstancePool.resolve(
+        fun resolve(title: String) = MonochromeInstancePool.resolve(
             httpClient = client,
             sessions = MonochromeSessionManager(
                 check = { error("Should reuse stored session") },
                 client = client,
                 load = { """{"session":"verified","expires":4102444800}""" },
             ),
-            title = "Blinding Lights",
+            title = title,
             artists = listOf("The Weeknd"),
             album = null,
             durationMs = 200_040L,
             customInstancesRaw = "https://wolf.qqdl.site\nhttps://tracks.monochrome.st",
         )
 
+        // Let both probes finish once. A winning stream may otherwise cancel the HTML mirror
+        // before it has returned a response, in which case there is no failure to record.
+        assertEquals(null, resolve("Unrelated recording"))
+        assertFalse(AddonHealthTracker.isAvailable("mono:https://wolf.qqdl.site"))
+        available.set(true)
+        val stream = resolve("Blinding Lights")
         assertNotNull(stream)
         assertEquals(AudioSourceType.MONOCHROME, stream!!.source)
         assertEquals("https://tracks.monochrome.st/track/998877", stream.uri)

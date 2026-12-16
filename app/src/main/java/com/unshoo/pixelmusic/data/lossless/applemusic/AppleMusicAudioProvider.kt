@@ -82,6 +82,11 @@ object AppleMusicAudioProvider {
     }
 
     private suspend fun fetchedStorefront(mediaToken: String, devToken: String): String? =
+        checkStorefront(mediaToken, devToken).id
+
+    internal class StorefrontCheck(val id: String? = null, val rejected: Boolean = false)
+
+    internal suspend fun checkStorefront(mediaToken: String, devToken: String): StorefrontCheck =
         withContext(Dispatchers.IO) {
             runCatching {
                 val request =
@@ -96,14 +101,14 @@ object AppleMusicAudioProvider {
                         .build()
                 client.newCall(request).execute().use { response ->
                     if (!response.isSuccessful) {
-                        Log.w(TAG, "storefront fetch failed: %d".format(response.code))
-                        return@use null
+                        return@use StorefrontCheck(rejected = response.code == 401 || response.code == 403)
                     }
-                    val root = json.parseToJsonElement(response.body?.string().orEmpty()).jsonObject
-                    root["data"]?.jsonArray?.firstOrNull()
+                    val root = json.parseToJsonElement(response.body.string()).jsonObject
+                    val id = root["data"]?.jsonArray?.firstOrNull()
                         ?.jsonObject?.get("id")?.jsonPrimitive?.contentOrNull
+                    StorefrontCheck(id?.takeIf { it.isNotBlank() })
                 }
-            }.getOrNull()
+            }.getOrElse { StorefrontCheck() }
         }
 
     /** Drops the cached storefront — call when the Media-User-Token changes (a new account may live elsewhere). */

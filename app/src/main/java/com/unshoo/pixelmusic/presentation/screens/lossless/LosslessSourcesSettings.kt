@@ -110,12 +110,8 @@ import com.unshoo.pixelmusic.data.addons.InstalledAddon
 import com.unshoo.pixelmusic.data.addons.UnifiedSourceId
 import com.unshoo.pixelmusic.data.lossless.LosslessStreamResolver
 import com.unshoo.pixelmusic.data.lossless.SourceCheckResult
-import com.unshoo.pixelmusic.data.lossless.SourceCheckService
 import com.unshoo.pixelmusic.data.lossless.SourceCheckStatus
-import com.unshoo.pixelmusic.data.lossless.applemusic.AppleMusicAudioProvider
-import com.unshoo.pixelmusic.data.lossless.applemusic.AppleMusicProvider
 import com.unshoo.pixelmusic.data.lossless.audiosource.AudioSourceConfig
-import com.unshoo.pixelmusic.data.lossless.constants.AppleMusicQuality
 import com.unshoo.pixelmusic.data.lossless.constants.AudioSourceType
 import com.unshoo.pixelmusic.data.lossless.constants.DeezerAudioQuality
 import com.unshoo.pixelmusic.data.lossless.constants.QobuzAudioQuality
@@ -169,6 +165,7 @@ fun LosslessSourcesSettings(
     var showTidalInstancesDialog by remember { mutableStateOf(false) }
     var showQobuzTokensDialog by remember { mutableStateOf(false) }
     var showQobuzInstancesDialog by remember { mutableStateOf(false) }
+    var showAppleLogin by remember { mutableStateOf(false) }
     var showAppleTokensDialog by remember { mutableStateOf(false) }
     var showMonochromeServersDialog by remember { mutableStateOf(false) }
     var removeConfirmAddon by remember { mutableStateOf<InstalledAddon?>(null) }
@@ -245,7 +242,8 @@ fun LosslessSourcesSettings(
                     onToggleEnabled = viewModel::setAppleEnabled,
                     onSelectQuality = viewModel::setAppleQuality,
                     onCheckServer = { viewModel.checkSource(AudioSourceType.APPLE) },
-                    onSignInWeb = { navController.navigateSafely(Screen.AppleMusicLogin.route) },
+                    onSignInWeb = { showAppleLogin = true },
+                    onOrder = { showOrderBottomSheet = true },
                     onSignOut = viewModel::signOutApple,
                     onOpenTokensDialog = { showAppleTokensDialog = true },
                     onOpenPoolSettings = { activeSubScreen = LosslessSubScreen.ARCHIVETUNE_POOL }
@@ -259,6 +257,7 @@ fun LosslessSourcesSettings(
                     checkResult = checkResults[AudioSourceType.MONOCHROME],
                     onToggleEnabled = viewModel::setMonochromeEnabled,
                     onCheckServer = { viewModel.checkSource(AudioSourceType.MONOCHROME) },
+                    onOrder = { showOrderBottomSheet = true },
                     onOpenServersDialog = { showMonochromeServersDialog = true }
                 )
             }
@@ -327,6 +326,8 @@ fun LosslessSourcesSettings(
             }
         )
     }
+
+    if (showAppleLogin) AppleMusicLoginSheet(state.appleMediaUserToken.isNotBlank()) { showAppleLogin = false }
 
     if (showOrderBottomSheet) {
         ProviderOrderBottomSheet(
@@ -654,15 +655,15 @@ private fun ModulesHubScreen(
             iconContainerColor = Color(0xFF1E1E1E),
             iconColor = Color.White,
             title = "Monochrome",
-            subtitle = if (state.monochromeEnabled) "Ready · FLAC up to 24-bit / 192 kHz" else "Off · No account needed",
+            subtitle = if (state.monochromeEnabled) "Enabled · Automatic FLAC quality" else "Off · No account needed",
             pillTag = null,
-            versionTag = "Built in · v2.1",
+            versionTag = "Built in · v2.2",
             onClick = { onOpenSubScreen(LosslessSubScreen.MONOCHROME) }
         )
 
         // 3. Apple Music
         val appleSubtitle = when {
-            state.appleMediaUserToken.isNotBlank() -> "Account connected · ALAC Lossless / AAC"
+            state.appleMediaUserToken.isNotBlank() -> "Account connected · AAC / HE-AAC"
             else -> "Not signed in"
         }
         ModuleCard(
@@ -1046,7 +1047,7 @@ private fun ProviderOrderBottomSheet(
             OrderItemData(
                 id = UnifiedSourceId.APPLE,
                 title = "Apple Music",
-                subtitle = "ALAC Lossless / AAC stream",
+                subtitle = "AAC / HE-AAC stream",
                 icon = Icons.Rounded.MusicNote,
                 iconBg = Color(0xFFFC3C44),
                 iconColor = Color.White,
@@ -2339,596 +2340,6 @@ private fun PooledDeezerCard(
 }
 
 // ---------------------------------------------------------------------------------------------
-// 5. APPLE MUSIC MODULE SCREEN
-// ---------------------------------------------------------------------------------------------
-
-@Composable
-private fun AppleMusicModuleScreen(
-    state: LosslessSourcesUiState,
-    poolCounts: PoolCounts,
-    isBusy: Boolean,
-    checkResult: SourceCheckResult?,
-    onToggleEnabled: (Boolean) -> Unit,
-    onSelectQuality: (AppleMusicQuality) -> Unit,
-    onCheckServer: () -> Unit,
-    onSignInWeb: () -> Unit,
-    onSignOut: () -> Unit,
-    onOpenTokensDialog: () -> Unit,
-    onOpenPoolSettings: () -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        // Header Card (Matching Image 1)
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surfaceContainer
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = Color(0xFFFC3C44),
-                        modifier = Modifier.size(54.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.MusicNote,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(28.dp)
-                            )
-                        }
-                    }
-                    Spacer(Modifier.width(16.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Apple Music",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontFamily = GoogleSansRounded,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = if (state.appleMediaUserToken.isNotBlank()) "Connected" else "Not signed in",
-                            style = MaterialTheme.typography.bodySmall,
-                            fontFamily = GoogleSansRounded,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                Text(
-                    text = "Plays your Apple Music subscription in PixelMusic, in ALAC Lossless / AAC 256, with every Audio Lab effect.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontFamily = GoogleSansRounded,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    
-                    Text(
-                        text = "Built in · v1.0",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontFamily = GoogleSansRounded,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                        modifier = Modifier.padding(start = 4.dp, top = 2.dp)
-                    )
-                }
-
-                // Full-width Prominent Sign In button (Image 1 style)
-                if (state.appleMediaUserToken.isNotBlank()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        FilledTonalButton(
-                            onClick = onOpenTokensDialog,
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(14.dp)
-                        ) {
-                            Icon(Icons.Outlined.Key, null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Manage tokens", fontFamily = GoogleSansRounded)
-                        }
-
-                        OutlinedButton(
-                            onClick = onSignOut,
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                        ) {
-                            Text("Sign out", fontFamily = GoogleSansRounded)
-                        }
-                    }
-                } else {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Button(
-                            onClick = onSignInWeb,
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(16.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                contentColor = MaterialTheme.colorScheme.onPrimary
-                            )
-                        ) {
-                            Text(
-                                "Sign in to Apple Music",
-                                fontFamily = GoogleSansRounded,
-                                fontWeight = FontWeight.Bold,
-                                style = MaterialTheme.typography.titleMedium
-                            )
-                        }
-
-                        TextButton(
-                            onClick = onOpenTokensDialog,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text("Paste custom developer / media-user token", fontFamily = GoogleSansRounded)
-                        }
-                    }
-                }
-            }
-        }
-
-        // Toggle Card
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surfaceContainer
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(20.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Use Apple Music",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontFamily = GoogleSansRounded,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = if (state.appleMediaUserToken.isNotBlank()) "Active in provider fallback order" else "Sign in first, then turn it on here.",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontFamily = GoogleSansRounded,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Spacer(Modifier.width(16.dp))
-                Switch(
-                    checked = state.appleEnabled,
-                    onCheckedChange = onToggleEnabled,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                        checkedTrackColor = MaterialTheme.colorScheme.primary
-                    )
-                )
-            }
-        }
-
-        // Quality Options Selector
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surfaceContainer
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text(
-                    text = "STREAM QUALITY",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontFamily = GoogleSansRounded,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                QualityOptionsSelector(
-                    options = listOf(
-                        QualityOptionItem(
-                            key = AppleMusicQuality.LOSSLESS,
-                            title = "ALAC Lossless",
-                            subtitle = "Apple Lossless Audio Codec (16-bit / 44.1 kHz)"
-                        ),
-                        QualityOptionItem(
-                            key = AppleMusicQuality.AAC,
-                            title = "AAC 256 kbps",
-                            subtitle = "Apple Music standard stereo stream"
-                        )
-                    ),
-                    selectedKey = state.appleQuality,
-                    onSelect = onSelectQuality
-                )
-            }
-        }
-
-        // ArchiveTune Pool Status for Apple Music
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surfaceContainer
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(18.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Cloud,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(24.dp)
-                )
-                Spacer(Modifier.width(14.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "ArchiveTune Apple Music Pool",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontFamily = GoogleSansRounded,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "${poolCounts.apple} active pooled account(s). Provides fallback streams for Apple Music.",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontFamily = GoogleSansRounded,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                TextButton(onClick = onOpenPoolSettings) {
-                    Text("Pool", fontFamily = GoogleSansRounded, fontWeight = FontWeight.Bold)
-                }
-            }
-        }
-
-        // Test Playback Card (Image 2 style)
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surfaceContainer
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    text = "TEST PLAYBACK",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontFamily = GoogleSansRounded,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    text = "Runs every step on this phone with 'Koka Gaani': finding the song, opening the stream, getting a license from this phone's Widevine, and decoding the start of it, muted.",
-                    style = MaterialTheme.typography.bodySmall,
-                    fontFamily = GoogleSansRounded,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                val appleSpinTransition = rememberInfiniteTransition(label = "apple_card_spin")
-                val appleSpinAngle by appleSpinTransition.animateFloat(
-                    initialValue = 0f,
-                    targetValue = 360f,
-                    animationSpec = infiniteRepeatable(
-                        animation = tween(800, easing = LinearEasing),
-                        repeatMode = RepeatMode.Restart
-                    ),
-                    label = "apple_card_spin_angle"
-                )
-
-                FilledTonalButton(
-                    onClick = onCheckServer,
-                    enabled = !isBusy,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp)
-                ) {
-                    Icon(
-                        imageVector = if (isBusy) Icons.Outlined.Refresh else Icons.Rounded.PlayArrow,
-                        contentDescription = null,
-                        modifier = Modifier
-                            .size(18.dp)
-                            .then(if (isBusy) Modifier.graphicsLayer { rotationZ = appleSpinAngle } else Modifier)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(if (isBusy) "Testing…" else "Run the test", fontFamily = GoogleSansRounded, fontWeight = FontWeight.SemiBold)
-                }
-
-                if (checkResult != null) {
-                    val isOk = checkResult.healthy
-                    val bg = if (isOk) Color(0xFF1B5E20).copy(alpha = 0.14f) else MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f)
-                    val fg = if (isOk) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = bg,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = if (isOk) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
-                                contentDescription = null,
-                                tint = fg,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = checkResult.summary,
-                                style = MaterialTheme.typography.bodySmall,
-                                fontFamily = GoogleSansRounded,
-                                fontWeight = FontWeight.Medium,
-                                color = fg
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-// ---------------------------------------------------------------------------------------------
-// 6. MONOCHROME MODULE SCREEN (With Custom Servers adding!)
-// ---------------------------------------------------------------------------------------------
-
-@Composable
-private fun MonochromeModuleScreen(
-    state: LosslessSourcesUiState,
-    isBusy: Boolean,
-    checkResult: SourceCheckResult?,
-    onToggleEnabled: (Boolean) -> Unit,
-    onCheckServer: () -> Unit,
-    onOpenServersDialog: () -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        // Header Card
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surfaceContainer
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = Color(0xFF1E1E1E),
-                        modifier = Modifier.size(54.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.GraphicEq,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(28.dp)
-                            )
-                        }
-                    }
-                    Spacer(Modifier.width(16.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Monochrome",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontFamily = GoogleSansRounded,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = if (state.monochromeEnabled) "Ready · FLAC up to 24-bit / 192 kHz" else "Off · No account needed",
-                            style = MaterialTheme.typography.bodySmall,
-                            fontFamily = GoogleSansRounded,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                Text(
-                    text = "Free, bit-perfect Hi-Res FLAC and CD-quality FLAC direct from Monochrome instances, no account needed.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontFamily = GoogleSansRounded,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    
-                    Text(
-                        text = "Built in · v2.1",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontFamily = GoogleSansRounded,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                        modifier = Modifier.padding(start = 4.dp, top = 2.dp)
-                    )
-                }
-
-                val monoSpinTransition = rememberInfiniteTransition(label = "mono_card_spin")
-                val monoSpinAngle by monoSpinTransition.animateFloat(
-                    initialValue = 0f,
-                    targetValue = 360f,
-                    animationSpec = infiniteRepeatable(
-                        animation = tween(800, easing = LinearEasing),
-                        repeatMode = RepeatMode.Restart
-                    ),
-                    label = "mono_card_spin_angle"
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    FilledTonalButton(
-                        onClick = onCheckServer,
-                        enabled = !isBusy,
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Refresh,
-                            contentDescription = null,
-                            modifier = Modifier
-                                .size(18.dp)
-                                .then(if (isBusy) Modifier.graphicsLayer { rotationZ = monoSpinAngle } else Modifier)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(if (isBusy) "Checking…" else "Check server", fontFamily = GoogleSansRounded)
-                    }
-
-                    OutlinedButton(
-                        onClick = onOpenServersDialog,
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Icon(Icons.Outlined.Dns, null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Add servers", fontFamily = GoogleSansRounded)
-                    }
-                }
-
-                if (checkResult != null) {
-                    val isOk = checkResult.healthy
-                    val bg = if (isOk) Color(0xFF1B5E20).copy(alpha = 0.14f) else MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f)
-                    val fg = if (isOk) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = bg,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = if (isOk) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
-                                contentDescription = null,
-                                tint = fg,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = checkResult.summary,
-                                style = MaterialTheme.typography.bodySmall,
-                                fontFamily = GoogleSansRounded,
-                                fontWeight = FontWeight.Medium,
-                                color = fg
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Toggle Card
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surfaceContainer
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(20.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Use Monochrome",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontFamily = GoogleSansRounded,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "Songs play from Monochrome when it has them, in the order set under Audio Quality.",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontFamily = GoogleSansRounded,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Spacer(Modifier.width(16.dp))
-                Switch(
-                    checked = state.monochromeEnabled,
-                    onCheckedChange = onToggleEnabled,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                        checkedTrackColor = MaterialTheme.colorScheme.primary
-                    )
-                )
-            }
-        }
-
-        // Stream Quality Options (Replacing pills with clean selectable cards)
-        var selectedMonoQuality by rememberSaveable { mutableStateOf("LOSSLESS") }
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surfaceContainer
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text(
-                    text = "STREAM QUALITY",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontFamily = GoogleSansRounded,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                QualityOptionsSelector(
-                    options = listOf(
-                        QualityOptionItem("LOSSLESS", "Lossless FLAC", "Bit-perfect 16-bit / 44.1 kHz CD quality"),
-                        QualityOptionItem("HI_RES", "Hi-Res FLAC", "Studio Master up to 24-bit / 192 kHz"),
-                        QualityOptionItem("HIGH", "High", "Standard 320 kbps compressed audio"),
-                        QualityOptionItem("LOW", "Low", "Data saver 128 kbps audio")
-                    ),
-                    selectedKey = selectedMonoQuality,
-                    onSelect = { selectedMonoQuality = it }
-                )
-            }
-        }
-    }
-}
-
-// ---------------------------------------------------------------------------------------------
 // 7. JIOSAAVN MODULE SCREEN
 // ---------------------------------------------------------------------------------------------
 
@@ -3561,13 +2972,14 @@ private fun AppleTokensSimpleDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "Paste your media-user-token and developer JWT (or leave dev blank to scrape from beta.music.apple.com):",
+                    "Enter your Apple Music user token. Leave the developer token blank to use the web player.",
                     style = MaterialTheme.typography.bodySmall
                 )
                 OutlinedTextField(
                     value = media,
                     onValueChange = { media = it },
                     label = { Text("Media User Token") },
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -3575,6 +2987,7 @@ private fun AppleTokensSimpleDialog(
                     value = dev,
                     onValueChange = { dev = it },
                     label = { Text("Developer Token (JWT)") },
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -3583,7 +2996,7 @@ private fun AppleTokensSimpleDialog(
         confirmButton = {
             TextButton(
                 onClick = { onSave(media, dev) },
-                enabled = !busy
+                enabled = !busy && media.isNotBlank()
             ) {
                 if (busy) CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
                 else Text("Verify & Save")

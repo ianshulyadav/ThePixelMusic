@@ -970,7 +970,7 @@ object LosslessStreamResolver {
                 val builtIn = UnifiedSourceId.builtInTypeOrNull(sourceId) ?: return@executeOrderedCandidates null
                 val trusted = isTrustedOverride && unifiedOverride == sourceId
                 val stream: DirectStream? = when (builtIn) {
-                    AudioSourceType.MONOCHROME -> resolveMonochromeStream(request, settings, trusted)
+                    AudioSourceType.MONOCHROME -> resolveMonochromeStream(request, settings, trusted, forDownload)
                     AudioSourceType.TIDAL -> resolveTidalStream(context, request, settings)
                     AudioSourceType.QOBUZ -> resolveQobuzStream(request, settings)
                     AudioSourceType.DEEZER -> resolveDeezerStream(request, settings)
@@ -1629,7 +1629,8 @@ object LosslessStreamResolver {
     private suspend fun resolveMonochromeStream(
         request: Request,
         settings: SourceSettings,
-        trusted: Boolean = false,
+        trusted: Boolean,
+        forDownload: Boolean,
     ): DirectStream? {
         if (!settings.monochromeEnabled && !trusted) return null
         return try {
@@ -1641,6 +1642,7 @@ object LosslessStreamResolver {
                     album = request.album,
                     durationMs = request.durationMs,
                     isrc = request.isrc,
+                    forDownload = forDownload,
                     customInstancesRaw = settings.monochromeInstances.joinToString("\n"),
                     trustedOverride = trusted,
                 )

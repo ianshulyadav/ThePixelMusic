@@ -1,0 +1,34 @@
+<resources>
+    <string name="module_close">Close</string>
+    <string name="module_retry">Retry</string>
+    <string name="apple_check_failed">Couldn’t verify Apple Music. Check your connection or sign in again.</string>
+    <string name="module_use">Use %1$s</string>
+    <string name="module_order">Playback order</string>
+    <string name="module_order_hint">Choose which source to try first</string>
+    <string name="module_account">Account</string>
+    <string name="module_builtin">Built in</string>
+    <string name="module_connected">Signed in</string>
+    <string name="module_signed_out">Not signed in</string>
+    <string name="module_sign_out">Sign out</string>
+    <string name="module_sign_in_again">Sign in again</string>
+    <string name="module_manual">Enter tokens manually</string>
+    <string name="module_apple_details">Stream with an Apple Music subscription. Tap Sign In on Apple’s page to connect your account.</string>
+    <string name="module_pool">Source pool</string>
+    <plurals name="module_pool_accounts">
+        <item quantity="one">%d Apple Music account available</item>
+        <item quantity="other">%d Apple Music accounts available</item>
+    </plurals>
+    <string name="module_quality">Stream quality</string>
+    <string name="module_aac">AAC · 256 kbps</string>
+    <string name="module_he_aac">HE-AAC · 64 kbps</string>
+    <string name="module_quality_hint">Apple’s web player offers AAC audio. Choose HE-AAC to use less data.</string>
+    <string name="module_mono_details">Lossless FLAC at the best available quality. No account needed.</string>
+    <string name="module_servers">Servers</string>
+    <string name="module_edit_servers">Edit servers</string>
+    <string name="module_custom">Custom</string>
+    <string name="module_more">Diagnostics</string>
+    <string name="module_test_apple">Check account</string>
+    <string name="module_test_mono">Check server</string>
+    <string name="module_testing">Checking…</string>
+    <string name="module_mono_hint">Tests a FLAC stream. If Monochrome asks for verification, tap the box at the top of the screen.</string>
+</resources>

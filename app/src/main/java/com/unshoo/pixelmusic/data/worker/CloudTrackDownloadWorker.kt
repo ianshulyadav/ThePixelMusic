@@ -53,6 +53,7 @@ class CloudTrackDownloadWorker @AssistedInject constructor(
 ) : CoroutineWorker(appContext, workerParams) {
 
     private val client = baseOkHttpClient.newBuilder()
+        .addInterceptor(com.unshoo.pixelmusic.data.addons.MonochromeSessions.shared.interceptor(forDownload = true))
         .dispatcher(okhttp3.Dispatcher().apply {
             maxRequests = 6
             maxRequestsPerHost = 3

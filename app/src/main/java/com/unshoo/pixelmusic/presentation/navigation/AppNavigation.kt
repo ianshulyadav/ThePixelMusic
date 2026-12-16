@@ -1025,19 +1025,6 @@ fun AppNavigation(
                     )
                 }
             }
-            composable(
-                Screen.AppleMusicLogin.route,
-                enterTransition = { enterTransition() },
-                exitTransition = { exitTransition() },
-                popEnterTransition = { popEnterTransition() },
-                popExitTransition = { popExitTransition() },
-            ) {
-                ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
-                    com.unshoo.pixelmusic.presentation.screens.lossless.AppleMusicLoginScreen(
-                        onBack = { navController.popBackStackSafely() }
-                    )
-                }
-            }
 
             composable(
                 Screen.CloudDownloads.route,

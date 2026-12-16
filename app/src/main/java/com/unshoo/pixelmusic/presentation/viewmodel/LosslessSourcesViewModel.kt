@@ -10,7 +10,7 @@ import com.unshoo.pixelmusic.data.lossless.LosslessStreamResolver
 import com.unshoo.pixelmusic.data.lossless.SourceCheckResult
 import com.unshoo.pixelmusic.data.lossless.SourceCheckService
 import com.unshoo.pixelmusic.data.lossless.applemusic.AppleMusicAudioProvider
-import com.unshoo.pixelmusic.data.lossless.applemusic.AppleMusicProvider
+import com.unshoo.pixelmusic.data.lossless.applemusic.AppleSignIn
 import com.unshoo.pixelmusic.data.lossless.audiosource.AudioSourceConfig
 import com.unshoo.pixelmusic.data.lossless.constants.AddonsEnabledKey
 import com.unshoo.pixelmusic.data.lossless.constants.AppleMusicDevTokenKey
@@ -359,9 +359,18 @@ class LosslessSourcesViewModel @Inject constructor(
 
     // ── Monochrome ────────────────────────────────────────────────────────────────────────────
 
+    private fun setBuiltInSource(key: Preferences.Key<Boolean>, enabled: Boolean) {
+        viewModelScope.launch {
+            dataStore.edit { prefs ->
+                prefs[key] = enabled
+                if (enabled) prefs[LosslessStreamingEnabledKey] = true
+            }
+            LosslessStreamResolver.clearAll()
+        }
+    }
+
     fun setMonochromeEnabled(enabled: Boolean) {
-        set(MonochromeEnabledKey, enabled)
-        LosslessStreamResolver.clearAll()
+        setBuiltInSource(MonochromeEnabledKey, enabled)
     }
 
     // ── Tidal ─────────────────────────────────────────────────────────────────────────────────
@@ -486,7 +495,7 @@ class LosslessSourcesViewModel @Inject constructor(
     // ── Apple Music ───────────────────────────────────────────────────────────────────────────
 
     fun setAppleEnabled(enabled: Boolean) {
-        set(AppleMusicSourceEnabledKey, enabled)
+        setBuiltInSource(AppleMusicSourceEnabledKey, enabled)
         if (enabled && PoolAccountManager.isEnabled) refreshPool(force = true)
     }
 
@@ -499,26 +508,24 @@ class LosslessSourcesViewModel @Inject constructor(
     fun saveAppleTokens(mediaUserToken: String, devToken: String) =
         withBusy("APPLE") {
             val media = mediaUserToken.trim()
-            val dev = devToken.trim().ifBlank { AppleMusicProvider.currentDevToken().orEmpty() }
-            if (media.isBlank()) {
-                dataStore.edit { prefs ->
-                    prefs.remove(AppleMusicMediaUserTokenKey)
-                    if (devToken.isBlank()) prefs.remove(AppleMusicDevTokenKey) else prefs[AppleMusicDevTokenKey] = devToken.trim()
-                }
-                _lastMessage.value = "Apple Music tokens cleared"
-                return@withBusy
+            if (media.isBlank()) return@withBusy
+            val dev = if (devToken.isBlank()) {
+                AppleSignIn.verify(media, null)
+            } else {
+                devToken.trim().takeIf { AppleMusicAudioProvider.verifyTokens(media, it) }
             }
-            val verified = dev.isNotBlank() && withContext(Dispatchers.IO) { AppleMusicAudioProvider.verifyTokens(media, dev) }
-            if (!verified) {
+            if (dev == null) {
                 _lastMessage.value = "Apple Music rejected that token pair"
                 return@withBusy
             }
             dataStore.edit { prefs ->
                 prefs[AppleMusicMediaUserTokenKey] = media
-                if (devToken.isNotBlank()) prefs[AppleMusicDevTokenKey] = devToken.trim()
+                prefs[AppleMusicDevTokenKey] = dev
                 prefs[AppleMusicSourceEnabledKey] = true
                 prefs[LosslessStreamingEnabledKey] = true
             }
+            SourceCheckService.invalidate(AudioSourceType.APPLE)
+            LosslessStreamResolver.clearAll()
             _lastMessage.value = "Apple Music tokens verified"
         }
 
@@ -528,6 +535,9 @@ class LosslessSourcesViewModel @Inject constructor(
                 prefs.remove(AppleMusicMediaUserTokenKey)
                 prefs.remove(AppleMusicDevTokenKey)
             }
+            AppleSignIn.clearWebSession()
+            AppleMusicAudioProvider.clearStorefrontCache()
+            SourceCheckService.invalidate(AudioSourceType.APPLE)
             LosslessStreamResolver.clearAll()
         }
     }
@@ -609,6 +619,7 @@ class LosslessSourcesViewModel @Inject constructor(
                 else prefs[MonochromeInstancesKey] = cleaned
             }
             LosslessStreamResolver.clearAll()
+            SourceCheckService.invalidate(AudioSourceType.MONOCHROME)
             _lastMessage.value = "Monochrome mirrors updated"
         }
     }

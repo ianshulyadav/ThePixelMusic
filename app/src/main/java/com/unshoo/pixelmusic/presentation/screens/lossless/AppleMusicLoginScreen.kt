@@ -1,448 +1,241 @@
-/*
- * Ported from ArchiveTune (2026) — © Rukamori, GPL-3.0 (ui/screens/settings/AppleMusicLoginScreen.kt).
- *
- * Apple Music sign-in. The Music User Token is captured from BOTH places the web player puts it:
- * the `media-user-token` cookie on the music.apple.com origin (the primary source — the web
- * player writes it there right after the Apple ID handshake, including HttpOnly & URI-encoded forms)
- * and MusicKit / localStorage once the player SPA boots. Every candidate is handed to the AMP API for
- * verification (`/v1/me/storefront` answers 200 only for a valid pairing), and the winner is
- * persisted alongside the verified developer token.
- */
-
+// Adapted from Mochy Music 10.2.2 (87696b2), GPL-3.0. See THIRD_PARTY_NOTICES.md.
 package com.unshoo.pixelmusic.presentation.screens.lossless
 
 import android.annotation.SuppressLint
+import android.graphics.Bitmap
 import android.net.Uri
-import android.webkit.CookieManager
-import android.webkit.WebView
-import android.webkit.WebViewClient
+import android.os.Message
+import android.webkit.*
 import android.widget.Toast
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.datastore.preferences.core.edit
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.unshoo.pixelmusic.R
 import com.unshoo.pixelmusic.data.lossless.LosslessStreamResolver
+import com.unshoo.pixelmusic.data.lossless.SourceCheckService
 import com.unshoo.pixelmusic.data.lossless.applemusic.AppleMusicAudioProvider
 import com.unshoo.pixelmusic.data.lossless.applemusic.AppleMusicProvider
-import com.unshoo.pixelmusic.data.lossless.constants.AppleMusicDevTokenKey
-import com.unshoo.pixelmusic.data.lossless.constants.AppleMusicMediaUserTokenKey
-import com.unshoo.pixelmusic.data.lossless.constants.AppleMusicSourceEnabledKey
-import com.unshoo.pixelmusic.data.lossless.constants.LosslessStreamingEnabledKey
-import com.unshoo.pixelmusic.data.lossless.constants.getAsync
+import com.unshoo.pixelmusic.data.lossless.applemusic.AppleSignIn
+import com.unshoo.pixelmusic.data.lossless.constants.*
 import com.unshoo.pixelmusic.data.preferences.dataStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
 import org.json.JSONObject
-import timber.log.Timber
-import java.util.concurrent.atomic.AtomicBoolean
+import java.io.IOException
 
-private const val LOGIN_URL = "https://music.apple.com/us/library/playlists"
-private val COOKIE_ORIGINS = listOf(
-    "https://music.apple.com",
-    "https://beta.music.apple.com",
-)
-private const val TAG = "AppleMusicLogin"
-
-private const val HOOK_JS = """
+private const val PLAYER_STATE = """
 (function() {
-  if (window.__appleHooked) return;
-  window.__appleHooked = true;
-  var wanted = { 'authorization': 1, 'media-user-token': 1 };
-  var seen = {};
-  function report(name, value, url) {
-    try {
-      name = String(name).toLowerCase();
-      if (!wanted[name] || !value) return;
-      var key = name + '|' + value;
-      if (seen[key]) return;
-      seen[key] = 1;
-      if (window.AppleLoginBridge && window.AppleLoginBridge.onHeader) {
-        window.AppleLoginBridge.onHeader(name, String(value), String(url || location.href));
-      }
-    } catch (e) {}
-  }
-  function scan(headers, url) {
-    try {
-      if (!headers) return;
-      if (typeof Headers !== 'undefined' && headers instanceof Headers) {
-        headers.forEach(function(v, k) { report(k, v, url); });
-      } else if (Array.isArray(headers)) {
-        headers.forEach(function(pair) { report(pair[0], pair[1], url); });
-      } else if (typeof headers === 'object') {
-        Object.keys(headers).forEach(function(k) { report(k, headers[k], url); });
-      }
-    } catch (e) {}
-  }
+  if (location.origin !== 'https://music.apple.com') return null;
   try {
-    var originalFetch = window.fetch;
-    if (originalFetch) {
-      window.fetch = function(input, init) {
-        try {
-          var url = (typeof input === 'string') ? input : (input && input.url);
-          if (input && typeof input === 'object' && input.headers) scan(input.headers, url);
-          if (init && init.headers) scan(init.headers, url);
-        } catch (e) {}
-        return originalFetch.apply(this, arguments);
-      };
-    }
-  } catch (e) {}
-  try {
-    var originalOpen = XMLHttpRequest.prototype.open;
-    var originalSet = XMLHttpRequest.prototype.setRequestHeader;
-    XMLHttpRequest.prototype.open = function(method, url) {
-      try { this.__appleUrl = url; } catch (e) {}
-      return originalOpen.apply(this, arguments);
-    };
-    XMLHttpRequest.prototype.setRequestHeader = function(name, value) {
-      report(name, value, this.__appleUrl);
-      return originalSet.apply(this, arguments);
-    };
-  } catch (e) {}
-})();
-"""
-
-private const val APPLE_AUTO_SIGN_IN_JS = """
-(function() {
-  try {
-    if (window.__appleSignInPressed) return 'pressed';
-    var m = window.MusicKit && MusicKit.getInstance && MusicKit.getInstance();
-    if (m && m.isAuthorized) return 'authorized';
-    var button = document.querySelector('[data-testid="sign-in-button"]');
-    if (!button) return 'waiting';
-    window.__appleSignInPressed = true;
-    button.click();
-    return 'pressed';
-  } catch (e) { return 'error'; }
-})();
-"""
-
-private const val APPLE_PAGE_PROBE_JS = """
-(function() {
-  try {
-    if (!window.MusicKit || !MusicKit.getInstance) return null;
-    var m = MusicKit.getInstance();
-    if (!m) return null;
-    return JSON.stringify({ dev: m.developerToken || null, user: m.musicUserToken || null });
+    var m = window.MusicKit && MusicKit.getInstance();
+    return m ? {dev: m.developerToken || '', user: m.musicUserToken || ''} : null;
   } catch (e) { return null; }
-})();
-"""
-
-private class AppleLoginBridge(
-    private val onHeaderCaptured: (String, String) -> Unit,
-) {
-    @android.webkit.JavascriptInterface
-    fun onHeader(name: String?, value: String?, url: String?) {
-        if (!name.isNullOrBlank() && !value.isNullOrBlank()) {
-            onHeaderCaptured(name.trim().lowercase(), value.trim())
-        }
-    }
-}
-
-
-private val MEDIA_TOKEN_JWT_REGEX = Regex("^eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$")
-private val MEDIA_TOKEN_CLASSIC_REGEX = Regex("^0\\.[A-Za-z0-9+/=_-]{40,}$")
-private val DEV_TOKEN_JWT_REGEX = Regex("^eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$")
-
-/**
- * Standardized Apple Music WebView login & token manager:
- *  - Reads `media-user-token` from CookieManager (raw, quoted, and URI-decoded, including HttpOnly).
- *  - Detects Apple Music session cookies (`its.pod=`, `pxro=`, `media-user-token=`).
- *  - Resolves developer JWT via user override -> live MusicKit JS -> `AppleMusicProvider.currentDevToken()` -> forced refresh.
- *  - Verifies `(mediaToken, devToken)` against `/v1/me/storefront` via `AppleMusicAudioProvider.verifyTokens`.
- */
-object AppleMusicLoginManager {
-    val cookieManager: CookieManager
-        get() = CookieManager.getInstance()
-
-    fun looksLikeMediaUserToken(value: String?): Boolean {
-        if (value.isNullOrBlank()) return false
-        if (value.length < 40 || value.length > 4096) return false
-        return MEDIA_TOKEN_JWT_REGEX.matches(value) || MEDIA_TOKEN_CLASSIC_REGEX.matches(value)
-    }
-
-    fun looksLikeDeveloperJwt(value: String?): Boolean {
-        if (value.isNullOrBlank()) return false
-        return value.length in 80..4096 && DEV_TOKEN_JWT_REGEX.matches(value)
-    }
-
-    fun hasSessionCookie(): Boolean =
-        COOKIE_ORIGINS.any { origin ->
-            cookieManager.getCookie(origin)
-                ?.split(';')
-                ?.any { part ->
-                    val trimmed = part.trim()
-                    trimmed.startsWith("its.pod=", ignoreCase = true) ||
-                        trimmed.startsWith("pxro=", ignoreCase = true) ||
-                        trimmed.startsWith("media-user-token=", ignoreCase = true)
-                } == true
-        }
-
-    fun readMediaUserToken(): String? {
-        for (origin in COOKIE_ORIGINS) {
-            val jar = cookieManager.getCookie(origin) ?: continue
-            for (raw in jar.split(';')) {
-                val entry = raw.trim()
-                val eq = entry.indexOf('=')
-                if (eq <= 0) continue
-                if (!entry.substring(0, eq).equals("media-user-token", ignoreCase = true)) continue
-                val value = entry.substring(eq + 1).trim().trim('"')
-                if (looksLikeMediaUserToken(value)) return value
-                val decoded = runCatching { Uri.decode(value).trim().trim('"') }.getOrDefault(value)
-                if (looksLikeMediaUserToken(decoded)) return decoded
-            }
-        }
-        return null
-    }
-
-    suspend fun currentDevToken(pastedOverride: String = "", webScrapedCandidate: String? = null): String? =
-        withContext(Dispatchers.IO) {
-            pastedOverride.trim().takeIf { it.isNotBlank() }
-                ?: webScrapedCandidate?.trim()?.takeIf(::looksLikeDeveloperJwt)
-                ?: runCatching { AppleMusicProvider.currentDevToken() }.getOrNull()
-        }
-
-    suspend fun verifyTokens(mediaToken: String, devToken: String): Boolean =
-        withContext(Dispatchers.IO) {
-            AppleMusicAudioProvider.verifyTokens(mediaToken, devToken)
-        }
-}
-
-/**
- * Probes both `MusicKit.getInstance()` (if initialized by the SPA) and `localStorage` for
- * `media-user-token` candidates plus the active web-player developer JWT.
- */
-private const val TOKEN_PROBE_JS = """
-(function(){
-  function okMedia(v){
-    if(!v||typeof v!=='string')return false;
-    if(v.length<40||v.length>4096)return false;
-    return /^eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(v)
-      || /^0\.[A-Za-z0-9+\/=_-]{40,}$/.test(v);
-  }
-  var media=[];
-  var dev="";
-  try{
-    if(window.MusicKit && typeof window.MusicKit.getInstance==='function'){
-      var mk=window.MusicKit.getInstance();
-      if(mk){
-        if(okMedia(mk.musicUserToken)) media.push(mk.musicUserToken);
-        if(typeof mk.developerToken==='string' && mk.developerToken.indexOf('eyJ')===0){
-          dev=mk.developerToken;
-        }
-      }
-    }
-  }catch(e){}
-  try{
-    var d=localStorage.getItem('media-user-token');
-    if(okMedia(d)) media.push(d);
-  }catch(e){}
-  try{
-    for(var i=0;i<localStorage.length;i++){
-      var k=localStorage.key(i); if(!k)continue;
-      var lk=k.toLowerCase();
-      if(lk.indexOf('token')===-1)continue;
-      if(lk.indexOf('developer')>=0||lk.indexOf('dev-')>=0||lk.indexOf('devtoken')>=0
-        ||lk.indexOf('amtv')>=0||lk.indexOf('jwt')>=0||lk.indexOf('media-user-token')>=0){
-        if(!dev){
-          var dv=localStorage.getItem(k);
-          if(dv && typeof dv==='string' && dv.indexOf('eyJ')===0) dev=dv;
-        }
-        continue;
-      }
-      var v=localStorage.getItem(k);
-      if(okMedia(v)) media.push(v);
-      else if(v&&v.length<2000&&v.charAt(0)==='{'){
-        try{
-          var j=JSON.parse(v);
-          for(var key in j){ if(okMedia(j[key])) media.push(j[key]); }
-        }catch(e2){}
-      }
-    }
-  }catch(e){}
-  return JSON.stringify({media: media, dev: dev});
 })()
 """
 
 @SuppressLint("SetJavaScriptEnabled")
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AppleMusicLoginScreen(onBack: () -> Unit) {
+internal fun AppleMusicLoginSheet(switchAccount: Boolean, onDismiss: () -> Unit) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var player by remember { mutableStateOf<WebView?>(null) }
+    var popup by remember { mutableStateOf<WebView?>(null) }
+    var host by remember { mutableStateOf("music.apple.com") }
+    var media by remember { mutableStateOf<String?>(null) }
+    var developer by remember { mutableStateOf<String?>(null) }
+    var verifying by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf(false) }
+    var retry by remember { mutableIntStateOf(0) }
 
-    val handled = remember { AtomicBoolean(false) }
-    var webView by remember { mutableStateOf<WebView?>(null) }
-    var capturedDevToken by remember { mutableStateOf<String?>(null) }
-    var capturedUserToken by remember { mutableStateOf<String?>(null) }
-
-    fun toast(message: String) {
-        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+    fun accept(user: String?, dev: String?) {
+        dev?.takeIf(AppleMusicProvider::isLiveDeveloperToken)?.let { developer = it }
+        AppleSignIn.userToken(user)?.let { media = it }
     }
 
-    fun finishLogin(mediaToken: String, webDevToken: String? = null) {
-        if (!handled.compareAndSet(false, true)) return
-        scope.launch {
-            val pastedDev = withContext(Dispatchers.IO) {
-                context.dataStore.getAsync(AppleMusicDevTokenKey, "").trim()
+    LaunchedEffect(media, developer, retry) {
+        val user = media ?: return@LaunchedEffect
+        error = false
+        verifying = true
+        try {
+            // Give the web player time to publish its own developer token before a network refresh.
+            if (developer == null) delay(1800)
+            val live = developer
+            val verified = withContext(Dispatchers.IO) { AppleSignIn.verify(user, live) }
+            if (verified == null) {
+                error = true
+                return@LaunchedEffect
             }
-            var devToken = AppleMusicLoginManager.currentDevToken(pastedDev, webDevToken ?: capturedDevToken)
-            var verified = devToken != null && AppleMusicLoginManager.verifyTokens(mediaToken, devToken)
-
-            if (!verified && pastedDev.isBlank()) {
-                val refreshed = withContext(Dispatchers.IO) {
-                    runCatching { AppleMusicProvider.refreshToken() }.getOrNull()
-                }
-                if (!refreshed.isNullOrBlank() && refreshed != devToken) {
-                    devToken = refreshed
-                    verified = AppleMusicLoginManager.verifyTokens(mediaToken, refreshed)
-                }
+            context.dataStore.edit {
+                it[AppleMusicMediaUserTokenKey] = user
+                it[AppleMusicDevTokenKey] = verified
+                it[AppleMusicSourceEnabledKey] = true
+                it[LosslessStreamingEnabledKey] = true
             }
-
-            if (!verified || devToken == null) {
-                Timber.tag(TAG).w("media-user-token captured but verification failed; not persisting")
-                handled.set(false)
-                toast(context.getString(R.string.lossless_applemusic_login_failed))
-                return@launch
-            }
-
-            context.dataStore.edit { prefs ->
-                prefs[AppleMusicMediaUserTokenKey] = mediaToken
-                if (devToken.isNotBlank()) prefs[AppleMusicDevTokenKey] = devToken
-                prefs[AppleMusicSourceEnabledKey] = true
-                prefs[LosslessStreamingEnabledKey] = true
-            }
+            SourceCheckService.invalidate(AudioSourceType.APPLE)
             AppleMusicAudioProvider.clearStorefrontCache()
             LosslessStreamResolver.clearAll()
-            toast(context.getString(R.string.lossless_applemusic_login_success))
-            onBack()
+            Toast.makeText(context, R.string.lossless_applemusic_login_success, Toast.LENGTH_SHORT).show()
+            onDismiss()
+        } catch (_: IOException) {
+            error = true
+        } finally {
+            verifying = false
         }
     }
 
-    fun probeForToken(view: WebView) {
-        if (handled.get()) return
-        view.evaluateJavascript(HOOK_JS, null)
-        view.evaluateJavascript(APPLE_AUTO_SIGN_IN_JS, null)
-        view.evaluateJavascript(APPLE_PAGE_PROBE_JS) { raw ->
-            if (handled.get() || raw.isNullOrBlank() || raw == "null") return@evaluateJavascript
-            runCatching {
-                val decoded = if (raw.startsWith("\"")) JSONArray("[$raw]").optString(0) else raw
-                val obj = JSONObject(decoded)
-                val user = obj.optString("user").takeIf { it.isNotBlank() && it != "null" }
-                val dev = obj.optString("dev").takeIf { it.isNotBlank() && it != "null" }
-                if (dev != null && AppleMusicLoginManager.looksLikeDeveloperJwt(dev)) {
-                    capturedDevToken = dev
+    fun WebView.configure(child: Boolean) {
+        settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            allowFileAccess = false
+            allowContentAccess = false
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            setSupportMultipleWindows(true)
+            useWideViewPort = true
+            builtInZoomControls = true
+            displayZoomControls = false
+            userAgentString = userAgentString.replace("; wv", "").replace(Regex("""\s?Version/\d+(\.\d+)*"""), "")
+        }
+        CookieManager.getInstance().setAcceptCookie(true)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+        webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
+                request.isForMainFrame && !AppleSignIn.canNavigate(request.url.toString())
+
+            override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+                if (child || popup == null) host = url?.let { Uri.parse(it).host } ?: "apple.com"
+            }
+
+            override fun onReceivedError(view: WebView, request: WebResourceRequest, failure: WebResourceError) {
+                if (request.isForMainFrame) error = true
+            }
+
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                if (child || !AppleSignIn.isMusicApi(request.url.toString())) return null
+                val headers = request.requestHeaders
+                val user = headers.entries.firstOrNull { it.key.equals("media-user-token", true) }?.value
+                val dev = headers.entries.firstOrNull { it.key.equals("authorization", true) }
+                    ?.value?.substringAfter(' ')
+                if (user != null || dev != null) view.post {
+                    if (player === view && AppleSignIn.isPlayer(view.url)) accept(user, dev)
                 }
-                if (user != null && AppleMusicLoginManager.looksLikeMediaUserToken(user)) {
-                    capturedUserToken = user
-                    finishLogin(user, dev)
-                    return@evaluateJavascript
-                }
+                return null
             }
         }
+        webChromeClient = object : WebChromeClient() {
+            override fun onCreateWindow(view: WebView, dialog: Boolean, gesture: Boolean, message: Message): Boolean {
+                if (!gesture || child || popup != null || !AppleSignIn.isPlayer(view.url)) return false
+                val transport = message.obj as? WebView.WebViewTransport ?: return false
+                val window = WebView(view.context).apply { configure(true) }
+                popup = window
+                transport.webView = window
+                message.sendToTarget()
+                return true
+            }
 
-        val cookieToken = AppleMusicLoginManager.readMediaUserToken()
-        if (cookieToken != null && !handled.get()) {
-            finishLogin(cookieToken, capturedDevToken)
-            return
-        }
-
-        view.evaluateJavascript(TOKEN_PROBE_JS) { rawJson ->
-            if (handled.get() || rawJson.isNullOrBlank() || rawJson == "null") return@evaluateJavascript
-            runCatching {
-                val decoded = if (rawJson.startsWith("\"")) JSONArray("[$rawJson]").optString(0) else rawJson
-                val obj = JSONObject(decoded)
-                val dev = obj.optString("dev").takeIf { it.isNotBlank() }
-                if (dev != null && AppleMusicLoginManager.looksLikeDeveloperJwt(dev)) {
-                    capturedDevToken = dev
+            override fun onCloseWindow(window: WebView) {
+                if (window === popup) {
+                    host = player?.url?.let { Uri.parse(it).host } ?: "music.apple.com"
+                    popup = null
                 }
-                val arr = obj.optJSONArray("media")
-                if (arr != null) {
-                    for (i in 0 until arr.length()) {
-                        val cand = arr.optString(i).trim()
-                        if (AppleMusicLoginManager.looksLikeMediaUserToken(cand)) {
-                            finishLogin(cand, dev)
-                            break
-                        }
-                    }
+            }
+
+            override fun onPermissionRequest(request: PermissionRequest) {
+                val mediaId = PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID
+                if (!child && AppleSignIn.isPlayer(request.origin.toString()) && mediaId in request.resources) {
+                    request.grant(arrayOf(mediaId))
+                } else request.deny()
+            }
+        }
+    }
+
+    LaunchedEffect(player, lifecycle) {
+        val view = player ?: return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                delay(1500)
+                if (!AppleSignIn.isPlayer(view.url) || popup != null || verifying) continue
+                view.evaluateJavascript(PLAYER_STATE) { raw ->
+                    if (player !== view || !AppleSignIn.isPlayer(view.url)) return@evaluateJavascript
+                    val state = runCatching { JSONObject(raw) }.getOrNull()
+                    val cookie = CookieManager.getInstance().getCookie(AppleSignIn.ORIGIN)?.split(';')
+                        ?.firstOrNull { it.substringBefore('=').trim().equals("media-user-token", true) }
+                        ?.substringAfter('=')?.let { Uri.decode(it) }
+                    accept(AppleSignIn.userToken(state?.optString("user")) ?: cookie, state?.optString("dev"))
                 }
             }
         }
     }
 
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(1500)
-            webView?.let { view ->
-                if (!handled.get()) {
-                    view.post { probeForToken(view) }
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetGesturesEnabled = false,
+        dragHandle = null,
+    ) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight(0.94f).imePadding()) {
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.lossless_applemusic_login), style = MaterialTheme.typography.titleMedium)
+                    Text(host, style = MaterialTheme.typography.bodySmall)
+                }
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.module_close)) }
+            }
+            if (verifying) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (error) {
+                Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.apple_check_failed), Modifier.weight(1f))
+                    TextButton(onClick = {
+                        error = false
+                        if (media == null) (popup ?: player)?.reload() else retry++
+                    }) { Text(stringResource(R.string.module_retry)) }
                 }
             }
-        }
-    }
-
-    AuthWebViewScreen(
-        title = stringResource(R.string.lossless_applemusic_login),
-        subtitle = stringResource(R.string.lossless_applemusic_login_subtitle),
-        onBack = onBack,
-        onRelease = { released -> if (webView === released) webView = null },
-        factory = { ctx ->
-            WebView(ctx).apply {
-                webView = this
-                val pageGuard = AuthWebViewPageGuard("apple.com")
-                addJavascriptInterface(
-                    AppleLoginBridge { name, value ->
-                        if (!pageGuard.isTrustedPage()) return@AppleLoginBridge
-                        when (name) {
-                            "authorization" -> {
-                                val token = value.removePrefix("Bearer ").removePrefix("bearer ").trim()
-                                if (AppleMusicLoginManager.looksLikeDeveloperJwt(token)) {
-                                    capturedDevToken = token
-                                }
-                            }
-                            "media-user-token" -> {
-                                if (AppleMusicLoginManager.looksLikeMediaUserToken(value)) {
-                                    capturedUserToken = value
-                                    finishLogin(value, capturedDevToken)
-                                }
-                            }
-                        }
-                    },
-                    "AppleLoginBridge"
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                AndroidView(
+                    factory = { ctx -> WebView(ctx).apply {
+                        player = this
+                        configure(false)
+                        if (switchAccount) AppleSignIn.clearWebSession()
+                        loadUrl(AppleSignIn.START)
+                    } },
+                    modifier = Modifier.fillMaxSize(),
+                    onRelease = { player = null; it.stopLoading(); it.destroy() },
                 )
-                webViewClient =
-                    object : WebViewClient() {
-                        override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
-                            pageGuard.onPage(url)
-                            super.onPageStarted(view, url, favicon)
-                            view.evaluateJavascript(HOOK_JS, null)
-                        }
-
-                        override fun onPageFinished(
-                            view: WebView,
-                            url: String?,
-                        ) {
-                            pageGuard.onPage(url)
-                            view.evaluateJavascript(HOOK_JS, null)
-                            probeForToken(view)
-                        }
+                popup?.let { window ->
+                    key(window) {
+                        AndroidView(
+                            factory = { window },
+                            modifier = Modifier.fillMaxSize(),
+                            onRelease = { it.stopLoading(); it.destroy() },
+                        )
                     }
-                settings.javaScriptEnabled = true
-                settings.domStorageEnabled = true
-                CookieManager.getInstance().setAcceptCookie(true)
-                CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-                resetAuthWebViewSession(ctx, this, clearCookies = false) {
-                    loadUrl(LOGIN_URL)
                 }
             }
-        },
-    )
+        }
+        BackHandler {
+            val active = popup ?: player
+            when {
+                active?.canGoBack() == true -> active.goBack()
+                popup != null -> {
+                    host = player?.url?.let { Uri.parse(it).host } ?: "music.apple.com"
+                    popup = null
+                }
+                else -> onDismiss()
+            }
+        }
+    }
 }

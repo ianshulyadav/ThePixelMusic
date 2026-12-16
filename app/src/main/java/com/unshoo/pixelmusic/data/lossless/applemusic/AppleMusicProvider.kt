@@ -85,6 +85,9 @@ object AppleMusicProvider {
             fresh
         }
 
+    internal fun isLiveDeveloperToken(token: String): Boolean =
+        token.startsWith("eyJ") && decodeJwtExpSec(token) > System.currentTimeMillis() / 1000 + 60
+
     fun isJwtExpired(jwt: String, marginSec: Long = 60L): Boolean {
         val exp = decodeJwtExpSec(jwt)
         val nowSec = System.currentTimeMillis() / 1000L
@@ -99,7 +102,7 @@ object AppleMusicProvider {
     }
 
     private suspend fun ensureTokenFresh(): String {
-        devTokenProvider?.invoke()?.trim()?.takeIf { it.isNotBlank() }?.let { userDevToken ->
+        devTokenProvider?.invoke()?.trim()?.takeIf { it.isNotBlank() && !isJwtExpired(it) }?.let { userDevToken ->
             return userDevToken
         }
         val nowSec = System.currentTimeMillis() / 1000L

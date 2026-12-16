@@ -42,7 +42,7 @@ object DownloadHelper {
     }
 
     private val client = YoutubeHelper.client.newBuilder()
-        .addInterceptor(com.unshoo.pixelmusic.data.addons.MonochromeSessions.shared.interceptor())
+        .addInterceptor(com.unshoo.pixelmusic.data.addons.MonochromeSessions.shared.interceptor(forDownload = true))
         .callTimeout(0, java.util.concurrent.TimeUnit.SECONDS)
         .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
         .readTimeout(60, java.util.concurrent.TimeUnit.SECONDS)

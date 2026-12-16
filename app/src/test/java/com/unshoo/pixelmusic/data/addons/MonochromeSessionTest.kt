@@ -78,6 +78,32 @@ class MonochromeSessionTest {
     }
 
     @Test
+    fun publicDownloadNeverStartsVerification() {
+        val sessions = MonochromeSessionManager({ error("unexpected challenge") }, OkHttpClient())
+        val client = OkHttpClient.Builder().addInterceptor(sessions.interceptor(forDownload = true))
+            .addInterceptor { chain ->
+                assertEquals(track.url, chain.request().url)
+                chain.reply("fLaC", 206)
+            }.build()
+        client.newCall(track).execute().use { assertEquals(206, it.code) }
+    }
+
+    @Test
+    fun gatedDownloadRetriesTheSameRangeWithItsSession() {
+        val sessions = MonochromeSessionManager({ error("unexpected challenge") }, OkHttpClient(),
+            load = { """{"session":"valid","expires":4102444800}""" })
+        val requests = mutableListOf<String?>()
+        val client = OkHttpClient.Builder().addInterceptor(sessions.interceptor(forDownload = true))
+            .addInterceptor { chain ->
+                assertEquals("bytes=42-99", chain.request().header("Range"))
+                requests.add(chain.request().url.queryParameter("s"))
+                chain.reply("", if (requests.size == 1) 401 else 206)
+            }.build()
+        client.newCall(track.newBuilder().header("Range", "bytes=42-99").build()).execute().close()
+        assertEquals(listOf(null, "valid"), requests)
+    }
+
+    @Test
     fun customHostsAndSearchNeverReceiveTheSession() {
         val sessions = MonochromeSessionManager({ error("unexpected check") }, OkHttpClient(),
             load = { """{"session":"private","expires":4102444800}""" })

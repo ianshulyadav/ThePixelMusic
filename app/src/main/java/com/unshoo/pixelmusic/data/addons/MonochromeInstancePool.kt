@@ -47,11 +47,11 @@ object MonochromeInstancePool {
     }
 
     /** Search/track-metadata probes must fail fast; dead mirrors must not burn the lossless budget. */
-    private fun probeClient(base: OkHttpClient, sessions: MonochromeSessionManager, testing: Boolean): OkHttpClient = base.newBuilder()
+    private fun probeClient(base: OkHttpClient, sessions: MonochromeSessionManager, testing: Boolean, forDownload: Boolean): OkHttpClient = base.newBuilder()
         .connectTimeout(3, java.util.concurrent.TimeUnit.SECONDS)
         .readTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
         .callTimeout(if (testing) 70L else 16L, java.util.concurrent.TimeUnit.SECONDS)
-        .apply { interceptors().add(0, sessions.interceptor(testing)) }
+        .apply { interceptors().add(0, sessions.interceptor(testing, forDownload)) }
         .retryOnConnectionFailure(false)
         .build()
 
@@ -93,13 +93,14 @@ object MonochromeInstancePool {
         customInstancesRaw: String? = null,
         trustedOverride: Boolean = false,
         testing: Boolean = false,
+        forDownload: Boolean = false,
         sessions: MonochromeSessionManager = MonochromeSessions.shared,
     ): DirectStream? {
         val query = AddonTrackMatcher.buildSearchQuery(title, artists)
         if (query.isBlank()) return null
         val encoded = URLEncoder.encode(query, "UTF-8").replace("+", "%20")
 
-        val client = probeClient(httpClient, sessions, testing)
+        val client = probeClient(httpClient, sessions, testing, forDownload)
         val instances = activeInstances(customInstancesRaw).take(PARALLEL_PROBES * MAX_WAVES)
         val activeCalls = CopyOnWriteArrayList<Call>()
         for (wave in instances.chunked(PARALLEL_PROBES)) {

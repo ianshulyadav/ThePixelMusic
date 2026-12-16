@@ -117,7 +117,6 @@ sealed class Screen(val route: String) {
     object TidalLogin : Screen("lossless_tidal_login")
     object DeezerLogin : Screen("lossless_deezer_login")
     object QobuzLogin : Screen("lossless_qobuz_login")
-    object AppleMusicLogin : Screen("lossless_apple_music_login")
     object CloudDownloads : Screen("cloud_downloads")
     object SmartStorage : Screen("smart_storage")
 
