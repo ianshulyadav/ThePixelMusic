@@ -433,7 +433,7 @@ object SourceCheckService {
                                 return@withContext null
                             }
                             problem = "Couldn’t open this song. Check your subscription or try another recording."
-                            LosslessStreamResolver.resolveAppleStream(context, request, settings, trusted = false)
+                            LosslessStreamResolver.resolveAppleStream(context, request, settings, strictMatch = false)
                         }
                         else -> error("Unsupported module")
                     }

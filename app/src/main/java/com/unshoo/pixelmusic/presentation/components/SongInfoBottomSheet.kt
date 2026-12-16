@@ -162,7 +162,7 @@ fun SongInfoBottomSheet(
     }
     var showEditSheet by remember { mutableStateOf(false) }
     var showArtistPicker by remember { mutableStateOf(false) }
-    var showAudioFormatInfoDialog by remember { mutableStateOf(false) }
+    var showAudioFormatInfoSheet by remember { mutableStateOf(false) }
     var showPlayFromSourceSheet by remember { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
     val hostActivity = remember(context) { context.findComponentActivity() }
@@ -289,8 +289,8 @@ fun SongInfoBottomSheet(
                 showEditSheet = false
             } else if (showArtistPicker) {
                 showArtistPicker = false
-            } else if (showAudioFormatInfoDialog) {
-                showAudioFormatInfoDialog = false
+            } else if (showAudioFormatInfoSheet) {
+                showAudioFormatInfoSheet = false
             } else {
                 onDismiss()
             }
@@ -921,7 +921,7 @@ fun SongInfoBottomSheet(
                                                         icon = Icons.Rounded.Info,
                                                         iconDescription = stringResource(R.string.cd_audio_format_icon),
                                                         shape = infoSegmentItemShape,
-                                                        onClick = { showAudioFormatInfoDialog = true },
+                                                        onClick = { showAudioFormatInfoSheet = true },
                                                     )
                                                 } else if (isResolvingAudioMeta) {
                                                     SongInfoSegmentedListItem(
@@ -930,7 +930,7 @@ fun SongInfoBottomSheet(
                                                         icon = Icons.Rounded.Info,
                                                         iconDescription = stringResource(R.string.cd_audio_format_icon),
                                                         shape = infoSegmentItemShape,
-                                                        onClick = { showAudioFormatInfoDialog = true },
+                                                        onClick = { showAudioFormatInfoSheet = true },
                                                     )
                                                 }
 
@@ -1091,8 +1091,8 @@ fun SongInfoBottomSheet(
         },
     )
 
-    if (showAudioFormatInfoDialog) {
-        AudioFormatInfoDialog(
+    if (showAudioFormatInfoSheet) {
+        AudioFormatInfoSheet(
             song = song,
             mimeType = audioMeta?.mimeType ?: song.mimeType,
             bitrate = audioMeta?.bitrate ?: song.bitrate,
@@ -1104,7 +1104,7 @@ fun SongInfoBottomSheet(
             onSwitchSource = if (!song.isLocal) {
                 { showPlayFromSourceSheet = true }
             } else null,
-            onDismiss = { showAudioFormatInfoDialog = false }
+            onDismiss = { showAudioFormatInfoSheet = false }
         )
     }
 

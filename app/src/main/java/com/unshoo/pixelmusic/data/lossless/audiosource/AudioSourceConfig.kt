@@ -21,8 +21,6 @@ data class DirectStream(
     val matchedAlbum: String? = null,
     val matchedDurationMs: Long? = null,
 
-    val trustedDirectId: Boolean = false,
-
     val sampleRate: Int? = null,
     val bitDepth: Int? = null,
 )
@@ -100,8 +98,14 @@ object TitleMatch {
         wantedAlbum: String?,
         wantedDurationMs: Long?,
         stream: DirectStream,
+        strictMatch: Boolean = false,
     ): Result {
-        if (stream.trustedDirectId) return Result(true, 1.0, 1.0, 1.0, 1.0, "trusted catalog id")
+        if (strictMatch) {
+            return recording(
+                wantedTitle, wantedArtists, wantedAlbum, wantedDurationMs,
+                stream.matchedTitle, stream.matchedArtist, stream.matchedAlbum, stream.matchedDurationMs,
+            )
+        }
         val candidateTitle = stream.matchedTitle
             ?: return Result(false, 0.0, 0.0, null, null, "provider returned no matched metadata")
         if (hasVersionMismatch(wantedTitle, candidateTitle)) {
@@ -201,6 +205,89 @@ object TitleMatch {
             // 0.7-0.9x playback when matched to the original.
             "lofi", "lo fi", "reverb", "flip", "bass boosted", "8d", "chill version",
         )
+
+    // A provider pin identifies where to search. It does not identify a recording.
+    // Compare complete fields here. A shared subtitle or featured artist is insufficient.
+    private val presentationTag = Regex(
+        """(?i)\s*[\[(]?\b(?:official (?:music )?(?:video|audio)|lyric video|visuali[sz]er|lyrics|audio only)\b[\])]?\s*"""
+    )
+    private val number = Regex("""\p{N}+""")
+    private val leadSeparator = Regex("""(?i)\s*[,;]\s*|\s+(?:&|x|feat\.?|ft\.?|featuring)\s+""")
+    private val versionWords = versionMarkers + listOf("tribute", "speed up", "reprise", "unplugged", "edit", "remaster", "alternate")
+
+    private fun clean(value: String): String = value
+        .replace("&amp;", "&").replace("&#039;", "'").replace("&quot;", "\"")
+        .replace(Regex("""(?i)\s*-\s*topic$"""), "").trim()
+
+    // Removing all combining marks also removes vowels from Indic titles.
+    private val latinAccents = Regex("""(?<=\p{IsLatin})\p{M}+""")
+    private val punctuation = Regex("""[^\p{L}\p{M}\p{N}]+""")
+    private val featureCredit = Regex("""\b(?:feat|ft|featuring)\b.*$""")
+
+    private fun recordingText(value: String): String =
+        Normalizer.normalize(value.lowercase(), Normalizer.Form.NFD)
+            .replace(latinAccents, "")
+            .replace(punctuation, " ").trim()
+
+    private fun lead(value: String?): String =
+        recordingText(clean(value.orEmpty()).split(leadSeparator, limit = 2).first())
+
+    private fun versions(raw: String): Set<String> {
+        val words = " " + clean(raw).lowercase().replace(Regex("""[^\p{L}\p{N}]+"""), " ")
+            .replace("remastered", "remaster").replace("lo fi", "lofi") + " "
+        return versionWords.filterTo(mutableSetOf()) { " $it " in words }
+    }
+
+    // Normalized edit distance avoids giving two different songs a large prefix bonus.
+    private fun fullSimilarity(a: String, b: String): Double {
+        if (a.isBlank() || b.isBlank()) return 0.0
+        if (a == b) return 1.0
+        val length = max(a.length, b.length)
+        if (length > 512 || abs(a.length - b.length) * 10 > length) return 0.0
+        if (number.findAll(a).map { it.value }.toList() != number.findAll(b).map { it.value }.toList()) return 0.0
+        val row = IntArray(b.length + 1) { it }
+        for (i in a.indices) {
+            var diagonal = row[0]
+            row[0] = i + 1
+            for (j in b.indices) {
+                val old = row[j + 1]
+                row[j + 1] = minOf(row[j] + 1, old + 1, diagonal + if (a[i] == b[j]) 0 else 1)
+                diagonal = old
+            }
+        }
+        return 1.0 - row.last().toDouble() / length
+    }
+
+    fun recording(
+        wantedTitle: String, wantedArtists: List<String>, wantedAlbum: String?, wantedDurationMs: Long?,
+        title: String?, artist: String?, album: String?, durationMs: Long?,
+        saavn: Boolean = false,
+    ): Result {
+        fun reject(reason: String) = Result(false, 0.0, 0.0, null, null, reason)
+        if (title.isNullOrBlank() || versions(wantedTitle) != versions(title)) return reject("different version")
+        val minimum = if (saavn) 0.95 else 0.90
+        fun name(value: String) = recordingText(clean(value).replace(presentationTag, " "))
+            .replace(featureCredit, "").trim()
+        val titleScore = fullSimilarity(name(wantedTitle), name(title))
+        if (titleScore < minimum) return reject("title mismatch")
+        val primary = lead(wantedArtists.firstOrNull { it.isNotBlank() })
+        val artistScore = fullSimilarity(primary, lead(artist))
+        if (primary in setOf("unknown", "unknown artist", "various artists") || artistScore < minimum) {
+            return reject("lead artist mismatch")
+        }
+        val duration = if (wantedDurationMs != null && wantedDurationMs > 0L) {
+            if (durationMs == null || durationMs <= 0L) return reject("missing duration")
+            val diff = abs(wantedDurationMs - durationMs)
+            if (diff > (if (saavn) 3_000L else 5_000L) || diff > wantedDurationMs / 20) {
+                return reject("duration mismatch")
+            }
+            1.0 - diff / wantedDurationMs.toDouble()
+        } else null
+        val identity = titleScore * 0.6 + artistScore * 0.4
+        val score = if (duration == null) identity else identity * 0.8 + duration * 0.2
+        val albumMatch = !wantedAlbum.isNullOrBlank() && normalize(wantedAlbum) == normalize(album)
+        return Result(true, score, titleScore, artistScore, duration, if (albumMatch) "same album" else "recording match")
+    }
 
     private fun hasVersionMismatch(wanted: String, candidate: String): Boolean {
         val target = " ${normalize(wanted)} "

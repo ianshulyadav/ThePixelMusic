@@ -761,6 +761,30 @@ object YoutubeHelper {
         return result
     }
 
+    /** A manual switch must produce this exact provider or leave the playing item alone. */
+    internal suspend fun selectedSaavnStream(
+        context: Context,
+        request: LosslessStreamResolver.Request,
+    ): LosslessStreamResolver.Result? {
+        val plan = resolveStreamQualityPlan(context)
+        val found = withTimeoutOrNull(6_000L) {
+            SaavnService.resolveStream(
+                title = request.title,
+                artists = request.artists,
+                album = request.album,
+                durationSeconds = request.durationMs?.div(1000L)?.toInt(),
+                streamingQuality = plan.quality,
+                maxBitrateKbps = plan.maxBitrateKbps,
+                saavnQuality = SaavnAudioQuality.fromStreamingQuality(plan.quality),
+            )
+        } ?: return null
+        return LosslessStreamResolver.Result(
+            mediaId = request.mediaId, uri = found.url, mimeType = "audio/mp4", codecs = "mp4a.40.2",
+            bitrate = found.bitrateKbps * 1000, sampleRate = null, bitDepth = null, contentLength = null,
+            label = "JioSaavn", source = com.unshoo.pixelmusic.data.lossless.constants.AudioSourceType.JIOSAAVN,
+        )
+    }
+
     /**
      * Resolve the stream URL for playback using the user's quality setting:
      * - **HIGH**: fetch highest available bitrate first and start on that stream immediately.

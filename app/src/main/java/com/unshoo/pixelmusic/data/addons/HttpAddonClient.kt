@@ -303,7 +303,7 @@ class HttpAddonClient(
         isMeteredNetwork: Boolean = false,
         preferLossless: Boolean = true,
         forDownload: Boolean = false,
-        trustedOverride: Boolean = false,
+        strictMatch: Boolean = false,
     ): AddonResolvedStream? = withContext(Dispatchers.IO) {
         if (forDownload && !addon.allowDownloads) return@withContext null
 
@@ -328,7 +328,7 @@ class HttpAddonClient(
             wantedDurationMs = durationMs,
             wantedIsrc = isrc,
             candidates = candidates,
-            trustedOverride = trustedOverride,
+            strictMatch = strictMatch,
         )
         if (ranked.isEmpty()) return@withContext null
 

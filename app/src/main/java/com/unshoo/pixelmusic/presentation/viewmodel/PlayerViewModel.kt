@@ -5042,7 +5042,7 @@ class PlayerViewModel @Inject constructor(
         onPlayIfNotActive: (() -> Unit)? = null,
     ) {
         val videoId = song.youtubeId?.takeIf { it.isNotBlank() }
-            ?: song.contentUriString.substringAfter("youtube://").takeIf { it.isNotBlank() && !it.startsWith("http") }
+            ?: song.contentUriString.takeIf { it.startsWith("youtube://") }?.removePrefix("youtube://")
             ?: song.id.removePrefix("youtube_")
         if (videoId.isBlank()) return
 
@@ -5056,12 +5056,15 @@ class PlayerViewModel @Inject constructor(
                 (dualPlayerEngine.youtubeIdOf(item) == videoId || item.mediaId == song.id ||
                     item.mediaId.removePrefix("youtube_").removePrefix("monochrome_") == videoId)
             val explicit = active && unifiedSourceId != null &&
-                unifiedSourceId != UnifiedSourceId.YOUTUBE && unifiedSourceId != UnifiedSourceId.JIOSAAVN
+                unifiedSourceId != UnifiedSourceId.YOUTUBE
 
-            // A preload or an old fallback must not race a user-selected provider.
-            dualPlayerEngine.invalidateResolvedUri("youtube://$videoId")
-            dualPlayerEngine.invalidateResolvedUri(videoId)
+            // Keep the current stream pinned until a replacement passes the recording checks.
+            fun invalidatePrevious() {
+                dualPlayerEngine.invalidateResolvedUri("youtube://$videoId")
+                dualPlayerEngine.invalidateResolvedUri(videoId)
+            }
             if (!explicit) {
+                invalidatePrevious()
                 withContext(Dispatchers.IO) {
                     LosslessStreamResolver.setUnifiedSongSourceOverride(context, videoId, unifiedSourceId)
                 }
@@ -5072,18 +5075,19 @@ class PlayerViewModel @Inject constructor(
             }
 
             val selected = if (explicit) {
-                LosslessStreamResolver.resolve(
-                    context = context,
-                    request = LosslessStreamResolver.Request(
-                        mediaId = videoId,
-                        title = song.title,
-                        artists = song.artists.map { it.name }.filter { it.isNotBlank() }
-                            .ifEmpty { listOf(song.artist) },
-                        album = song.album.takeIf { it.isNotBlank() },
-                        durationMs = song.duration.takeIf { it > 0L },
-                    ),
-                    manualSource = unifiedSourceId,
+                val request = LosslessStreamResolver.Request(
+                    mediaId = videoId,
+                    title = song.title,
+                    artists = (listOf(song.primaryArtist.name) + song.artists.map { it.name })
+                        .filter { it.isNotBlank() }.distinct().ifEmpty { listOf(song.artist) },
+                    album = song.album.takeIf { it.isNotBlank() },
+                    durationMs = song.duration.takeIf { it > 0L },
                 )
+                if (unifiedSourceId == UnifiedSourceId.JIOSAAVN) {
+                    com.unshoo.pixelmusic.data.remote.youtube.YoutubeHelper.selectedSaavnStream(context, request)
+                } else {
+                    LosslessStreamResolver.resolve(context, request, manualSource = unifiedSourceId)
+                }
             } else null
             fun stillActive() = master === dualPlayerEngine.masterPlayer &&
                 master.currentMediaItemIndex == activeIdx && master.currentMediaItem?.mediaId == item.mediaId
@@ -5092,8 +5096,13 @@ class PlayerViewModel @Inject constructor(
                 sendToast(context.getString(com.unshoo.pixelmusic.R.string.module_switch_failed))
                 return@launch
             }
+            if (explicit) invalidatePrevious()
             item.localConfiguration?.uri?.toString()?.let { dualPlayerEngine.invalidateResolvedUri(it) }
             val replacement = if (selected != null) {
+                if (unifiedSourceId == UnifiedSourceId.JIOSAAVN) {
+                    LosslessStreamResolver.setUnifiedSongSourceOverride(context, videoId, unifiedSourceId)
+                    LosslessStreamResolver.markUriFresh(selected.uri, 2 * 60 * 60 * 1000L)
+                }
                 dualPlayerEngine.selectedStreamItem(item, selected)
             } else {
                 val base = item.buildUpon()

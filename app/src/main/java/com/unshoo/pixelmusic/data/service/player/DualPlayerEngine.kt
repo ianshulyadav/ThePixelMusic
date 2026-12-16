@@ -1114,9 +1114,10 @@ class DualPlayerEngine @Inject constructor(
         val original = "youtube://${result.mediaId}"
         activePlaybackResolvedUris[original] = uri
         resolvedUriCache.put(original, uri)
+        val saavn = result.source == com.unshoo.pixelmusic.data.lossless.constants.AudioSourceType.JIOSAAVN
         val builder = item.buildUpon()
             .setUri(uri)
-            .setCustomCacheKey(null)
+            .setCustomCacheKey(if (saavn) streamCacheKey(result.mediaId, result.uri) else null)
             .setMimeType(result.containerMimeType ?: result.mimeType)
             .setDrmConfiguration(null)
         if (result.source == com.unshoo.pixelmusic.data.lossless.constants.AudioSourceType.APPLE &&

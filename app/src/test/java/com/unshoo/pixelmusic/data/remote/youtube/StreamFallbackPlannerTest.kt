@@ -144,6 +144,12 @@ class StreamFallbackPlannerTest {
         assertFalse(saavnPinned.tryLossless)
         assertTrue(saavnPinned.forceSaavn)
         assertTrue(saavnPinned.trySaavn)
+        assertTrue(StreamFallbackPlanner.needsCacheUpgrade(
+            ResolutionTier.OVERRIDE_PINNED, isCachedLossless = false, isCachedSaavn = false, plan = saavnPinned,
+        ))
+        assertFalse(StreamFallbackPlanner.needsCacheUpgrade(
+            ResolutionTier.OVERRIDE_PINNED, isCachedLossless = false, isCachedSaavn = true, plan = saavnPinned,
+        ))
 
         val ytBeforeSaavnOrder = listOf(
             "builtin:MONOCHROME",

@@ -46,4 +46,26 @@
     <string name="module_test_decoded">Decoded 2 seconds on this device</string>
     <string name="module_test_passed">Passed</string>
     <string name="module_test_failed">Failed</string>
+    <string name="stream_info_title">Stream info</string>
+    <string name="stream_close">Close stream info</string>
+    <string name="stream_provider">Provider</string>
+    <string name="stream_change_source">Change source</string>
+    <string name="stream_format">Audio format</string>
+    <string name="stream_depth">Bit depth</string>
+    <string name="stream_rate">Sample rate</string>
+    <string name="stream_bitrate">Bitrate</string>
+    <string name="stream_channels">Channels</string>
+    <string name="stream_mono">Mono</string>
+    <string name="stream_stereo">Stereo</string>
+    <string name="stream_size">File size</string>
+    <string name="stream_output">Audio output</string>
+    <string name="stream_device">Device</string>
+    <string name="stream_output_rate">System rate</string>
+    <string name="stream_hifi">Hi-Fi mode</string>
+    <string name="stream_float_active">On · 32-bit float</string>
+    <string name="stream_float_supported">Off · Supported</string>
+    <string name="stream_float_off">Unavailable</string>
+    <string name="stream_decoder">Decoder</string>
+    <string name="stream_path_copied">Path copied</string>
+    <string name="stream_copy_path">Copy path</string>
 </resources>

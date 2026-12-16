@@ -471,7 +471,7 @@ object AddonManager {
                 isrc = "USQX91300108",
                 preferLossless = true,
                 forDownload = false,
-                trustedOverride = true,
+                strictMatch = true,
                 timeoutMs = 12_000L,
             )
             val elapsed = System.currentTimeMillis() - started
@@ -528,7 +528,7 @@ object AddonManager {
         isrc: String?,
         preferLossless: Boolean = true,
         forDownload: Boolean = false,
-        trustedOverride: Boolean = false,
+        strictMatch: Boolean = false,
         nextTrackIds: List<String> = emptyList(),
         timeoutMs: Long = DEFAULT_PER_ADDON_TIMEOUT_MS,
     ): AddonResolvedStream? {
@@ -546,7 +546,7 @@ object AddonManager {
                     isMeteredNetwork = metered,
                     preferLossless = preferLossless,
                     forDownload = forDownload,
-                    trustedOverride = trustedOverride,
+                    strictMatch = strictMatch,
                 )
                 AddonProtocol.SPINE_JS, AddonProtocol.ARCH_PACKAGE -> {
                     val script = readAddonScript(addon) ?: return@withTimeoutOrNull null
@@ -561,7 +561,7 @@ object AddonManager {
                         isMeteredNetwork = metered,
                         preferLossless = preferLossless,
                         forDownload = forDownload,
-                        trustedOverride = trustedOverride,
+                        strictMatch = strictMatch,
                         nextTrackIds = nextTrackIds,
                         timeoutMs = timeoutMs,
                     )

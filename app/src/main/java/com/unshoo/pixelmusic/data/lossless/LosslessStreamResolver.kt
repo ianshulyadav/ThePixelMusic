@@ -904,11 +904,11 @@ object LosslessStreamResolver {
 
         val failedSourcesForSong = failedSourceIdsByTrack[cleanMediaId].orEmpty()
         val manualMono = manualSource == UnifiedSourceId.MONOCHROME
-        val isTrustedOverride = manualSource != null ||
+        val hasSourcePin = manualSource != null ||
             (unifiedOverride != null && isUnifiedEntryUsableForOverride(unifiedOverride, settings, forDownload))
         val candidateChain = when {
             manualSource != null -> manualCandidates(manualSource, settings)
-            isTrustedOverride && unifiedOverride != null -> listOf(unifiedOverride)
+            hasSourcePin && unifiedOverride != null -> listOf(unifiedOverride)
             else -> unifiedResolutionChain(settings, forDownload).filterNot { it in failedSourcesForSong }
         }
 
@@ -919,7 +919,7 @@ object LosslessStreamResolver {
 
         // 2. Fast in-memory stream cache check in priority order
         val now = System.currentTimeMillis()
-        if (!forDownload && manualSource == null) {
+        if (!forDownload && !hasSourcePin) {
             // A cached lower-ranked stream must not skip an untried provider.
             for (sourceId in candidateChain.take(1)) {
                 if (UnifiedSourceId.isAddon(sourceId)) {
@@ -985,7 +985,7 @@ object LosslessStreamResolver {
                     isrc = request.isrc,
                     preferLossless = !lowDataMode,
                     forDownload = forDownload,
-                    trustedOverride = isTrustedOverride && unifiedOverride == sourceId,
+                    strictMatch = hasSourcePin && unifiedOverride == sourceId,
                     timeoutMs = settings.addonTimeoutMs,
                 ) ?: return@executeOrderedCandidates null
                 CandidateOutcome.AddonWin(resolved)
@@ -1000,13 +1000,13 @@ object LosslessStreamResolver {
                         }
                     }
                 }
-                val trusted = isTrustedOverride && unifiedOverride == sourceId
+                val strictMatch = hasSourcePin && unifiedOverride == sourceId
                 val stream: DirectStream? = when (builtIn) {
-                    AudioSourceType.MONOCHROME -> resolveMonochromeStream(request, settings, trusted, forDownload, manualMono)
+                    AudioSourceType.MONOCHROME -> resolveMonochromeStream(request, settings, strictMatch, forDownload, manualMono)
                     AudioSourceType.TIDAL -> resolveTidalStream(context, request, settings)
                     AudioSourceType.QOBUZ -> resolveQobuzStream(request, settings)
                     AudioSourceType.DEEZER -> resolveDeezerStream(request, settings)
-                    AudioSourceType.APPLE -> resolveAppleStream(context, request, settings, trusted = trusted)
+                    AudioSourceType.APPLE -> resolveAppleStream(context, request, settings, strictMatch = strictMatch)
                     AudioSourceType.ADDON,
                     AudioSourceType.AMAZON,
                     AudioSourceType.QOBUZ_BACKUP,
@@ -1014,17 +1014,7 @@ object LosslessStreamResolver {
                     AudioSourceType.YOUTUBE -> null
                 }
                 if (stream == null) return@executeOrderedCandidates null
-                val match = if (trusted) {
-                    TitleMatch.Result(true, 1.0, 1.0, 1.0, 1.0, "per-song override bypass")
-                } else {
-                    TitleMatch.evaluate(
-                        wantedTitle = request.title,
-                        wantedArtists = request.artists,
-                        wantedAlbum = request.album,
-                        wantedDurationMs = request.durationMs,
-                        stream = stream,
-                    )
-                }
+                val match = TitleMatch.evaluate(request.title, request.artists, request.album, request.durationMs, stream, strictMatch)
                 if (!match.accepted) {
                     Timber.tag(TAG).i(
                         "Source %s rejected for \"%s\": %s score=%.1f%% matched=\"%s\"",
@@ -1486,7 +1476,7 @@ object LosslessStreamResolver {
         context: Context,
         request: Request,
         settings: SourceSettings,
-        trusted: Boolean,
+        strictMatch: Boolean,
     ): DirectStream? {
         if (AppleMusicAudioProvider.mediaUserToken() == null || AppleMusicAudioProvider.devToken() == null) {
             Timber.tag(TAG).d("Apple Music source: missing tokens (sign in via Settings -> Lossless Sources -> Apple Music)")
@@ -1524,18 +1514,7 @@ object LosslessStreamResolver {
                     matchedAlbum = candidate.matchedAlbum,
                     matchedDurationMs = candidate.matchedDurationMs,
                 )
-            val match =
-                if (trusted) {
-                    TitleMatch.Result(true, 1.0, 1.0, 1.0, 1.0, "per-song override bypass")
-                } else {
-                    TitleMatch.evaluate(
-                        wantedTitle = request.title,
-                        wantedArtists = request.artists,
-                        wantedAlbum = request.album,
-                        wantedDurationMs = request.durationMs,
-                        stream = stream,
-                    )
-                }
+            val match = TitleMatch.evaluate(request.title, request.artists, request.album, request.durationMs, stream, strictMatch)
             if (match.accepted && match.score > bestScore) {
                 winner = candidate to stream
                 bestScore = match.score
@@ -1672,11 +1651,11 @@ object LosslessStreamResolver {
     private suspend fun resolveMonochromeStream(
         request: Request,
         settings: SourceSettings,
-        trusted: Boolean,
+        strictMatch: Boolean,
         forDownload: Boolean,
         manual: Boolean,
     ): DirectStream? {
-        if (!settings.monochromeEnabled && !trusted) return null
+        if (!settings.monochromeEnabled) return null
         return try {
             val stream = kotlinx.coroutines.runInterruptible(Dispatchers.IO) {
                 MonochromeInstancePool.resolve(
@@ -1689,7 +1668,7 @@ object LosslessStreamResolver {
                     forDownload = forDownload,
                     testing = manual,
                     customInstancesRaw = settings.monochromeInstances.joinToString("\n"),
-                    trustedOverride = trusted,
+                    strictMatch = strictMatch,
                 )
             }
             if (stream != null) {

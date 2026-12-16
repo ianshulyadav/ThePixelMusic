@@ -13,7 +13,11 @@ object StreamCacheKeys {
     fun forStream(videoId: String, url: String?): String {
         if (url.isNullOrBlank() || !url.startsWith("http")) return videoId
         val tag = when {
-            url.contains("saavncdn.com") || url.contains("jiosaavn.com") -> "saavn"
+            url.contains("saavncdn.com") || url.contains("jiosaavn.com") -> {
+                // Different Saavn recordings and bitrate variants must never share cached bytes.
+                val path = url.substringBefore('?').substringAfter("://").substringAfter('/')
+                "saavn_" + java.util.UUID.nameUUIDFromBytes(path.toByteArray())
+            }
             else -> ITAG.find(url)?.groupValues?.get(1)
         }
         return if (tag.isNullOrBlank()) videoId else "$videoId#$tag"

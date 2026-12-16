@@ -191,7 +191,7 @@ class QuickJsAddonRuntime(
         isMeteredNetwork: Boolean = false,
         preferLossless: Boolean = true,
         forDownload: Boolean = false,
-        trustedOverride: Boolean = false,
+        strictMatch: Boolean = false,
         nextTrackIds: List<String> = emptyList(),
         timeoutMs: Long = 12_000L,
     ): AddonResolvedStream? = withContext(Dispatchers.Default) {
@@ -224,7 +224,7 @@ class QuickJsAddonRuntime(
             wantedDurationMs = durationMs,
             wantedIsrc = isrc,
             candidates = candidates,
-            trustedOverride = trustedOverride,
+            strictMatch = strictMatch,
         )
         if (ranked.isEmpty()) return@withContext null
 

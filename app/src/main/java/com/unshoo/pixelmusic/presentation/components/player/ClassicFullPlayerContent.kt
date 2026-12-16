@@ -3,7 +3,7 @@ package com.unshoo.pixelmusic.presentation.components.player
 import android.annotation.SuppressLint
 import android.content.Context
 import android.net.Uri
-import com.unshoo.pixelmusic.presentation.components.AudioFormatInfoDialog
+import com.unshoo.pixelmusic.presentation.components.AudioFormatInfoSheet
 import com.unshoo.pixelmusic.data.model.Lyrics
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -278,11 +278,11 @@ internal fun ClassicFullPlayerContent(
     var showLyricsSheet by remember { mutableStateOf(false) }
     var showShareSheet by remember { mutableStateOf(false) }
     var showArtistPicker by rememberSaveable { mutableStateOf(false) }
-    var showAudioFormatInfoDialog by rememberSaveable { mutableStateOf(false) }
+    var showAudioFormatInfoSheet by rememberSaveable { mutableStateOf(false) }
     var showPlayFromSourceSheet by rememberSaveable { mutableStateOf(false) }
 
     val isAnyModalOpen = showLyricsSheet || showSongInfoBottomSheet || showPlaylistBottomSheet ||
-        showShareSheet || showArtistPicker || showAudioFormatInfoDialog || showPlayFromSourceSheet
+        showShareSheet || showArtistPicker || showAudioFormatInfoSheet || showPlayFromSourceSheet
 
     LaunchedEffect(isAnyModalOpen) {
         playerViewModel.updateFullPlayerModalOpen(isAnyModalOpen)
@@ -308,8 +308,8 @@ internal fun ClassicFullPlayerContent(
     androidx.activity.compose.BackHandler(enabled = showArtistPicker) {
         showArtistPicker = false
     }
-    androidx.activity.compose.BackHandler(enabled = showAudioFormatInfoDialog) {
-        showAudioFormatInfoDialog = false
+    androidx.activity.compose.BackHandler(enabled = showAudioFormatInfoSheet) {
+        showAudioFormatInfoSheet = false
     }
     androidx.activity.compose.BackHandler(enabled = showPlayFromSourceSheet) {
         showPlayFromSourceSheet = false
@@ -630,7 +630,7 @@ internal fun ClassicFullPlayerContent(
             playbackMetadataSampleRate = playbackAudioMetadata.sampleRate,
             playbackMetadataBitDepth = playbackAudioMetadata.bitDepth,
             playbackMetadataFormatTag = playbackAudioMetadata.formatTag,
-            onFormatBadgeClick = { showAudioFormatInfoDialog = true },
+            onFormatBadgeClick = { showAudioFormatInfoSheet = true },
             currentPositionProvider = currentPositionProvider,
             totalDurationValue = totalDurationValue,
             showPlayerFileInfo = showPlayerFileInfo,
@@ -1119,14 +1119,15 @@ internal fun ClassicFullPlayerContent(
         )
     }
 
-    if (showAudioFormatInfoDialog) {
+    if (showAudioFormatInfoSheet) {
         val mediaIdClean = playbackAudioMetadata.mediaId?.removePrefix("youtube_")
         val isMetadataForCurrentSong = mediaIdClean == null ||
             mediaIdClean == song.id.removePrefix("youtube_") ||
             mediaIdClean == song.youtubeId
 
-        AudioFormatInfoDialog(
+        AudioFormatInfoSheet(
             song = song,
+            channelCount = playbackAudioMetadata.channelCount.takeIf { isMetadataForCurrentSong },
             mimeType = if (isMetadataForCurrentSong) playbackAudioMetadata.mimeType ?: song.mimeType else song.mimeType,
             bitrate = if (isMetadataForCurrentSong) playbackAudioMetadata.bitrate ?: song.bitrate else song.bitrate,
             sampleRate = if (isMetadataForCurrentSong) playbackAudioMetadata.sampleRate ?: song.sampleRate else song.sampleRate,
@@ -1139,7 +1140,7 @@ internal fun ClassicFullPlayerContent(
             onSwitchSource = if (!song.isLocal) {
                 { showPlayFromSourceSheet = true }
             } else null,
-            onDismiss = { showAudioFormatInfoDialog = false }
+            onDismiss = { showAudioFormatInfoSheet = false }
         )
     }
 

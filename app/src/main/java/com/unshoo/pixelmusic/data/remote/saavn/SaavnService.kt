@@ -11,11 +11,9 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import timber.log.Timber
-import java.util.Locale
 import java.util.concurrent.TimeUnit
 import javax.crypto.Cipher
 import javax.crypto.spec.SecretKeySpec
-import kotlin.math.abs
 
 data class SaavnStreamResult(
     val url: String,
@@ -32,9 +30,6 @@ data class SaavnStreamResult(
  * YouTube metadata to enable seamless high-bitrate (up to 320 kbps AAC) streaming.
  */
 object SaavnService {
-    /** A JioSaavn fallback must match the wanted title and an artist at least this closely. */
-    private const val MATCH_THRESHOLD = 0.95
-
     private val PLAY_COUNT_TEXT = Regex("""^[\d.,]+\s*[KMB]?\s+(plays?|views?|streams?)$""", RegexOption.IGNORE_CASE)
 
 
@@ -276,7 +271,7 @@ object SaavnService {
 
             val responseText = response.body?.string().orEmpty()
             val decodedMap = json.decodeFromString<Map<String, RawSongItem>>(responseText)
-            val rawSong = decodedMap.values.firstOrNull() ?: return@runCatching null
+            val rawSong = decodedMap.values.firstOrNull { it.id == saavnSongId && !it.moreInfo.rights.isProOnly } ?: return@runCatching null
             val saavnSong = mapRawToSaavnSong(rawSong)
             selectBestUrl(saavnSong.downloadUrl, quality)
         }.onFailure {
@@ -300,6 +295,24 @@ object SaavnService {
             .replace(Regex("\\s+"), " ")
             .trim()
     }
+
+    // Reject missing or conflicting primary credits. "all" can include lyricists and composers.
+    internal fun selectRecording(
+        candidates: List<SaavnSong>, title: String, artists: List<String>, album: String?,
+        durationSeconds: Int?, isExplicit: Boolean,
+    ): SaavnSong? = candidates.mapNotNull { candidate ->
+        if (candidate.isProOnly || candidate.id.isBlank()) return@mapNotNull null
+        val match = TitleMatch.recording(
+            title, artists, album, durationSeconds?.times(1000L),
+            candidate.name, candidate.artists.primary.firstOrNull()?.name,
+            candidate.album?.name, candidate.duration?.times(1000L), saavn = true,
+        )
+        if (match.accepted) candidate to match.score else null
+    }.maxWithOrNull(
+        compareBy<Pair<SaavnSong, Double>> { it.second }
+            .thenBy { !album.isNullOrBlank() && TitleMatch.normalize(it.first.album?.name) == TitleMatch.normalize(album) }
+            .thenBy { it.first.explicitContent == isExplicit }
+    )?.first
 
     /**
      * Resolves a JioSaavn stream URL matching the provided metadata and app audio quality.
@@ -342,91 +355,12 @@ object SaavnService {
 
         val fallbackQuery = "$cleanedTitle $artistStr".replace(Regex("\\s+"), " ").trim()
 
-        val wantedTitleLower = cleanedTitle.lowercase(Locale.US).trim()
-        val wantedArtistsLower = artists.map { it.lowercase(Locale.US).trim() }.filter { it.isNotBlank() }
-        val wantedAlbumLower = albumStr.lowercase(Locale.US).trim()
-
         suspend fun findMatch(searchQuery: String): SaavnSong? {
             if (searchQuery.isBlank()) return null
             Timber.tag(TAG).d("resolveStream: querying Saavn with: \"$searchQuery\"")
             val rawSongs = searchSongs(searchQuery).getOrNull() ?: return null
 
-            val sortedCandidates = rawSongs.sortedWith(
-                compareByDescending<SaavnSong> { candidate ->
-                    val candAlbum = candidate.album?.name?.lowercase(Locale.US)?.trim()
-                    wantedAlbumLower.isNotBlank() && candAlbum != null && candAlbum == wantedAlbumLower
-                }.thenByDescending { candidate ->
-                    candidate.explicitContent == isExplicit
-                }
-            )
-
-            return sortedCandidates.firstOrNull { candidate ->
-                if (candidate.isProOnly) {
-                    Timber.tag(TAG).d("resolveStream: candidate \"${candidate.name}\" skipped (Pro-Only)")
-                    return@firstOrNull false
-                }
-
-                val candTitleClean = cleanTitle(candidate.name).lowercase(Locale.US).trim()
-                val candArtists = candidate.artists.all.map { it.name.lowercase(Locale.US).trim() }
-
-                // Avoid matching mismatched versions (e.g. remix, instrumental, karaoke, cover, live, slowed, acoustic, etc.)
-                val versionKeywords = listOf("remix", "instrumental", "karaoke", "cover", "acoustic", "live", "sped up", "speed up", "slowed", "reverb", "tribute")
-                for (keyword in versionKeywords) {
-                    val wantedHas = wantedTitleLower.contains(keyword)
-                    val candHas = candTitleClean.contains(keyword)
-                    if (wantedHas != candHas) {
-                        return@firstOrNull false
-                    }
-                }
-
-                // 1. Strict Title match (exact or similarity >= 95%)
-                val titleRatio = TitleMatch.ratio(wantedTitleLower, candTitleClean)
-                val titleMatches = candTitleClean == wantedTitleLower || titleRatio >= MATCH_THRESHOLD
-                if (!titleMatches) {
-                    Timber.tag(TAG).d(
-                        "resolveStream: Candidate \"${candidate.name}\" rejected: title match %.0f%% < 95%%",
-                        titleRatio * 100
-                    )
-                    return@firstOrNull false
-                }
-
-                // 2. Strict Artist match: require intersection or primary artist match
-                val artistMatches = if (wantedArtistsLower.isEmpty()) {
-                    true
-                } else {
-                    val intersection = candArtists.intersect(wantedArtistsLower.toSet())
-                    if (intersection.isNotEmpty()) {
-                        true
-                    } else {
-                        // Check if any primary artist matches with high similarity
-                        val candPrimary = candidate.artists.primary.map { it.name.lowercase(Locale.US).trim() }
-                        candPrimary.any { cp -> wantedArtistsLower.any { wa -> TitleMatch.ratio(cp, wa) >= MATCH_THRESHOLD } }
-                    }
-                }
-                if (!artistMatches) {
-                    Timber.tag(TAG).d(
-                        "resolveStream: Candidate \"${candidate.name}\" rejected: no artist matches 95% (wanted=$wantedArtistsLower, cand=$candArtists)"
-                    )
-                    return@firstOrNull false
-                }
-
-                // 3. Strict Duration match: within 5 seconds tolerance if available (down from loose 12s)
-                val candDuration = candidate.duration
-                val durationMatches = if (durationSeconds != null && candDuration != null && durationSeconds > 0) {
-                    abs(durationSeconds - candDuration) <= 5
-                } else {
-                    true
-                }
-
-                if (!durationMatches) {
-                    Timber.tag(TAG).d(
-                        "resolveStream: Candidate \"${candidate.name}\" rejected: duration diff exceeds 5s (wanted=$durationSeconds, cand=$candDuration)"
-                    )
-                    return@firstOrNull false
-                }
-
-                true
-            }
+            return selectRecording(rawSongs, title, artists, albumStr, durationSeconds, isExplicit)
         }
 
         var matchedSong = findMatch(primaryQuery)

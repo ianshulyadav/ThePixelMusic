@@ -67,7 +67,7 @@ object AddonTrackMatcher {
         wantedDurationMs: Long?,
         wantedIsrc: String?,
         candidates: List<AddonTrackCandidate>,
-        trustedOverride: Boolean = false,
+        strictMatch: Boolean = false,
     ): List<RankedCandidate> {
         if (candidates.isEmpty()) return emptyList()
         val normWantedIsrc = wantedIsrc?.trim()?.uppercase(Locale.ROOT)?.takeIf { it.length >= 10 }
@@ -77,18 +77,24 @@ object AddonTrackMatcher {
         for (cand in candidates) {
             if (cand.title.isBlank()) continue
             val candIsrc = cand.isrc?.trim()?.uppercase(Locale.ROOT)?.takeIf { it.length >= 10 }
+            if (strictMatch) {
+                if (normWantedIsrc != null && candIsrc != null && normWantedIsrc != candIsrc) continue
+                val match = TitleMatch.recording(
+                    wantedTitle, wantedArtists, wantedAlbum, wantedDurationMs,
+                    cand.title, cand.artists.firstOrNull(), cand.album, cand.durationMs,
+                )
+                if (match.accepted) accepted.add(RankedCandidate(cand, match.score, match.reason))
+                continue
+            }
             if (normWantedIsrc != null && candIsrc != null && normWantedIsrc == candIsrc) {
                 accepted.add(RankedCandidate(cand, 1.05, "exact ISRC match ($candIsrc)"))
                 continue
             }
 
-            if (!trustedOverride) {
-                val candMarkerNorm = markerText(cand.title)
-                val markerMismatch = RECORDING_MARKERS.any { rx ->
-                    rx.containsMatchIn(wantedMarkerNorm) != rx.containsMatchIn(candMarkerNorm)
-                }
-                if (markerMismatch) continue
-            }
+            val candMarkerNorm = markerText(cand.title)
+            if (RECORDING_MARKERS.any { rx ->
+                rx.containsMatchIn(wantedMarkerNorm) != rx.containsMatchIn(candMarkerNorm)
+            }) continue
 
             val probeStream = DirectStream(
                 uri = "https://addon.local/${cand.id}",
@@ -101,7 +107,6 @@ object AddonTrackMatcher {
                 matchedArtist = cand.artists.joinToString(", ").ifBlank { null },
                 matchedAlbum = cand.album,
                 matchedDurationMs = cand.durationMs,
-                trustedDirectId = trustedOverride,
             )
             val eval = TitleMatch.evaluate(
                 wantedTitle = wantedTitle,

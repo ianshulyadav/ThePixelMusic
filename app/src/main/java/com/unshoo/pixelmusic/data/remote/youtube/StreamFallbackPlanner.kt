@@ -136,8 +136,9 @@ object StreamFallbackPlanner {
         isCachedSaavn: Boolean,
         plan: FallbackPlan,
     ): Boolean {
+        // An earlier pinned request may have fallen back to YouTube without finding a match.
+        if (plan.forceSaavn && plan.trySaavn) return !isCachedSaavn
         if (cachedTier == ResolutionTier.OVERRIDE_PINNED) return false
-        if (plan.forceSaavn) return !isCachedSaavn
 
         if (plan.tryLossless && !isCachedLossless && cachedTier != ResolutionTier.LOSSLESS_CHECKED) {
             return true

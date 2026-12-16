@@ -90,7 +90,7 @@ object MonochromeInstancePool {
         durationMs: Long?,
         isrc: String? = null,
         customInstancesRaw: String? = null,
-        trustedOverride: Boolean = false,
+        strictMatch: Boolean = false,
         testing: Boolean = false,
         forDownload: Boolean = false,
         sessions: MonochromeSessionManager = MonochromeSessions.shared,
@@ -104,7 +104,7 @@ object MonochromeInstancePool {
         val instances = activeInstances(customInstancesRaw).take(PARALLEL_PROBES * MAX_WAVES)
         if (instances.isEmpty()) report("Server is rate limited. Please try again shortly.")
         return race(instances) { base, calls ->
-            probeInstance(client, base, encoded, title, artists, album, durationMs, isrc, trustedOverride, calls, report)
+            probeInstance(client, base, encoded, title, artists, album, durationMs, isrc, strictMatch, calls, report)
         }
     }
 
@@ -163,7 +163,7 @@ object MonochromeInstancePool {
         album: String?,
         durationMs: Long?,
         isrc: String?,
-        trustedOverride: Boolean,
+        strictMatch: Boolean,
         activeCalls: CopyOnWriteArrayList<Call>,
         report: (String) -> Unit,
     ): ProbeOutcome {
@@ -175,11 +175,11 @@ object MonochromeInstancePool {
             // the latency of every dead or non-matching host.
             when {
                 MonochromeSessionManager.gated(base.toHttpUrl()) ->
-                    tryStreamerProtocol(client, base, encoded, title, artists, album, durationMs, isrc, trustedOverride, activeCalls, attempt, report)
+                    tryStreamerProtocol(client, base, encoded, title, artists, album, durationMs, isrc, strictMatch, activeCalls, attempt, report)
                 base.contains("relay", ignoreCase = true) ->
-                    tryRelayProtocol(client, base, encoded, title, artists, album, durationMs, isrc, trustedOverride, activeCalls, attempt)
+                    tryRelayProtocol(client, base, encoded, title, artists, album, durationMs, isrc, strictMatch, activeCalls, attempt)
                 else ->
-                    tryHifiApiProtocol(client, base, encoded, title, artists, album, durationMs, isrc, trustedOverride, activeCalls, attempt)
+                    tryHifiApiProtocol(client, base, encoded, title, artists, album, durationMs, isrc, strictMatch, activeCalls, attempt)
             }
         }.onFailure { err ->
             // Losing a race must not put the slower mirror into cooldown.
@@ -210,7 +210,7 @@ object MonochromeInstancePool {
         album: String?,
         durationMs: Long?,
         isrc: String?,
-        trustedOverride: Boolean,
+        strictMatch: Boolean,
         activeCalls: CopyOnWriteArrayList<Call>,
         attempt: ProbeAttempt,
     ): DirectStream? {
@@ -257,7 +257,7 @@ object MonochromeInstancePool {
             wantedDurationMs = durationMs,
             wantedIsrc = isrc,
             candidates = candidates,
-            trustedOverride = trustedOverride,
+            strictMatch = strictMatch,
         ).firstOrNull()?.candidate ?: return null
 
         for (qualityTier in listOf("HI_RES_LOSSLESS", "LOSSLESS")) {
@@ -357,7 +357,7 @@ object MonochromeInstancePool {
         album: String?,
         durationMs: Long?,
         isrc: String?,
-        trustedOverride: Boolean,
+        strictMatch: Boolean,
         activeCalls: CopyOnWriteArrayList<Call>,
         attempt: ProbeAttempt,
         report: (String) -> Unit,
@@ -401,7 +401,7 @@ object MonochromeInstancePool {
             wantedDurationMs = durationMs,
             wantedIsrc = isrc,
             candidates = candidates,
-            trustedOverride = trustedOverride,
+            strictMatch = strictMatch,
         ).firstOrNull()?.candidate ?: run {
             report("No matching recording in the Monochrome catalog.")
             return null
@@ -528,7 +528,7 @@ object MonochromeInstancePool {
         album: String?,
         durationMs: Long?,
         isrc: String?,
-        trustedOverride: Boolean,
+        strictMatch: Boolean,
         activeCalls: CopyOnWriteArrayList<Call>,
         attempt: ProbeAttempt,
     ): DirectStream? {
@@ -550,7 +550,7 @@ object MonochromeInstancePool {
             wantedDurationMs = durationMs,
             wantedIsrc = isrc,
             candidates = candidates,
-            trustedOverride = trustedOverride,
+            strictMatch = strictMatch,
         ).firstOrNull()?.candidate ?: return null
 
         val url = base.toHttpUrl().newBuilder().addPathSegment("s").addPathSegment(winner.id)

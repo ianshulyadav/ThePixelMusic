@@ -223,7 +223,7 @@ object AudioMetaUtils {
     ): String? {
         val pathLower = filePath?.lowercase(Locale.ROOT).orEmpty()
         if (formatTag == "DOLBY ATMOS" || mimeType?.contains("eac3-joc", ignoreCase = true) == true || mimeType?.contains("ac-4", ignoreCase = true) == true) {
-            return "DOLBY ATMOS"
+            return bitrate?.takeIf { it >= 1000 }?.let { "DOLBY ATMOS • ${it / 1000} kbps" } ?: "DOLBY ATMOS"
         }
         // A codec that is lossy beyond doubt can never be Hi-Res / Lossless, whatever tag or
         // sample rate a caller (or stale state) hands us. See PlaybackStreamReconciler.

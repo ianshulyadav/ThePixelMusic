@@ -12,7 +12,9 @@ class StreamCacheKeysTest {
         val saavn = StreamCacheKeys.forStream("dQw4w9WgX_Q", "https://aac.saavncdn.com/123/abc_320.mp4")
         assertEquals("dQw4w9WgX_Q#251", opus)
         assertEquals("dQw4w9WgX_Q#140", aac)
-        assertEquals("dQw4w9WgX_Q#saavn", saavn)
+        assertEquals(saavn, StreamCacheKeys.forStream("dQw4w9WgX_Q", "https://aac.saavncdn.com/123/abc_320.mp4?token=new"))
+        assertNotEquals(saavn, StreamCacheKeys.forStream("dQw4w9WgX_Q", "https://aac.saavncdn.com/123/other_320.mp4"))
+        assertNotEquals(saavn, StreamCacheKeys.forStream("dQw4w9WgX_Q", "https://aac.saavncdn.com/123/abc_96.mp4"))
         assertNotEquals(opus, aac)
     }
 
