@@ -8,6 +8,7 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.FileDataSource
 import androidx.media3.datasource.TransferListener
+import com.unshoo.pixelmusic.data.lossless.LosslessStreamResolver
 import timber.log.Timber
 import java.io.File
 import java.io.FileOutputStream
@@ -23,7 +24,10 @@ import java.io.FileOutputStream
 class LosslessCachingDataSource(
     private val context: Context,
     private val upstream: DataSource,
+    private val readAheadLimit: ((String) -> Long)? = null,
+    private val diagnostic: Boolean = false,
 ) : DataSource {
+    private var ahead: MonochromeReadAhead? = null
 
     private var tempFile: File? = null
     private var fileOutputStream: FileOutputStream? = null
@@ -49,11 +53,19 @@ class LosslessCachingDataSource(
         }
 
         // 2. Extract deterministic clean cache key
-        val rawKey = dataSpec.key ?: LosslessFileCache.extractCacheKey(uri)
+        val monoKey = when {
+            readAheadLimit == null || uri.scheme != "https" -> null
+            diagnostic -> "diagnostic"
+            dataSpec.key?.startsWith("monochrome_") == true -> dataSpec.key
+            else -> LosslessStreamResolver.monochromeMediaId(uri.toString())
+        }
+        val rawKey = monoKey ?: dataSpec.key ?: LosslessFileCache.extractCacheKey(uri)
         cacheKey = rawKey
 
         // 3. Check if 100% complete cached file exists on disk
-        if (rawKey != null) {
+        // A resolved Monochrome URL may be a forced replacement. The resolver already
+        // checked complete files before doing a lookup and deliberately bypasses them for pins.
+        if (!diagnostic && rawKey != null && (monoKey == null || LosslessFileCache.capturedFrom(rawKey, uri.toString()))) {
             val completeFile = LosslessFileCache.getCompleteFile(context, rawKey)
             if (completeFile != null && completeFile.isFile && completeFile.length() >= 64 * 1024L) {
                 isPlayingFromCacheFile = true
@@ -71,6 +83,37 @@ class LosslessCachingDataSource(
 
         // 4. Open upstream connection (direct HTTP / decryptor / DASH stitcher)
         val contentLength = upstream.open(dataSpec)
+
+        if (diagnostic && monoKey == null) {
+            cachingAborted = true
+            return contentLength
+        }
+        if (monoKey != null && readAheadLimit != null) {
+            cachingAborted = true
+            if (dataSpec.length == C.LENGTH_UNSET.toLong() && contentLength <= MonochromeReadAhead.MAX_FILE_BYTES) {
+                var temp: File? = null
+                try {
+                    val dir = LosslessFileCache.getCacheDir(context)
+                    if (dir.usableSpace > contentLength.coerceAtLeast(0L) + 64L * 1024 * 1024) {
+                        temp = File.createTempFile("mono-", ".part", dir)
+                        val range = upstream.responseHeaders.entries.firstOrNull {
+                            it.key.equals("Content-Range", ignoreCase = true)
+                        }?.value?.firstOrNull()
+                        val total = range?.substringAfterLast('/')?.toLongOrNull()
+                        val expected = total?.minus(dataSpec.position) ?: contentLength
+                        ahead = MonochromeReadAhead(upstream, temp, expected, { readAheadLimit(monoKey) }) { file, bytes ->
+                            if (!diagnostic && dataSpec.position == 0L && (range == null || total != null)) {
+                                LosslessFileCache.commitFile(context, monoKey, file, bytes, uri.toString())
+                            }
+                        }
+                    }
+                } catch (e: java.io.IOException) {
+                    temp?.delete()
+                    Timber.tag("LosslessCache").w(e, "Streaming without disk read-ahead")
+                }
+            }
+            return contentLength
+        }
 
         // 5. Setup sequential file capture only if reading from byte 0
         if (rawKey != null && dataSpec.position == 0L && dataSpec.length == C.LENGTH_UNSET.toLong()) {
@@ -98,6 +141,7 @@ class LosslessCachingDataSource(
             return localFileSource?.read(buffer, offset, length) ?: C.RESULT_END_OF_INPUT
         }
 
+        ahead?.let { return it.read(buffer, offset, length) }
         val bytesRead = upstream.read(buffer, offset, length)
         if (bytesRead > 0 && !cachingAborted) {
             try {
@@ -126,6 +170,11 @@ class LosslessCachingDataSource(
     }
 
     override fun close() {
+        ahead?.let {
+            ahead = null
+            it.close()
+            return
+        }
         if (isPlayingFromCacheFile) {
             localFileSource?.close()
             localFileSource = null
@@ -184,9 +233,11 @@ class LosslessCachingDataSource(
     class Factory(
         private val context: Context,
         private val upstreamFactory: DataSource.Factory,
+        private val readAheadLimit: ((String) -> Long)? = null,
+        private val diagnostic: Boolean = false,
     ) : DataSource.Factory {
         override fun createDataSource(): DataSource =
-            LosslessCachingDataSource(context, upstreamFactory.createDataSource())
+            LosslessCachingDataSource(context, upstreamFactory.createDataSource(), readAheadLimit, diagnostic)
     }
 }
 

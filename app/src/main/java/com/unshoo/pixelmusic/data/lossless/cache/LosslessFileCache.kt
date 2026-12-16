@@ -20,6 +20,11 @@ object LosslessFileCache {
     private const val TAG = "LosslessFileCache"
     private const val DIR_NAME = "lossless_cache"
     private const val MAX_CACHE_BYTES = 1_500L * 1024 * 1024 // 1.5 GB limit
+    // Only reuse a completed file for a signed URL that actually produced it. A source
+    // switch can resolve the same media ID to a different recording or encoding.
+    private val captureUrls = object : LinkedHashMap<String, String>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean = size > 128
+    }
     private const val MIN_VALID_FLAC_BYTES = 64 * 1024L // Minimum 64 KB
 
     fun getCacheDir(context: Context): File {
@@ -71,16 +76,25 @@ object LosslessFileCache {
     /**
      * Atomically commits a fully captured temp file into the permanent complete-file cache.
      */
-    fun commitFile(context: Context, key: String, tempFile: File, expectedLength: Long = 0L) {
+    @Synchronized
+    fun commitFile(context: Context, key: String, tempFile: File, expectedLength: Long = 0L, sourceUrl: String? = null) {
+        if (tempFile.length() < MIN_VALID_FLAC_BYTES || (expectedLength > 0 && tempFile.length() != expectedLength)) {
+            tempFile.delete()
+            return
+        }
         val clean = cleanKey(key)
         val dest = File(getCacheDir(context), "$clean.flac")
-        if (dest.exists()) dest.delete()
-        val success = tempFile.renameTo(dest)
-        if (success) {
+        if (tempFile.renameTo(dest)) {
+            if (sourceUrl == null) captureUrls.remove(clean) else captureUrls[clean] = sourceUrl
             dest.setLastModified(System.currentTimeMillis())
             trimCacheAsync(context)
+        } else {
+            tempFile.delete()
         }
     }
+
+    @Synchronized
+    internal fun capturedFrom(key: String, url: String): Boolean = captureUrls[cleanKey(key)] == url
 
     private fun trimCacheAsync(context: Context) {
         CoroutineScope(Dispatchers.IO).launch {
@@ -104,7 +118,9 @@ object LosslessFileCache {
         }
     }
 
+    @Synchronized
     fun clear(context: Context) {
+        captureUrls.clear()
         try {
             getCacheDir(context).deleteRecursively()
         } catch (_: Exception) {}

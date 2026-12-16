@@ -8,6 +8,7 @@ import android.app.ForegroundServiceStartNotAllowedException
 import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
+import com.unshoo.pixelmusic.data.lossless.LosslessStreamResolver
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
@@ -2086,12 +2087,15 @@ class MusicService : MediaLibraryService() {
             val effectiveResolvedUri = httpFailingUri
                 ?: currentUri?.let { engine.peekResolvedPlaybackUri(it) }
                 ?: currentUri
-            fun isLosslessOrMonochromeUri(uriStr: String?): Boolean =
-                uriStr != null && (com.unshoo.pixelmusic.data.lossless.LosslessStreamResolver.isLosslessUri(uriStr) ||
-                    uriStr.contains("monochrome.st/track/", ignoreCase = true))
             fun isMonochromeUri(uriStr: String?): Boolean =
-                uriStr != null && (uriStr.startsWith("monochrome://") ||
-                    uriStr.contains("monochrome.st/track/", ignoreCase = true))
+                uriStr != null && LosslessStreamResolver.isMonochromeStream(uriStr)
+            fun isLosslessOrMonochromeUri(uriStr: String?): Boolean =
+                LosslessStreamResolver.isLosslessUri(uriStr) || isMonochromeUri(uriStr)
+            val failedSaavn = effectiveResolvedUri?.let {
+                com.unshoo.pixelmusic.data.remote.youtube.YoutubeHelper.isSaavnUrl(it)
+            } == true && currentItem?.let(engine::youtubeIdOf)?.let {
+                com.unshoo.pixelmusic.data.addons.UnifiedSourceId.MONOCHROME in LosslessStreamResolver.failedSources(it)
+            } == true
             // Lossless-source streams (Tidal/Qobuz/Deezer CDN links, deezer://, tidal-dash://,
             // flattened Apple files) expire or get evicted; they recover through the same
             // youtube:// re-resolve path, with the resolver's cached decision dropped first.
@@ -2152,9 +2156,12 @@ class MusicService : MediaLibraryService() {
                     com.unshoo.pixelmusic.data.service.player.StreamChoice.forget(youtubeVideoId)
                     // Always purge failing stream cache immediately so retry resolves a fresh working stream
                     com.unshoo.pixelmusic.data.remote.youtube.YoutubeHelper.invalidateStreamCache(youtubeVideoId)
+                    if (failedSaavn) {
+                        LosslessStreamResolver.excludeSaavnFallback(youtubeVideoId)
+                    }
                     if (isLosslessStream) {
                         val reasonSuffix = httpStatusCode?.let { " HTTP $it" }.orEmpty()
-                        if (player.currentPosition > 3_000L) {
+                        if (!isMonochrome && player.currentPosition > 3_000L) {
                             // Mid-song: fall back to YouTube right away instead of resolving and
                             // buffering another lossless source while the song sits stopped.
                             com.unshoo.pixelmusic.data.lossless.LosslessStreamResolver.markFailedForTrack(youtubeVideoId)
@@ -2195,7 +2202,7 @@ class MusicService : MediaLibraryService() {
                         val position = player.currentPosition.coerceAtLeast(0L)
                         val isMidTrack = position > 3_000L
 
-                        if (!isLosslessStream && mediaId != null && mediaId == losslessFallbackMediaId) {
+                        if (!isLosslessStream && !failedSaavn && mediaId != null && mediaId == losslessFallbackMediaId) {
                             // Lossless already failed for this song and now its fallback failed too.
                             Timber.tag(TAG).w("Fallback stream also failed for %s; skipping to next track", mediaId)
                             withContext(Dispatchers.Main.immediate) {
@@ -2238,12 +2245,7 @@ class MusicService : MediaLibraryService() {
                         val rawIsSaavn = rawUriString.contains("saavncdn.com") || rawUriString.contains("jiosaavn.com") ||
                             failedUriForSource.contains("saavncdn.com") || failedUriForSource.contains("jiosaavn.com")
                         val rawNeedsSourceReset = rawUriString.contains("googlevideo.com") || rawIsLossless || rawIsSaavn
-                        val ytVideoId = rawItem.mediaId
-                            .takeIf { it.startsWith("youtube_") }
-                            ?.removePrefix("youtube_")
-                            ?: rawItem.mediaId.takeIf {
-                                rawNeedsSourceReset && it.length == 11 && !it.all(Char::isDigit)
-                            }
+                        val ytVideoId = engine.youtubeIdOf(rawItem)
 
                         if (!ytVideoId.isNullOrBlank() && !isLosslessStream && !rawIsSaavn) {
                             com.unshoo.pixelmusic.data.remote.youtube.YoutubeHelper.markStreamStalledOrThrottled(ytVideoId)

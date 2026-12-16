@@ -428,6 +428,12 @@ object LosslessStreamResolver {
         }
     }
 
+    // Signed Monochrome URLs often contain neither the catalog ID nor a file extension.
+    internal fun monochromeMediaId(uri: String): String? =
+        resolvedByMediaId.values.firstOrNull {
+            it.source == AudioSourceType.MONOCHROME && it.containerMimeType == null && it.uri == uri
+        }?.mediaId
+
     fun resultFor(mediaId: String?): Result? {
         if (mediaId == null) return null
         resolvedByMediaId[mediaId]?.let { return it }
@@ -456,7 +462,33 @@ object LosslessStreamResolver {
 
     private val failedMediaIds = ConcurrentHashMap<String, Long>()
     /** Per-track failed unified source IDs so playback errors step down to the next addon/source first! */
-    private val failedSourceIdsByTrack = ConcurrentHashMap<String, MutableSet<String>>()
+    private const val SOURCE_COOLDOWN_MS = 180_000L
+    private val failedSourceIdsByTrack = ConcurrentHashMap<String, Map<String, Long>>()
+
+    internal fun failedSources(mediaId: String, now: Long = System.currentTimeMillis()): Set<String> {
+        val clean = mediaId.removePrefix("youtube_").removePrefix("monochrome_")
+        val failures = failedSourceIdsByTrack[clean] ?: return emptySet()
+        val active = failures.filterValues { it > now }
+        if (active.isEmpty()) failedSourceIdsByTrack.remove(clean, failures)
+        return active.keys
+    }
+
+    private fun excludeSource(clean: String, sourceId: String): Set<String> {
+        val now = System.currentTimeMillis()
+        return failedSourceIdsByTrack.compute(clean) { _, old ->
+            old.orEmpty().filterValues { it > now } + (sourceId to (now + SOURCE_COOLDOWN_MS))
+        }!!.keys
+    }
+
+    internal fun excludeSaavnFallback(mediaId: String) {
+        // A failed JioSaavn fallback should advance to YouTube, not restart the same chain.
+        excludeSource(mediaId.removePrefix("youtube_"), UnifiedSourceId.JIOSAAVN)
+    }
+
+    internal fun isMonochromeStream(uri: String): Boolean =
+        uri.startsWith("monochrome://") || uri.contains("monochrome.st/track/") ||
+            AddonStreamRegistry.metaFor(uri)?.addonId == UnifiedSourceId.MONOCHROME ||
+            monochromeMediaId(uri) != null
 
     /**
      * Marks ONLY the currently active source (`addon:<id>` or `builtin:<TYPE>`) as failed for
@@ -470,7 +502,7 @@ object LosslessStreamResolver {
         failingUri: String? = null,
     ): Boolean {
         val clean = mediaId.removePrefix("youtube_").removePrefix("monochrome_")
-        val isMonoFailure = failingUri?.contains("monochrome.st", ignoreCase = true) == true ||
+        val isMonoFailure = failingUri?.let(::isMonochromeStream) == true ||
             reason.contains("monochrome", ignoreCase = true)
         if (isMonoFailure && reason.contains("429")) {
             if (failingUri != null) MonochromeInstancePool.notePlaybackRateLimit(failingUri)
@@ -478,13 +510,12 @@ object LosslessStreamResolver {
         val active = resolvedByMediaId[mediaId] ?: resolvedByMediaId[clean]
         if (active == null) {
             if (isMonoFailure) {
-                val set = failedSourceIdsByTrack.getOrPut(clean) { ConcurrentHashMap.newKeySet() }
-                set.add("builtin:MONOCHROME")
+                val set = excludeSource(clean, UnifiedSourceId.MONOCHROME)
                 directStreamCache.remove(sourceCacheKey(AudioSourceType.MONOCHROME, mediaId))
                 directStreamCache.remove(sourceCacheKey(AudioSourceType.MONOCHROME, clean))
                 return set.size < 6 && !isFailedForTrack(mediaId)
             }
-            val existingFailures = failedSourceIdsByTrack[clean]
+            val existingFailures = failedSources(clean)
             if (!existingFailures.isNullOrEmpty() && failingUri != null) {
                 return existingFailures.size < 6 && !isFailedForTrack(mediaId)
             }
@@ -500,15 +531,14 @@ object LosslessStreamResolver {
         if (active.source != AudioSourceType.MONOCHROME || !reason.contains("429")) {
             AddonHealthTracker.recordFailure(active.sourceId, reason)
         }
-        val set = failedSourceIdsByTrack.getOrPut(clean) { ConcurrentHashMap.newKeySet() }
-        val newlyAdded = set.add(active.sourceId)
+        val set = excludeSource(clean, active.sourceId)
         directStreamCache.remove(sourceCacheKey(active.source, mediaId))
         directStreamCache.remove(sourceCacheKey(active.source, clean))
         addonResultCache.remove("${active.sourceId}:$mediaId")
         addonResultCache.remove("${active.sourceId}:$clean")
         resolvedByMediaId.remove(mediaId)?.let { uriFreshness.remove(it.uri) }
         resolvedByMediaId.remove(clean)?.let { uriFreshness.remove(it.uri) }
-        if (!newlyAdded || set.size >= 6) {
+        if (set.size >= 6) {
             markFailedForTrack(mediaId)
             return false
         }
@@ -585,6 +615,9 @@ object LosslessStreamResolver {
         cachedPrefs = null
         clearFailedForTrack(mediaId)
     }
+
+    internal suspend fun playbackOverride(context: Context, mediaId: String): String? =
+        getUnifiedSongSourceOverride(context, mediaId)?.takeUnless { it in failedSources(mediaId) }
 
     suspend fun getUnifiedSongSourceOverride(context: Context, mediaId: String): String? {
         val raw = prefs(context)[SongSourceOverrideKey]
@@ -861,10 +894,12 @@ object LosslessStreamResolver {
         val mediaId = request.mediaId
         val cleanMediaId = mediaId.removePrefix("youtube_").removePrefix("monochrome_")
         val settings = readSettings(context)
+        val failedSourcesForSong = if (forDownload) emptySet() else failedSources(cleanMediaId)
         val unifiedOverride = manualSource ?: UnifiedSongSourceOverride.get(settings.overrideRaw, mediaId)
+            ?.takeUnless { it in failedSourcesForSong }
 
         // 1. Instant offline cache check (only when no explicit source override is active)
-        if (!forDownload && unifiedOverride == null) {
+        if (!forDownload && unifiedOverride == null && failedSourcesForSong.isEmpty()) {
             val cachedLossless = LosslessFileCache.getCompleteFile(context, mediaId)
             if (cachedLossless != null) {
                 val fileUri = Uri.fromFile(cachedLossless).toString()
@@ -902,7 +937,6 @@ object LosslessStreamResolver {
             return null
         }
 
-        val failedSourcesForSong = failedSourceIdsByTrack[cleanMediaId].orEmpty()
         val manualMono = manualSource == UnifiedSourceId.MONOCHROME
         val hasSourcePin = manualSource != null ||
             (unifiedOverride != null && isUnifiedEntryUsableForOverride(unifiedOverride, settings, forDownload))

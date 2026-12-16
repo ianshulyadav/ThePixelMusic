@@ -86,7 +86,7 @@ internal fun ModuleSongTest(source: AudioSourceType, search: SongSearch, busy: B
 
     Text(stringResource(R.string.module_test_title), Modifier.padding(top = 16.dp, start = 8.dp).semantics { heading() },
         style = MaterialTheme.typography.titleLarge)
-    Text(stringResource(R.string.module_test_hint), Modifier.padding(horizontal = 8.dp),
+    Text(stringResource(if (source == AudioSourceType.MONOCHROME) R.string.module_probe_hint else R.string.module_test_hint), Modifier.padding(horizontal = 8.dp),
         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     TextField(
         value = query, onValueChange = ::editQuery,
@@ -122,7 +122,7 @@ internal fun ModuleSongTest(source: AudioSourceType, search: SongSearch, busy: B
                         test.quality != null, test.quality == null && test.error != null)
                     if (test.quality != null) {
                         TestStep(stringResource(R.string.module_test_play),
-                            test.error ?: stringResource(if (test.played) R.string.module_test_decoded else R.string.module_test_decoding),
+                            test.error ?: test.detail ?: stringResource(if (test.played) R.string.module_test_decoded else R.string.module_test_decoding),
                             test.played, test.error != null)
                     }
                 }

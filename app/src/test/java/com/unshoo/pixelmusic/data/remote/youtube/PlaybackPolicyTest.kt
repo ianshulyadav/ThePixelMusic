@@ -90,7 +90,8 @@ class PlaybackPolicyTest {
         every { timeline.getPeriodByUid("track", any()) } returns Timeline.Period()
         every { timeline.getWindow(0, any()) } returns Timeline.Window().apply { mediaItem = MediaItem.EMPTY }
         var allowed = true
-        val control = PlaybackLoadControl(preloadAllowed = { allowed })
+        var mono = false
+        val control = PlaybackLoadControl(preloadAllowed = { allowed }, monochrome = { mono })
         fun params(ms: Long, rebuffer: Boolean = false) = LoadControl.Parameters(
             id, timeline, period, 0L, ms * 1000L, 1f, true, rebuffer, C.TIME_UNSET, C.TIME_UNSET,
         )
@@ -100,6 +101,10 @@ class PlaybackPolicyTest {
             assertTrue(control.shouldContinueLoading(params(0)))
             assertFalse(control.shouldStartPlayback(params(1_500)))
             assertTrue(control.shouldStartPlayback(params(2_500)))
+            mono = true
+            assertFalse(control.shouldStartPlayback(params(1_249)))
+            assertTrue(control.shouldStartPlayback(params(1_250)))
+            assertTrue(control.shouldContinueLoading(params(1_250)))
             assertFalse(control.shouldStartPlayback(params(3_000, rebuffer = true)))
             assertTrue(control.shouldStartPlayback(params(5_000, rebuffer = true)))
             assertTrue(control.shouldContinueLoading(params(30_000)))

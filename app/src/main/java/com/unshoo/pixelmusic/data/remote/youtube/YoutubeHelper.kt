@@ -12,6 +12,7 @@ import com.unshoo.pixelmusic.data.preferences.UserPreferencesRepository
 import com.unshoo.pixelmusic.data.remote.saavn.SaavnService
 import com.unshoo.pixelmusic.data.remote.saavn.SaavnAudioQuality
 import com.unshoo.pixelmusic.data.lossless.LosslessStreamResolver
+import com.unshoo.pixelmusic.data.addons.UnifiedSourceId
 import com.unshoo.pixelmusic.presentation.viewmodel.ConnectivityStateHolder
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
@@ -862,7 +863,7 @@ object YoutubeHelper {
         if (!losslessEnabled && isCachedLossless) return true
 
         val unifiedSongOverride = if (losslessEnabled) runCatching {
-            LosslessStreamResolver.getUnifiedSongSourceOverride(context, videoId)
+            LosslessStreamResolver.playbackOverride(context, videoId)
         }.getOrNull() else null
         val unifiedOrder = runCatching {
             com.unshoo.pixelmusic.data.addons.AddonManager.readUnifiedOrder(context)
@@ -914,7 +915,9 @@ object YoutubeHelper {
             YoutubeHelperEntryPoint::class.java
         ).userPreferencesRepository()
 
-        val isSaavnEnabled = userPreferencesRepository.enableSaavnStreamingFlow.first()
+        val failures = LosslessStreamResolver.failedSources(videoId)
+        val advanceToYoutube = UnifiedSourceId.JIOSAAVN in failures
+        val isSaavnEnabled = !advanceToYoutube && userPreferencesRepository.enableSaavnStreamingFlow.first()
         val saavnQuality = SaavnAudioQuality.fromStreamingQuality(plan.quality)
 
         // If Saavn is disabled, proactively evict any stale Saavn URLs so playback never touches Saavn
@@ -933,7 +936,7 @@ object YoutubeHelper {
 
         val losslessMasterEnabled = LosslessStreamResolver.isEnabled(context)
         val unifiedSongOverride = if (losslessMasterEnabled) runCatching {
-            LosslessStreamResolver.getUnifiedSongSourceOverride(context, videoId)
+            LosslessStreamResolver.playbackOverride(context, videoId)
         }.getOrNull() else null
         val unifiedOrder = runCatching {
             com.unshoo.pixelmusic.data.addons.AddonManager.readUnifiedOrder(context)
@@ -942,7 +945,7 @@ object YoutubeHelper {
         val fallbackPlan = StreamFallbackPlanner.computePlan(
             StreamFallbackPlanner.FallbackInput(
                 allowLossless = allowLossless,
-                losslessEnabled = losslessMasterEnabled,
+                losslessEnabled = losslessMasterEnabled && !advanceToYoutube,
                 saavnEnabled = isSaavnEnabled,
                 isNextInQueue = isNextInQueue,
                 effectiveQuality = plan.quality,
@@ -1003,7 +1006,9 @@ object YoutubeHelper {
         var effectiveTier = baseFallbackTier
         if (fallbackPlan.tryLossless) {
             var unavailable = false
-            val preferred = withTimeoutOrNull(LOSSLESS_INLINE_BUDGET_MS) {
+            // Bound the remaining lossless lookup when a stream has already failed during playback.
+            val budget = if (failures.isEmpty()) LOSSLESS_INLINE_BUDGET_MS else 3_000L
+            val preferred = withTimeoutOrNull(budget) {
                 resolveLosslessStreamUrl(
                     context = context,
                     song = song,
@@ -1316,7 +1321,8 @@ object YoutubeHelper {
     ): String? {
         val videoId = song.youtubeId
         return try {
-            val unifiedOverride = LosslessStreamResolver.getUnifiedSongSourceOverride(context, videoId)
+            val unifiedOverride = if (forDownload) LosslessStreamResolver.getUnifiedSongSourceOverride(context, videoId)
+                else LosslessStreamResolver.playbackOverride(context, videoId)
             if ((lowDataMode && unifiedOverride == null) ||
                 (LosslessStreamResolver.isFailedForTrack(videoId) && unifiedOverride == null) ||
                 !LosslessStreamResolver.hasAnyActiveLosslessSource(context)
@@ -1325,7 +1331,8 @@ object YoutubeHelper {
             // A previous resolve for this song that is still fresh wins immediately (unless downloading).
             if (!forDownload) {
                 LosslessStreamResolver.resultFor(videoId)?.let { previous ->
-                    if (LosslessStreamResolver.isFreshUri(previous.uri) &&
+                    if (previous.sourceId !in LosslessStreamResolver.failedSources(videoId) &&
+                        LosslessStreamResolver.isFreshUri(previous.uri) &&
                         (unifiedOverride == null || previous.sourceId == unifiedOverride)
                     ) {
                         cacheKeys.forEach { key ->

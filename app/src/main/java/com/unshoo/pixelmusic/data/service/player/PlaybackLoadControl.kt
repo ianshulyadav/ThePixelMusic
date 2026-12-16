@@ -9,7 +9,26 @@ import androidx.media3.exoplayer.analytics.PlayerId
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.upstream.DefaultAllocator
 
+/** Only real rebuffer events reach this policy. Seeks are handled separately by the engine. */
+internal class MonochromeStalls {
+    private var lastTrack: String? = null
+    private var lastStallMs = 0L
+
+    fun reset() {
+        lastTrack = null
+    }
+
+    fun timeout(track: String, positionMs: Long, nowMs: Long): Long {
+        if (positionMs <= 0L) return 6_000L
+        val repeated = track == lastTrack && nowMs - lastStallMs in 0L..30_000L
+        lastTrack = track
+        lastStallMs = nowMs
+        return if (repeated) 2_000L else 4_000L
+    }
+}
+
 internal object PlaybackBuffer {
+    const val MONOCHROME_START_MS = 1_250
     const val MIN_MS = 20_000
     const val NEXT_US = 16_000_000L
     const val MAX_MS = 90_000
@@ -31,6 +50,7 @@ internal object PlaybackBuffer {
 @UnstableApi
 internal class PlaybackLoadControl(
     private val preloadAllowed: () -> Boolean = { true },
+    private val monochrome: () -> Boolean = { false },
     private val budget: Int = PlaybackBuffer.budgetBytes(Runtime.getRuntime().maxMemory()),
     private val memory: DefaultAllocator = DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE),
 ) : DefaultLoadControl(
@@ -44,6 +64,13 @@ internal class PlaybackLoadControl(
     0, false,
 ) {
     private var aheadUs = 0L
+
+    override fun shouldStartPlayback(parameters: LoadControl.Parameters): Boolean {
+        if (super.shouldStartPlayback(parameters)) return true
+        return !parameters.rebuffering &&
+            parameters.bufferedDurationUs >= PlaybackBuffer.MONOCHROME_START_MS * 1_000L * parameters.playbackSpeed &&
+            monochrome()
+    }
 
     override fun shouldContinueLoading(parameters: LoadControl.Parameters): Boolean {
         aheadUs = (parameters.bufferedDurationUs / parameters.playbackSpeed.toDouble()).toLong()

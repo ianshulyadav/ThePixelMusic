@@ -137,6 +137,35 @@ class YoutubeHelperFallbackTest {
     )
 
     @Test
+    fun `a failed Saavn fallback after Monochrome advances to YouTube`() = runTest {
+        val song = testSong("bQw4w9WgXcQ")
+        every { LosslessStreamResolver.failedSources(song.youtubeId, any()) } returns
+            setOf(UnifiedSourceId.MONOCHROME, UnifiedSourceId.JIOSAAVN)
+        assertEquals(ytUrl, YoutubeHelper.getSongPlayerUrl(context, song))
+        coVerify(exactly = 0) { LosslessStreamResolver.resolve(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { SaavnService.resolveStream(any(), any(), any(), any(), any(), any(), any(), any()) }
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun `unstable pinned Monochrome respects YouTube priority and bounds the retry`() = runTest {
+        val song = testSong("aQw4w9WgXcQ")
+        coEvery { LosslessStreamResolver.getUnifiedSongSourceOverride(any(), any()) } returns UnifiedSourceId.MONOCHROME
+        every { LosslessStreamResolver.failedSources(song.youtubeId, any()) } returns setOf(UnifiedSourceId.MONOCHROME)
+        coEvery { AddonManager.readUnifiedOrder(any<Context>()) } returns listOf(
+            UnifiedSourceId.MONOCHROME, UnifiedSourceId.YOUTUBE, UnifiedSourceId.JIOSAAVN,
+        )
+        coEvery { LosslessStreamResolver.resolve(any(), any(), any(), any()) } coAnswers {
+            kotlinx.coroutines.delay(10_000L)
+            null
+        }
+        assertEquals(null, LosslessStreamResolver.playbackOverride(context, song.youtubeId))
+        assertEquals(ytUrl, YoutubeHelper.getSongPlayerUrl(context, song))
+        assertEquals(3_000L, testScheduler.currentTime)
+        coVerify(exactly = 0) { SaavnService.resolveStream(any(), any(), any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test
     fun `a timed out preload falls back without marking the song unavailable`() = runTest {
         saavnEnabledFlow.value = false
         coEvery { LosslessStreamResolver.resolve(any(), any(), any(), any()) } coAnswers {

@@ -9,6 +9,13 @@
 package com.unshoo.pixelmusic.data.lossless
 
 import android.content.Context
+import android.os.SystemClock
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.DefaultLoadControl
+import com.unshoo.pixelmusic.data.service.player.PlaybackBuffer
+import com.unshoo.pixelmusic.R
+import com.unshoo.pixelmusic.data.lossless.cache.LosslessCachingDataSource
+import com.unshoo.pixelmusic.utils.formatDuration
 import androidx.media3.common.MediaItem
 import androidx.media3.common.C
 import androidx.media3.datasource.DefaultDataSource
@@ -382,7 +389,7 @@ object SourceCheckService {
 
     private suspend fun checkMonochrome(context: Context): SourceCheckResult {
         val result = testSong(context, AudioSourceType.MONOCHROME, "Never Fold", "Sidhu Moose Wala")
-        val playback = result.error ?: "Decoded 2 seconds on this device."
+        val playback = result.error ?: result.detail
         return SourceCheckResult(
             if (result.played) SourceCheckStatus.READY else SourceCheckStatus.DEGRADED,
             listOfNotNull(result.recording, result.quality, playback).joinToString("\n"),
@@ -393,6 +400,7 @@ object SourceCheckService {
         val recording: String? = null,
         val quality: String? = null,
         val played: Boolean = false,
+        val detail: String? = null,
         val error: String? = null,
     )
 
@@ -445,9 +453,9 @@ object SourceCheckService {
                 quality = stream.testQuality(),
             )
             onStream(progress)
-            val decoded = decodeSample(context, id, stream)
-            if (decoded && source == AudioSourceType.MONOCHROME) LosslessStreamResolver.markMonochromeUp()
-            progress.copy(played = decoded, error = if (decoded) null else "Couldn’t decode two seconds on this device.")
+            val result = checkPlayback(context, id, stream, durationMs, progress, onStream)
+            if (result.played && source == AudioSourceType.MONOCHROME) LosslessStreamResolver.markMonochromeUp()
+            result
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -472,10 +480,21 @@ object SourceCheckService {
 
     // Verify real decoding without requesting audio focus or changing the user's queue.
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-    private suspend fun decodeSample(context: Context, id: String, stream: DirectStream): Boolean = withContext(Dispatchers.Main) {
-        val player = ExoPlayer.Builder(context.applicationContext).build()
+    private suspend fun checkPlayback(
+        context: Context, id: String, stream: DirectStream, durationMs: Long?,
+        progress: SongTest, onStream: (SongTest) -> Unit,
+    ): SongTest = withContext(Dispatchers.Main) {
+        val apple = stream.source == AudioSourceType.APPLE
+        val player = ExoPlayer.Builder(context.applicationContext).apply {
+            if (!apple) {
+                val window = MonochromeProbe.WINDOW_MS.toInt()
+                setLoadControl(DefaultLoadControl.Builder()
+                    .setBufferDurationsMs(window, window + 2_000, PlaybackBuffer.MONOCHROME_START_MS, 2_000)
+                    .setPrioritizeTimeOverSizeThresholds(true)
+                    .build())
+            }
+        }.build()
         try {
-            val apple = stream.source == AudioSourceType.APPLE
             val client = LosslessStreamResolver.httpClient
             val http = OkHttpDataSource.Factory(
                 if (apple) client else client.newBuilder()
@@ -483,7 +502,10 @@ object SourceCheckService {
             )
             if (!apple) http.setUserAgent(MonochromeInstancePool.USER_AGENT)
             val router = LosslessSchemeRoutingDataSource.create(DefaultDataSource.Factory(context, http), http, client)
-            val factory = DefaultMediaSourceFactory(context).setDataSourceFactory(router)
+            val dataSource = if (apple) router else LosslessCachingDataSource.Factory(
+                context, router, readAheadLimit = { 512 * 1024L }, diagnostic = true,
+            )
+            val factory = DefaultMediaSourceFactory(context).setDataSourceFactory(dataSource)
             val item = MediaItem.Builder().setMediaId(id).setUri(stream.uri)
                 .setMimeType(AddonStreamRegistry.containerMimeOf(stream.uri) ?: stream.mimeType)
             if (apple) {
@@ -493,8 +515,13 @@ object SourceCheckService {
             player.volume = 0f
             player.setMediaSource(factory.createMediaSource(item.build()))
             player.prepare()
+            if (!apple) {
+                return@withContext checkMonochromeWindow(
+                    context, player, stream.matchedDurationMs ?: durationMs, progress, onStream,
+                )
+            }
             player.play()
-            withTimeoutOrNull(18_000L) {
+            val decoded = withTimeoutOrNull(18_000L) {
                 while (player.currentPosition < 2_000L) {
                     if (player.playerError != null || player.playbackState == androidx.media3.common.Player.STATE_ENDED) {
                         return@withTimeoutOrNull false
@@ -503,8 +530,65 @@ object SourceCheckService {
                 }
                 true
             } ?: false
+            progress.copy(played = decoded, error = if (decoded) null else "Couldn’t decode two seconds on this device.")
         } finally {
             player.release()
+        }
+    }
+
+    private suspend fun checkMonochromeWindow(
+        context: Context, player: Player, expectedMs: Long?,
+        progress: SongTest, onStream: (SongTest) -> Unit,
+    ): SongTest {
+        val startedAt = SystemClock.elapsedRealtime()
+        var playingAt: Long? = null
+        var peakAhead = 0L
+        var lastDetail: String? = null
+        while (true) {
+            val now = SystemClock.elapsedRealtime()
+            val position = player.currentPosition
+            val buffered = player.bufferedPosition
+            val state = player.playbackState
+            val ahead = (buffered - position).coerceAtLeast(0L)
+            peakAhead = maxOf(peakAhead, ahead)
+            if (player.playerError != null) return progress.copy(error = context.getString(R.string.module_probe_error))
+            val reading = MonochromeProbe.evaluate(
+                expectedMs, player.duration, buffered, position, playingAt != null,
+                ended = state == Player.STATE_ENDED, buffering = state != Player.STATE_READY,
+            )
+            val target = formatDuration(reading.targetMs)
+            val duration = reading.durationMs?.let(::formatDuration)
+            val detail = when (reading.stage) {
+                MonochromeProbe.Stage.WRONG_DURATION -> return progress.copy(
+                    error = context.getString(R.string.module_probe_mismatch, duration, formatDuration(requireNotNull(expectedMs))),
+                )
+                MonochromeProbe.Stage.TRUNCATED -> return progress.copy(error = context.getString(R.string.module_probe_short))
+                MonochromeProbe.Stage.STALLED -> return progress.copy(
+                    error = context.getString(R.string.module_probe_stall, formatDuration(position)),
+                )
+                MonochromeProbe.Stage.PASSED -> return progress.copy(
+                    played = true,
+                    detail = context.getString(R.string.module_probe_passed, target, formatDuration(peakAhead)) +
+                        (duration?.let { context.getString(R.string.module_probe_duration, it) }.orEmpty()),
+                )
+                MonochromeProbe.Stage.PREFETCH -> context.getString(
+                    R.string.module_probe_fetch, formatDuration(buffered.coerceAtLeast(0L)),
+                )
+                MonochromeProbe.Stage.PLAY -> {
+                    if (playingAt == null) {
+                        playingAt = now
+                        player.play()
+                    }
+                    context.getString(R.string.module_probe_play, formatDuration(position), target, formatDuration(ahead))
+                }
+            }
+            val deadline = playingAt?.let { it + reading.targetMs + 5_000L } ?: (startedAt + 15_000L)
+            if (now > deadline) return progress.copy(error = context.getString(R.string.module_probe_timeout, detail))
+            if (detail != lastDetail) {
+                lastDetail = detail
+                onStream(progress.copy(detail = detail))
+            }
+            delay(150L)
         }
     }
 }

@@ -38,6 +38,7 @@ import com.unshoo.pixelmusic.data.lossless.LosslessStreamResolver
 import com.unshoo.pixelmusic.data.lossless.applemusic.AppleMusicDrm
 import com.unshoo.pixelmusic.data.lossless.playback.LosslessSchemeRoutingDataSource
 import com.unshoo.pixelmusic.data.lossless.cache.LosslessCachingDataSource
+import com.unshoo.pixelmusic.data.lossless.cache.MonochromeReadAhead
 import com.unshoo.pixelmusic.data.lossless.cache.LosslessFileCache
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.flac.FlacExtractor
@@ -112,7 +113,7 @@ class DualPlayerEngine @Inject constructor(
 ) {
     private companion object {
         private const val LOSSLESS_STALL_FALLBACK_TIMEOUT_MS = 8_000L
-        /** Past this position a lossless failure falls back to YouTube without trying other lossless sources. */
+        /** Retain the existing mid-track policy for other providers. */
         private const val MID_SONG_THRESHOLD_MS = 3_000L
         private const val DUCK_FACTOR = 0.2f
         /** Manual skip: short fade-out so a tap never feels laggy (Mochy caps it at 1.5 s). */
@@ -375,8 +376,33 @@ class DualPlayerEngine @Inject constructor(
         isDucked = false
     }
 
+    // Publish a snapshot on the application thread. Network workers must never query ExoPlayer.
+    @Volatile private var readAheadId: String? = null
+    @Volatile private var directMonochrome = false
+
+    private fun updateReadAhead(player: Player) {
+        val active = player.currentMediaItem?.takeIf { player.playWhenReady }
+        directMonochrome = active?.mediaId?.startsWith("monochrome_") == true
+        readAheadId = active?.let { youtubeIdOf(it) ?: it.mediaId.removePrefix("monochrome_") }
+    }
+
+    private fun readAheadBytes(key: String): Long = when {
+        key.removePrefix("youtube_").removePrefix("monochrome_") != readAheadId -> 0L
+        connectivityStateHolder.isMeteredNetwork.value -> MonochromeReadAhead.METERED_AHEAD_BYTES
+        else -> MonochromeReadAhead.MAX_FILE_BYTES
+    }
+
     // Listener to attach to the active master player (playerA)
     private val masterPlayerListener = object : Player.Listener, AnalyticsListener {
+        override fun onEvents(player: Player, events: Player.Events) {
+            if (player !== playerA) return
+            updateReadAhead(player)
+            // The initial buffering event can arrive before youtube:// has resolved.
+            if (player.playWhenReady && player.playbackState == Player.STATE_BUFFERING &&
+                losslessStallFallbackJob == null && !transitionRunning
+            ) scheduleLosslessStallFallbackIfNeeded(playerA)
+        }
+
         override fun onAudioSinkError(eventTime: AnalyticsListener.EventTime, audioSinkError: Exception) {
             Timber.tag("DualPlayerEngine").w(audioSinkError,
                 "Audio sink error: id=%s positionMs=%d state=%d audioSelected=%b volume=%.3f offloadSleep=%b overlap=%b",
@@ -391,6 +417,7 @@ class DualPlayerEngine @Inject constructor(
                 requestAudioFocus()
                 checkAndRecoverStalePlaybackOnResume()
             } else {
+                cancelLosslessStallFallback()
                 lastPausedAtMs = SystemClock.elapsedRealtime()
                 cancelAudioOffloadFallback()
             }
@@ -459,6 +486,8 @@ class DualPlayerEngine @Inject constructor(
             // reads for the same URI always return the same cached URL.
             // The lock for any truly stale entries will expire naturally when those
             // video-IDs are no longer the active item.
+            monoStalls.reset()
+            cancelLosslessStallFallback()
             val incomingUri = mediaItem?.localConfiguration?.uri
             activePlaybackResolvedUris.keys
                 .filter { it != incomingUri?.toString() && activePlaybackResolvedUris[it] != incomingUri }
@@ -502,7 +531,6 @@ class DualPlayerEngine @Inject constructor(
             when (playbackState) {
                 Player.STATE_BUFFERING -> {
                     scheduleAudioOffloadFallbackIfNeeded(playerA)
-                    scheduleLosslessStallFallbackIfNeeded(playerA)
                 }
                 Player.STATE_READY, Player.STATE_IDLE, Player.STATE_ENDED -> {
                     cancelAudioOffloadFallback()
@@ -521,6 +549,7 @@ class DualPlayerEngine @Inject constructor(
                 reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT
             ) {
                 lastSeekAtMs = SystemClock.elapsedRealtime()
+                cancelLosslessStallFallback()
             }
         }
     }
@@ -1502,6 +1531,7 @@ class DualPlayerEngine @Inject constructor(
     @Volatile private var lastAudioInputSampleRate: Int = -1
 
     private var losslessStallFallbackJob: Job? = null
+    private val monoStalls = MonochromeStalls()
 
     private fun scheduleLosslessStallFallbackIfNeeded(player: ExoPlayer) {
         cancelLosslessStallFallback()
@@ -1516,10 +1546,13 @@ class DualPlayerEngine @Inject constructor(
         val playingUri = activePlaybackResolvedUris[currentUri]?.toString()
             ?: resolvedUriCache.get(currentUri)?.toString()
             ?: currentUri
-        if (!LosslessStreamResolver.isLosslessUri(playingUri)) return
+        val mono = LosslessStreamResolver.isMonochromeStream(playingUri)
+        if (!mono && !LosslessStreamResolver.isLosslessUri(playingUri)) return
 
         val watchedMediaId = currentItem.mediaId
-        val timeoutMs = LOSSLESS_STALL_FALLBACK_TIMEOUT_MS
+        val timeoutMs = if (mono) {
+            monoStalls.timeout(watchedMediaId, player.currentPosition, SystemClock.elapsedRealtime())
+        } else LOSSLESS_STALL_FALLBACK_TIMEOUT_MS
         losslessStallFallbackJob = scope.launch {
             delay(timeoutMs)
             if (transitionRunning || player !== playerA) return@launch
@@ -1531,14 +1564,14 @@ class DualPlayerEngine @Inject constructor(
                 timeoutMs / 1000,
                 watchedMediaId
             )
-            // Mid-song, go straight to YouTube: trying another lossless source there means
-            // another resolve and another buffer-up while the song is already stopped.
-            val midSong = player.currentPosition > MID_SONG_THRESHOLD_MS
+            val midSong = !mono && player.currentPosition > MID_SONG_THRESHOLD_MS
             if (midSong) youtubeIdOf(currentItem)?.let(LosslessStreamResolver::markFailedForTrack)
             failoverLosslessToYoutube(
                 currentItem,
                 player,
                 "Playback stall >${timeoutMs / 1000}s",
+                failingUri = playingUri,
+                requireStall = true,
                 stepDownOverride = if (midSong) false else null,
             )
         }
@@ -1555,10 +1588,15 @@ class DualPlayerEngine @Inject constructor(
         reason: String = "Lossless stream failed or stalled",
         failingUri: String? = null,
         stepDownOverride: Boolean? = null,
+        requireStall: Boolean = false,
     ) {
         val player = targetPlayer ?: if (::playerA.isInitialized) playerA else return
+        val stall = losslessStallFallbackJob
+        fun stillStalled() = stall != null && stall === losslessStallFallbackJob &&
+            player === playerA && !transitionRunning && player.playWhenReady && player.currentMediaItem == mediaItem &&
+            player.playbackState == Player.STATE_BUFFERING
         val rawUri = mediaItem.localConfiguration?.uri?.toString().orEmpty()
-        // shortcut: only tracks with 11-char YouTube IDs can failover to YouTube; pure custom streams are unhandled, upgrade if custom streaming services get alternate fallback mirrors
+        // Fallback providers need the original YouTube catalog identity.
         val videoId = youtubeIdOf(mediaItem)
             ?: queueSnapshot.firstOrNull { it.mediaId == mediaItem.mediaId }?.let(::youtubeIdOf)
 
@@ -1606,7 +1644,9 @@ class DualPlayerEngine @Inject constructor(
                 )
                 if (ytUrl.isBlank()) {
                     Timber.tag("DualPlayerEngine").e("failoverLosslessToYoutube: fallback URL resolution returned blank for %s", videoId)
-                    skipPastUnplayable(player, mediaItem.mediaId)
+                    if (!requireStall || withContext(Dispatchers.Main.immediate) { stillStalled() }) {
+                        skipPastUnplayable(player, mediaItem.mediaId)
+                    }
                     return@launch
                 }
 
@@ -1616,24 +1656,25 @@ class DualPlayerEngine @Inject constructor(
                     Uri.fromFile(java.io.File(ytUrl))
                 }
                 val isStillLossless = LosslessStreamResolver.isLosslessUri(ytUrl)
-                if (fallbackUri.scheme != "file" && fallbackUri.scheme != "content") {
-                    resolvedUriCache.put("youtube://$videoId", fallbackUri)
-                }
-                val containerMime = LosslessStreamResolver.resultFor(videoId)?.containerMimeType
+                val resolved = LosslessStreamResolver.resultFor(videoId)?.takeIf { it.uri == ytUrl }
+                val containerMime = resolved?.containerMimeType
                     ?: com.unshoo.pixelmusic.data.addons.AddonStreamRegistry.metaFor(ytUrl)
                         ?.let { com.unshoo.pixelmusic.data.addons.AddonStreamRegistry.containerMimeOf(it.transport) }
+                val apple = resolved?.source == com.unshoo.pixelmusic.data.lossless.constants.AudioSourceType.APPLE
                 val replacement = mediaItem.buildUpon()
                     .setUri(fallbackUri)
                     .setMimeType(containerMime)
                     .setCustomCacheKey(if (!isStillLossless) streamCacheKey(videoId, ytUrl) else null)
-                    .apply {
-                        if (AppleMusicDrm.infoFor(videoId) == null && AppleMusicDrm.infoFor(mediaItem.mediaId) == null) {
-                            setDrmConfiguration(null)
-                        }
-                    }
+                    .setDrmConfiguration(if (apple && AppleMusicDrm.infoFor(videoId) != null) {
+                        MediaItem.DrmConfiguration.Builder(C.WIDEVINE_UUID).setMultiSession(true).build()
+                    } else null)
                     .build()
 
                 withContext(Dispatchers.Main.immediate) {
+                    if (requireStall && !stillStalled()) return@withContext
+                    if (fallbackUri.scheme != "file" && fallbackUri.scheme != "content") {
+                        resolvedUriCache.put("youtube://$videoId", fallbackUri)
+                    }
                     val currentIdx = player.currentMediaItemIndex
                     val currentItem = if (currentIdx != C.INDEX_UNSET && currentIdx < player.mediaItemCount) {
                         player.getMediaItemAt(currentIdx)
@@ -1659,18 +1700,20 @@ class DualPlayerEngine @Inject constructor(
                         player.prepare()
                         player.playWhenReady = wasPlaying
                         if (wasPlaying) player.play()
-                        Timber.tag("DualPlayerEngine").i("Source Failover COMPLETE: %s transitioned to YouTube at active index %d (%dms)", videoId, targetIdx, currentPos)
+                        Timber.tag("DualPlayerEngine").i("Source Failover COMPLETE: %s switched provider at active index %d (%dms)", videoId, targetIdx, currentPos)
                     } else {
                         // Background / queued track replacement: update timeline entry without interrupting current playback
                         player.replaceMediaItem(targetIdx, replacement)
-                        Timber.tag("DualPlayerEngine").i("Source Failover COMPLETE: queued item %s replaced with YouTube at index %d", videoId, targetIdx)
+                        Timber.tag("DualPlayerEngine").i("Source Failover COMPLETE: queued item %s switched provider at index %d", videoId, targetIdx)
                     }
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Timber.tag("DualPlayerEngine").e(e, "failoverLosslessToYoutube failed for %s", videoId)
-                skipPastUnplayable(player, mediaItem.mediaId)
+                if (!requireStall || withContext(Dispatchers.Main.immediate) { stillStalled() }) {
+                    skipPastUnplayable(player, mediaItem.mediaId)
+                }
             }
         }
     }
@@ -1933,6 +1976,7 @@ class DualPlayerEngine @Inject constructor(
                     resolvedUriCache.put(uriString, directUri)
                     return dataSpec.buildUpon()
                         .setUri(directUri)
+                        .setKey("monochrome_$trackId")
                         .setHttpRequestHeaders(mapOf("User-Agent" to MonochromeInstancePool.USER_AGENT))
                         .build()
                 }
@@ -2126,7 +2170,7 @@ class DualPlayerEngine @Inject constructor(
         )
         // Complete-file caching layer: streams unhindered on first play while sequentially recording to disk;
         // subsequent replays read 100% complete local FLAC files with 0 MB network data and instant seeking.
-        val losslessCachingFactory = LosslessCachingDataSource.Factory(context, losslessRoutingFactory)
+        val losslessCachingFactory = LosslessCachingDataSource.Factory(context, losslessRoutingFactory, ::readAheadBytes)
         // Only legacy /track/ URLs need a session on audio requests.
         val legacyMonoFactory = LosslessCachingDataSource.Factory(
             context,
@@ -2134,7 +2178,8 @@ class DualPlayerEngine @Inject constructor(
                 playbackHttpClient.newBuilder()
                     .addInterceptor(com.unshoo.pixelmusic.data.addons.MonochromeSessions.shared.interceptor())
                     .build()
-            )
+            ),
+            ::readAheadBytes,
         )
 
         val cacheDataSourceFactory = CacheDataSource.Factory()
@@ -2228,7 +2273,13 @@ class DualPlayerEngine @Inject constructor(
         newQueueSourceFactory = ::createMediaSourceFactory
         return ExoPlayer.Builder(context, renderersFactory)
             .setMediaSourceFactory(createMediaSourceFactory())
-            .setLoadControl(PlaybackLoadControl(preloadAllowed = { preloadAllowed }))
+            .setLoadControl(PlaybackLoadControl(
+                preloadAllowed = { preloadAllowed },
+                monochrome = {
+                    directMonochrome || LosslessStreamResolver.resultFor(readAheadId)?.source ==
+                        com.unshoo.pixelmusic.data.lossless.constants.AudioSourceType.MONOCHROME
+                },
+            ))
             .build().apply {
                 // Physical queue order drives both playback and crossfade, including later insertions.
                 setShuffleOrder(androidx.media3.exoplayer.source.ShuffleOrder.UnshuffledShuffleOrder(0))
@@ -2969,7 +3020,10 @@ class DualPlayerEngine @Inject constructor(
             else -> mediaItem.mediaId.removePrefix("youtube_").takeIf { it.isNotBlank() }
         }
         // If this track is already 100% complete in the lossless disk cache, serve directly from file
-        val cachedComplete = cleanId?.takeIf { isLossless }?.let { LosslessFileCache.getCompleteFile(context, it) }
+        val cachedComplete = cleanId?.takeIf {
+            isLossless && LosslessStreamResolver.failedSources(it).isEmpty() &&
+                LosslessStreamResolver.monochromeMediaId(resolvedUri.toString()) == null
+        }?.let { LosslessFileCache.getCompleteFile(context, it) }
         if (cachedComplete != null) {
             return mediaItem.buildUpon()
                 .setUri(Uri.fromFile(cachedComplete))
@@ -2977,8 +3031,10 @@ class DualPlayerEngine @Inject constructor(
                 .build()
         }
 
-        // ONLY attach custom cache key to YouTube streams; NEVER attach to Lossless streams
-        if (!isLossless && cleanId != null) {
+        // Direct catalog items have no YouTube mapping. Preserve the track ID across signed URLs.
+        if (scheme == "monochrome" && cleanId != null) {
+            builder.setCustomCacheKey(cleanId)
+        } else if (!isLossless && cleanId != null) {
             builder.setCustomCacheKey(streamCacheKey(cleanId, resolvedUri.toString()))
         }
 
@@ -3327,6 +3383,9 @@ class DualPlayerEngine @Inject constructor(
         auxiliaryErrorListener = null
 
         playerA = incomingPlayer
+        cancelLosslessStallFallback()
+        monoStalls.reset()
+        updateReadAhead(incomingPlayer)
         playerB = outgoingPlayer
         resetPreparedWindowState()
         refreshQueueSnapshotFromMaster()
