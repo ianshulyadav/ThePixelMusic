@@ -44,7 +44,7 @@ class LosslessStreamResolverFailoverTest {
     }
 
     @Test
-    fun `monochrome 429 marks monochrome down and preserves step-down across repeated calls`() {
+    fun `monochrome 429 cools down only the affected host and preserves step-down across repeated calls`() {
         val videoId = "xptF3xvKmxc"
         val monoUrl = "https://tracks.monochrome.st/track/195370597835161600"
 
@@ -57,7 +57,9 @@ class LosslessStreamResolverFailoverTest {
             failingUri = monoUrl,
         )
         assertTrue(firstStepDown)
-        assertFalse(LosslessStreamResolver.isMonochromeUp())
+        assertTrue(LosslessStreamResolver.isMonochromeUp())
+        assertTrue(AddonHealthTracker.isOriginRateLimited(monoUrl))
+        assertFalse(AddonHealthTracker.isOriginRateLimited("https://conductor.monochrome.st"))
         assertFalse(LosslessStreamResolver.isFailedForTrack(videoId))
 
         // Second report from onPlayerError / failover for the same failing Monochrome URL

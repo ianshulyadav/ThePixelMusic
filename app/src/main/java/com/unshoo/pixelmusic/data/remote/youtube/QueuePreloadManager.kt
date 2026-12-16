@@ -7,6 +7,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import com.unshoo.pixelmusic.data.model.youtube.Song
 import com.unshoo.pixelmusic.data.service.player.DualPlayerEngine
+import com.unshoo.pixelmusic.data.service.player.PlaybackBuffer
 import com.unshoo.pixelmusic.data.lossless.LosslessStreamResolver
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -95,7 +96,11 @@ object QueuePreloadManager {
         triggerPreload()
     }
 
-    internal fun refresh() = triggerPreload()
+    internal fun refresh() {
+        // A new source or network policy invalidates audio prepared under the old policy.
+        engineRef?.setQueuePreloadEnabled(false)
+        triggerPreload()
+    }
 
     private fun triggerPreload() {
         val currentScope = scope ?: return
@@ -105,8 +110,12 @@ object QueuePreloadManager {
         preloadJob?.cancel()
         val timeline = player.currentTimeline
         val currentIndex = player.currentMediaItemIndex
-        engine.setQueuePreloadEnabled(false)
-        if (lookahead == 0 || !player.isPlaying || player.repeatMode == Player.REPEAT_MODE_ONE) return
+        if (lookahead == 0 || player.repeatMode == Player.REPEAT_MODE_ONE) {
+            engine.setQueuePreloadEnabled(false)
+            return
+        }
+        engine.pauseQueuePreload()
+        if (!player.isPlaying) return
         val indices = upcomingIndices(currentIndex, timeline.windowCount, lookahead) { index ->
             timeline.getNextWindowIndex(index, player.repeatMode, player.shuffleModeEnabled)
         }
@@ -114,7 +123,7 @@ object QueuePreloadManager {
         preloadJob = currentScope.launch(Dispatchers.Main.immediate) {
             // Give the current song the connection first. A pause, stall or queue edit
             // cancels this job through the listener, including its artwork requests.
-            delay(4_000L)
+            delay(750L) // Debounce rapid skips, then let the actual reserve decide.
             suspend fun waitForBuffer() {
                 while (player.isPlaying && !hasPlaybackReserve(
                         engine.bufferedAheadMs, player.bufferedPosition, player.duration
@@ -202,9 +211,9 @@ object QueuePreloadManager {
             preloadSlot(nextIndex, includeArtworkAsync = true)
             waitForBuffer()
             if (!player.isPlaying) return@launch
+            if (playerRef !== player || player.nextMediaItemIndex != nextIndex) return@launch
             engine.setQueuePreloadEnabled(true)
             // Refresh a short-lived URL near the transition, including after a seek.
-            if (playerRef !== player || player.nextMediaItemIndex != nextIndex) return@launch
             val nextId = engine.youtubeIdOf(player.getMediaItemAt(nextIndex))
             if (nextId != null && (player.duration <= 0L || player.duration - player.currentPosition > 30_000L)) launch {
                 while (playerRef === player && player.nextMediaItemIndex == nextIndex) {
@@ -267,7 +276,7 @@ object QueuePreloadManager {
 }
 
 internal fun hasPlaybackReserve(aheadMs: Long, bufferedMs: Long, durationMs: Long): Boolean =
-    aheadMs >= 15_000L || (durationMs > 0L && bufferedMs >= durationMs)
+    aheadMs >= PlaybackBuffer.MIN_MS || (durationMs > 0L && bufferedMs >= durationMs)
 
 // Follow Media3's timeline rather than assuming contiguous queue indices. Stop at wraparound.
 internal fun upcomingIndices(current: Int, count: Int, limit: Int, next: (Int) -> Int): List<Int> {

@@ -473,7 +473,7 @@ object LosslessStreamResolver {
         val isMonoFailure = failingUri?.contains("monochrome.st", ignoreCase = true) == true ||
             reason.contains("monochrome", ignoreCase = true)
         if (isMonoFailure && reason.contains("429")) {
-            markMonochromeDown(2 * 60 * 1000L)
+            if (failingUri != null) MonochromeInstancePool.notePlaybackRateLimit(failingUri)
         }
         val active = resolvedByMediaId[mediaId] ?: resolvedByMediaId[clean]
         if (active == null) {
@@ -497,7 +497,9 @@ object LosslessStreamResolver {
             // A newer fallback source was already resolved for this track; do not evict it.
             return !isFailedForTrack(mediaId)
         }
-        AddonHealthTracker.recordFailure(active.sourceId, reason)
+        if (active.source != AudioSourceType.MONOCHROME || !reason.contains("429")) {
+            AddonHealthTracker.recordFailure(active.sourceId, reason)
+        }
         val set = failedSourceIdsByTrack.getOrPut(clean) { ConcurrentHashMap.newKeySet() }
         val newlyAdded = set.add(active.sourceId)
         directStreamCache.remove(sourceCacheKey(active.source, mediaId))

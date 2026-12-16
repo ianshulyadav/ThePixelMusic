@@ -213,9 +213,6 @@ class TransitionController @Inject constructor(
                         return@collectLatest
                     }
 
-                    // One upcoming audio loader at a time. The standby deck owns the overlap.
-                    engine.setOverlapScheduled(true)
-
                     // Wait for the player to report a valid duration.
                     var duration = player.duration
                     while ((duration == C.TIME_UNSET || duration <= 0) && isActive) {
@@ -247,7 +244,7 @@ class TransitionController @Inject constructor(
                     while (isActive) {
                         val remaining = transitionPoint - player.currentPosition
                         if (player.isPlaying && remaining <= 30_000L &&
-                            (remaining <= 10_000L || engine.bufferedAheadMs >= 15_000L || player.bufferedPosition >= duration)
+                            (remaining <= 10_000L || engine.bufferedAheadMs >= PlaybackBuffer.MIN_MS || player.bufferedPosition >= duration)
                         ) break
                         delay(500L)
                     }

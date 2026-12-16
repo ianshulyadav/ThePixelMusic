@@ -22,7 +22,6 @@ import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.cache.CacheDataSource
-import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.Renderer
@@ -32,6 +31,7 @@ import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.source.MediaSource
 import com.unshoo.pixelmusic.data.addons.MonochromeInstancePool
 import com.unshoo.pixelmusic.data.lossless.LosslessStreamResolver
@@ -123,7 +123,6 @@ class DualPlayerEngine @Inject constructor(
         private const val DEAD_URL_TTL_MS = 6 * 60 * 60 * 1000L
         private const val FORCED_REFRESH_MIN_INTERVAL_MS = 15_000L
         private const val HTTP_TOO_MANY_REQUESTS = 429
-        private const val MONOCHROME_RATE_LIMIT_BACKOFF_MS = 2 * 60 * 1000L
         private val REFUSED_STREAM_CODES = setOf(401, 403, 404, 410, HTTP_TOO_MANY_REQUESTS)
         private const val AUDIO_OFFLOAD_BUFFERING_FALLBACK_MS = 4_000L
         private const val MAX_AUXILIARY_TIMELINE_ITEMS = 200
@@ -880,8 +879,8 @@ class DualPlayerEngine @Inject constructor(
         if (failingUrl.isNotBlank()) markStreamUrlDead(failingUrl)
         val isMonoUrl = failingUrl.contains("monochrome.st", ignoreCase = true) ||
             failingUrl.startsWith("monochrome://", ignoreCase = true)
-        if (isMonoUrl && responseCode == HTTP_TOO_MANY_REQUESTS) {
-            LosslessStreamResolver.markMonochromeDown(MONOCHROME_RATE_LIMIT_BACKOFF_MS)
+        if (isMonoUrl && responseCode == HTTP_TOO_MANY_REQUESTS && videoId.isNullOrBlank()) {
+            MonochromeInstancePool.notePlaybackRateLimit(failingUrl)
         }
         var stepDown: Boolean? = null
         if (!videoId.isNullOrBlank()) {
@@ -2200,24 +2199,35 @@ class DualPlayerEngine @Inject constructor(
             .setMp3ExtractorFlags(Mp3Extractor.FLAG_ENABLE_CONSTANT_BITRATE_SEEKING)
             .setConstantBitrateSeekingEnabled(true)
 
-        // The active loader reads ahead through the same cache in the background.
-        // Time takes priority over the byte target for high-bitrate FLAC.
-        val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(15_000, 60_000, 1_500, 3_000)
-            .setTargetBufferBytes(6 * 1024 * 1024)
-            .setPrioritizeTimeOverSizeThresholds(true)
-            .build()
-
-        fun createMediaSourceFactory(): DefaultMediaSourceFactory =
-            DefaultMediaSourceFactory(resolvingFactory, extractorsFactory)
+        fun createMediaSourceFactory(): MediaSource.Factory {
+            val standard = DefaultMediaSourceFactory(resolvingFactory, extractorsFactory)
                 .setLoadErrorHandlingPolicy(streamRecoveryLoadErrorPolicy)
-                // Apple Music lossless streams use Widevine-L3 protected fMP4.
                 .setDrmSessionManagerProvider(AppleMusicDrm.drmSessionManagerProvider)
+            // Media3 normally checks load control every MiB. At 128 kbps that is over
+            // a minute of audio. Smaller checkpoints bound preload overshoot without
+            // splitting the HTTP connection or changing segmented/DRM playback.
+            val progressive = ProgressiveMediaSource.Factory(resolvingFactory, extractorsFactory)
+                .setLoadErrorHandlingPolicy(streamRecoveryLoadErrorPolicy)
+                .setContinueLoadingCheckIntervalBytes(64 * 1024)
+            return object : MediaSource.Factory by standard {
+                override fun createMediaSource(mediaItem: MediaItem): MediaSource {
+                    val config = mediaItem.localConfiguration
+                    val plainAudio = config != null && config.drmConfiguration == null &&
+                        config.adsConfiguration == null && config.subtitleConfigurations.isEmpty() &&
+                        mediaItem.clippingConfiguration == MediaItem.ClippingConfiguration.UNSET &&
+                        config.uri.scheme in REMOTE_MEDIA_SCHEMES &&
+                        androidx.media3.common.util.Util.inferContentTypeForUriAndMimeType(
+                            config.uri, config.mimeType,
+                        ) == C.CONTENT_TYPE_OTHER
+                    return (if (plainAudio) progressive else standard).createMediaSource(mediaItem)
+                }
+            }
+        }
 
         newQueueSourceFactory = ::createMediaSourceFactory
         return ExoPlayer.Builder(context, renderersFactory)
             .setMediaSourceFactory(createMediaSourceFactory())
-            .setLoadControl(loadControl)
+            .setLoadControl(PlaybackLoadControl(preloadAllowed = { preloadAllowed }))
             .build().apply {
                 // Physical queue order drives both playback and crossfade, including later insertions.
                 setShuffleOrder(androidx.media3.exoplayer.source.ShuffleOrder.UnshuffledShuffleOrder(0))
@@ -2322,14 +2332,16 @@ class DualPlayerEngine @Inject constructor(
     }
 
     private var queuePreloadEnabled = false
-    private var overlapScheduled = false
+    @Volatile private var preloadAllowed = false
 
-    internal fun setOverlapScheduled(scheduled: Boolean) {
-        overlapScheduled = scheduled
-        updatePlaylistPreload()
+    // Switching the configuration to DEFAULT releases Media3's entire preload pool.
+    // Pause reads during a skip so the incoming period can still claim its samples.
+    internal fun pauseQueuePreload() {
+        preloadAllowed = false
     }
 
     internal fun setQueuePreloadEnabled(enabled: Boolean) {
+        preloadAllowed = enabled
         queuePreloadEnabled = enabled
         updatePlaylistPreload()
     }
@@ -2338,8 +2350,8 @@ class DualPlayerEngine @Inject constructor(
         if (!::playerA.isInitialized || isReleased) return
         // Crossfade owns its own standby deck. For normal playback let Media3 retain the
         // next period's samples, including FLAC, without opening a second audio renderer.
-        val config = if (queuePreloadEnabled && !overlapScheduled && preparedQueueWindow == null && !transitionRunning) {
-            ExoPlayer.PreloadConfiguration(5_000_000L)
+        val config = if (queuePreloadEnabled && preparedQueueWindow == null && !transitionRunning) {
+            ExoPlayer.PreloadConfiguration(PlaybackBuffer.NEXT_US)
         } else ExoPlayer.PreloadConfiguration.DEFAULT
         if (playerA.preloadConfiguration.targetPreloadDurationUs != config.targetPreloadDurationUs) {
             playerA.setPreloadConfiguration(config)
@@ -3054,8 +3066,6 @@ class DualPlayerEngine @Inject constructor(
             auxiliaryPlayer.shuffleModeEnabled = master.shuffleModeEnabled
             auxiliaryPlayer.volume = 0f
             auxiliaryPlayer.pause()
-            auxiliaryPlayer.prepare()
-
             // Prebuffer the next song first. Build sources outside its window while the current
             // song is still playing, so only the playlist insertions are needed at the fade.
             val remainingCount = start + snapshot.size - end
@@ -3067,11 +3077,13 @@ class DualPlayerEngine @Inject constructor(
             } else null
             preparedQueueWindow = PreparedQueueWindow(snapshot, start, end, surroundingSources)
             updatePlaylistPreload()
+            auxiliaryPlayer.prepare()
             onNextPlayerPreparedListeners.forEach { it(auxiliaryPlayer) }
         } catch (cancel: kotlinx.coroutines.CancellationException) {
             throw cancel
         } catch (e: Exception) {
             resetPreparedWindowState()
+            updatePlaylistPreload()
             Timber.tag("TransitionDebug").e(e, "Failed to prepare next player")
         }
     }
@@ -3081,7 +3093,6 @@ class DualPlayerEngine @Inject constructor(
             android.os.Handler(android.os.Looper.getMainLooper()).post { cancelNext() }
             return
         }
-        overlapScheduled = false
         val shouldPublishMasterPlayer = transitionRunning
         transitionJob?.cancel()
         transitionJob = null

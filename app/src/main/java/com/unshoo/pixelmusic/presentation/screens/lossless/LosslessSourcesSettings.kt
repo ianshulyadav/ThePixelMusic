@@ -2790,7 +2790,7 @@ private fun MonochromeServersDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    "The default instance is conductor.monochrome.st. Add your custom mirrors below (one URL per line):",
+                    "Add custom mirrors below, one URL per line. Built-in servers are included automatically.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

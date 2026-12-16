@@ -35,6 +35,48 @@ class MonochromeInstancePoolTest {
     }
 
     @Test
+    fun tracksAndConductorRaceAndShareTheVerifiedSession() {
+        val searches = CountDownLatch(2)
+        val stopped = CountDownLatch(1)
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val req = chain.request()
+            val url = req.url
+            val body = when (url.encodedPath) {
+                "/catalog/search/tracks", "/search/tracks" -> {
+                    searches.countDown()
+                    check(searches.await(2, TimeUnit.SECONDS))
+                    if (url.host == "conductor.monochrome.st") {
+                        try {
+                            while (!chain.call().isCanceled()) Thread.sleep(10)
+                        } finally {
+                            stopped.countDown()
+                        }
+                        throw java.io.IOException("Canceled")
+                    }
+                    check(url.host == "tracks.monochrome.st")
+                    """{"tracks":[{"trackId":"123","title":"Never Fold","artistNames":["Sidhu Moose Wala"],"duration":180624}]}"""
+                }
+                "/track/123" -> {
+                    check(url.queryParameter("s") == "verified")
+                    check(req.header("Range") == "bytes=0-41")
+                    "fLaC"
+                }
+                else -> error("Unexpected route")
+            }
+            Response.Builder().request(req).protocol(Protocol.HTTP_1_1)
+                .code(200).message("OK").body(body.toResponseBody()).build()
+        }.build()
+        val sessions = MonochromeSessionManager({ error("unexpected challenge") }, client,
+            load = { """{"session":"verified","expires":4102444800}""" })
+        val stream = MonochromeInstancePool.resolve(
+            client, "Never Fold", listOf("Sidhu Moose Wala"), null, 180624L, sessions = sessions,
+        )
+        assertEquals("https://tracks.monochrome.st/track/123", stream?.uri)
+        assertTrue(stopped.await(2, TimeUnit.SECONDS))
+        assertTrue(MonochromeInstancePool.activeInstances().contains(MonochromeInstancePool.CONDUCTOR))
+    }
+
+    @Test
     fun `html parked mirror enters cooldown while working monochrome server resolves flac`() {
         val available = AtomicBoolean(false)
         val client = OkHttpClient.Builder()
