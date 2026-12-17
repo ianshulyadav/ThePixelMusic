@@ -124,6 +124,8 @@ class DualPlayerEngine @Inject constructor(
         private const val SKIP_FADE_START_WAIT_MS = 6_000L
         private const val DEAD_URL_TTL_MS = 6 * 60 * 60 * 1000L
         private const val FORCED_REFRESH_MIN_INTERVAL_MS = 15_000L
+        /** How long after [noteInPlaceSourceSwap] a PLAYLIST_CHANGED transition still counts as the same song. */
+        private const val IN_PLACE_SWAP_WINDOW_MS = 5_000L
         private const val HTTP_TOO_MANY_REQUESTS = 429
         private val REFUSED_STREAM_CODES = setOf(401, 403, 404, 410, HTTP_TOO_MANY_REQUESTS)
         private const val AUDIO_OFFLOAD_BUFFERING_FALLBACK_MS = 4_000L
@@ -316,6 +318,25 @@ class DualPlayerEngine @Inject constructor(
     private var lastPlayWhenReadyAtMs: Long = 0L
     private var lastPausedAtMs: Long = 0L
     // Ignore the transient buffering that follows a seek when checking for lossless stalls.
+    @Volatile private var inPlaceSwapMediaId: String? = null
+    @Volatile private var inPlaceSwapAtMs: Long = 0L
+
+    /**
+     * Call right before replacing the CURRENT item's stream in place (provider failover, link
+     * refresh, error recovery). The song is unchanged, so UI observers must not treat the resulting
+     * item transition as a new song: that wiped lyrics, re-ran theme extraction and reset
+     * the format label and position state on every failover (visible as a flash).
+     */
+    fun noteInPlaceSourceSwap(mediaId: String) {
+        inPlaceSwapAtMs = SystemClock.elapsedRealtime()
+        inPlaceSwapMediaId = mediaId
+    }
+
+    fun isInPlaceSourceSwap(mediaId: String?): Boolean {
+        if (mediaId == null || mediaId != inPlaceSwapMediaId) return false
+        return SystemClock.elapsedRealtime() - inPlaceSwapAtMs in 0..IN_PLACE_SWAP_WINDOW_MS
+    }
+
     private var lastSeekAtMs: Long = 0L
 
     /**
@@ -1700,6 +1721,7 @@ class DualPlayerEngine @Inject constructor(
                     if (targetIdx == currentIdx) {
                         val wasPlaying = player.playWhenReady
                         val currentPos = player.currentPosition.coerceAtLeast(0L)
+                        noteInPlaceSourceSwap(mediaItem.mediaId)
                         player.replaceMediaItem(targetIdx, replacement)
                         player.seekTo(targetIdx, currentPos)
                         player.prepare()
@@ -2530,6 +2552,7 @@ class DualPlayerEngine @Inject constructor(
                     val pos = playerA.currentPosition
                     val idx = playerA.currentMediaItemIndex
                     val playWhenReady = playerA.playWhenReady
+                    noteInPlaceSourceSwap(currentItem.mediaId)
                     playerA.replaceMediaItem(idx, freshItem)
                     playerA.seekTo(idx, pos)
                     playerA.playWhenReady = playWhenReady
@@ -2572,6 +2595,7 @@ class DualPlayerEngine @Inject constructor(
                     val pos = playerA.currentPosition
                     val idx = playerA.currentMediaItemIndex
                     val playWhenReady = playerA.playWhenReady
+                    noteInPlaceSourceSwap(currentItem.mediaId)
                     playerA.replaceMediaItem(idx, freshItem)
                     playerA.seekTo(idx, pos)
                     playerA.playWhenReady = playWhenReady
@@ -2617,6 +2641,7 @@ class DualPlayerEngine @Inject constructor(
                         val pos = playerA.currentPosition
                         val idx = playerA.currentMediaItemIndex
                         val playWhenReady = playerA.playWhenReady
+                        noteInPlaceSourceSwap(currentItem.mediaId)
                         playerA.replaceMediaItem(idx, freshItem)
                         playerA.seekTo(idx, pos)
                         playerA.playWhenReady = playWhenReady

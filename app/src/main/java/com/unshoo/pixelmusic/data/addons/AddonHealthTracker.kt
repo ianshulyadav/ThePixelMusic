@@ -2,6 +2,7 @@ package com.unshoo.pixelmusic.data.addons
 
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.random.Random
 
 /**
  * Tracks live health, rolling latency, HTTP 429 rate-limit windows, adaptive endpoint cooldowns,
@@ -81,13 +82,16 @@ object AddonHealthTracker {
     ) {
         states.compute(sourceId) { _, prev ->
             val fails = (prev?.consecutiveFailures ?: 0) + 1
-            val cooldownMs = when {
+            val baseCooldownMs = when {
                 permanentHint -> 10 * 60_000L // e.g., HTTP 402 DEPLOYMENT_DISABLED / 404 manifest gone
                 fails == 1 -> 15_000L
                 fails == 2 -> 45_000L
                 fails == 3 -> 120_000L
                 else -> 5 * 60_000L
             }
+            // +-20% jitter: clients that failed together (a global outage) must not all come back
+            // and probe the recovering mirror in the same instant.
+            val cooldownMs = (baseCooldownMs * (0.8 + Random.nextDouble() * 0.4)).toLong()
             HealthState(
                 sourceId = sourceId,
                 avgLatencyMs = prev?.avgLatencyMs ?: 0L,

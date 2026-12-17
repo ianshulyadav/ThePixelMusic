@@ -507,6 +507,11 @@ object LosslessStreamResolver {
         if (isMonoFailure && reason.contains("429")) {
             if (failingUri != null) MonochromeInstancePool.notePlaybackRateLimit(failingUri)
         }
+        // A stall or 5xx is the serving mirror's fault: demote it so the next lookups pick a
+        // mirror that streams well, not only one that answers searches quickly.
+        if (isMonoFailure && failingUri != null && MonochromeInstancePool.isMirrorFault(reason)) {
+            MonochromeInstancePool.notePlaybackFailure(failingUri, reason)
+        }
         val active = resolvedByMediaId[mediaId] ?: resolvedByMediaId[clean]
         if (active == null) {
             if (isMonoFailure) {

@@ -42,6 +42,17 @@ object MonochromeInstancePool {
     private const val PARALLEL_PROBES = 3
     private const val MAX_WAVES = 2
 
+    /** Minimum spacing between recovery probes while every mirror is cooling down. */
+    private const val RECOVERY_PROBE_WINDOW_MS = 8_000L
+    private val recoveryLock = Any()
+    private var lastRecoveryProbeAtMs = 0L
+    private val MIRROR_5XX = Regex("""\bHTTP 5\d\d\b""")
+
+    /** Resolved stream URI -> mirror that resolved it (bounded; used to attribute stalls). */
+    private val streamOrigins = object : java.util.LinkedHashMap<String, String>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean = size > 64
+    }
+
     private val probeExecutor = java.util.concurrent.Executors.newCachedThreadPool { r ->
         Thread(r, "monochrome-probe").apply { isDaemon = true }
     }
@@ -55,21 +66,77 @@ object MonochromeInstancePool {
         .retryOnConnectionFailure(false)
         .build()
 
-    fun activeInstances(customRaw: String? = null): List<String> {
+    private fun combinedInstances(customRaw: String?): List<String> {
         val custom = customRaw
             ?.split('\n', ',', ';')
             ?.map { it.trim().trimEnd('/') }
             ?.filter { it.startsWith("http://", true) || it.startsWith("https://", true) }
             .orEmpty()
-        val combined = (custom + DEFAULT_INSTANCES).distinct().filterNot { AddonHealthTracker.isOriginRateLimited(it) }
-        val now = System.currentTimeMillis()
-        val healthy = combined.filter { instance ->
-            AddonHealthTracker.isAvailable("mono:$instance", now)
-        }.sortedBy { instance ->
+        return (custom + DEFAULT_INSTANCES).distinct().filterNot { AddonHealthTracker.isOriginRateLimited(it) }
+    }
+
+    /** Healthy mirrors, fastest first. Empty when every mirror is cooling down. */
+    private fun rankedHealthy(combined: List<String>, nowMs: Long): List<String> =
+        combined.filter { AddonHealthTracker.isAvailable("mono:$it", nowMs) }.sortedBy { instance ->
             val st = AddonHealthTracker.stateOf("mono:$instance")
             if (st.avgLatencyMs > 0L) st.avgLatencyMs else 600L
         }
-        return healthy.ifEmpty { combined.take(3) }
+
+    fun activeInstances(customRaw: String? = null): List<String> {
+        val combined = combinedInstances(customRaw)
+        return rankedHealthy(combined, System.currentTimeMillis()).ifEmpty { combined.take(3) }
+    }
+
+    /**
+     * Mirrors [resolve] should actually probe. While any mirror is healthy this is the ranked
+     * healthy list. When EVERY mirror is cooling down (a global outage or a rate-limit wave),
+     * re-probing all of them for each song turns the outage into a startup stall on every track,
+     * and, across many users, a retry storm that keeps the mirrors down. Instead one caller per
+     * [RECOVERY_PROBE_WINDOW_MS] gets a single recovery probe (the mirror whose cooldown ends
+     * first); everyone else gets an empty list and moves to the next source at once.
+     * [forced] (manual source pin or settings test) always probes.
+     */
+    internal fun probeCandidates(
+        customRaw: String?,
+        forced: Boolean,
+        nowMs: Long = System.currentTimeMillis(),
+    ): List<String> {
+        val combined = combinedInstances(customRaw)
+        val healthy = rankedHealthy(combined, nowMs)
+        if (healthy.isNotEmpty()) return healthy
+        if (forced) return combined.take(3)
+        if (combined.isEmpty()) return emptyList()
+        synchronized(recoveryLock) {
+            if (nowMs - lastRecoveryProbeAtMs in 0 until RECOVERY_PROBE_WINDOW_MS) return emptyList()
+            lastRecoveryProbeAtMs = nowMs
+        }
+        return listOf(combined.minBy { AddonHealthTracker.stateOf("mono:$it").cooldownUntilMs })
+    }
+
+    internal fun resetRecoveryProbe() {
+        synchronized(recoveryLock) { lastRecoveryProbeAtMs = 0L }
+    }
+
+    /**
+     * Playback of a stream this pool resolved stalled or failed on the mirror's side. Search
+     * latency alone ranks a mirror that answers quickly but streams badly as the best one forever,
+     * so demote the mirror that actually served the bytes.
+     */
+    internal fun notePlaybackFailure(uri: String, reason: String) {
+        val base = synchronized(streamOrigins) { streamOrigins[uri] }
+            ?: DEFAULT_INSTANCES.firstOrNull { uri.startsWith("$it/") }
+            ?: return
+        AddonHealthTracker.recordFailure("mono:$base", reason)
+    }
+
+    /** Reasons that blame the mirror rather than an expired link or the listener's own network. */
+    internal fun isMirrorFault(reason: String): Boolean =
+        reason.startsWith("Playback stall", ignoreCase = true) ||
+            MIRROR_5XX.containsMatchIn(reason) ||
+            reason.contains("TIMEOUT", ignoreCase = true)
+
+    private fun rememberStreamOrigin(uri: String, base: String) {
+        synchronized(streamOrigins) { streamOrigins[uri] = base }
     }
 
     private sealed interface ProbeOutcome {
@@ -101,8 +168,15 @@ object MonochromeInstancePool {
         val encoded = URLEncoder.encode(query, "UTF-8").replace("+", "%20")
 
         val client = probeClient(httpClient, sessions, testing, forDownload)
-        val instances = activeInstances(customInstancesRaw).take(PARALLEL_PROBES * MAX_WAVES)
-        if (instances.isEmpty()) report("Server is rate limited. Please try again shortly.")
+        val instances = probeCandidates(customInstancesRaw, forced = testing || strictMatch)
+            .take(PARALLEL_PROBES * MAX_WAVES)
+        if (instances.isEmpty()) {
+            report(
+                if (combinedInstances(customInstancesRaw).isEmpty()) "Server is rate limited. Please try again shortly."
+                else "Monochrome is recovering. Using the next source."
+            )
+            return null
+        }
         return race(instances) { base, calls ->
             probeInstance(client, base, encoded, title, artists, album, durationMs, isrc, strictMatch, calls, report)
         }
@@ -196,6 +270,7 @@ object MonochromeInstancePool {
         }.getOrNull()
         if (resolved != null) {
             AddonHealthTracker.recordSuccess(healthKey, System.currentTimeMillis() - startedAt)
+            rememberStreamOrigin(resolved.uri, base)
             return ProbeOutcome.Hit(resolved)
         }
         return if (attempt.cleanJsonParsed) ProbeOutcome.CatalogMiss else ProbeOutcome.Failed
@@ -426,7 +501,7 @@ object MonochromeInstancePool {
     internal fun resolveTrack(client: OkHttpClient, id: String): String {
         val candidate = AddonTrackCandidate(id = id, title = id, artists = emptyList())
         val probes = probeClient(client, MonochromeSessions.shared, false, false)
-        return race(activeInstances()) { base, calls ->
+        return race(probeCandidates(null, forced = false)) { base, calls ->
             val stream = openRecording(probes, base, candidate, calls) {}
             if (stream == null) ProbeOutcome.Failed else ProbeOutcome.Hit(stream)
         }?.uri ?: throw IOException("Monochrome track unavailable")

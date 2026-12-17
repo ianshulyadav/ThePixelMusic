@@ -19,12 +19,14 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 class MonochromeInstancePoolTest {
 
@@ -32,6 +34,11 @@ class MonochromeInstancePoolTest {
     @AfterEach
     fun resetTracker() {
         AddonHealthTracker.clearAll()
+        MonochromeInstancePool.resetRecoveryProbe()
+    }
+
+    private fun coolDownEveryDefaultMirror() {
+        MonochromeInstancePool.DEFAULT_INSTANCES.forEach { AddonHealthTracker.recordFailure("mono:$it", "HTTP 503") }
     }
 
     @Test
@@ -390,5 +397,79 @@ class MonochromeInstancePoolTest {
         assertNotNull(result)
         assertEquals("https://cdn.example/wave2.flac", result!!.uri)
         assertTrue(hitHosts.contains("us-west.monochrome.tf"))
+    }
+
+    @Test
+    fun `with every mirror cooling down only one recovery probe is allowed per window`() {
+        coolDownEveryDefaultMirror()
+
+        val first = MonochromeInstancePool.probeCandidates(null, forced = false, nowMs = 1_000_000L)
+        val second = MonochromeInstancePool.probeCandidates(null, forced = false, nowMs = 1_001_000L)
+        val afterWindow = MonochromeInstancePool.probeCandidates(null, forced = false, nowMs = 1_009_000L)
+
+        assertEquals(1, first.size)
+        assertTrue(second.isEmpty(), "Concurrent callers must fall through instead of re-probing dead mirrors")
+        assertEquals(1, afterWindow.size)
+    }
+
+    @Test
+    fun `manual pins and settings tests still probe cooling mirrors`() {
+        coolDownEveryDefaultMirror()
+
+        val forced = MonochromeInstancePool.probeCandidates(null, forced = true, nowMs = 1_000_000L)
+
+        assertEquals(MonochromeInstancePool.DEFAULT_INSTANCES.toSet(), forced.toSet())
+    }
+
+    @Test
+    fun `a healthy mirror keeps being used and does not consume the recovery window`() {
+        AddonHealthTracker.recordFailure("mono:${MonochromeInstancePool.CONDUCTOR}", "HTTP 503")
+
+        val candidates = MonochromeInstancePool.probeCandidates(null, forced = false, nowMs = System.currentTimeMillis())
+
+        assertEquals(listOf(MonochromeInstancePool.TRACKS), candidates)
+        coolDownEveryDefaultMirror()
+        assertEquals(1, MonochromeInstancePool.probeCandidates(null, forced = false, nowMs = 1_000_000L).size)
+    }
+
+    @Test
+    fun `resolve skips the network while every mirror is cooling down`() {
+        coolDownEveryDefaultMirror()
+        val hits = AtomicInteger()
+        val client = OkHttpClient.Builder()
+            .addInterceptor(Interceptor { chain ->
+                hits.incrementAndGet()
+                Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                    .code(503).message("Unavailable").body("".toResponseBody()).build()
+            })
+            .build()
+        val sessions = MonochromeSessionManager({ error("unexpected challenge") }, client,
+            load = { """{"session":"verified","expires":4102444800}""" })
+
+        // The first caller is the recovery probe; the next one must not touch the network.
+        MonochromeInstancePool.resolve(client, "Song", listOf("Artist"), null, 180_000L, sessions = sessions)
+        val afterRecovery = hits.get()
+        val result = MonochromeInstancePool.resolve(client, "Song", listOf("Artist"), null, 180_000L, sessions = sessions)
+
+        assertNull(result)
+        assertEquals(afterRecovery, hits.get())
+    }
+
+    @Test
+    fun `playback stalls demote the mirror that served the stream`() {
+        MonochromeInstancePool.notePlaybackFailure("https://tracks.monochrome.st/track/1", "Playback stall >4s")
+
+        assertFalse(AddonHealthTracker.isAvailable("mono:${MonochromeInstancePool.TRACKS}"))
+        assertTrue(AddonHealthTracker.isAvailable("mono:${MonochromeInstancePool.CONDUCTOR}"))
+    }
+
+    @Test
+    fun `only stalls timeouts and 5xx blame the mirror`() {
+        assertTrue(MonochromeInstancePool.isMirrorFault("Playback stall >2s"))
+        assertTrue(MonochromeInstancePool.isMirrorFault("HTTP 503"))
+        assertTrue(MonochromeInstancePool.isMirrorFault("Playback error ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT"))
+        assertFalse(MonochromeInstancePool.isMirrorFault("HTTP 403"))
+        assertFalse(MonochromeInstancePool.isMirrorFault("HTTP 429"))
+        assertFalse(MonochromeInstancePool.isMirrorFault("Playback error ERROR_CODE_IO_FILE_NOT_FOUND"))
     }
 }

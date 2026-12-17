@@ -5579,6 +5579,17 @@ class PlayerViewModel @Inject constructor(
                 val currentId = mediaItem?.mediaId
                 if (isStaleDisplayedItem(currentId)) return
                 if (currentId == null && (playerCtrl.mediaItemCount > 0 || dualPlayerEngine.masterPlayer.currentMediaItem != null)) return
+                // Provider failover / link refresh swaps the stream of the song that is already
+                // showing. Treating it as a new song wiped lyrics, re-ran theme extraction and reset
+                // the format label and position state, which flashed the mini and full player.
+                if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED &&
+                    dualPlayerEngine.isInPlaceSourceSwap(currentId) &&
+                    isSameSongId(currentId, playbackStateHolder.stablePlayerState.value.currentSong?.id)
+                ) {
+                    playbackStateHolder.updateStablePlayerState { it.copy(currentMediaItemIndex = playerCtrl.currentMediaItemIndex) }
+                    refreshPlaybackAudioMetadata(playerCtrl)
+                    return
+                }
                 playbackStateHolder.updateStablePlayerState { it.copy(currentMediaItemIndex = playerCtrl.currentMediaItemIndex) }
                 playbackStateHolder.onPlaybackOccurrenceTransition(currentId)
                 preparePlaybackAudioMetadataForMedia(currentId)

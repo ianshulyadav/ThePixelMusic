@@ -1852,6 +1852,7 @@ class MusicService : MediaLibraryService() {
             if (fallback != null) {
                 val position = master.currentPosition
                 val index = master.currentMediaItemIndex
+                engine.noteInPlaceSourceSwap(item.mediaId)
                 master.replaceMediaItem(index, fallback)
                 master.seekTo(index, position)
                 master.prepare()
@@ -2073,6 +2074,7 @@ class MusicService : MediaLibraryService() {
                 engine.youtubeFallbackForLocalError(currentItem)?.let { fallback ->
                     val playWhenReady = master.playWhenReady
                     val position = master.currentPosition.coerceAtLeast(0L)
+                    engine.noteInPlaceSourceSwap(currentItem.mediaId)
                     master.replaceMediaItem(localIndex, fallback)
                     master.seekTo(localIndex, position)
                     master.prepare()
@@ -2282,6 +2284,7 @@ class MusicService : MediaLibraryService() {
                         if (!stillRecoveringCurrentItem()) return@launch
                         withContext(Dispatchers.Main.immediate) {
                             val wasPlaying = master.playWhenReady
+                            engine.noteInPlaceSourceSwap(item.mediaId)
                             master.replaceMediaItem(localIndex, resolved)
                             master.seekTo(localIndex, position)
                             master.prepare()
