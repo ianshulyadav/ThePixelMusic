@@ -4,25 +4,20 @@ import android.content.Context
 import android.media.MediaScannerConnection
 import android.os.Environment
 import android.net.Uri
+import android.provider.DocumentsContract
 import androidx.documentfile.provider.DocumentFile
-import androidx.datastore.preferences.core.intPreferencesKey
-import com.unshoo.pixelmusic.data.database.MusicDao
 import com.unshoo.pixelmusic.data.model.youtube.Song
-import com.unshoo.pixelmusic.data.preferences.dataStore
+import com.unshoo.pixelmusic.data.lossless.cache.LosslessFileCache
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
-import java.io.FileOutputStream
 import java.io.IOException
-import java.net.URL
+import java.util.concurrent.TimeUnit
 import kotlin.coroutines.cancellation.CancellationException
 
 import dagger.hilt.EntryPoint
@@ -31,8 +26,6 @@ import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
 import com.unshoo.pixelmusic.data.preferences.DownloadAudioQuality
 import com.unshoo.pixelmusic.data.preferences.UserPreferencesRepository
-import com.unshoo.pixelmusic.utils.OfflineAudioResolver
-import com.unshoo.pixelmusic.utils.YouTubeIdUtils
 
 object DownloadHelper {
     @EntryPoint
@@ -43,48 +36,49 @@ object DownloadHelper {
 
     private val client = YoutubeHelper.client.newBuilder()
         .addInterceptor(com.unshoo.pixelmusic.data.addons.MonochromeSessions.shared.interceptor(forDownload = true))
-        .callTimeout(0, java.util.concurrent.TimeUnit.SECONDS)
-        .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
-        .readTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
-        .writeTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
+        .callTimeout(0, TimeUnit.SECONDS)
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .writeTimeout(60, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
         .build()
 
-    suspend fun downloadImage(context: Context, imageUrl: String, id: String): File? {
-        return withContext(Dispatchers.IO) {
+    private val artworkClient = YoutubeHelper.client.newBuilder()
+        .callTimeout(5, TimeUnit.SECONDS)
+        .build()
+
+    suspend fun downloadImage(context: Context, imageUrl: String, id: String): File? =
+        withContext(Dispatchers.IO) {
+            var pending: File? = null
             try {
-                val imageDir =
-                    PixelMusicHelper.getDownloadDirectory(context, Constants.Downloads.THUMBNAILS_FOLDER)
-                val imageFile = File(imageDir, "$id.jpg")
-
-                if (imageFile.exists()) {
-                    PixelMusicHelper.printd("Song Image $id was already downloaded")
-                    return@withContext imageFile
-                }
-
-                URL(imageUrl).openStream().use { input ->
-                    imageFile.outputStream().use { output ->
-                        input.copyTo(output)
+                val dir = PixelMusicHelper.getDownloadDirectory(context, Constants.Downloads.THUMBNAILS_FOLDER)
+                val image = File(dir, "$id.jpg")
+                if (image.length() > 0) return@withContext image
+                if (imageUrl.isBlank()) return@withContext null
+                val request = Request.Builder().url(imageUrl).build()
+                val temp = File.createTempFile("cover-", ".tmp", dir)
+                pending = temp
+                artworkClient.newCall(request).useForDownload { response ->
+                    if (!response.isSuccessful || response.body.contentType()?.type == "text") {
+                        throw IOException("Invalid cover response (HTTP ${response.code})")
                     }
+                    temp.outputStream().use { response.body.byteStream().copyTo(it) }
                 }
-                imageFile
-
+                ensureActive()
+                if (temp.length() > 0 && temp.renameTo(image)) image else null
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                PixelMusicHelper.printe(
-                    tag = "PlaylistDownloadWorker",
-                    message = "Error Downloading Thumbnail",
-                    exception = e
-                )
+                PixelMusicHelper.printd("Cover unavailable for $id: ${e.message}")
                 null
+            } finally {
+                pending?.delete()
             }
         }
-    }
 
     /** 128 KB copy buffer: ~16x fewer read/write syscalls than the 8 KB default. */
     private const val IO_BUFFER = 128 * 1024
 
-    /** Files smaller than this download over a single connection (splitting costs more than it saves). */
-    private const val MIN_SPLIT_BYTES = 3L * 1024 * 1024
     private val downloadLocks = List(64) { Mutex() }
 
     /**
@@ -107,22 +101,6 @@ object DownloadHelper {
         }
     }
 
-    /** Finds a finished download before the workers fetch metadata, artwork, or audio. */
-    internal suspend fun findExistingDownload(
-        context: Context,
-        youtubeId: String,
-        recordedPath: String?,
-        musicDao: MusicDao,
-    ): String? {
-        OfflineAudioResolver.readableAudioPath(context, recordedPath)?.let { return it }
-        val indexedUri = OfflineAudioResolver.getDownloadedAudioUri(context, youtubeId)
-        OfflineAudioResolver.readableAudioPath(context, indexedUri?.toString())?.let { return it }
-        val librarySong = musicDao.getSongByIdOnce(YouTubeIdUtils.toUnifiedSongId(youtubeId))
-        if (librarySong == null) return null
-        return OfflineAudioResolver.readableAudioPath(context, librarySong.filePath)
-            ?: OfflineAudioResolver.readableAudioPath(context, librarySong.contentUriString)
-    }
-
     /**
      * @param connections parallel HTTP range requests for one file. Kept low (4) by default;
      *   playlist downloads pass 2 because several songs already download side by side.
@@ -130,16 +108,16 @@ object DownloadHelper {
      *   download folder, so tags/artwork are written once on fast app storage instead of
      *   rewriting the file again through the Storage Access Framework afterwards.
      */
-    suspend fun downloadAudio(
+    internal suspend fun downloadAudio(
         context: Context,
         song: Song,
         connections: Int = 4,
-        checkDeviceLibrary: Boolean = true,
+        folder: DownloadFolderIndex,
         onFileReady: (suspend (File) -> Unit)? = null,
     ): String? {
         val lockIndex = (song.youtubeId.hashCode() and Int.MAX_VALUE) % downloadLocks.size
         return downloadLocks[lockIndex].withLock {
-            downloadAudioToStorage(context, song, connections, checkDeviceLibrary, onFileReady)
+            downloadAudioToStorage(context, song, connections, folder, onFileReady)
         }
     }
 
@@ -147,7 +125,7 @@ object DownloadHelper {
         context: Context,
         song: Song,
         connections: Int,
-        checkDeviceLibrary: Boolean,
+        folder: DownloadFolderIndex,
         onFileReady: (suspend (File) -> Unit)?,
     ): String? = withContext(Dispatchers.IO) {
 
@@ -163,19 +141,6 @@ object DownloadHelper {
             ?: DownloadAudioQuality.HIGH
         val allowLossless = (downloadQuality == DownloadAudioQuality.MAX)
 
-        // ── Check if audio file already exists locally with >= 80% data similarity and matching artist ──
-        val existingLocalFile = if (checkDeviceLibrary && YoutubeHelper.useDeviceLibraryMatches) {
-            com.unshoo.pixelmusic.utils.LocalAudioDuplicateMatcher.findMatchingLocalFilePath(
-                context,
-                song,
-                allowLossless = allowLossless
-            )
-        } else null
-        if (existingLocalFile != null) {
-            PixelMusicHelper.printd("Download skipped: '${song.title}' already exists locally at $existingLocalFile (>=80% match)")
-            return@withContext existingLocalFile
-        }
-
         val repo = DatastoreRepository(context)
         val customPath = repo.customDownloadPath.first()
         val safeTitle = song.title.replace(Regex("[\\\\/:*?\"\\<>|]"), "_")
@@ -188,10 +153,10 @@ object DownloadHelper {
                 val baseName = "$safeTitle - $safeArtist"
                 val extensions = buildList {
                     if (allowLossless) add("flac")
-                    addAll(listOf("m4a", "opus", "ogg", "webm"))
+                    addAll(listOf("m4a", "opus", "ogg", "webm", "mp3"))
                 }
                 for (ext in extensions) {
-                    val existing = documentDir?.findFile("$baseName.$ext")
+                    val existing = documentDir?.let { folder.find(context, it, "$baseName.$ext") }
                     if (existing != null && existing.isCompleteFile()) {
                         return@withContext existing.uri.toString()
                     }
@@ -216,6 +181,10 @@ object DownloadHelper {
         val opusFile = File(audioDir, "${song.youtubeId}.opus")
         if (opusFile.exists() && opusFile.length() > 0) {
             return@withContext opusFile.absolutePath
+        }
+        for (extension in listOf("mp3", "ogg")) {
+            val existing = File(audioDir, "${song.youtubeId}.$extension")
+            if (existing.length() > 0) return@withContext existing.absolutePath
         }
         if (webmFile.exists() && webmFile.length() > 0) {
             // Older builds saved AAC data under ".webm"; rename it to its real container so the
@@ -242,14 +211,12 @@ object DownloadHelper {
 
         val isSaavnEnabled = userPreferencesRepository?.enableSaavnStreamingFlow?.first() ?: true
         val maxRetries = 3
-        var lastException: Exception? = null
         var bypassLossless = !allowLossless
         var bypassSaavn = (downloadQuality == DownloadAudioQuality.LOW) || !isSaavnEnabled
 
         for (attempt in 1..maxRetries) {
             try {
-                // Invalidate any cached/expired stream URL to guarantee fresh highest-quality URL
-                YoutubeHelper.invalidateStreamCache(song.youtubeId)
+                ensureActive()
                 val url = YoutubeHelper.getSongPlayerUrlWithQuality(
                     context = context,
                     song = song,
@@ -272,6 +239,13 @@ object DownloadHelper {
                     throw IOException("Bypassing unwanted lossless stream for quality $downloadQuality")
                 }
 
+                // Resolution can already have fallen through to a lower provider. On transfer
+                // failure, skip providers that have already returned no match for this attempt.
+                val isSaavn = url.contains("saavncdn.com") || url.contains("jiosaavn.com")
+                if (!isLossless) {
+                    bypassLossless = true
+                    if (!isSaavn) bypassSaavn = true
+                }
                 val addonHeaders = com.unshoo.pixelmusic.data.addons.AddonStreamRegistry.headersFor(url)
                 val isSegmentedManifest = com.unshoo.pixelmusic.data.addons.ManifestSegmentAssembler.isSegmentedStream(url) ||
                     com.unshoo.pixelmusic.data.addons.AddonStreamRegistry.metaFor(url)?.transport?.let {
@@ -285,9 +259,9 @@ object DownloadHelper {
                         streamUri = url,
                         outputFile = tempFile,
                         extraHeaders = addonHeaders,
+                        connections = connections,
                     )
                     val segExt = assembled.extension
-                    val segMime = assembled.mimeType
                     val segDynamicName = "$safeTitle - $safeArtist.$segExt"
                     val segOutputFile = File(audioDir, "${song.youtubeId}.$segExt")
 
@@ -300,7 +274,7 @@ object DownloadHelper {
                     }
                     if (customPath.isNotBlank()) {
                         val documentDir = DocumentFile.fromTreeUri(context, Uri.parse(customPath))
-                        val outputUri = documentDir?.let { writeToDocumentTree(context, it, segDynamicName, tempFile) }
+                        val outputUri = documentDir?.let { writeToDocumentTree(context, folder, it, segDynamicName, tempFile) }
                         if (outputUri != null) {
                             cleanupTempFile()
                             return@withContext outputUri.toString()
@@ -313,7 +287,6 @@ object DownloadHelper {
                     return@withContext segOutputFile.absolutePath
                 }
 
-                val isSaavn = url.contains("saavncdn.com") || url.contains("jiosaavn.com")
                 val resolvedLosslessMeta = com.unshoo.pixelmusic.data.lossless.LosslessStreamResolver.resultFor(song.youtubeId)
                 val isM4a = isSaavn || url.contains(".mp4") || url.contains(".m4a") ||
                     resolvedLosslessMeta?.mimeType?.contains("mp4", true) == true
@@ -322,12 +295,6 @@ object DownloadHelper {
                     isM4a -> "m4a"
                     else -> "webm"
                 }
-                val mimeType = when {
-                    ext == "flac" -> "audio/flac"
-                    ext == "m4a" -> "audio/mp4"
-                    else -> "audio/webm"
-                }
-                val dynamicFileName = "$safeTitle - $safeArtist.$ext"
                 val outputFile = File(audioDir, "${song.youtubeId}.$ext")
 
                 val userAgent = addonHeaders["User-Agent"] ?: if (isSaavn) {
@@ -336,126 +303,29 @@ object DownloadHelper {
                     Constants.YoutubeApi.USER_AGENT
                 }
 
-                // Determine total length for multi-part parallel downloading if requested
-                var totalLength: Long = -1L
-                try {
-                    val headReq = Request.Builder()
-                        .url(url)
-                        .header("User-Agent", userAgent)
-                        .apply {
-                            addonHeaders.forEach { (k, v) -> header(k, v) }
-                            if (isSaavn) {
-                                header("Accept-Language", "en-IN,en;q=0.9")
-                                header("Cookie", "explicit_content=1")
-                            }
-                        }
-                        .header("Range", "bytes=0-0")
-                        .build()
-
-                    client.newCall(headReq).execute().use { res ->
-                        val contentRange = res.header("Content-Range")
-                        if (contentRange != null && contentRange.contains("/")) {
-                            totalLength = contentRange.substringAfter("/").toLongOrNull() ?: -1L
+                val request = Request.Builder()
+                    .url(url)
+                    .header("User-Agent", userAgent)
+                    .apply {
+                        addonHeaders.forEach { (k, v) -> header(k, v) }
+                        if (isSaavn) {
+                            header("Accept-Language", "en-IN,en;q=0.9")
+                            header("Cookie", "explicit_content=1")
                         }
                     }
-                } catch (_: Exception) {}
-
-                fun singleStreamDownload() {
-                    // Single stream download with Range header
-                    val req = Request.Builder()
-                        .url(url)
-                        .header("User-Agent", userAgent)
-                        .apply {
-                            addonHeaders.forEach { (k, v) -> header(k, v) }
-                            if (isSaavn) {
-                                header("Accept-Language", "en-IN,en;q=0.9")
-                                header("Cookie", "explicit_content=1")
-                            }
-                        }
-                        .header("Range", "bytes=0-")
-                        .header("Accept", "*/*")
-                        .build()
-
-                    client.newCall(req).execute().use { response ->
-                        if (!response.isSuccessful && response.code != 206) {
-                            throw IOException("Failed download (HTTP ${response.code}) for song ${song.youtubeId}")
-                        }
-
-                        response.body.byteStream().use { input ->
-                            FileOutputStream(tempFile).use { output ->
-                                input.copyTo(output, IO_BUFFER)
-                            }
-                        }
-                    }
-                }
-
-                val numConnections = connections.coerceIn(1, 8)
-                if (totalLength >= MIN_SPLIT_BYTES && numConnections > 1) {
-                    // Each range is written straight to its offset in the one output file: no
-                    // per-chunk part files and no second pass concatenating them (halves disk I/O).
-                    try {
-                        java.io.RandomAccessFile(tempFile, "rw").use { raf -> raf.setLength(totalLength) }
-                        val chunkSize = totalLength / numConnections
-                        // coroutineScope: a failed chunk throws here instead of cancelling the whole download job.
-                        kotlinx.coroutines.coroutineScope {
-                        (0 until numConnections).map { i ->
-                            async {
-                                val start = i * chunkSize
-                                val end = if (i == numConnections - 1) totalLength - 1 else (start + chunkSize - 1)
-
-                                val req = Request.Builder()
-                                    .url(url)
-                                    .header("User-Agent", userAgent)
-                                    .apply {
-                                        addonHeaders.forEach { (k, v) -> header(k, v) }
-                                        if (isSaavn) {
-                                            header("Accept-Language", "en-IN,en;q=0.9")
-                                            header("Cookie", "explicit_content=1")
-                                        }
-                                    }
-                                    .header("Range", "bytes=$start-$end")
-                                    .header("Accept", "*/*")
-                                    .build()
-
-                                client.newCall(req).execute().use { response ->
-                                    if (response.code != 206) {
-                                        throw IOException("Failed chunk $i (HTTP ${response.code})")
-                                    }
-                                    val expected = end - start + 1
-                                    var written = 0L
-                                    java.io.RandomAccessFile(tempFile, "rw").use { raf ->
-                                        val channel = raf.channel
-                                        val buf = ByteArray(IO_BUFFER)
-                                        response.body.byteStream().use { input ->
-                                            while (true) {
-                                                ensureActive()
-                                                val n = input.read(buf)
-                                                if (n < 0) break
-                                                val bb = java.nio.ByteBuffer.wrap(buf, 0, n)
-                                                while (bb.hasRemaining()) {
-                                                    written += channel.write(bb, start + written)
-                                                }
-                                            }
-                                        }
-                                    }
-                                    if (written != expected) {
-                                        throw IOException("Chunk $i incomplete ($written/$expected bytes)")
-                                    }
-                                }
-                            }
-                        }.awaitAll()
-                        }
-                    } catch (e: CancellationException) {
-                        cleanupTempFile()
-                        throw e
-                    } catch (e: Exception) {
-                        // Server refused ranges (HTTP 200) or a chunk broke: one plain stream instead.
-                        PixelMusicHelper.printd("Parallel download failed for ${song.youtubeId} (${e.message}); using a single stream")
-                        cleanupTempFile()
-                        singleStreamDownload()
-                    }
+                    .header("Accept", "*/*")
+                    .header("Accept-Encoding", "identity")
+                    .build()
+                // A complete playback capture can be reused only after resolving this download's
+                // quality and provider, and only for the exact same URL and recording.
+                val cached = if (allowLossless && isLossless) {
+                    LosslessFileCache.openMatchingCapture(context, song.youtubeId, url)
+                } else null
+                if (cached != null) {
+                    cached.use { input -> tempFile.outputStream().use { input.copyTo(it, IO_BUFFER) } }
+                    ensureActive()
                 } else {
-                    singleStreamDownload()
+                    AudioDownloadTransfer.download(client, request, tempFile, connections)
                 }
 
                 if (!tempFile.exists() || tempFile.length() <= 0) {
@@ -467,7 +337,7 @@ object DownloadHelper {
                 // download was saved as ".webm" with mime audio/webm. Android then indexed it as a
                 // *video*, the library/Files app did not list it as music, and TagLib could not
                 // write tags. Name the file after its real container bytes instead.
-                var (finalExt, finalMime) = sniffAudioContainer(tempFile) ?: (ext to mimeType)
+                var finalExt = sniffAudioContainer(tempFile)?.first ?: ext
 
                 // WebM is indexed by Android as video, so it never appears in the music library or
                 // folder scans. Rewrap the Opus stream into Ogg (no re-encode, no quality loss).
@@ -480,7 +350,6 @@ object DownloadHelper {
                             runCatching { oggTemp.delete() }
                         }
                         finalExt = "opus"
-                        finalMime = "audio/ogg"
                     }
                 }
                 remuxTemp.delete()
@@ -496,7 +365,7 @@ object DownloadHelper {
                 // Copy to custom path if set
                 if (customPath.isNotBlank()) {
                     val documentDir = DocumentFile.fromTreeUri(context, Uri.parse(customPath))
-                    val outputUri = documentDir?.let { writeToDocumentTree(context, it, finalFileName, tempFile) }
+                    val outputUri = documentDir?.let { writeToDocumentTree(context, folder, it, finalFileName, tempFile) }
                     if (outputUri != null) {
                         cleanupTempFile()
                         return@withContext outputUri.toString()
@@ -520,18 +389,19 @@ object DownloadHelper {
                 cleanupTempFile()
                 throw e
             } catch (e: Exception) {
-                lastException = e
                 remuxTemp.delete()
                 cleanupTempFile()
                 PixelMusicHelper.printe("Download attempt $attempt/$maxRetries failed for ${song.title}: ${e.message}")
+                ensureActive()
                 if (!bypassLossless) {
                     bypassLossless = true
                     PixelMusicHelper.printd("Lossless stream failed for ${song.title}, falling back to JioSaavn/Standard stream")
                 } else if (!bypassSaavn) {
                     bypassSaavn = true
                     PixelMusicHelper.printd("High-quality stream failed for ${song.title}, falling back to YouTube audio stream")
-                }
-                if (attempt < maxRetries) {
+                } else if (attempt < maxRetries) {
+                    // Only back off when retrying the same provider. A different source can start now.
+                    YoutubeHelper.invalidateDownloadCandidate(song.youtubeId)
                     kotlinx.coroutines.delay(attempt * 600L)
                 }
             }
@@ -554,26 +424,93 @@ object DownloadHelper {
      * Now the data is written to "<name>.partial" first, and only a complete copy is renamed to
      * the final name (replacing any stale file of that name). On failure the partial is removed.
      */
-    private fun writeToDocumentTree(context: Context, documentDir: DocumentFile, fileName: String, source: File): Uri? {
+    private suspend fun writeToDocumentTree(
+        context: Context,
+        folder: DownloadFolderIndex,
+        documentDir: DocumentFile,
+        fileName: String,
+        source: File,
+    ): Uri? {
         val partialName = "$fileName.partial"
-        documentDir.findFile(partialName)?.delete()
+        folder.find(context, documentDir, partialName)?.takeIf { it.isFile }?.delete()
         val partial = documentDir.createFile("application/octet-stream", partialName) ?: return null
         try {
             val out = context.contentResolver.openOutputStream(partial.uri, "wt")
                 ?: throw IOException("Cannot open ${partial.uri}")
-            out.use { stream -> source.inputStream().use { it.copyTo(stream, IO_BUFFER) } }
+            out.use { stream ->
+                source.inputStream().use { input ->
+                    val bytes = ByteArray(IO_BUFFER)
+                    while (true) {
+                        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                        val count = input.read(bytes)
+                        if (count < 0) break
+                        stream.write(bytes, 0, count)
+                    }
+                }
+            }
             if (partial.length() != source.length()) {
                 throw IOException("Incomplete copy (${partial.length()}/${source.length()} bytes)")
             }
-            documentDir.findFile(fileName)?.let { stale -> if (stale.uri != partial.uri) stale.delete() }
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            folder.find(context, documentDir, fileName)?.let { stale ->
+                if (stale.isFile && stale.uri != partial.uri) {
+                    if (stale.length() > 0) {
+                        partial.delete()
+                        return stale.uri
+                    }
+                    stale.delete()
+                }
+            }
             if (!partial.renameTo(fileName)) throw IOException("Rename to $fileName failed")
-            // renameTo updates the DocumentFile's uri in place; re-resolve by name to be safe.
-            return (documentDir.findFile(fileName) ?: partial).uri
+            folder.record(documentDir.uri, fileName, partial.uri)
+            return partial.uri
         } catch (e: Exception) {
             runCatching { partial.delete() }
             if (e is CancellationException) throw e
             PixelMusicHelper.printe("Failed to write $fileName to download folder: ${e.message}")
             return null
+        }
+    }
+
+    /** One two-column query per worker and folder. DocumentFile.findFile otherwise lists
+     * all children and queries a separate display name for every file on every lookup. */
+    internal class DownloadFolderIndex {
+        private var directory: Uri? = null
+        private var files: MutableMap<String, Uri>? = null
+
+        @Synchronized
+        fun find(context: Context, dir: DocumentFile, name: String): DocumentFile? {
+            if (directory != dir.uri) {
+                directory = dir.uri
+                files = try {
+                    val tree = dir.uri
+                    val children = DocumentsContract.buildChildDocumentsUriUsingTree(
+                        tree, DocumentsContract.getDocumentId(tree)
+                    )
+                    val columns = arrayOf(
+                        DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                        DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                    )
+                    context.contentResolver.query(children, columns, null, null, null)?.use { rows ->
+                        val result = HashMap<String, Uri>()
+                        while (rows.moveToNext()) {
+                            val id = rows.getString(0) ?: continue
+                            val title = rows.getString(1) ?: continue
+                            result[title] = DocumentsContract.buildDocumentUriUsingTree(tree, id)
+                        }
+                        result
+                    }
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            val index = files ?: return dir.findFile(name)
+            return index[name]?.let { DocumentFile.fromSingleUri(context, it) }
+        }
+
+        @Synchronized
+        fun record(dir: Uri, name: String, file: Uri) {
+            if (dir == directory) files?.put(name, file)
         }
     }
 

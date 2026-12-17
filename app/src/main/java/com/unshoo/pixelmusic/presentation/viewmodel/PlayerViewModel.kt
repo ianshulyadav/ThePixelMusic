@@ -6588,8 +6588,8 @@ class PlayerViewModel @Inject constructor(
         viewModelScope.launch(Dispatchers.IO) {
             val downloadTag = playlistDownloadTag(playlistId)
             val ytDb = com.unshoo.pixelmusic.data.database.youtube.AppDatabase.getInstance(context)
-            val ytPlaylist = ytDb.playlistRepository().getPlaylistById(playlistId)
-            if (ytPlaylist != null) {
+            // The worker loads the songs. Only check the playlist row when enqueueing.
+            if (ytDb.playlistRepository().getPlaylistInfo(playlistId) != null) {
                 val workRequest = OneTimeWorkRequestBuilder<PlaylistDownloadWorker>()
                     .setInputData(
                         workDataOf(

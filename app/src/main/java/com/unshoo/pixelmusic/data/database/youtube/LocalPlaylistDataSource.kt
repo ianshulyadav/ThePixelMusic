@@ -33,6 +33,9 @@ interface LocalPlaylistDataSource {
     @Query("SELECT * FROM playlists WHERE id = :playlistId")
     suspend fun getPlaylistInfo(playlistId: String): PlaylistInfo?
 
+    @Query("UPDATE playlists SET coverPath = :path WHERE id = :playlistId")
+    suspend fun updateDownloadCover(playlistId: String, path: String)
+
     @Transaction
     @Query("SELECT * FROM playlists")
     fun observeAll(): Flow<List<Playlist>>

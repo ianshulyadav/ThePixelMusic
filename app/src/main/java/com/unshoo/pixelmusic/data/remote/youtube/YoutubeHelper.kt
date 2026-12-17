@@ -1611,7 +1611,7 @@ object YoutubeHelper {
                 context = context,
                 song = song,
                 savedSong = savedSong,
-                cacheKeys = listOf(cacheKey, "${videoId}_high"),
+                cacheKeys = if (forDownload) emptyList() else listOf(cacheKey, "${videoId}_high"),
                 lowDataMode = if (forDownload) false else (isLowBandwidth || maxBitrateKbps in 1..127),
                 fastTimeoutMs = fastTimeout,
                 forDownload = forDownload,
@@ -1695,7 +1695,7 @@ object YoutubeHelper {
                         val saavnBitrate = saavnResult.bitrateKbps * 1000
                         val mimeType = "audio/mp4"
 
-                        if (isSaavnEnabled) {
+                        if (!forDownload && isSaavnEnabled) {
                             LosslessStreamResolver.markUriFresh(saavnUrl, 2 * 60 * 60 * 1000L)
                             streamUrlLruCache.put(cacheKey, saavnUrl)
                             streamMimeTypeLruCache.put(cacheKey, mimeType)
@@ -1721,12 +1721,18 @@ object YoutubeHelper {
         val url = urlResult.first
         val mimeType = urlResult.second
         val bitrate = urlResult.third
-        if (!forDownload || isSaavnEnabled) {
+        if (!forDownload) {
             streamUrlLruCache.put(cacheKey, url)
             mimeType?.let { streamMimeTypeLruCache.put(cacheKey, it) }
             bitrate?.let { streamBitrateLruCache.put(cacheKey, it) }
         }
         return url
+    }
+
+    // A failed offline transfer can need a fresh signed URL. Keep active playback and tracking intact.
+    internal fun invalidateDownloadCandidate(youtubeId: String) {
+        val candidatePrefix = "$youtubeId|"
+        resolvedCandidateUrlCache.entries.removeIf { it.key.startsWith(candidatePrefix) }
     }
 
     /** Invalidate ALL cached stream URLs for a video ID (including quality-specific _q* keys). */
@@ -1745,8 +1751,7 @@ object YoutubeHelper {
             streamMimeTypeLruCache.remove(it)
             streamBitrateLruCache.remove(it)
         }
-        val candidatePrefix = "$youtubeId|"
-        resolvedCandidateUrlCache.entries.removeIf { it.key.startsWith(candidatePrefix) }
+        invalidateDownloadCandidate(youtubeId)
         StreamFallbackPlanner.invalidateTrack(youtubeId)
         localFilePathCache.remove(youtubeId)
         playbackTrackingCache.remove(youtubeId)

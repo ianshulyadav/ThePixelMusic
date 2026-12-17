@@ -96,6 +96,18 @@ object LosslessFileCache {
     @Synchronized
     internal fun capturedFrom(key: String, url: String): Boolean = captureUrls[cleanKey(key)] == url
 
+    // Open under the commit lock so a source change cannot replace the file between
+    // checking the URL and acquiring the handle. Copying and tagging happen outside it.
+    @Synchronized
+    internal fun openMatchingCapture(context: Context, key: String, url: String): java.io.FileInputStream? {
+        if (!capturedFrom(key, url)) return null
+        return try {
+            getCompleteFile(context, key)?.inputStream()
+        } catch (_: java.io.IOException) {
+            null // An evicted entry can still be fetched normally.
+        }
+    }
+
     private fun trimCacheAsync(context: Context) {
         CoroutineScope(Dispatchers.IO).launch {
             try {

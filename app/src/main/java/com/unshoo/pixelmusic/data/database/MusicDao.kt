@@ -331,6 +331,38 @@ interface MusicDao {
     @Query("SELECT * FROM artists WHERE id IN (:artistIds)")
     suspend fun getArtistsByIds(artistIds: List<Long>): List<ArtistEntity>
 
+    // One download touches one song. Leave library-wide orphan cleanup to media scans.
+    @Transaction
+    suspend fun saveDownloadedSong(
+        song: SongEntity,
+        album: AlbumEntity,
+        artists: List<ArtistEntity>,
+        crossRefs: List<SongArtistCrossRef>,
+    ) {
+        insertArtistsIgnoreConflicts(artists)
+        insertAlbumsIgnoreConflicts(listOf(album))
+        val existing = getSongByIdOnce(song.id)
+        if (existing == null) {
+            insertSongsIgnoreConflicts(listOf(song))
+        } else {
+            // Preserve favorites, lyrics, play history and user edits when linking a download.
+            val updateAlbum = existing.albumName.isBlank() || existing.albumName == "YouTube Music"
+            updateSongs(listOf(existing.copy(
+                title = existing.title.ifBlank { song.title },
+                artistName = existing.artistName.ifBlank { song.artistName },
+                albumName = if (updateAlbum) song.albumName else existing.albumName,
+                albumId = if (updateAlbum) song.albumId else existing.albumId,
+                albumBrowseId = existing.albumBrowseId ?: song.albumBrowseId,
+                albumArtUriString = song.albumArtUriString ?: existing.albumArtUriString,
+                duration = existing.duration.takeIf { it > 0 } ?: song.duration,
+                filePath = song.filePath,
+                parentDirectoryPath = song.parentDirectoryPath,
+                mimeType = song.mimeType,
+            )))
+        }
+        insertSongArtistCrossRefs(crossRefs)
+    }
+
     @Transaction
     suspend fun insertSongs(songs: List<SongEntity>) {
         if (songs.isEmpty()) return

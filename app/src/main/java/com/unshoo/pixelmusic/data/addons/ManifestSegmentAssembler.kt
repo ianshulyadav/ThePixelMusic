@@ -1,7 +1,11 @@
 package com.unshoo.pixelmusic.data.addons
 
+import com.unshoo.pixelmusic.data.remote.youtube.useForDownload
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
@@ -51,12 +55,13 @@ object ManifestSegmentAssembler {
         streamUri: String,
         outputFile: File,
         extraHeaders: Map<String, String> = emptyMap(),
+        connections: Int = 2,
     ): AssembledFileResult {
         val registered = AddonStreamRegistry.get(streamUri)
         val audioMime = registered?.audioMimeType.orEmpty().lowercase(Locale.ROOT)
         val wantsFlac = audioMime.isEmpty() || audioMime.contains("flac")
         val targetExt = if (wantsFlac) "flac" else "m4a"
-        val cacheDir = outputFile.parentFile ?: File(System.getProperty("java.io.tmpdir", "/tmp"))
+        val cacheDir = outputFile.parentFile ?: File(System.getProperty("java.io.tmpdir") ?: "/tmp")
         downloadToFile(
             httpClient = httpClient,
             cacheDir = cacheDir,
@@ -64,6 +69,7 @@ object ManifestSegmentAssembler {
             headers = extraHeaders,
             targetExtension = targetExt,
             outputFile = outputFile,
+            connections = connections,
         )
         return AssembledFileResult(
             extension = targetExt,
@@ -78,17 +84,18 @@ object ManifestSegmentAssembler {
         headers: Map<String, String>,
         targetExtension: String,
         outputFile: File,
+        connections: Int = 2,
     ) = withContext(Dispatchers.IO) {
-        fun fetchBytes(url: String): ByteArray {
+        suspend fun fetchBytes(url: String): ByteArray {
             val req = Request.Builder().url(url).apply {
                 headers.forEach { (k, v) -> header(k, v) }
                 if (headers.keys.none { it.equals("User-Agent", ignoreCase = true) }) {
                     header("User-Agent", "Mozilla/5.0 (Linux; Android 14) PixelMusic/2.0")
                 }
             }.build()
-            httpClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) throw IOException("Segment HTTP ${resp.code} for $url")
-                return resp.body?.bytes() ?: throw IOException("Empty segment body for $url")
+            return httpClient.newCall(req).useForDownload { resp ->
+                if (!resp.isSuccessful) throw IOException("Segment HTTP ${resp.code}")
+                resp.body.bytes().also { if (it.isEmpty()) throw IOException("Empty segment body") }
             }
         }
 
@@ -117,22 +124,29 @@ object ManifestSegmentAssembler {
             }
         }
 
-        val initBytes = fetchBytes(plan.initializationUrl)
-        val ctx = coroutineContext
-        val mediaSeq = plan.mediaUrls.asSequence().map { segUrl ->
-            ctx.ensureActive()
-            fetchBytes(segUrl)
+        // Only keep one small window in flight, including the initialization segment.
+        // Await in manifest order even if a later response arrives first.
+        val urls = (sequenceOf(plan.initializationUrl) + plan.mediaUrls.asSequence()).iterator()
+        fun nextSegment() = urls.next().let { url -> async { fetchBytes(url) } }
+        val pending = ArrayDeque<Deferred<ByteArray>>()
+        repeat(connections.coerceIn(1, 4)) {
+            if (urls.hasNext()) pending.addLast(nextSegment())
         }
-
-        outputFile.outputStream().buffered().use { sink ->
-            assembleSegments(cacheDir, targetExtension.lowercase(Locale.ROOT), initBytes, mediaSeq, sink)
-            sink.flush()
+        suspend fun takeNext(): ByteArray {
+            val bytes = pending.removeFirst().await()
+            if (urls.hasNext()) pending.addLast(nextSegment())
+            return bytes
+        }
+        val initBytes = takeNext()
+        val segments = flow { while (pending.isNotEmpty()) emit(takeNext()) }
+        outputFile.outputStream().buffered(128 * 1024).use { sink ->
+            assembleSegments(cacheDir, targetExtension.lowercase(Locale.ROOT), initBytes, segments, sink)
         }
     }
 
-    internal fun parseHlsPlan(
+    internal suspend fun parseHlsPlan(
         playlist: String,
-        fetchText: (String) -> String = { error("Master playlist fetch unavailable") },
+        fetchText: suspend (String) -> String = { error("Master playlist fetch unavailable") },
         resolveUrl: (String) -> String,
     ): SegmentPlan {
         val trimmed = playlist.trimStart()
@@ -280,11 +294,11 @@ object ManifestSegmentAssembler {
         )
     }
 
-    internal fun assembleSegments(
+    private suspend fun assembleSegments(
         cacheDir: File,
         extension: String,
         initSegment: ByteArray,
-        mediaSegments: Sequence<ByteArray>,
+        mediaSegments: Flow<ByteArray>,
         sink: OutputStream,
     ) {
         val sampleEntryType = inspectSampleEntryFourCc(initSegment)
@@ -293,7 +307,7 @@ object ManifestSegmentAssembler {
         } else {
             // Fragmented MP4 / M4A container
             sink.write(initSegment)
-            mediaSegments.forEach { seg ->
+            mediaSegments.collect { seg ->
                 mp4Boxes(seg).filter { it.type != "styp" && it.type != "sidx" }.forEach { box ->
                     sink.write(seg, box.offset, box.size)
                 }
@@ -301,10 +315,10 @@ object ManifestSegmentAssembler {
         }
     }
 
-    private fun assembleNativeFlac(
+    private suspend fun assembleNativeFlac(
         cacheDir: File,
         init: ByteArray,
-        mediaSegments: Sequence<ByteArray>,
+        mediaSegments: Flow<ByteArray>,
         sink: OutputStream,
     ) {
         val trak = findBox(init, "moov", "trak") ?: throw IOException("Invalid CMAF init: missing moov/trak")
@@ -329,7 +343,7 @@ object ManifestSegmentAssembler {
         try {
             var totalTicks = 0L
             tempFrames.outputStream().buffered().use { frameOut ->
-                mediaSegments.forEach { seg ->
+                mediaSegments.collect { seg ->
                     mp4Boxes(seg).filter { it.type == "moof" }.forEach { moof ->
                         val samples = extractMoofSamples(seg, moof, trackId, defaultSampleDuration, defaultSampleSize)
                         for (s in samples) {
