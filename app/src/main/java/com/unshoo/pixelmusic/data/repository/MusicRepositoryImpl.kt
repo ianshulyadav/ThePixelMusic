@@ -28,6 +28,7 @@ import com.unshoo.pixelmusic.data.database.AlbumEntity
 import com.unshoo.pixelmusic.data.database.ArtistEntity
 import com.unshoo.pixelmusic.data.database.SourceType
 import com.unshoo.pixelmusic.data.database.SongEntity
+import com.unshoo.pixelmusic.data.database.youtube.AppDatabase
 import com.unshoo.pixelmusic.data.model.ArtistRef
 import org.json.JSONArray
 import org.json.JSONObject
@@ -71,6 +72,9 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.retryWhen
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -121,6 +125,20 @@ class MusicRepositoryImpl @Inject constructor(
 
     private val directoryScanMutex = Mutex()
     private val repositoryScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    // The first Songs query waits for the on-device YouTube snapshot, including after
+    // an upgrade. Later edits invalidate Room's paging source without restarting the pager.
+    private val youtubeLibraryReady = flow {
+        emitAll(AppDatabase.getInstance(context).playlistRepository().observeLibraryTracks())
+    }.distinctUntilChanged()
+        .map { tracks -> musicDao.refreshYouTubeLibraryTracks(tracks) }
+        .retryWhen { error, _ ->
+            Timber.w(error, "Could not refresh YouTube tracks for Library")
+            emit(Unit) // Keep local music and the last complete snapshot available.
+            delay(30_000L)
+            true
+        }
+        .shareIn(repositoryScope, SharingStarted.Lazily, replay = 1)
+
     private val defaultLibraryPagingConfig = PagingConfig(
         pageSize = 50,
         enablePlaceholders = true,
@@ -241,7 +259,10 @@ class MusicRepositoryImpl @Inject constructor(
 
     @OptIn(ExperimentalCoroutinesApi::class)
     override fun getPaginatedSongs(sortOption: SortOption, storageFilter: com.unshoo.pixelmusic.data.model.StorageFilter): Flow<PagingData<Song>> {
-        return songRepository.getPaginatedSongs(sortOption, storageFilter)
+        return flow {
+            youtubeLibraryReady.first()
+            emitAll(songRepository.getPaginatedSongs(sortOption, storageFilter))
+        }
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -1973,6 +1994,7 @@ class MusicRepositoryImpl @Inject constructor(
         sortOption: SortOption,
         storageFilter: com.unshoo.pixelmusic.data.model.StorageFilter
     ): List<Long> = withContext(Dispatchers.IO) {
+        youtubeLibraryReady.first()
         val (allowedParentDirs, applyFilter) = computeAllowedDirs(
             userPreferencesRepository.allowedDirectoriesFlow.first(),
             userPreferencesRepository.blockedDirectoriesFlow.first()

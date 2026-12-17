@@ -72,28 +72,37 @@ private const val SONG_DETAIL_PROJECTION = """
     songs.is_disliked AS is_disliked
 """
 
-private const val LIBRARY_SONGS_QUERY = """
+// Keep paging, selection, shuffle and locate on exactly the same membership and sort.
+// library_membership includes historical plays and past playlist imports, so it
+// cannot tell us whether the user still has this track in a regular playlist.
+internal const val LIBRARY_SONGS_QUERY = """
     FROM songs
     WHERE (:applyDirectoryFilter = 0 OR id < 0 OR parent_directory_path IN (:allowedParentDirs))
     AND is_disliked = 0
     AND (
-        (:filterMode = 1 AND (source_type = 0 OR (file_path IS NOT NULL AND file_path != '')))
+        source_type = 0
+        OR (file_path != '' AND file_path NOT LIKE '%/cache/%'
+            AND (file_path LIKE '/%' OR file_path LIKE 'file://%' OR file_path LIKE 'content://%'))
+        OR EXISTS (
+            SELECT 1 FROM offline_tracks o WHERE o.source_uri = songs.content_uri_string
+            AND o.state = 'complete' AND o.local_path != ''
+        )
+        OR EXISTS (
+            SELECT 1 FROM youtube_library_tracks yt WHERE yt.uri = songs.content_uri_string
+            AND (:filterMode != 1 OR yt.downloaded = 1)
+        )
         OR (
             :filterMode != 1
             AND (
-                source_type = 0
-                OR is_favorite = 1
-                OR (file_path IS NOT NULL AND file_path != '')
-                OR EXISTS (SELECT 1 FROM playlist_songs ps WHERE ps.song_id = CAST(id AS TEXT))
-                OR EXISTS (SELECT 1 FROM playlist_songs ps WHERE ps.song_id = REPLACE(content_uri_string, 'youtube://', 'youtube_'))
-                -- PERF: reads append-only library_membership via covering PK index probes instead of
-                -- song_engagements, stopping InvalidationTracker feedback loop on every track play
-                OR EXISTS (SELECT 1 FROM library_membership lm WHERE lm.song_key = CAST(id AS TEXT))
-                OR EXISTS (SELECT 1 FROM library_membership lm2 WHERE lm2.song_key = content_uri_string)
-                OR EXISTS (SELECT 1 FROM library_membership saved WHERE saved.song_key = 'saved_album_' || songs.album_browse_id)
-                OR (
-                    artist_id IN (SELECT id FROM artists WHERE channel_id IS NOT NULL AND channel_id != '')
-                    AND id NOT IN (SELECT related_song_id FROM related_song_map)
+                EXISTS (SELECT 1 FROM favorites f WHERE f.songId = songs.id AND f.isFavorite = 1)
+                OR EXISTS (
+                    SELECT 1 FROM playlist_songs ps JOIN playlists p ON p.id = ps.playlist_id
+                    WHERE ps.song_id IN (CAST(songs.id AS TEXT), REPLACE(songs.content_uri_string, 'youtube://', 'youtube_'))
+                    AND p.is_ai_generated = 0
+                    AND p.source NOT IN ('SMART', 'AI', 'LASTFM_MIX')
+                    AND p.id NOT IN ('_downloaded_', 'mixed_for_you_all', 'LM', 'liked_songs')
+                    -- Synced copies can be stale. Imports are independent local playlists.
+                    AND (p.source NOT IN ('YOUTUBE', 'YOUTUBE_MUSIC') OR p.id GLOB 'yt_import_*')
                 )
             )
         )
@@ -269,6 +278,23 @@ private const val LIBRARY_ALBUMS = """
 
 @Dao
 interface MusicDao {
+    @Query("SELECT * FROM youtube_library_tracks")
+    suspend fun getYouTubeLibraryTracks(): List<YouTubeLibraryTrack>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putYouTubeLibraryTracks(tracks: List<YouTubeLibraryTrack>)
+
+    @Query("DELETE FROM youtube_library_tracks WHERE uri IN (:uris)")
+    suspend fun removeYouTubeLibraryTracks(uris: List<String>)
+
+    @Transaction
+    suspend fun refreshYouTubeLibraryTracks(tracks: List<YouTubeLibraryTrack>) {
+        val old = getYouTubeLibraryTracks().associateByTo(HashMap()) { it.uri }
+        val changed = tracks.filter { old.remove(it.uri) != it }
+        if (changed.isNotEmpty()) putYouTubeLibraryTracks(changed)
+        old.keys.chunked(800).forEach { removeYouTubeLibraryTracks(it) }
+    }
+
 
     // --- Insert Operations ---
     @Insert(onConflict = OnConflictStrategy.IGNORE)

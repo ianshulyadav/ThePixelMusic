@@ -27,6 +27,9 @@ class StreamCacheManager @Inject constructor(
     private val streamCacheDir: File
         get() = File(context.cacheDir, Constants.ExoPlayer.Cache.NAME)
 
+    private val automaticCacheDir: File
+        get() = AutoSongCache.directory(context)
+
     private val imageCacheDir: File
         get() = context.cacheDir.resolve("image_cache")
 
@@ -35,10 +38,8 @@ class StreamCacheManager @Inject constructor(
      */
     suspend fun getStreamCacheSizeBytes(): Long = withContext(Dispatchers.IO) {
         runCatching {
-            val dir = streamCacheDir
-            if (dir.exists()) {
-                dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
-            } else 0L
+            streamCacheDir.walkTopDown().filter { it.isFile }.sumOf { it.length() } +
+                AutoSongCache.completeFiles(automaticCacheDir).sumOf { it.length() }
         }.getOrDefault(0L)
     }
 
@@ -62,6 +63,8 @@ class StreamCacheManager @Inject constructor(
         if (ttlDays <= 0) return@withContext 0L
         var expiredBytes = 0L
         val cutoff = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(ttlDays.toLong())
+        expiredBytes += AutoSongCache.completeFiles(automaticCacheDir)
+            .filter { it.lastModified() < cutoff }.sumOf { it.length() }
         runCatching {
             val cache = exoCache.cache
             for (key in cache.keys) {
@@ -86,6 +89,10 @@ class StreamCacheManager @Inject constructor(
         if (ttlDays <= 0) return@withContext 0L
         var freedBytes = 0L
         val cutoff = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(ttlDays.toLong())
+        for (file in AutoSongCache.completeFiles(automaticCacheDir)) {
+            val length = file.length()
+            if (file.lastModified() < cutoff && file.delete()) freedBytes += length
+        }
         runCatching {
             val cache = exoCache.cache
             val keys = cache.keys.toList()
@@ -116,20 +123,30 @@ class StreamCacheManager @Inject constructor(
         var freedBytes = 0L
         runCatching {
             val cache = exoCache.cache
-            var currentSpace = cache.cacheSpace
+            val files = AutoSongCache.completeFiles(automaticCacheDir)
+            var currentSpace = cache.cacheSpace + files.sumOf { it.length() }
             if (currentSpace <= maxSizeBytes) return@withContext 0L
 
-            val allSpans = mutableListOf<androidx.media3.datasource.cache.CacheSpan>()
+            // Evict whole automatic files and playback spans in the same age order.
+            val entries = mutableListOf<Pair<Long, () -> Long>>()
             for (key in cache.keys) {
-                allSpans.addAll(cache.getCachedSpans(key))
+                for (span in cache.getCachedSpans(key)) {
+                    entries += span.lastTouchTimestamp to {
+                        cache.removeSpan(span)
+                        span.length
+                    }
+                }
             }
-            // Sort oldest accessed first
-            allSpans.sortBy { it.lastTouchTimestamp }
-
-            for (span in allSpans) {
+            for (file in files) {
+                entries += file.lastModified() to {
+                    val length = file.length()
+                    if (file.delete()) length else 0L
+                }
+            }
+            entries.sortBy { it.first }
+            for ((_, evict) in entries) {
                 if (currentSpace <= maxSizeBytes) break
-                val len = span.length
-                cache.removeSpan(span)
+                val len = evict()
                 freedBytes += len
                 currentSpace -= len
             }
@@ -145,6 +162,7 @@ class StreamCacheManager @Inject constructor(
      */
     suspend fun clearAllStreamCache(): Long = withContext(Dispatchers.IO) {
         val initialSize = getStreamCacheSizeBytes()
+        AutoSongCache.completeFiles(automaticCacheDir).forEach { it.delete() }
         runCatching {
             val cache = exoCache.cache
             val keys = cache.keys.toList()
@@ -200,12 +218,14 @@ class StreamCacheManager @Inject constructor(
             val root = context.cacheDir
             if (!root.exists()) return@runCatching 0L
             val streamDir = streamCacheDir.canonicalPath
+            val autoDir = automaticCacheDir.canonicalPath
             val imageDir = imageCacheDir.canonicalPath
 
             root.walkTopDown()
                 .filter { file ->
                     file.isFile &&
                         !file.canonicalPath.startsWith(streamDir) &&
+                        !file.canonicalPath.startsWith(autoDir) &&
                         !file.canonicalPath.startsWith(imageDir)
                 }
                 .sumOf { it.length() }
@@ -221,11 +241,12 @@ class StreamCacheManager @Inject constructor(
             val root = context.cacheDir
             if (root.exists()) {
                 val streamDir = streamCacheDir.canonicalPath
+                val autoDir = automaticCacheDir.canonicalPath
                 val imageDir = imageCacheDir.canonicalPath
 
                 root.listFiles()?.forEach { child ->
                     val path = child.canonicalPath
-                    if (!path.startsWith(streamDir) && !path.startsWith(imageDir)) {
+                    if (!path.startsWith(streamDir) && !path.startsWith(autoDir) && !path.startsWith(imageDir)) {
                         child.deleteRecursively()
                     }
                 }

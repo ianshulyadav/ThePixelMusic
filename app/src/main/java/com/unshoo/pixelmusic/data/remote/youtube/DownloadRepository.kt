@@ -8,9 +8,11 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.workDataOf
+import com.unshoo.pixelmusic.data.database.MusicDao
 import com.unshoo.pixelmusic.data.database.youtube.AppDatabase
 import com.unshoo.pixelmusic.data.model.youtube.Playlist
 import com.unshoo.pixelmusic.data.model.youtube.Song
+import com.unshoo.pixelmusic.utils.YouTubeIdUtils
 import kotlinx.coroutines.flow.Flow
 import java.io.File
 
@@ -124,7 +126,7 @@ class DownloadRepository(appContext: Context) {
             resolver.readableAudioPath(_appContext, resolver.getDownloadedAudioUri(_appContext, youtubeId)?.toString()) != null
     }
 
-    suspend fun deleteSong(youtubeId: String) {
+    suspend fun deleteSong(youtubeId: String, musicDao: MusicDao) {
         val audioDir =
             PixelMusicHelper.getDownloadDirectory(
                 _appContext,
@@ -138,6 +140,8 @@ class DownloadRepository(appContext: Context) {
 
         localPlaylistRepository.deleteCrossRef(Constants.Downloads.DOWNLOADED_PLAYLIST_ID, youtubeId)
         localSongRepository.clearDownloadPath(youtubeId)
+        // Keep the unified record for likes, playlist entries, the cache and history.
+        musicDao.updateSongFilePathAndParent(YouTubeIdUtils.toUnifiedSongId(youtubeId), "", "youtube://")
 
         val stillLinked = localPlaylistRepository.getSongIdsWithPlaylist(listOf(youtubeId)).isNotEmpty()
         if (!stillLinked) {

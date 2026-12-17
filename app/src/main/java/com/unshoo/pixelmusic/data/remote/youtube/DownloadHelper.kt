@@ -8,6 +8,7 @@ import android.provider.DocumentsContract
 import androidx.documentfile.provider.DocumentFile
 import com.unshoo.pixelmusic.data.model.youtube.Song
 import com.unshoo.pixelmusic.data.lossless.cache.LosslessFileCache
+import com.unshoo.pixelmusic.data.storage.AutoSongCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
@@ -113,11 +114,12 @@ object DownloadHelper {
         song: Song,
         connections: Int = 4,
         folder: DownloadFolderIndex,
+        cacheOnly: Boolean = false,
         onFileReady: (suspend (File) -> Unit)? = null,
     ): String? {
         val lockIndex = (song.youtubeId.hashCode() and Int.MAX_VALUE) % downloadLocks.size
         return downloadLocks[lockIndex].withLock {
-            downloadAudioToStorage(context, song, connections, folder, onFileReady)
+            downloadAudioToStorage(context, song, connections, folder, cacheOnly, onFileReady)
         }
     }
 
@@ -126,6 +128,7 @@ object DownloadHelper {
         song: Song,
         connections: Int,
         folder: DownloadFolderIndex,
+        cacheOnly: Boolean,
         onFileReady: (suspend (File) -> Unit)?,
     ): String? = withContext(Dispatchers.IO) {
 
@@ -141,8 +144,7 @@ object DownloadHelper {
             ?: DownloadAudioQuality.HIGH
         val allowLossless = (downloadQuality == DownloadAudioQuality.MAX)
 
-        val repo = DatastoreRepository(context)
-        val customPath = repo.customDownloadPath.first()
+        val customPath = if (cacheOnly) "" else DatastoreRepository(context).customDownloadPath.first()
         val safeTitle = song.title.replace(Regex("[\\\\/:*?\"\\<>|]"), "_")
         val safeArtist = song.artist.replace(Regex("[\\\\/:*?\"\\<>|]"), "_")
 
@@ -166,8 +168,13 @@ object DownloadHelper {
             }
         }
 
-        val audioDir =
-            PixelMusicHelper.getDownloadDirectory(context, Constants.Downloads.AUDIO_FILES_FOLDER)
+        val audioDir = if (cacheOnly) AutoSongCache.directory(context).apply { mkdirs() }
+            else PixelMusicHelper.getDownloadDirectory(context, Constants.Downloads.AUDIO_FILES_FOLDER)
+        val cacheFile = if (cacheOnly) {
+            val target = AutoSongCache.file(audioDir, song.youtubeId) ?: return@withContext null
+            if (target.length() > 0L) return@withContext target.absolutePath
+            target
+        } else null
         val flacFile = File(audioDir, "${song.youtubeId}.flac")
         val m4aFile = File(audioDir, "${song.youtubeId}.m4a")
         val webmFile = File(audioDir, "${song.youtubeId}.webm")
@@ -268,6 +275,10 @@ object DownloadHelper {
                     if (!tempFile.exists() || tempFile.length() <= 0) {
                         throw IOException("Assembled manifest file is zero bytes")
                     }
+                    if (cacheFile != null) {
+                        if (!tempFile.renameTo(cacheFile)) throw IOException("Could not commit cached audio")
+                        return@withContext cacheFile.absolutePath
+                    }
                     if (onFileReady != null) {
                         runCatching { onFileReady(tempFile) }
                             .onFailure { if (it is CancellationException) throw it }
@@ -330,6 +341,10 @@ object DownloadHelper {
 
                 if (!tempFile.exists() || tempFile.length() <= 0) {
                     throw IOException("Downloaded file is zero bytes")
+                }
+                if (cacheFile != null) {
+                    if (!tempFile.renameTo(cacheFile)) throw IOException("Could not commit cached audio")
+                    return@withContext cacheFile.absolutePath
                 }
 
                 // BUGFIX: the container was guessed from the URL, but googlevideo URLs never contain

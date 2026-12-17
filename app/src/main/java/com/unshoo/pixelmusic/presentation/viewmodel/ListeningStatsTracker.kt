@@ -28,6 +28,7 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Singleton
 import timber.log.Timber
+import com.unshoo.pixelmusic.data.storage.AutoSongCache
 import com.unshoo.pixelmusic.utils.YouTubeIdUtils
 
 /**
@@ -728,7 +729,7 @@ class ListeningStatsTracker @Inject constructor(
      * automatic offline caching. Silently enqueues [SongDownloadWorker] if:
      * - The song is sourced from YouTube (content URI starts with "youtube://")
      * - Play count has reached or exceeded [AUTO_CACHE_PLAY_COUNT_THRESHOLD]
-     * - The song is not already cached locally (file_path is blank)
+     * - The song has neither a download nor a complete automatic cache file
      */
     private suspend fun triggerAutoCacheIfNeeded(songId: String) {
         try {
@@ -747,15 +748,15 @@ class ListeningStatsTracker @Inject constructor(
             // Only auto-cache YouTube-streamed songs that aren't already downloaded
             val contentUri = songEntity.contentUriString
             if (!contentUri.startsWith("youtube://")) return
-            if (songEntity.filePath.isNotBlank()) return // Already cached
+            if (songEntity.filePath.isNotBlank()) return
 
             val youtubeId = contentUri.removePrefix("youtube://")
-            if (youtubeId.isBlank()) return
+            if (youtubeId.isBlank() || AutoSongCache.find(context, youtubeId) != null) return
 
             val workName = "auto_cache_$youtubeId"
             val request = OneTimeWorkRequestBuilder<SongDownloadWorker>()
                 .setInputData(workDataOf(SongDownloadWorker.SONG_KEY to youtubeId))
-                .addTag("auto_cache")
+                .addTag(SongDownloadWorker.AUTO_CACHE_TAG)
                 .build()
             WorkManager.getInstance(context)
                 .enqueueUniqueWork(workName, ExistingWorkPolicy.KEEP, request)

@@ -40,6 +40,7 @@ import com.unshoo.pixelmusic.data.lossless.playback.LosslessSchemeRoutingDataSou
 import com.unshoo.pixelmusic.data.lossless.cache.LosslessCachingDataSource
 import com.unshoo.pixelmusic.data.lossless.cache.MonochromeReadAhead
 import com.unshoo.pixelmusic.data.lossless.cache.LosslessFileCache
+import com.unshoo.pixelmusic.data.storage.AutoSongCache
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.flac.FlacExtractor
 import androidx.media3.extractor.mp3.Mp3Extractor
@@ -1314,6 +1315,10 @@ class DualPlayerEngine @Inject constructor(
                         return Uri.fromFile(match)
                     }
                 } catch (_: Exception) {}
+            }
+            AutoSongCache.find(context, uriString.removePrefix("youtube://"))?.let { cached ->
+                cached.setLastModified(System.currentTimeMillis())
+                return Uri.fromFile(cached)
             }
         }
 

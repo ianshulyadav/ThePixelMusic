@@ -534,10 +534,7 @@ class SongInfoBottomSheetViewModel @Inject constructor(
     fun deleteYoutubeSong(song: Song) {
         val youtubeId = song.youtubeId ?: return
         viewModelScope.launch {
-            downloadRepository.deleteSong(youtubeId)
-            // Also remove the unified library row for downloaded YouTube songs so the item
-            // disappears immediately instead of staying until a later sync.
-            song.id.toLongOrNull()?.let { runCatching { musicRepository.deleteById(it) } }
+            downloadRepository.deleteSong(youtubeId, musicDao)
             _isSongDownloaded.value = false
             _isSongDownloading.value = false
         }

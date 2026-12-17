@@ -39,6 +39,7 @@ class SongDownloadWorker(
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val id = params.inputData.getString(SONG_KEY) ?: return@withContext Result.failure()
+        val cacheOnly = AUTO_CACHE_TAG in tags
         val song = localSongRepository.getSong(id)
         try {
             params.inputData.getString(PLAYLIST_KEY)?.let { playlistId ->
@@ -46,7 +47,7 @@ class SongDownloadWorker(
                     playlistRepository.getPlaylistInfo(playlistId)?.let { pipeline.saveCover(it) }
                 }
             }
-            if (pipeline.download(id, song, single = true) { musicDao.getLocalAudioCandidates() }) {
+            if (pipeline.download(id, song, single = true, cacheOnly = cacheOnly) { musicDao.getLocalAudioCandidates() }) {
                 return@withContext Result.success()
             }
         } catch (e: CancellationException) {
@@ -54,11 +55,12 @@ class SongDownloadWorker(
         } catch (e: Exception) {
             Timber.w(e, "Song download failed for %s", id)
         }
-        PixelMusicNotificationManager.showSongDownloadFailed(appContext, song ?: Song(youtubeId = id))
+        if (!cacheOnly) PixelMusicNotificationManager.showSongDownloadFailed(appContext, song ?: Song(youtubeId = id))
         Result.failure()
     }
 
     companion object {
+        const val AUTO_CACHE_TAG = "auto_cache"
         const val PLAYLIST_KEY = "playlist"
         const val SONG_KEY = "song"
     }

@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -479,6 +480,19 @@ class PlayerViewModelTest {
             coEvery { mockMusicRepository.getSongIdsSorted(SortOption.SongTitleAZ, StorageFilter.ALL) } returns
                 songs.map { it.id.toLong() }
             every { mockLibraryStateHolder.allSongsById } returns MutableStateFlow(songs.associateBy { it.id })
+        }
+
+        @Test
+        fun librarySelectionUsesOnlyFilteredIdsInOrder() = runBlocking {
+            // The shared lookup also contains history, and may lack some library rows.
+            stubLibrarySelection(listOf(song3, song1))
+            every { mockLibraryStateHolder.allSongsById } returns
+                MutableStateFlow(listOf(song1, song2).associateBy { it.id })
+            coEvery { mockMusicRepository.getSongsByIdsOnce(listOf(song3.id)) } returns listOf(song3)
+
+            assertEquals(listOf(song3, song1), playerViewModel.getSongsForCurrentLibrarySelection())
+            stubLibrarySelection(emptyList())
+            assertTrue(playerViewModel.getSongsForCurrentLibrarySelection().isEmpty())
         }
 
         @Test

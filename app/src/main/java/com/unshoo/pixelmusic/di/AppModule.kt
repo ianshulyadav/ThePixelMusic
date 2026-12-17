@@ -171,7 +171,8 @@ object AppModule {
             PixelMusicDatabase.MIGRATION_44_45,
             PixelMusicDatabase.MIGRATION_45_46,
             PixelMusicDatabase.MIGRATION_46_47,
-            PixelMusicDatabase.MIGRATION_47_48
+            PixelMusicDatabase.MIGRATION_47_48,
+            PixelMusicDatabase.MIGRATION_48_49
         )
             .addCallback(PixelMusicDatabase.createRuntimeArtifactsCallback())
             .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)

@@ -184,6 +184,7 @@ class CloudDownloadsViewModel @Inject constructor(
             }
 
             for (work in activeSongWorks) {
+                if (SongDownloadWorker.AUTO_CACHE_TAG in work.tags) continue
                 val belongsToActivePlaylist = work.tags.any { tag -> tag in activePlaylistTags }
                 if (belongsToActivePlaylist) continue
 
@@ -662,10 +663,7 @@ class CloudDownloadsViewModel @Inject constructor(
             val ytId = song.youtubeId ?: if (song.id.startsWith("youtube_")) song.id.removePrefix("youtube_") else null
             if (ytId != null) {
                 val downloadRepo = DownloadRepository(context)
-                downloadRepo.deleteSong(ytId)
-                song.id.toLongOrNull()?.let { numericId ->
-                    musicDao.updateSongFilePathAndParent(numericId, "", "")
-                }
+                downloadRepo.deleteSong(ytId, musicDao)
             }
             if (!song.contentUriString.isNullOrBlank()) {
                 repository.remove(song.contentUriString)
@@ -686,10 +684,7 @@ class CloudDownloadsViewModel @Inject constructor(
                 val song = item.song
                 val ytId = song.youtubeId ?: if (song.id.startsWith("youtube_")) song.id.removePrefix("youtube_") else null
                 if (ytId != null) {
-                    downloadRepo.deleteSong(ytId)
-                    song.id.toLongOrNull()?.let { numericId ->
-                        musicDao.updateSongFilePathAndParent(numericId, "", "")
-                    }
+                    downloadRepo.deleteSong(ytId, musicDao)
                 }
                 if (!song.contentUriString.isNullOrBlank()) {
                     repository.remove(song.contentUriString)
@@ -708,7 +703,7 @@ class CloudDownloadsViewModel @Inject constructor(
             val ytId = if (sourceUri.startsWith("youtube://")) sourceUri.removePrefix("youtube://") else null
             if (ytId != null) {
                 val downloadRepo = DownloadRepository(context)
-                downloadRepo.deleteSong(ytId)
+                downloadRepo.deleteSong(ytId, musicDao)
             }
             repository.remove(sourceUri)
             dao.deleteBySourceUri(sourceUri)
@@ -728,10 +723,7 @@ class CloudDownloadsViewModel @Inject constructor(
             allSongs.forEach { song ->
                 val ytId = song.youtubeId ?: if (song.id.startsWith("youtube_")) song.id.removePrefix("youtube_") else null
                 if (ytId != null) {
-                    downloadRepo.deleteSong(ytId)
-                    song.id.toLongOrNull()?.let { numericId ->
-                        musicDao.updateSongFilePathAndParent(numericId, "", "")
-                    }
+                    downloadRepo.deleteSong(ytId, musicDao)
                 }
                 if (!song.contentUriString.isNullOrBlank()) {
                     repository.remove(song.contentUriString)

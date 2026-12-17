@@ -473,6 +473,7 @@ dependencies {
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.androidx.junit)
     testImplementation(libs.androidx.room.testing)
+    testRuntimeOnly("org.xerial:sqlite-jdbc:3.41.2.2")
     testImplementation(kotlin("test"))
 
     // Testing (Instrumentation)

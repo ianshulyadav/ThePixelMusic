@@ -588,7 +588,7 @@ class PlaylistPreferencesRepository @Inject constructor(
             val rawYtId = variants.find { !it.startsWith("youtube_") && it.toLongOrNull() == null }
                 ?: songIdToRemove.removePrefix("youtube_")
             if (ytPlaylist.info.id == "_downloaded_") {
-                DownloadRepository(context).deleteSong(rawYtId)
+                DownloadRepository(context).deleteSong(rawYtId, musicDao)
             } else {
                 AppDatabase.getInstance(context).playlistRepository().deleteCrossRef(ytPlaylist.info.id, rawYtId)
             }

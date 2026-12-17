@@ -6,6 +6,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
+import com.unshoo.pixelmusic.data.database.YouTubeLibraryTrack
 import com.unshoo.pixelmusic.data.model.youtube.Playlist
 import com.unshoo.pixelmusic.data.model.youtube.PlaylistInfo
 import com.unshoo.pixelmusic.data.model.youtube.PlaylistSongCrossRef
@@ -17,8 +18,35 @@ data class PlaylistSongCountRow(
     @ColumnInfo(name = "songCount") val songCount: Int
 )
 
+// The download pseudo-playlist can contain pending jobs. Radio, mixes, albums
+// and liked shelves aren't regular playlists even when their songs are stored.
+internal const val YOUTUBE_LIBRARY_TRACKS_QUERY = """
+        SELECT 'youtube://' || videoId AS uri, MAX(isDownload) AS downloaded
+        FROM (
+            SELECT r.songId AS videoId, 0 AS isDownload
+            FROM PlaylistSongCrossRef r
+            INNER JOIN (
+                SELECT id, CASE WHEN id GLOB 'VL*' THEN substr(id, 3) ELSE id END AS cleanId
+                FROM playlists
+            ) p ON p.id = r.playlistId
+            WHERE p.cleanId NOT IN ('', '_downloaded_', 'mixed_for_you_all', 'LM', 'liked_songs')
+              AND p.cleanId NOT GLOB 'RD*'
+              AND p.cleanId NOT GLOB 'OLAK*'
+              AND p.cleanId NOT GLOB 'SE*'
+            UNION ALL
+            SELECT youtubeId AS videoId, 1 AS isDownload FROM songs
+            WHERE audioFilePath NOT LIKE '%/cache/%'
+              AND (audioFilePath LIKE '/%' OR audioFilePath LIKE 'file://%' OR audioFilePath LIKE 'content://%')
+        )
+        WHERE videoId != ''
+        GROUP BY videoId
+"""
+
 @Dao
 interface LocalPlaylistDataSource {
+    @Query(YOUTUBE_LIBRARY_TRACKS_QUERY)
+    fun observeLibraryTracks(): Flow<List<YouTubeLibraryTrack>>
+
     @Transaction
     @Query("SELECT * FROM playlists")
     suspend fun getAll(): List<Playlist>

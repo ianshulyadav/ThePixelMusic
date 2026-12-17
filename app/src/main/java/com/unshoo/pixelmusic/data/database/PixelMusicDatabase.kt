@@ -29,9 +29,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AiUsageEntity::class,
         RelatedSongMap::class,
         LibraryMembershipEntity::class,
+        YouTubeLibraryTrack::class,
         OfflineTrackEntity::class
     ],
-    version = 48,
+    version = 49,
     exportSchema = true
 )
 abstract class PixelMusicDatabase : RoomDatabase() {
@@ -812,6 +813,15 @@ abstract class PixelMusicDatabase : RoomDatabase() {
             }
         }
 
+
+        val MIGRATION_48_49 = object : Migration(48, 49) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS youtube_library_tracks (" +
+                        "uri TEXT NOT NULL PRIMARY KEY, downloaded INTEGER NOT NULL)"
+                )
+            }
+        }
 
         private fun ensureSongsTableHasDateAdded(db: SupportSQLiteDatabase) {
             if (!tableExists(db, "songs")) {

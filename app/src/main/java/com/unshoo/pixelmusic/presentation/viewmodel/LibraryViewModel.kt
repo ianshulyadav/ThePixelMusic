@@ -5,6 +5,7 @@ import android.net.Uri
 import com.unshoo.pixelmusic.data.lossless.cache.LosslessFileCache
 import com.unshoo.pixelmusic.data.model.Song
 import com.unshoo.pixelmusic.data.repository.MusicRepository
+import com.unshoo.pixelmusic.data.storage.AutoSongCache
 import com.unshoo.pixelmusic.data.storage.StreamCacheManager
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -41,10 +42,12 @@ class LibraryViewModel @Inject constructor(
     val recommendedAlbums = libraryStateHolder.recommendedAlbums
 
     suspend fun loadCachedSongs(): List<Song> = withContext(Dispatchers.IO) {
-        val losslessFiles = LosslessFileCache.listCompleteFiles(context)
+        val cachedFiles = (AutoSongCache.completeFiles(AutoSongCache.directory(context)) +
+            LosslessFileCache.listCompleteFiles(context))
             .sortedByDescending { it.lastModified() }
+            .distinctBy { it.nameWithoutExtension }
             .associateBy { it.nameWithoutExtension }
-        val trackKeys = (losslessFiles.keys + streamCacheManager.getCachedTrackKeys()).distinct()
+        val trackKeys = (cachedFiles.keys + streamCacheManager.getCachedTrackKeys()).distinct()
         val songIds = trackKeys.mapNotNull { key ->
             when {
                 key.length == 11 && key.all { it.isLetterOrDigit() || it == '-' || it == '_' } ->
@@ -54,7 +57,7 @@ class LibraryViewModel @Inject constructor(
             }
         }
         musicRepository.getSongsByIdsOnce(songIds).distinctBy { it.id }.map { song ->
-            val file = losslessFiles[song.youtubeId ?: LosslessFileCache.cleanKey(song.id)]
+            val file = cachedFiles[song.youtubeId ?: LosslessFileCache.cleanKey(song.id)]
             if (file == null) song else song.copy(
                 path = file.absolutePath,
                 contentUriString = Uri.fromFile(file).toString()

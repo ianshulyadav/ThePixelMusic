@@ -324,8 +324,9 @@ class MusicRepositoryImplTest {
     @DisplayName("Search History Functions")
     inner class SearchHistoryFunctions {
         @Test
-        fun `addSearchHistoryItem calls dao methods`() = runTest {
+        fun `recording a search updates history without inserting songs`() = runTest {
             val query = "test query"
+            coEvery { mockSearchHistoryDao.recordSearch(query) } coAnswers { callOriginal() }
             coEvery { mockSearchHistoryDao.deleteByQuery(query) } just runs
             coEvery { mockSearchHistoryDao.insert(any()) } just runs
 
@@ -334,6 +335,10 @@ class MusicRepositoryImplTest {
             coVerifyOrder {
                 mockSearchHistoryDao.deleteByQuery(query)
                 mockSearchHistoryDao.insert(any())
+            }
+            coVerify(exactly = 0) {
+                mockMusicDao.insertSongs(any())
+                mockMusicDao.insertMusicDataWithCrossRefs(any(), any(), any(), any())
             }
         }
         // TODO: Añadir más tests para el historial si es necesario

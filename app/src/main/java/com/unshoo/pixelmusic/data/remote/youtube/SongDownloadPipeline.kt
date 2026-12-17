@@ -10,6 +10,7 @@ import com.unshoo.pixelmusic.data.database.youtube.AppDatabase
 import com.unshoo.pixelmusic.data.model.youtube.PlaylistInfo
 import com.unshoo.pixelmusic.data.model.youtube.Song
 import com.unshoo.pixelmusic.data.offline.CloudOfflineRepository
+import com.unshoo.pixelmusic.data.storage.AutoSongCache
 import com.unshoo.pixelmusic.utils.DevicePerformanceUtils
 import com.unshoo.pixelmusic.utils.LocalAudioDuplicateMatcher
 import com.unshoo.pixelmusic.utils.OfflineAudioResolver
@@ -58,9 +59,11 @@ internal class SongDownloadPipeline(
         id: String,
         stored: Song?,
         single: Boolean,
+        cacheOnly: Boolean = false,
         candidates: suspend () -> List<LocalAudioCandidate>,
     ): Boolean = (if (lowEnd) lowEndSlots else slots).withPermit {
         val downloads = Constants.Downloads.DOWNLOADED_PLAYLIST_ID
+        if (cacheOnly && AutoSongCache.find(appContext, id) != null) return@withPermit true
         if (cloudOfflineRepository.resolveLocalUri("youtube://$id") != null) return@withPermit true
         // Single-song jobs from albums and local playlists may only carry an ID.
         // Reuse the same library row for the path check and the recording metadata.
@@ -74,6 +77,7 @@ internal class SongDownloadPipeline(
                 ?: OfflineAudioResolver.readableAudioPath(appContext, it.contentUriString)
         }
         if (existing != null) {
+            if (cacheOnly) return@withPermit true
             if (stored == null) {
                 localSongRepository.create(Song(youtubeId = id, audioFilePath = existing,
                     isPermanentlyDownloaded = true, downloadTimestamp = System.currentTimeMillis()))
@@ -108,6 +112,13 @@ internal class SongDownloadPipeline(
             cached?.fillMissing(fresh) ?: fresh ?: return@withPermit false
         } else {
             requireNotNull(cached)
+        }
+        // Automatic cache jobs must never create a download entry or write to a
+        // public music folder. A later manual download still uses the normal path.
+        if (cacheOnly) {
+            return@withPermit DownloadHelper.downloadAudio(
+                appContext, song, connections = 1, folder = folder, cacheOnly = true
+            ) != null
         }
         val match = LocalAudioDuplicateMatcher.findMatchingLocalSong(candidates(), song, context = appContext)
         val path = match?.let { LocalAudioDuplicateMatcher.resolveLocalSongPath(appContext, it) }

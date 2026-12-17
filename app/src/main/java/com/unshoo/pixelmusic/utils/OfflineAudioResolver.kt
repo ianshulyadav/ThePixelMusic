@@ -5,6 +5,7 @@ import android.net.Uri
 import com.unshoo.pixelmusic.data.model.Song
 import com.unshoo.pixelmusic.data.remote.youtube.Constants
 import com.unshoo.pixelmusic.data.remote.youtube.PixelMusicHelper
+import com.unshoo.pixelmusic.data.storage.AutoSongCache
 import com.unshoo.pixelmusic.data.telegram.TelegramRepository
 import com.unshoo.pixelmusic.data.database.youtube.AppDatabase
 import kotlinx.collections.immutable.persistentSetOf
@@ -30,6 +31,8 @@ object OfflineAudioResolver {
 
     @Volatile
     private var downloadedFilesCache: Map<String, File>? = null
+    @Volatile
+    private var automaticFiles: Map<String, File> = emptyMap()
     @Volatile
     private var lastCacheScanTime: Long = 0L
     private const val CACHE_TTL_MS = 8_000L
@@ -152,6 +155,8 @@ object OfflineAudioResolver {
 
     private fun refreshInternalFiles(context: Context): Map<String, File> = synchronized(cacheLock) {
         val files = scanInternalDownloads(context)
+        automaticFiles = AutoSongCache.completeFiles(AutoSongCache.directory(context))
+            .associateBy { it.nameWithoutExtension }
         downloadedFilesCache = files
         lastCacheScanTime = System.currentTimeMillis()
         _downloadedIds.value = files.keys.toPersistentSet().addingAll(externalDownloads.keys)
@@ -233,7 +238,8 @@ object OfflineAudioResolver {
         // 3. Downloaded YouTube audio check (O(1) fast memory lookup)
         val ytId = youtubeIdOf(song)
         if (ytId != null) {
-            return getDownloadedFilesMap(context).containsKey(ytId) || externalDownloads.containsKey(ytId)
+            return getDownloadedFilesMap(context).containsKey(ytId) || externalDownloads.containsKey(ytId) ||
+                automaticFiles.containsKey(ytId)
         }
 
         return false
@@ -264,7 +270,7 @@ object OfflineAudioResolver {
         }
         val ytId = song.youtubeId ?: if (song.id.startsWith("youtube_")) song.id.removePrefix("youtube_") else null
         if (ytId != null) {
-            return getDownloadedFilesMap(context)[ytId]
+            return getDownloadedFilesMap(context)[ytId] ?: automaticFiles[ytId]
         }
         return null
     }
