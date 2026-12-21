@@ -1918,13 +1918,10 @@ object YoutubeHelper {
         suspend fun legacy() = resolveLegacyAudio(prefs, client, song, retries, lowQuality, maxBitrateKbps)
         // No credentials go to the public resolver. The existing client handles account-only
         // media on fallback and remains the only client used with custom proxies.
-        if (legacyOnly || !client.usesInnerTubeX ||
-            isVideoThrottled(videoId) || YouTube.proxy != null
-        ) return legacy()
+        if (legacyOnly || isVideoThrottled(videoId) || YouTube.proxy != null) return legacy()
         return resolvePlaybackAudio(
-            modern = {
-                directAudio.resolve(videoId, lowQuality, maxBitrateKbps, visionFirst = client == PlayerStreamClient.VISIONOS)
-            },
+            client = client,
+            modern = { visionFirst -> directAudio.resolve(videoId, lowQuality, maxBitrateKbps, visionFirst) },
             legacy = ::legacy,
             onSelected = { stream ->
                 mediaHeaders.remember(stream)
@@ -2391,7 +2388,7 @@ object YoutubeHelper {
         }
 
         return when (preferredStreamClient) {
-            PlayerStreamClient.INNERTUBE_X, PlayerStreamClient.VISIONOS, PlayerStreamClient.ANDROID_VR ->
+            PlayerStreamClient.INNERTUBE_X, PlayerStreamClient.INNERTUBE_X_AUTO, PlayerStreamClient.ANDROID_VR ->
                 if (authState.hasPlaybackLoginContext) ANDROID_MUSIC else ANDROID_VR_NO_AUTH
             PlayerStreamClient.WEB_REMIX -> WEB_REMIX
         }

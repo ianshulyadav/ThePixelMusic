@@ -149,6 +149,7 @@ fun LosslessSourcesSettings(
     navController: NavController,
     playbackClient: PlayerStreamClient,
     onSelectClient: (PlayerStreamClient) -> Unit,
+    onToggleInnerTubeX: (Boolean) -> Unit,
     viewModel: LosslessSourcesViewModel = hiltViewModel(),
     onSubNavChange: (onSubBack: (() -> Unit)?) -> Unit = {},
     onResetScroll: () -> Unit = {}
@@ -243,6 +244,7 @@ fun LosslessSourcesSettings(
             LosslessSubScreen.INNERTUBE_X -> InnerTubeXModuleScreen(
                 selected = playbackClient,
                 onSelect = onSelectClient,
+                onToggleEnabled = onToggleInnerTubeX,
                 onOpenOrder = { showOrderBottomSheet = true },
             )
 

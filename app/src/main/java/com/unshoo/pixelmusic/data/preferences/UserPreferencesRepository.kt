@@ -118,15 +118,6 @@ data class AdvancedPerformanceDiagnosticsSettings(
         enabled && expiresAtEpochMs?.let { nowEpochMs < it } == true
 }
 
-enum class PlayerStreamClient {
-    ANDROID_VR,
-    WEB_REMIX,
-    INNERTUBE_X,
-    VISIONOS;
-
-    val usesInnerTubeX: Boolean get() = this == INNERTUBE_X || this == VISIONOS
-}
-
 enum class PlaylistSuggestionSource {
     PLAYLIST_TITLE, PLAYLIST_CONTENT, BOTH
 }
@@ -440,6 +431,7 @@ constructor(
         val FOLDER_ARTWORK_PREFERENCE = stringPreferencesKey("folder_artwork_preference")
         val SUBSCRIBED_ARTIST_IDS = stringSetPreferencesKey("subscribed_artist_ids")
         val PLAYER_STREAM_CLIENT = stringPreferencesKey("player_stream_client")
+        val PREVIOUS_LEGACY_CLIENT = stringPreferencesKey("previous_legacy_client")
         val PURE_YT_MUSIC_ONLY = booleanPreferencesKey("pure_yt_music_only")
         val LOCAL_MODE_ENABLED = booleanPreferencesKey("local_mode_enabled")
         val CONTENT_LANGUAGE = stringPreferencesKey("content_language")
@@ -1538,13 +1530,27 @@ constructor(
 
     val playerStreamClientFlow: Flow<PlayerStreamClient> =
         dataStore.data.map { preferences ->
-            val stored = preferences[PreferencesKeys.PLAYER_STREAM_CLIENT]
-            PlayerStreamClient.entries.firstOrNull { it.name == stored } ?: PlayerStreamClient.INNERTUBE_X
-        }
+            PlayerStreamClient.fromStored(preferences[PreferencesKeys.PLAYER_STREAM_CLIENT])
+        }.distinctUntilChanged()
 
     suspend fun setPlayerStreamClient(client: PlayerStreamClient) {
+        updatePlayerStreamClient { _, _ -> client }
+    }
+
+    suspend fun setInnerTubeXEnabled(enabled: Boolean) {
+        updatePlayerStreamClient { current, previous -> current.withModuleEnabled(enabled, previous) }
+    }
+
+    private suspend fun updatePlayerStreamClient(
+        select: (PlayerStreamClient, String?) -> PlayerStreamClient,
+    ) {
         dataStore.edit { preferences ->
-            preferences[PreferencesKeys.PLAYER_STREAM_CLIENT] = client.name
+            val current = PlayerStreamClient.fromStored(preferences[PreferencesKeys.PLAYER_STREAM_CLIENT])
+            val next = select(current, preferences[PreferencesKeys.PREVIOUS_LEGACY_CLIENT])
+            if (!current.usesInnerTubeX && next.usesInnerTubeX) {
+                preferences[PreferencesKeys.PREVIOUS_LEGACY_CLIENT] = current.name
+            }
+            preferences[PreferencesKeys.PLAYER_STREAM_CLIENT] = next.name
         }
     }
 

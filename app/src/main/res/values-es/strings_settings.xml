@@ -417,7 +417,8 @@
     <string name="setcat_telegram_artwork_desc">Coincide pistas de Telegram con YouTube Music para portadas de alta calidad.</string>
     <string name="setcat_playback_client_title">Cliente de reproducción</string>
     <string name="module_vision_details">Vision prueba primero visionOS 0.1 y luego 1.02. Si ambos fallan, InnerTubeX elige otro cliente. Android VR y el cliente web usan el reproductor anterior.</string>
-    <string name="setcat_playback_client_desc">InnerTubeX intenta primero el audio directo y luego los clientes anteriores.</string>
+    <string name="module_innertubex_auto">InnerTubeX · Automático</string>
+    <string name="setcat_playback_client_desc">InnerTubeX prueba Vision primero de forma predeterminada. Si fallan los dos perfiles de Vision, elige otro cliente automáticamente y después prueba el reproductor anterior.</string>
     <string name="setcat_playback_client_android_vr">Android VR</string>
     <string name="setcat_playback_client_web_remix">Web Client</string>
     <string name="settings_high_refresh_rate_title">High refresh rate</string>

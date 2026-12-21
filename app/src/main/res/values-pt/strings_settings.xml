@@ -392,7 +392,8 @@ Prompt: %2$s | Saída: %3$s | Pensei: %4$s</string>
     <string name="setcat_telegram_artwork_desc">Vincule faixas do Telegram ao YouTube Music para capas em alta qualidade.</string>
     <string name="setcat_playback_client_title">Cliente de reprodução</string>
     <string name="module_vision_details">O Vision tenta o visionOS 0.1 e depois o 1.02. Se ambos falharem, o InnerTubeX escolhe outro cliente. O Android VR e o cliente Web usam o reprodutor anterior.</string>
-    <string name="setcat_playback_client_desc">O InnerTubeX tenta primeiro o áudio direto e depois os clientes anteriores.</string>
+    <string name="module_innertubex_auto">InnerTubeX · Automático</string>
+    <string name="setcat_playback_client_desc">Por padrão, o InnerTubeX tenta o Vision primeiro. Se ambos os perfis do Vision falharem, escolhe outro cliente automaticamente e depois tenta o reprodutor anterior.</string>
     <string name="setcat_playback_client_android_vr">Android VR</string>
     <string name="setcat_playback_client_web_remix">Web Client</string>
 </resources>

@@ -2254,6 +2254,7 @@ fun SettingsCategoryScreen(
                                 navController = navController,
                                 playbackClient = uiState.playerStreamClient,
                                 onSelectClient = settingsViewModel::onPlayerStreamClientChange,
+                                onToggleInnerTubeX = settingsViewModel::setInnerTubeXEnabled,
                                 onSubNavChange = { onSubBack ->
                                     customCategoryOnBack = onSubBack
                                 },

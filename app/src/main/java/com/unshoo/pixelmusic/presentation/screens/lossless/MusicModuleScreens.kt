@@ -50,8 +50,8 @@ import kotlin.math.sin
 
 @Composable
 internal fun playbackClientOptions() = linkedMapOf(
-    PlayerStreamClient.INNERTUBE_X.name to "InnerTubeX",
-    PlayerStreamClient.VISIONOS.name to "Vision (visionOS)",
+    PlayerStreamClient.INNERTUBE_X.name to "InnerTubeX · Vision",
+    PlayerStreamClient.INNERTUBE_X_AUTO.name to stringResource(R.string.module_innertubex_auto),
     PlayerStreamClient.ANDROID_VR.name to stringResource(R.string.setcat_playback_client_android_vr),
     PlayerStreamClient.WEB_REMIX.name to stringResource(R.string.setcat_playback_client_web_remix),
 )
@@ -60,21 +60,23 @@ internal fun playbackClientOptions() = linkedMapOf(
 internal fun InnerTubeXModuleScreen(
     selected: PlayerStreamClient,
     onSelect: (PlayerStreamClient) -> Unit,
+    onToggleEnabled: (Boolean) -> Unit,
     onOpenOrder: () -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("InnerTubeX", Modifier.padding(horizontal = 8.dp).semantics { heading() },
-            style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-        Hint(stringResource(R.string.setcat_playback_client_desc))
+    ModulePage(
+        "InnerTubeX", AudioSourceType.YOUTUBE, stringResource(R.string.setcat_playback_client_desc),
+        selected.usesInnerTubeX, onToggleEnabled, onOpenOrder,
+    ) {
         SectionTitle(stringResource(R.string.setcat_playback_client_title))
-        Column(Modifier.selectableGroup()) {
+        Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             for ((key, label) in playbackClientOptions()) {
-                OptionRow(label, selected.name == key) { onSelect(PlayerStreamClient.valueOf(key)) }
+                val client = PlayerStreamClient.valueOf(key)
+                if (client.usesInnerTubeX == selected.usesInnerTubeX) {
+                    OptionRow(label, selected == client) { onSelect(client) }
+                }
             }
         }
         Hint(stringResource(R.string.module_vision_details))
-        LinkRow(Icons.Outlined.SwapVert, stringResource(R.string.module_order),
-            stringResource(R.string.module_order_hint), onOpenOrder)
     }
 }
 

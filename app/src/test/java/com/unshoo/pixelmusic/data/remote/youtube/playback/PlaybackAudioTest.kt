@@ -1,6 +1,7 @@
 package com.unshoo.pixelmusic.data.remote.youtube.playback
 
 import com.metrolist.innertubex.extraction.strategy.PlaybackClientCatalog
+import com.unshoo.pixelmusic.data.preferences.PlayerStreamClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -18,7 +19,9 @@ class PlaybackAudioTest {
 
     @Test fun validSourceWinsAndHeadersStayWithExactUrl() = runTest {
         val cache = MediaHeaders(1)
-        val result = resolvePlaybackAudio({ direct }, { error("legacy unexpectedly called") }, cache::remember, 128)
+        val result = resolvePlaybackAudio(
+            { direct }, { error("legacy unexpectedly called") }, cache::remember, 128, PlayerStreamClient.INNERTUBE_X,
+        )
         assertEquals(url, result.first)
         assertEquals(mapOf("User-Agent" to "player"), cache[url])
         assertNull(cache["$url&itag=2"])
@@ -45,7 +48,9 @@ class PlaybackAudioTest {
     @Test fun timeoutFailureAndEmptyResultFallBackOnceEach() = runTest {
         var calls = 0
         suspend fun checkFallback(block: suspend () -> PlaybackAudio?) {
-            val result = resolvePlaybackAudio(block, { calls++; fallback }, { error("unexpected headers") }, 64)
+            val result = resolvePlaybackAudio(
+                { block() }, { calls++; fallback }, { error("unexpected headers") }, 64, PlayerStreamClient.INNERTUBE_X,
+            )
             assertEquals(fallback, result)
         }
         checkFallback { null }
@@ -60,7 +65,9 @@ class PlaybackAudioTest {
         var started = false
         var legacy = false
         val job = launch {
-            resolvePlaybackAudio({ started = true; delay(10_000); direct }, { legacy = true; fallback }, {}, 128)
+            resolvePlaybackAudio(
+                { started = true; delay(10_000); direct }, { legacy = true; fallback }, {}, 128, PlayerStreamClient.INNERTUBE_X,
+            )
         }
         yield()
         assertTrue(started)
@@ -68,6 +75,52 @@ class PlaybackAudioTest {
         job.join()
         assertFalse(legacy)
         assertTrue(job.isCancelled)
+    }
+
+    @Test fun freshInstallAndExistingModuleUsersPreferVision() = runTest {
+        for (stored in listOf(null, "INNERTUBE_X", "VISIONOS", "unknown")) {
+            val attempts = mutableListOf<Boolean>()
+            val result = resolvePlaybackAudio(
+                modern = { attempts.add(it); direct },
+                legacy = { error("legacy should not be used") },
+                onSelected = {},
+                ceilingKbps = 128,
+                client = PlayerStreamClient.fromStored(stored),
+            )
+            assertEquals(listOf(true), attempts)
+            assertEquals(url, result.first)
+        }
+    }
+
+    @Test fun manualAutoBypassesForcedVisionAndCanFallBackToClassic() = runTest {
+        val attempts = mutableListOf<String>()
+        val result = resolvePlaybackAudio(
+            modern = { visionFirst -> assertFalse(visionFirst); attempts.add("auto"); null },
+            legacy = { attempts.add("legacy"); fallback },
+            onSelected = {},
+            ceilingKbps = 128,
+            client = PlayerStreamClient.fromStored("INNERTUBE_X_AUTO"),
+        )
+        assertEquals(fallback, result)
+        assertEquals(listOf("auto", "legacy"), attempts)
+    }
+
+    @Test fun moduleSwitchRestoresLegacySelectionAndSkipsModernRequestsWhenOff() = runTest {
+        for (stored in listOf("ANDROID_VR", "WEB_REMIX")) {
+            val original = PlayerStreamClient.fromStored(stored)
+            val enabled = original.withModuleEnabled(true, null)
+            assertTrue(enabled.prefersVision)
+            val disabled = enabled.withModuleEnabled(false, stored)
+            assertEquals(original, disabled)
+            assertEquals(fallback, resolvePlaybackAudio(
+                modern = { throw AssertionError("disabled module started a request") },
+                legacy = { fallback },
+                onSelected = {},
+                ceilingKbps = 128,
+                client = disabled,
+            ))
+        }
+        assertEquals(PlayerStreamClient.ANDROID_VR, PlayerStreamClient.INNERTUBE_X.withModuleEnabled(false, null))
     }
 
     @Test fun visionUsesMusicProfilesInOrderAndSkipsUnusableAudio() = runTest {
@@ -100,6 +153,7 @@ class PlaybackAudioTest {
             legacy = { error("budget unexpectedly exhausted") },
             onSelected = {},
             ceilingKbps = 128,
+            client = PlayerStreamClient.INNERTUBE_X,
         )
         assertEquals(url, result.first)
         assertEquals(2300L, testScheduler.currentTime)

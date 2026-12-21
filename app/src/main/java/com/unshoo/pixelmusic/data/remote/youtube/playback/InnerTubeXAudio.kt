@@ -41,7 +41,7 @@ internal class InnerTubeXAudio(http: HttpClient) {
         videoId: String,
         lowQuality: Boolean,
         ceilingKbps: Int,
-        visionFirst: Boolean = false,
+        visionFirst: Boolean,
     ): PlaybackAudio? {
         val quality = when {
             lowQuality -> AudioQuality.LOW

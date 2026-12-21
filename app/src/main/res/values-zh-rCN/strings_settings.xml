@@ -417,7 +417,8 @@
     <string name="setcat_telegram_artwork_desc">匹配 Telegram 音轨与 YouTube Music 以使用高清封面。</string>
     <string name="setcat_playback_client_title">播放客户端</string>
     <string name="module_vision_details">Vision 会先尝试 visionOS 0.1，再尝试 1.02。如果两者均失败，InnerTubeX 会选择其他客户端。Android VR 和网页客户端使用原有播放器。</string>
-    <string name="setcat_playback_client_desc">InnerTubeX 优先尝试直接音频流，失败后使用旧版客户端。</string>
+    <string name="module_innertubex_auto">InnerTubeX · 自动</string>
+    <string name="setcat_playback_client_desc">InnerTubeX 默认优先尝试 Vision。如果两个 Vision 配置均失败，系统会自动选择其他客户端，最后尝试原有播放器。</string>
     <string name="setcat_playback_client_android_vr">Android VR</string>
     <string name="setcat_playback_client_web_remix">Web 客户端</string>
 </resources>

@@ -418,7 +418,8 @@
     <string name="setcat_telegram_artwork_desc">Искать совпадения треков Telegram в YouTube Music для обложек высокого качества.</string>
     <string name="setcat_playback_client_title">Клиент воспроизведения</string>
     <string name="module_vision_details">Vision сначала пробует visionOS 0.1, затем 1.02. Если обе попытки не удались, InnerTubeX выбирает другой клиент. Android VR и веб-клиент используют прежний проигрыватель.</string>
-    <string name="setcat_playback_client_desc">InnerTubeX сначала пробует прямой аудиопоток, затем прежние клиенты.</string>
+    <string name="module_innertubex_auto">InnerTubeX · Авто</string>
+    <string name="setcat_playback_client_desc">По умолчанию InnerTubeX сначала пробует Vision. Если оба профиля Vision не сработают, он автоматически выберет другой клиент, а затем попробует прежний проигрыватель.</string>
     <string name="setcat_playback_client_android_vr">Android VR</string>
     <string name="setcat_playback_client_web_remix">Веб-клиент</string>
 </resources>

@@ -1274,6 +1274,10 @@ class SettingsViewModel @Inject constructor(
         _uiState.update { it.copy(proxyTestState = ProxyTestUiState.Idle) }
     }
 
+    fun setInnerTubeXEnabled(enabled: Boolean) {
+        viewModelScope.launch { userPreferencesRepository.setInnerTubeXEnabled(enabled) }
+    }
+
     fun onPlayerStreamClientChange(client: PlayerStreamClient) {
         viewModelScope.launch {
             userPreferencesRepository.setPlayerStreamClient(client)

@@ -413,7 +413,8 @@
     <string name="setcat_telegram_artwork_desc">Telegram-Titel mit YouTube Music für hochauflösende Cover abgleichen.</string>
     <string name="setcat_playback_client_title">Wiedergabe-Client</string>
     <string name="module_vision_details">Vision versucht zuerst visionOS 0.1 und dann 1.02. Wenn beides fehlschlägt, wählt InnerTubeX einen anderen Client. Android VR und der Webclient verwenden den bisherigen Player.</string>
-    <string name="setcat_playback_client_desc">InnerTubeX versucht zuerst den direkten Audiostream und danach die bisherigen Clients.</string>
+    <string name="module_innertubex_auto">InnerTubeX · Automatisch</string>
+    <string name="setcat_playback_client_desc">InnerTubeX versucht standardmäßig zuerst Vision. Wenn beide Vision-Profile scheitern, wählt es automatisch einen anderen Client und versucht danach den bisherigen Player.</string>
     <string name="setcat_playback_client_android_vr">Android VR</string>
     <string name="setcat_playback_client_web_remix">Web-Client</string>
 </resources>
