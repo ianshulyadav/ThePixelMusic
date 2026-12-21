@@ -81,7 +81,7 @@ data class PlayerInfo(
         if (artistName != other.artistName) return false
         if (isPlaying != other.isPlaying) return false
         if (albumArtUri != other.albumArtUri) return false
-        if (!sameArtworkPayload(albumArtBitmapData, other.albumArtBitmapData)) return false
+        if (!albumArtBitmapData.contentEquals(other.albumArtBitmapData)) return false
         if (currentPositionMs != other.currentPositionMs) return false
         if (totalDurationMs != other.totalDurationMs) return false
         if (isFavorite != other.isFavorite) return false
@@ -112,16 +112,6 @@ data class PlayerInfo(
         result = 31 * result + repeatMode
         return result
     }
-}
-
-private fun sameArtworkPayload(a: ByteArray?, b: ByteArray?): Boolean {
-    if (a === b) return true
-    if (a == null || b == null) return false
-    // PlayerInfo equality is used for UI/update gating, not data integrity. Avoid a full
-    // contentEquals scan of widget artwork on frequent playback/progress updates.
-    if (a.size != b.size) return false
-    if (a.isEmpty()) return true
-    return a.first() == b.first() && a.last() == b.last()
 }
 
 private fun artworkPayloadHash(bytes: ByteArray?): Int {

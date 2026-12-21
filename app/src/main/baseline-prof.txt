@@ -34323,8 +34323,7 @@ SPLcom/unshoo/pixelmusic/data/service/MusicService;->access$getMediaSession$p(Lc
 SPLcom/unshoo/pixelmusic/data/service/MusicService;->access$getPendingMediaButtonForegroundStarts$cp()Ljava/util/concurrent/atomic/AtomicInteger;
 PLcom/unshoo/pixelmusic/data/service/MusicService;->access$grantArtworkUriPermissions(Lcom/unshoo/pixelmusic/data/service/MusicService;Ljava/lang/String;Ljava/util/List;)V
 SPLcom/unshoo/pixelmusic/data/service/MusicService;->access$isReconnectableHeadsetOutput(Lcom/unshoo/pixelmusic/data/service/MusicService;Landroid/media/AudioDeviceInfo;)Z
-PLcom/unshoo/pixelmusic/data/service/MusicService;->access$processWidgetUpdateInternal(Lcom/unshoo/pixelmusic/data/service/MusicService;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
-SPLcom/unshoo/pixelmusic/data/service/MusicService;->access$requestWidgetFullUpdate(Lcom/unshoo/pixelmusic/data/service/MusicService;Z)V
+SPLcom/unshoo/pixelmusic/data/service/MusicService;->access$requestWidgetFullUpdate(Lcom/unshoo/pixelmusic/data/service/MusicService;)V
 SPLcom/unshoo/pixelmusic/data/service/MusicService;->access$restorePlaybackQueueSnapshotIfNeeded(Lcom/unshoo/pixelmusic/data/service/MusicService;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 PLcom/unshoo/pixelmusic/data/service/MusicService;->access$setCachedWidgetArtLoadFailureAtMs$p(Lcom/unshoo/pixelmusic/data/service/MusicService;J)V
 PLcom/unshoo/pixelmusic/data/service/MusicService;->access$setCachedWidgetArtLoadFailureKey$p(Lcom/unshoo/pixelmusic/data/service/MusicService;Ljava/lang/String;)V
@@ -34367,11 +34366,10 @@ SPLcom/unshoo/pixelmusic/data/service/MusicService;->onCreate()V
 PLcom/unshoo/pixelmusic/data/service/MusicService;->onGetSession(Landroidx/media3/session/MediaSession$ControllerInfo;)Landroidx/media3/session/MediaLibraryService$MediaLibrarySession;
 PLcom/unshoo/pixelmusic/data/service/MusicService;->onGetSession(Landroidx/media3/session/MediaSession$ControllerInfo;)Landroidx/media3/session/MediaSession;
 PLcom/unshoo/pixelmusic/data/service/MusicService;->onUpdateNotification(Landroidx/media3/session/MediaSession;Z)V
-PLcom/unshoo/pixelmusic/data/service/MusicService;->processWidgetUpdateInternal(Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 SPLcom/unshoo/pixelmusic/data/service/MusicService;->refreshMediaSessionUi$default(Lcom/unshoo/pixelmusic/data/service/MusicService;Landroidx/media3/session/MediaSession;ZILjava/lang/Object;)V
 SPLcom/unshoo/pixelmusic/data/service/MusicService;->refreshMediaSessionUi(Landroidx/media3/session/MediaSession;Z)V
 SPLcom/unshoo/pixelmusic/data/service/MusicService;->registerHeadsetReconnectMonitor()V
-SPLcom/unshoo/pixelmusic/data/service/MusicService;->requestWidgetFullUpdate(Z)V
+SPLcom/unshoo/pixelmusic/data/service/MusicService;->requestWidgetFullUpdate()V
 PLcom/unshoo/pixelmusic/data/service/MusicService;->resolveCastRemoteSnapshot()Lcom/unshoo/pixelmusic/data/service/MusicService$RemotePlaybackSnapshot;
 PLcom/unshoo/pixelmusic/data/service/MusicService;->resolveCurrentMediaIdForWear(Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 PLcom/unshoo/pixelmusic/data/service/MusicService;->resolveStoredArtworkUriString(Landroidx/media3/common/MediaMetadata;)Ljava/lang/String;
@@ -34499,8 +34497,6 @@ PLcom/unshoo/pixelmusic/data/service/MusicService$onCreate$callback$1;->onCustom
 PLcom/unshoo/pixelmusic/data/service/MusicService$onCreate$callback$1;->onDisconnected(Landroidx/media3/session/MediaSession;Landroidx/media3/session/MediaSession$ControllerInfo;)V
 Lcom/unshoo/pixelmusic/data/service/MusicService$playerListener$1;
 SPLcom/unshoo/pixelmusic/data/service/MusicService$playerListener$1;-><init>(Lcom/unshoo/pixelmusic/data/service/MusicService;)V
-PLcom/unshoo/pixelmusic/data/service/MusicService$processWidgetUpdateInternal$1;-><init>(Lcom/unshoo/pixelmusic/data/service/MusicService;Lkotlin/coroutines/Continuation;)V
-PLcom/unshoo/pixelmusic/data/service/MusicService$processWidgetUpdateInternal$1;->invokeSuspend(Ljava/lang/Object;)Ljava/lang/Object;
 Lcom/unshoo/pixelmusic/data/service/MusicService$refreshMediaSessionUi$1;
 SPLcom/unshoo/pixelmusic/data/service/MusicService$refreshMediaSessionUi$1;-><init>(ZLcom/unshoo/pixelmusic/data/service/MusicService;Landroidx/media3/session/MediaSession;Lkotlin/coroutines/Continuation;)V
 SPLcom/unshoo/pixelmusic/data/service/MusicService$refreshMediaSessionUi$1;->create(Ljava/lang/Object;Lkotlin/coroutines/Continuation;)Lkotlin/coroutines/Continuation;
@@ -34509,7 +34505,7 @@ Lcom/unshoo/pixelmusic/data/service/MusicService$registerHeadsetReconnectMonitor
 SPLcom/unshoo/pixelmusic/data/service/MusicService$registerHeadsetReconnectMonitor$callback$1;-><init>(Lcom/unshoo/pixelmusic/data/service/MusicService;)V
 SPLcom/unshoo/pixelmusic/data/service/MusicService$registerHeadsetReconnectMonitor$callback$1;->onAudioDevicesAdded([Landroid/media/AudioDeviceInfo;)V
 Lcom/unshoo/pixelmusic/data/service/MusicService$requestWidgetFullUpdate$1;
-SPLcom/unshoo/pixelmusic/data/service/MusicService$requestWidgetFullUpdate$1;-><init>(ZLcom/unshoo/pixelmusic/data/service/MusicService;Lkotlin/coroutines/Continuation;)V
+SPLcom/unshoo/pixelmusic/data/service/MusicService$requestWidgetFullUpdate$1;-><init>(Lcom/unshoo/pixelmusic/data/service/MusicService;Lkotlin/coroutines/Continuation;)V
 SPLcom/unshoo/pixelmusic/data/service/MusicService$requestWidgetFullUpdate$1;->create(Ljava/lang/Object;Lkotlin/coroutines/Continuation;)Lkotlin/coroutines/Continuation;
 PLcom/unshoo/pixelmusic/data/service/MusicService$requestWidgetFullUpdate$1;->invokeSuspend(Ljava/lang/Object;)Ljava/lang/Object;
 PLcom/unshoo/pixelmusic/data/service/MusicService$resolveCurrentMediaIdForWear$2;-><init>(Landroidx/media3/common/Player;Lkotlin/coroutines/Continuation;)V

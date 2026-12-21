@@ -266,7 +266,7 @@ class MusicService : MediaLibraryService() {
         // JSON+DataStore rewrite on every Media3 event (track transition fires 3-4 listeners
         // within ~200ms) is unnecessary work. 1500ms coalesces those without harming restore.
         private const val PLAYBACK_SNAPSHOT_DEBOUNCE_MS = 300L
-        private const val FORCED_WIDGET_STATE_DEBOUNCE_MS = 250L
+        private const val WIDGET_STATE_DEBOUNCE_MS = 250L
         private const val MEDIA_SESSION_BUTTON_DEBOUNCE_MS = 250L
 
         /**
@@ -382,7 +382,7 @@ class MusicService : MediaLibraryService() {
 
         Timber.tag("MusicService").d(logMessage)
         syncLocalListeningStatsFromPlayer(player)
-        requestWidgetFullUpdate(force = true)
+        requestWidgetFullUpdate()
         refreshMediaSessionUi(session, force = true)
     }
 
@@ -611,7 +611,7 @@ class MusicService : MediaLibraryService() {
             musicRepository.telegramRepository.downloadCompleted.collect {
                 if (isCurrentWidgetArtworkBackedByTelegram()) {
                     invalidateCachedWidgetArtwork()
-                    requestWidgetAndWearRefreshWithFollowUp()
+                    requestWidgetRefreshWithFollowUp()
                 }
             }
         }
@@ -891,7 +891,7 @@ class MusicService : MediaLibraryService() {
                         }
                         session.player.repeatMode = newMode
                         refreshMediaSessionUi(session)
-                        requestWidgetFullUpdate(force = true)
+                        requestWidgetFullUpdate()
                     }
                     MusicNotificationProvider.CUSTOM_COMMAND_LIKE -> {
                         val songId = session.player.currentMediaItem?.mediaId
@@ -1239,28 +1239,28 @@ class MusicService : MediaLibraryService() {
         serviceScope.launch {
             restorePlaybackQueueSnapshotIfNeeded()
             mediaSession?.let { refreshMediaSessionUi(it) }
-            requestWidgetFullUpdate(force = true)
+            requestWidgetFullUpdate()
         }
 
         // React to theme preference changes by force-updating the widget and Wear OS state immediately
         serviceScope.launch {
             themePreferencesRepository.playerThemePreferenceFlow.drop(1).collect {
-                requestWidgetFullUpdate(force = true)
+                requestWidgetFullUpdate()
             }
         }
         serviceScope.launch {
             themePreferencesRepository.colorPalettePreferenceFlow.drop(1).collect {
-                requestWidgetFullUpdate(force = true)
+                requestWidgetFullUpdate()
             }
         }
         serviceScope.launch {
             themePreferencesRepository.albumArtPaletteStyleFlow.drop(1).collect {
-                requestWidgetFullUpdate(force = true)
+                requestWidgetFullUpdate()
             }
         }
         serviceScope.launch {
             themePreferencesRepository.albumArtColorAccuracyFlow.drop(1).collect {
-                requestWidgetFullUpdate(force = true)
+                requestWidgetFullUpdate()
             }
         }
         serviceScope.launch {
@@ -1289,7 +1289,7 @@ class MusicService : MediaLibraryService() {
                         Timber.tag("MusicService")
                             .d("Favorite status changed for current song. Updating notification.")
                         mediaSession?.let { refreshMediaSessionUi(it, force = true) }
-                        requestWidgetFullUpdate(force = true)
+                        requestWidgetFullUpdate()
                     }
                 }
             }
@@ -1454,15 +1454,15 @@ class MusicService : MediaLibraryService() {
                         player.prepare()
                     }
                     player.playWhenReady = !player.playWhenReady
-                    requestWidgetFullUpdate(force = true)
+                    requestWidgetFullUpdate()
                 }
                 PlayerActions.NEXT -> {
                     player.seekToNext()
-                    requestWidgetFullUpdate(force = true)
+                    requestWidgetFullUpdate()
                 }
                 PlayerActions.PREVIOUS -> {
                     player.seekToPrevious()
-                    requestWidgetFullUpdate(force = true)
+                    requestWidgetFullUpdate()
                 }
                 PlayerActions.FAVORITE -> {
                     val songId = player.currentMediaItem?.mediaId
@@ -1476,7 +1476,7 @@ class MusicService : MediaLibraryService() {
                                 favoriteSongIds - allIds
                             }
                             mediaSession?.let { refreshMediaSessionUi(it, force = true) }
-                            requestWidgetFullUpdate(force = true)
+                            requestWidgetFullUpdate()
                         }
                     }
                 }
@@ -1505,7 +1505,7 @@ class MusicService : MediaLibraryService() {
                     } ?: run {
                         // Fallback if session not ready
                         isManualShuffleEnabled = newState
-                        requestWidgetFullUpdate(force = true)
+                        requestWidgetFullUpdate()
                     }
                 }
                 PlayerActions.REPEAT -> {
@@ -1515,7 +1515,7 @@ class MusicService : MediaLibraryService() {
                         else -> Player.REPEAT_MODE_OFF
                     }
                     player.repeatMode = newMode
-                    requestWidgetFullUpdate(force = true)
+                    requestWidgetFullUpdate()
                 }
                 ACTION_SLEEP_TIMER_EXPIRED -> {
                     Timber.tag(TAG).d("Sleep timer expired action received. Pausing player.")
@@ -1887,7 +1887,7 @@ class MusicService : MediaLibraryService() {
             }
             // Push state immediately so the watch can foreground PixelMusic before
             // system media surfaces take over.
-            requestWidgetFullUpdate(force = true)
+            requestWidgetFullUpdate()
             mediaSession?.let { refreshMediaSessionUi(it) }
             schedulePlaybackSnapshotPersist(immediate = !isPlaying)
         }
@@ -1907,7 +1907,7 @@ class MusicService : MediaLibraryService() {
                 }
                 else -> clearHeadsetReconnectResume()
             }
-            requestWidgetFullUpdate(force = true)
+            requestWidgetFullUpdate()
             mediaSession?.let { refreshMediaSessionUi(it) }
             schedulePlaybackSnapshotPersist()
         }
@@ -1947,7 +1947,7 @@ class MusicService : MediaLibraryService() {
         }
 
         override fun onTimelineChanged(timeline: Timeline, reason: Int) {
-            requestWidgetFullUpdate(force = true)
+            requestWidgetFullUpdate()
             if (!isRestoringPlaybackSnapshot) {
                 schedulePlaybackSnapshotPersist(immediate = timeline.isEmpty)
             }
@@ -1993,7 +1993,7 @@ class MusicService : MediaLibraryService() {
         override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) {
             // Some devices/apps deliver title/artist/art after transition callback.
             // Force an immediate publish for real-time watch metadata.
-            requestWidgetFullUpdate(force = true)
+            requestWidgetFullUpdate()
             mediaSession?.let { refreshMediaSessionUiWithFollowUp(it) }
             grantArtworkPermissionsForCurrentSong()
             // Only recompute RG if the track actually changed â€” onMediaMetadataChanged
@@ -2012,7 +2012,7 @@ class MusicService : MediaLibraryService() {
         override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
             Timber.tag("MusicService")
                 .d("playerListener.onShuffleModeEnabledChanged: $shuffleModeEnabled")
-            requestWidgetFullUpdate(force = true)
+            requestWidgetFullUpdate()
             mediaSession?.let { refreshMediaSessionUi(it) }
             schedulePlaybackSnapshotPersist()
         }
@@ -2020,7 +2020,7 @@ class MusicService : MediaLibraryService() {
 
 
         override fun onRepeatModeChanged(repeatMode: Int) {
-            requestWidgetFullUpdate(force = true)
+            requestWidgetFullUpdate()
             mediaSession?.let { refreshMediaSessionUi(it) }
             schedulePlaybackSnapshotPersist()
         }
@@ -2347,7 +2347,7 @@ class MusicService : MediaLibraryService() {
         }
         // BUG 3 FIX: Force an immediate widget update (not debounced) on track transition
         // so album art and song info appear without the 300-800ms blank period.
-        requestWidgetFullUpdate(force = true)
+        requestWidgetFullUpdate()
         mediaSession?.let { refreshMediaSessionUi(it, force = true) }
         schedulePlaybackSnapshotPersist(immediate = true)
 
@@ -2730,7 +2730,7 @@ class MusicService : MediaLibraryService() {
         super.onTrimMemory(level)
         // Release in-process bitmap caches when the system signals memory pressure.
         // MusicService holds up to ~220 KB in cachedWidgetArtBytes and another copy
-        // inside lastWidgetPlayerInfo.albumArtBitmapData. Under moderate-to-critical
+        // in the most recently delivered widget state. Under moderate-to-critical
         // pressure these are safe to drop â€” the next widget update cycle will reload them.
         //
         // Raw int value used instead of deprecated ComponentCallbacks2 constant:
@@ -2741,8 +2741,8 @@ class MusicService : MediaLibraryService() {
             Timber.tag(TAG).d("onTrimMemory(level=%d): releasing widget bitmap caches", level)
             invalidateCachedWidgetArtwork()
             // Drop the stale PlayerInfo copy so its embedded ByteArray is GC-eligible.
-            // The next processWidgetUpdateInternal() call will rebuild it from scratch.
-            lastWidgetPlayerInfo = null
+            // The next widget update will rebuild it from scratch.
+            widgetDelivery.invalidate()
             // Sweep expired resolved-stream-URL entries so a long session doesn't
             // accumulate an unbounded cache. Purely memory hygiene: every read path
             // already re-validates expiry before trusting a cached URL.
@@ -3268,103 +3268,50 @@ class MusicService : MediaLibraryService() {
         )
     }
 
-    // --- LÃ“GICA PARA ACTUALIZACIÃ“N DE WIDGETS Y DATOS ---
+    // Widget and media session updates
     private var debouncedWidgetUpdateJob: Job? = null
     private var followUpWidgetUpdateJob: Job? = null
     private var followUpMediaSessionUiRefreshJob: Job? = null
     private var mediaSessionButtonRefreshJob: Job? = null
     private var lastAppliedMediaButtonSignature: String? = null
-    private val widgetStateDebounceMs = 300L
+    private val widgetDelivery = WidgetDelivery()
 
-    private fun requestWidgetFullUpdate(force: Boolean = false) {
+    private fun requestWidgetFullUpdate() {
         debouncedWidgetUpdateJob?.cancel()
         debouncedWidgetUpdateJob = serviceScope.launch {
-            val debounceMs = if (force) {
-                FORCED_WIDGET_STATE_DEBOUNCE_MS
-            } else {
-                widgetStateDebounceMs
-            }
-            if (debounceMs > 0L) {
-                delay(debounceMs)
-            }
-            processWidgetUpdateInternal()
+            delay(WIDGET_STATE_DEBOUNCE_MS)
+            widgetDelivery.publish(buildPlayerInfo(), ::updateGlanceWidgets)
         }
     }
 
-    private fun requestWidgetAndWearRefreshWithFollowUp() {
-        requestWidgetFullUpdate(force = true)
+    private fun requestWidgetRefreshWithFollowUp() {
+        requestWidgetFullUpdate()
         followUpWidgetUpdateJob?.cancel()
         followUpWidgetUpdateJob = serviceScope.launch {
             delay(250L)
-            requestWidgetFullUpdate(force = true)
+            requestWidgetFullUpdate()
         }
     }
 
-    private var lastWidgetPlayerInfo: PlayerInfo? = null
-
-    private fun shouldUpdateWidget(old: PlayerInfo, new: PlayerInfo): Boolean {
-        if (old.songTitle != new.songTitle) return true
-        if (old.artistName != new.artistName) return true
-        if (old.isPlaying != new.isPlaying) return true
-        if (old.albumArtUri != new.albumArtUri) return true
-        // Detect when artwork bytes arrive (null â†’ non-null) or are cleared
-        if ((old.albumArtBitmapData == null) != (new.albumArtBitmapData == null)) return true
-        if (old.isFavorite != new.isFavorite) return true
-        if (old.queue != new.queue) return true
-        if (old.themeColors != new.themeColors) return true
-        if (old.isShuffleEnabled != new.isShuffleEnabled) return true
-        if (old.repeatMode != new.repeatMode) return true
-        if (old.totalDurationMs != new.totalDurationMs) return true
-
-        val drift = kotlin.math.abs(old.currentPositionMs - new.currentPositionMs)
-        return drift > 3000L
-    }
-
-    private suspend fun processWidgetUpdateInternal() {
-        val playerInfo = buildPlayerInfo()
-        val oldInfo = lastWidgetPlayerInfo
-
-        val shouldUpdateWidgets = oldInfo == null || shouldUpdateWidget(oldInfo, playerInfo)
-
-        if (shouldUpdateWidgets) {
-            lastWidgetPlayerInfo = playerInfo
-            updateGlanceWidgets(playerInfo)
-        }
-    }
-
+    // Called on the service's main scope. Snapshot the session before any I/O.
     private suspend fun buildPlayerInfo(): PlayerInfo {
-        val player = engine.masterPlayer
-        // Batch all main-thread reads into a single context switch (was 7 separate hops â†’ 1)
-        var currentItem: MediaItem? = null
-        var isPlaying = false
-        var repeatMode = Player.REPEAT_MODE_OFF
-        var currentPosition = 0L
-        var totalDuration = 0L
-        var snapshotWindowIndex = 0
-        var snapshotTimeline: Timeline = Timeline.EMPTY
-
-        withContext(Dispatchers.Main) {
-            currentItem = player.currentMediaItem
-            isPlaying = player.isPlaying
-            repeatMode = player.repeatMode
-            currentPosition = player.currentPosition
-            totalDuration = player.duration.coerceAtLeast(0)
-            snapshotWindowIndex = player.currentMediaItemIndex
-            snapshotTimeline = player.currentTimeline
-        }
-
-        var shuffleEnabled = isManualShuffleEnabled // Manual shuffle for sync with PlayerViewModel
-
-        var title = currentItem?.mediaMetadata?.title?.toString().orEmpty()
-        var artist = currentItem?.mediaMetadata?.artist?.toString().orEmpty()
-        var mediaId = currentItem?.mediaId
-        var artworkUri = resolveWidgetArtworkUriCandidates(currentItem?.mediaMetadata).firstOrNull()
-        var artworkData = currentItem?.mediaMetadata?.artworkData
-
-        val artworkCandidates = resolveWidgetArtworkUriCandidates(
-            metadata = currentItem?.mediaMetadata,
-            preferredArtworkUri = artworkUri,
-        )
+        val player = mediaSession?.player ?: engine.masterPlayer
+        val currentItem = player.currentMediaItem
+        val isPlaying = player.isPlaying
+        val repeatMode = player.repeatMode
+        val currentPosition = player.currentPosition
+        val totalDuration = player.duration.coerceAtLeast(0)
+        val snapshotWindowIndex = player.currentMediaItemIndex
+        val snapshotTimeline = player.currentTimeline
+        val shuffleEnabled = isManualShuffleEnabled
+        val metadata = player.mediaMetadata
+        val original = currentItem?.mediaMetadata
+        val title = (metadata.title ?: original?.title)?.toString().orEmpty()
+        val artist = (metadata.artist ?: original?.artist)?.toString().orEmpty()
+        val mediaId = currentItem?.mediaId
+        val artworkData = metadata.artworkData ?: original?.artworkData
+        val artworkCandidates = (resolveWidgetArtworkUriCandidates(metadata, metadata.artworkUri) +
+            resolveWidgetArtworkUriCandidates(original)).distinct()
         val (artBytes, artUriString) = getAlbumArtForWidget(
             mediaId = mediaId,
             embeddedArt = artworkData,
@@ -3806,44 +3753,34 @@ class MusicService : MediaLibraryService() {
         return output.toByteArray().takeIf { it.isNotEmpty() }
     }
 
-    private suspend fun updateGlanceWidgets(playerInfo: PlayerInfo) = withContext(Dispatchers.IO) {
-        try {
-            val glanceManager = GlanceAppWidgetManager(applicationContext)
-            val widgetPlayerInfo = playerInfo.toWidgetTransportState()
-
-            val glanceIds = glanceManager.getGlanceIds(PixelMusicGlanceWidget::class.java)
-            glanceIds.forEach { id ->
-                updateAppWidgetState(applicationContext, PlayerInfoStateDefinition, id) { widgetPlayerInfo }
-                PixelMusicGlanceWidget().update(applicationContext, id)
+    private suspend fun updateGlanceWidgets(playerInfo: PlayerInfo): Boolean = withContext(Dispatchers.IO) {
+        val manager = GlanceAppWidgetManager(applicationContext)
+        val state = playerInfo.toWidgetTransportState()
+        val widgets = listOf(PixelMusicGlanceWidget(), BarWidget4x1(), ControlWidget4x2(), GridWidget2x2())
+        var complete = true
+        for (widget in widgets) {
+            val ids = try {
+                manager.getGlanceIds(widget.javaClass)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.tag(TAG).e(e, "Cannot list %s widgets", widget.javaClass.simpleName)
+                complete = false
+                continue
             }
-
-            val barGlanceIds = glanceManager.getGlanceIds(BarWidget4x1::class.java)
-            barGlanceIds.forEach { id ->
-                updateAppWidgetState(applicationContext, PlayerInfoStateDefinition, id) { widgetPlayerInfo }
-                BarWidget4x1().update(applicationContext, id)
+            for (id in ids) {
+                try {
+                    updateAppWidgetState(applicationContext, PlayerInfoStateDefinition, id) { state }
+                    widget.update(applicationContext, id)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Timber.tag(TAG).e(e, "Cannot update widget %s", id)
+                    complete = false
+                }
             }
-
-            val controlGlanceIds = glanceManager.getGlanceIds(ControlWidget4x2::class.java)
-            controlGlanceIds.forEach { id ->
-                updateAppWidgetState(applicationContext, PlayerInfoStateDefinition, id) { widgetPlayerInfo }
-                ControlWidget4x2().update(applicationContext, id)
-            }
-
-            val gridGlanceIds = glanceManager.getGlanceIds(GridWidget2x2::class.java)
-            gridGlanceIds.forEach { id ->
-                updateAppWidgetState(applicationContext, PlayerInfoStateDefinition, id) { widgetPlayerInfo }
-                GridWidget2x2().update(applicationContext, id)
-            }
-            
-            if (glanceIds.isNotEmpty() || barGlanceIds.isNotEmpty() || controlGlanceIds.isNotEmpty() || gridGlanceIds.isNotEmpty()) {
-                Timber.tag(TAG)
-                    .d("Widgets actualizados: ${playerInfo.songTitle} (Original: ${glanceIds.size}, Bar: ${barGlanceIds.size}, Control: ${controlGlanceIds.size})")
-            } else {
-                Timber.tag(TAG).w("No se encontraron widgets para actualizar")
-            }
-        } catch (e: Exception) {
-            Timber.tag(TAG).e(e, "Error al actualizar el widget")
         }
+        complete
     }
 
     private fun PlayerInfo.toWidgetTransportState(): PlayerInfo {
@@ -3993,7 +3930,7 @@ class MusicService : MediaLibraryService() {
         player.stop()
         player.clearMediaItems()
 
-        requestWidgetFullUpdate(force = true)
+        requestWidgetFullUpdate()
         stopForeground(STOP_FOREGROUND_REMOVE)
 
         stopSelf()
@@ -4081,7 +4018,7 @@ class MusicService : MediaLibraryService() {
             )
         }
         refreshMediaSessionUi(session)
-        requestWidgetFullUpdate(force = true)
+        requestWidgetFullUpdate()
         schedulePlaybackSnapshotPersist()
     }
 
@@ -4095,7 +4032,7 @@ class MusicService : MediaLibraryService() {
         val isCurrentlyFavorite = isSongFavorite(songId)
         if (isCurrentlyFavorite == targetFavoriteState) {
             refreshMediaSessionUi(session, force = true)
-            requestWidgetFullUpdate(force = true)
+            requestWidgetFullUpdate()
             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
         }
 
@@ -4107,14 +4044,14 @@ class MusicService : MediaLibraryService() {
         }
 
         refreshMediaSessionUi(session, force = true)
-        requestWidgetFullUpdate(force = true)
+        requestWidgetFullUpdate()
 
         serviceScope.launch {
             Timber.tag("MusicService")
                 .d("Applying favorite=$targetFavoriteState for songId: $songId")
             musicRepository.setFavoriteStatus(songId, targetFavoriteState)
             refreshMediaSessionUi(session, force = true)
-            requestWidgetFullUpdate(force = true)
+            requestWidgetFullUpdate()
         }
 
         return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
