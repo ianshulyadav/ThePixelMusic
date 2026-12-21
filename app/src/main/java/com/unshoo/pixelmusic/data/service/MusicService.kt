@@ -1213,7 +1213,8 @@ class MusicService : MediaLibraryService() {
             say = { message -> CastMirror.say(message) }
         ).also { castPlayback = it }
         val sessionPlayer = CastSessionPlayer(
-            engine.masterPlayer, playback, playbackNavigationHistory, engine::isSkipFadeActive
+            engine.masterPlayer, playback, playbackNavigationHistory, engine::isSkipFadeActive,
+            requestRefill = { AutoQueueManager.scheduleAdaptiveRefill() },
         ).also {
             castSessionPlayer = it
             it.skipTransition = engine::fadedSkip
@@ -2613,7 +2614,8 @@ class MusicService : MediaLibraryService() {
             return
         }
         val wrapper = CastSessionPlayer(
-            localPlayer, playback, playbackNavigationHistory, engine::isSkipFadeActive
+            localPlayer, playback, playbackNavigationHistory, engine::isSkipFadeActive,
+            requestRefill = { AutoQueueManager.scheduleAdaptiveRefill() },
         )
         wrapper.skipTransition = engine::fadedSkip
         wrapper.beforeQueueReplacement = { player, items, startIndex ->

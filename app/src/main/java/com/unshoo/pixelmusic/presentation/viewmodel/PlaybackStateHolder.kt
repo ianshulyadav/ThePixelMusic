@@ -561,22 +561,19 @@ class PlaybackStateHolder @Inject constructor(
         if (castSession != null && castSession.remoteMediaClient != null) {
             castStateHolder.castPlayer?.next()
         } else {
-            markManualSkip()
             val controller = mediaController ?: return
+            if (controller.mediaItemCount == 0) return
             if (controller.hasNextMediaItem()) {
+                if (controller.mediaItemCount > 1) markManualSkip()
                 controller.seekToNextMediaItem()
             } else {
-                val nextIndex = controller.currentMediaItemIndex + 1
-                if (nextIndex < controller.mediaItemCount) {
-                    controller.seekTo(nextIndex, 0L)
-                } else if (controller.repeatMode == Player.REPEAT_MODE_ALL && controller.mediaItemCount > 0) {
-                    controller.seekTo(0, 0L)
-                } else {
-                    controller.sendCustomCommand(
-                        androidx.media3.session.SessionCommand(MusicNotificationProvider.CUSTOM_COMMAND_SKIP_NEXT, android.os.Bundle.EMPTY),
-                        android.os.Bundle.EMPTY
-                    )
-                }
+                // The service checks its live timeline in case a refill just arrived.
+                controller.sendCustomCommand(
+                    androidx.media3.session.SessionCommand(
+                        MusicNotificationProvider.CUSTOM_COMMAND_SKIP_NEXT, android.os.Bundle.EMPTY
+                    ),
+                    android.os.Bundle.EMPTY
+                )
             }
         }
     }

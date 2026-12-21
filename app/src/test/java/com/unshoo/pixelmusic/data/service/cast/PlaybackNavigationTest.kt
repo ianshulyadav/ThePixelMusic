@@ -143,6 +143,25 @@ class PlaybackNavigationTest {
         assertEquals(listOf(2, 0, 1, 0, 2), queue.visited)
     }
 
+    @Test
+    fun `next without a destination preserves position and never starts a fade`() {
+        val queue = QueuePlayer(listOf("A"))
+        queue.positionMs = 45_000L
+        val session = sessionFor(queue)
+        var fades = 0
+        session.skipTransition = { change -> fades++; change() }
+        session.seekToNext()
+        session.seekToNextMediaItem()
+        assertEquals(0, fades)
+        assertEquals(45_000L, queue.positionMs)
+        assertEquals(listOf(0), queue.visited)
+
+        queue.append("B")
+        session.seekToNextMediaItem()
+        assertEquals(1, fades)
+        assertEquals(listOf(0, 1), queue.visited)
+    }
+
     private fun sessionFor(queue: QueuePlayer): CastSessionPlayer {
         val cast = mockk<CastPlayback>(relaxed = true)
         every { cast.active } returns false
@@ -171,6 +190,7 @@ class PlaybackNavigationTest {
             every { player.playbackState } returns Player.STATE_BUFFERING
             every { player.addListener(any()) } answers { listeners.add(firstArg()); Unit }
             every { player.removeListener(any()) } answers { listeners.remove(firstArg()); Unit }
+            every { player.hasNextMediaItem() } answers { nextIndices.isNotEmpty() || index < items.lastIndex }
             every { player.hasPreviousMediaItem() } answers { index > 0 }
             every { player.seekToPreviousMediaItem() } answers { move(index - 1) }
             every { player.seekToNextMediaItem() } answers { move(nextIndices.removeFirstOrNull() ?: index + 1) }

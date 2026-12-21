@@ -31,6 +31,7 @@ internal class CastSessionPlayer(
     private val cast: CastPlayback,
     private val navigationHistory: PlaybackNavigationHistory,
     private val isSkipFadeActive: () -> Boolean,
+    private val requestRefill: () -> Unit = {},
 ) : ForwardingPlayer(player), CastSink {
 
     fun wraps(player: Player): Boolean = wrappedPlayer === player
@@ -266,12 +267,22 @@ internal class CastSessionPlayer(
         super.seekForward()
     }
 
-    override fun seekToNext() {
-        skipWithFade { super.seekToNext() }
-    }
+    override fun seekToNext() = advance { super.seekToNext() }
 
-    override fun seekToNextMediaItem() {
-        skipWithFade { super.seekToNextMediaItem() }
+    override fun seekToNextMediaItem() = advance { super.seekToNextMediaItem() }
+
+    private inline fun advance(crossinline change: () -> Unit) {
+        when (nextAction(
+            count = wrappedPlayer.mediaItemCount,
+            hasNext = wrappedPlayer.hasNextMediaItem(),
+            isLive = wrappedPlayer.isCurrentMediaItemLive,
+            casting = cast.active,
+        )) {
+            NextAction.FADE -> skipWithFade { change() }
+            NextAction.DIRECT -> change()
+            NextAction.REQUEST_REFILL -> requestRefill()
+            NextAction.NONE -> Unit
+        }
     }
 
     override fun seekToPrevious() {
