@@ -416,7 +416,7 @@
     <string name="setcat_telegram_artwork_title">Usa copertine online per i brani Telegram</string>
     <string name="setcat_telegram_artwork_desc">Associa i brani Telegram a YouTube Music per copertine in alta qualità.</string>
     <string name="setcat_playback_client_title">Client di riproduzione</string>
-    <string name="setcat_playback_client_desc">Scegli il client. Android VR è più veloce; Web Client usa YouTube Music.</string>
-    <string name="setcat_playback_client_android_vr">Android VR (Predefinito)</string>
+    <string name="setcat_playback_client_desc">InnerTubeX prova prima lo streaming audio diretto, poi i client precedenti.</string>
+    <string name="setcat_playback_client_android_vr">Android VR</string>
     <string name="setcat_playback_client_web_remix">Client Web</string>
 </resources>

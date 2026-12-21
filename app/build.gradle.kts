@@ -321,6 +321,7 @@ kotlin {
 
 dependencies {
     // InnerTube dependencies merged
+    implementation(libs.innertubex)
     implementation(libs.ktor.client.core)
     implementation(libs.ktor.client.okhttp)
     implementation(libs.okhttp.dnsoverhttps)

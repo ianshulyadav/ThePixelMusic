@@ -1,5 +1,7 @@
 package com.unshoo.pixelmusic.data.service
 
+import com.unshoo.pixelmusic.data.service.player.YouTubeStallMonitor
+import com.unshoo.pixelmusic.data.remote.youtube.YoutubeHelper
 import com.unshoo.pixelmusic.utils.LocalArtworkUri
 
 import android.app.AlarmManager
@@ -276,19 +278,7 @@ class MusicService : MediaLibraryService() {
          */
         private const val TELEMETRY_WATCHDOG_INTERVAL_MS = 5_000L
 
-        /**
-         * How often the stream-continuity watchdog samples playback progress to detect a stall
-         * that ExoPlayer never reported as an error (typical when a long-cached googlevideo URL
-         * runs past its cached bytes and the CDN answers 403 on the very first range request
-         * for the uncached remainder).
-         */
         private const val STREAM_CONTINUITY_WATCHDOG_INTERVAL_MS = 2_000L
-
-        /**
-         * A player that claims to be playing but whose position has not advanced for this long
-         * is treated as stalled and force-recovered (re-resolve + prepare + play), never paused.
-         */
-        private const val STREAM_STALL_THRESHOLD_MS = 9_000L
         private val pendingMediaButtonForegroundStarts = AtomicInteger(0)
 
         /** Where a browsing host says "give me the recent root, not the library root". */
@@ -556,6 +546,7 @@ class MusicService : MediaLibraryService() {
 
         // Self-healing supervisor for history/telemetry.
         startTelemetryWatchdog()
+        startStreamContinuityWatchdog()
 
         // BUGFIX (was: all on main thread, in onCreate): the calls below
         // â€” `AutoQueueManager.attach`, `QueuePreloadManager.attach`,
@@ -1758,6 +1749,60 @@ class MusicService : MediaLibraryService() {
         }
     }
 
+    private val youtubeStalls = YouTubeStallMonitor()
+
+    private fun startStreamContinuityWatchdog() {
+        streamContinuityWatchdogJob?.cancel()
+        streamContinuityWatchdogJob = serviceScope.launch {
+            var previousPlayer: Player? = null
+            while (isActive) {
+                delay(STREAM_CONTINUITY_WATCHDOG_INTERVAL_MS)
+                if (isServiceDestroyed) break
+                val player = engine.masterPlayer
+                if (player !== previousPlayer) {
+                    previousPlayer = player
+                    youtubeStalls.reset()
+                }
+                val item = player.currentMediaItem
+                val videoId = item?.let(engine::youtubeIdOf)
+                if (item == null || videoId == null || !player.playWhenReady ||
+                    player.playerError != null || player.playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE ||
+                    (!player.isPlaying && player.playbackState != Player.STATE_BUFFERING) ||
+                    castPlayback?.active == true || engine.isTransitionRunning() || engine.isSkipFadeActive() ||
+                    !engine.isYouTubeStream(item)
+                ) {
+                    youtubeStalls.reset()
+                    continue
+                }
+                val position = player.currentPosition.coerceAtLeast(0L)
+                val index = player.currentMediaItemIndex
+                when (youtubeStalls.sample(videoId, index, position, player.bufferedPosition,
+                    player.isPlaying, SystemClock.elapsedRealtime())) {
+                    YouTubeStallMonitor.Action.WAIT -> continue
+                    YouTubeStallMonitor.Action.REFRESH -> {
+                        Timber.tag(TAG).w("Refreshing stalled YouTube audio at %d ms", position)
+                        val source = "youtube://$videoId"
+                        engine.invalidateResolvedUri(source)
+                        YoutubeHelper.markStreamStalledOrThrottled(videoId)
+                        val retry = item.buildUpon().setUri(source).setCustomCacheKey(null).setMimeType(null).build()
+                        engine.noteInPlaceSourceSwap(item.mediaId)
+                        // Explicitly release the stalled loader even when the URI is already youtube://.
+                        player.stop()
+                        player.replaceMediaItem(index, retry)
+                        player.seekTo(index, position)
+                        player.prepare()
+                    }
+                    YouTubeStallMonitor.Action.STOP -> {
+                        player.pause()
+                        player.stop()
+                        mediaSession?.sendError(SessionError(SessionError.ERROR_IO,
+                            getString(R.string.playback_youtube_stalled)))
+                    }
+                }
+            }
+        }
+    }
+
     // Prevent infinite re-resolve loops on permanent stream failures.
     private val maxStreamRecoveries = 3
     private var streamRecoveryAttempts = 0
@@ -1795,6 +1840,7 @@ class MusicService : MediaLibraryService() {
     private val playerListener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
             if (isServiceDestroyed || castPlayback?.active == true) return
+            PlaybackActivityTracker.buffering = player.playWhenReady && player.playbackState == Player.STATE_BUFFERING
             if (!events.containsAny(
                     Player.EVENT_TRACKS_CHANGED,
                     Player.EVENT_IS_PLAYING_CHANGED,
@@ -1895,6 +1941,7 @@ class MusicService : MediaLibraryService() {
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             // The user (or a pause action) stopped playback: never auto-resume it after a later restart.
             if (!playWhenReady) {
+                youtubeStalls.reset()
                 runCatching { resumeAfterKillPrefs.edit().remove("marked_at").apply() }
             }
             when {
@@ -2684,6 +2731,8 @@ class MusicService : MediaLibraryService() {
 
     override fun onDestroy() {
         isServiceDestroyed = true
+        streamContinuityWatchdogJob?.cancel()
+        PlaybackActivityTracker.buffering = false
         PlaybackActivityTracker.setPlaybackActive(false)
         telemetryManager.destroy()
         playbackSnapshotPersistJob?.cancel()

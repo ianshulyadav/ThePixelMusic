@@ -449,8 +449,8 @@
     <string name="setcat_telegram_artwork_title">Prefer online album art</string>
     <string name="setcat_telegram_artwork_desc">Look up covers for Telegram audio. Turn off to use the artwork in the file or its Telegram thumbnail.</string>
     <string name="setcat_playback_client_title">Playback Client</string>
-    <string name="setcat_playback_client_desc">Select stream client. Android VR is faster; Web Client uses YouTube Music.</string>
-    <string name="setcat_playback_client_android_vr">Android VR (Default)</string>
+    <string name="setcat_playback_client_desc">InnerTubeX tries direct audio first, then falls back to the legacy clients.</string>
+    <string name="setcat_playback_client_android_vr">Android VR</string>
     <string name="setcat_playback_client_web_remix">Web Client</string>
 
     <!-- Blur Settings -->

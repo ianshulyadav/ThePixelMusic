@@ -412,7 +412,7 @@
     <string name="setcat_telegram_artwork_title">Online-Cover für Telegram-Titel nutzen</string>
     <string name="setcat_telegram_artwork_desc">Telegram-Titel mit YouTube Music für hochauflösende Cover abgleichen.</string>
     <string name="setcat_playback_client_title">Wiedergabe-Client</string>
-    <string name="setcat_playback_client_desc">Client wählen. Android VR ist schneller; Web-Client nutzt YouTube Music.</string>
-    <string name="setcat_playback_client_android_vr">Android VR (Standard)</string>
+    <string name="setcat_playback_client_desc">InnerTubeX versucht zuerst den direkten Audiostream und danach die bisherigen Clients.</string>
+    <string name="setcat_playback_client_android_vr">Android VR</string>
     <string name="setcat_playback_client_web_remix">Web-Client</string>
 </resources>

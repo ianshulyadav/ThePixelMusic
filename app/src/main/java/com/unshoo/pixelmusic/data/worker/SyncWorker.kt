@@ -1880,24 +1880,14 @@ constructor(
 
             val youtubePlaylistContentChanged = youTubeLibrarySyncManager.syncLikedPlaylists(refreshArtwork = true) ?: return
 
-            // 3. Fetch missing genres (rate limited: 10 per sync cycle)
-            if (!isMobile) {
-                try {
-                    appDatabase.songRepository().getSongIdsWithoutGenre(limit = 10).forEach { youtubeId ->
-                        val fetchedGenre = com.unshoo.pixelmusic.data.remote.youtube.YoutubeHelper.extractGenre(youtubeId)
-                        if (fetchedGenre != null) {
-                            appDatabase.songRepository().updateGenre(youtubeId, fetchedGenre)
-                            val unifiedId = toUnifiedYoutubeSongId(youtubeId)
-                            musicDao.updateSongGenre(unifiedId, fetchedGenre)
-                            Log.i(TAG, "Fetched genre '$fetchedGenre' for YouTube song $youtubeId")
-                        }
-                        kotlinx.coroutines.delay(500)
-                    }
-                } catch (e: Exception) {
-                    Log.e(TAG, "Failed to fetch and update YouTube genres", e)
-                }
-            } else {
-                Log.i(TAG, "SyncWorker: Mobile data active. Skipping missing genres network fetch.")
+            try {
+                com.unshoo.pixelmusic.data.remote.youtube.metadata.YouTubeGenreSync.fillMissing(
+                    applicationContext, appDatabase.songRepository(), musicDao, allowNetwork = !isMobile,
+                )
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Skipping genre enrichment", e)
             }
 
             val existingUnifiedYoutubeIds = musicDao.getAllYoutubeSongIds()

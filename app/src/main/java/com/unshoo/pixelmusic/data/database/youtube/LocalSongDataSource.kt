@@ -8,6 +8,8 @@ import androidx.room.Query
 import com.unshoo.pixelmusic.data.model.youtube.Song
 import kotlinx.coroutines.flow.Flow
 
+data class MissingGenre(val youtubeId: String, val artist: String)
+
 @Dao
 interface LocalSongDataSource {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -111,8 +113,8 @@ interface LocalSongDataSource {
     @Query("UPDATE songs SET audioFilePath = NULL, isPermanentlyDownloaded = 0, downloadTimestamp = 0 WHERE youtubeId = :songId")
     suspend fun clearDownloadPath(songId: String)
 
-    @Query("SELECT youtubeId FROM songs WHERE genre IS NULL OR genre = '' ORDER BY downloadTimestamp DESC LIMIT :limit")
-    suspend fun getSongIdsWithoutGenre(limit: Int): List<String>
+    @Query("SELECT youtubeId, artist FROM songs WHERE genre IS NULL OR genre = '' ORDER BY downloadTimestamp DESC LIMIT :limit")
+    suspend fun songsMissingGenre(limit: Int): List<MissingGenre>
 
     @Query("UPDATE songs SET album = :album, albumBrowseId = :albumBrowseId WHERE youtubeId = :songId")
     suspend fun updateAlbum(songId: String, album: String?, albumBrowseId: String?)

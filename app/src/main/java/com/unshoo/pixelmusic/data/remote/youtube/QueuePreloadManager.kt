@@ -18,6 +18,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import coil.annotation.ExperimentalCoilApi
 import coil.imageLoader
 import java.io.File
@@ -190,10 +191,14 @@ object QueuePreloadManager {
                         if (!isImmediateNext && LosslessStreamResolver.resultFor(videoId)?.let {
                                 LosslessStreamResolver.isFreshUri(it.uri)
                             } == true) return@withContext null
-                        YoutubeHelper.getSongPlayerUrl(
-                            ctx, song, allowLocal = false,
-                            allowLossless = isImmediateNext, isNextInQueue = isImmediateNext,
-                        )
+                        // A background lookup holds the same per-song mutex as a user tap.
+                        val budget = if (isImmediateNext) YoutubeHelper.LOSSLESS_INLINE_BUDGET_MS + 8_000L else 5_000L
+                        withTimeoutOrNull(budget) {
+                            YoutubeHelper.getSongPlayerUrl(
+                                ctx, song, allowLocal = false,
+                                allowLossless = isImmediateNext, isNextInQueue = isImmediateNext,
+                            )
+                        }
                     } ?: return
                     if (!isImmediateNext || streamUrl.isBlank() || playerRef !== player ||
                         player.nextMediaItemIndex != i || player.getMediaItemAt(i).mediaId != mediaItem.mediaId

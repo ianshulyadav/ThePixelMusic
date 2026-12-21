@@ -416,7 +416,7 @@
     <string name="setcat_telegram_artwork_title">为 Telegram 歌曲使用在线封面</string>
     <string name="setcat_telegram_artwork_desc">匹配 Telegram 音轨与 YouTube Music 以使用高清封面。</string>
     <string name="setcat_playback_client_title">播放客户端</string>
-    <string name="setcat_playback_client_desc">选择流式客户端。Android VR 速度更快；Web 客户端使用 YouTube Music。</string>
-    <string name="setcat_playback_client_android_vr">Android VR（默认）</string>
+    <string name="setcat_playback_client_desc">InnerTubeX 优先尝试直接音频流，失败后使用旧版客户端。</string>
+    <string name="setcat_playback_client_android_vr">Android VR</string>
     <string name="setcat_playback_client_web_remix">Web 客户端</string>
 </resources>

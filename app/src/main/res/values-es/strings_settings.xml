@@ -416,8 +416,8 @@
     <string name="setcat_telegram_artwork_title">Usar carátulas online para canciones de Telegram</string>
     <string name="setcat_telegram_artwork_desc">Coincide pistas de Telegram con YouTube Music para portadas de alta calidad.</string>
     <string name="setcat_playback_client_title">Cliente de reproducción</string>
-    <string name="setcat_playback_client_desc">Elige el cliente. Android VR es más rápido; Web Client usa YouTube Music.</string>
-    <string name="setcat_playback_client_android_vr">Android VR (Predeterminado)</string>
+    <string name="setcat_playback_client_desc">InnerTubeX intenta primero el audio directo y luego los clientes anteriores.</string>
+    <string name="setcat_playback_client_android_vr">Android VR</string>
     <string name="setcat_playback_client_web_remix">Web Client</string>
     <string name="settings_high_refresh_rate_title">High refresh rate</string>
     <string name="settings_high_refresh_rate_subtitle">Use the High refresh rate for smoother scrolling and animations</string>

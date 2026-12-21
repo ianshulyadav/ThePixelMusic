@@ -46,6 +46,7 @@ import androidx.media3.extractor.flac.FlacExtractor
 import androidx.media3.extractor.mp3.Mp3Extractor
 import androidx.media3.extractor.mp4.Mp4Extractor
 import unshoo.ianshulyadav.pixelmusic.innertube.utils.StreamClientUtils
+import com.unshoo.pixelmusic.data.remote.youtube.YoutubeHelper
 import com.unshoo.pixelmusic.data.model.TransitionSettings
 import com.unshoo.pixelmusic.data.preferences.UserPreferencesRepository
 import com.unshoo.pixelmusic.data.remote.youtube.Constants
@@ -130,6 +131,7 @@ class DualPlayerEngine @Inject constructor(
         private val REFUSED_STREAM_CODES = setOf(401, 403, 404, 410, HTTP_TOO_MANY_REQUESTS)
         private const val AUDIO_OFFLOAD_BUFFERING_FALLBACK_MS = 4_000L
         private const val MAX_AUXILIARY_TIMELINE_ITEMS = 200
+        private const val DEFAULT_STREAM_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36"
         private const val STREAM_RESOLVE_TIMEOUT_MS = 8_000L
         // BUGFIX: was 5_000L (shorter than normal!). Weak networks need MORE time, not less.
         private const val STREAM_RESOLVE_TIMEOUT_LOW_CONNECTIVITY_MS = 12_000L
@@ -943,6 +945,9 @@ class DualPlayerEngine @Inject constructor(
                     failingUri = failingUrl.takeIf { it.isNotBlank() },
                 )
             }
+            if (YoutubeHelper.mediaHeaders[failingUrl] != null) {
+                YoutubeHelper.markStreamStalledOrThrottled(videoId)
+            }
             invalidateResolvedUri("youtube://$videoId")
         }
         if (failingUrl.isNotBlank()) invalidateResolvedUri(failingUrl)
@@ -960,7 +965,8 @@ class DualPlayerEngine @Inject constructor(
 
     private fun headersForStream(url: String): Map<String, String> {
         val addonHeaders = com.unshoo.pixelmusic.data.addons.AddonStreamRegistry.headersFor(url)
-        if (addonHeaders.isNotEmpty()) return addonHeaders
+        if (addonHeaders.isNotEmpty()) return mapOf("User-Agent" to DEFAULT_STREAM_AGENT) + addonHeaders
+        YoutubeHelper.mediaHeaders[url]?.let { return it }
         if (url.contains("googlevideo.com") || url.contains("youtube.com")) {
             val profile = StreamClientUtils.resolveRequestProfile(url)
             return buildMap {
@@ -969,7 +975,7 @@ class DualPlayerEngine @Inject constructor(
                 profile.referer?.let { put("Referer", it) }
             }
         }
-        return mapOf("User-Agent" to "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36")
+        return mapOf("User-Agent" to DEFAULT_STREAM_AGENT)
     }
 
     /**
@@ -1177,6 +1183,15 @@ class DualPlayerEngine @Inject constructor(
             builder.setDrmConfiguration(MediaItem.DrmConfiguration.Builder(C.WIDEVINE_UUID).setMultiSession(true).build())
         }
         return builder.build()
+    }
+
+    /** A YouTube queue entry may actually be using an offline file or another provider. */
+    internal fun isYouTubeStream(item: MediaItem): Boolean {
+        val source = item.localConfiguration?.uri ?: return false
+        if (source.scheme == "youtube" && localFilePathCache[source.toString()] != null) return false
+        val selected = if (source.scheme == "youtube") StreamChoice.of(source.toString())?.url else null
+        val resolved = (selected ?: peekResolvedPlaybackUri(source.toString()))?.let { Uri.parse(it) } ?: source
+        return resolved.scheme == "youtube" || resolved.host?.endsWith(".googlevideo.com") == true
     }
 
     /** YouTube video id for [item], or null for local / non-YouTube sources. */
@@ -1399,6 +1414,8 @@ class DualPlayerEngine @Inject constructor(
                 userPreferencesRepository.enableSaavnStreamingFlow,
             ) { wifi, mobile, metered, forceHigh, saavn ->
                 Triple(StreamingAudioQuality.forNetwork(wifi, mobile, metered, forceHigh), metered, saavn)
+            }.combine(userPreferencesRepository.playerStreamClientFlow) { policy, client ->
+                policy to client
             }.distinctUntilChanged().drop(1).collect {
                 onStreamPolicyChanged(resetProviders = false)
             }
@@ -1942,23 +1959,8 @@ class DualPlayerEngine @Inject constructor(
                                 .setUri(pinnedUri)
                                 .setKey(streamCacheKey(cleanId, pinned.url))
                                 .apply {
-                                    if (pinned.headers.isNotEmpty()) {
-                                        setHttpRequestHeaders(pinned.headers)
-                                    } else if (pinned.url.contains("googlevideo.com") || pinned.url.contains("youtube.com")) {
-                                        val profile = StreamClientUtils.resolveRequestProfile(pinned.url)
-                                        setHttpRequestHeaders(
-                                            buildMap {
-                                                put("User-Agent", profile.userAgent)
-                                                profile.origin?.let { put("Origin", it) }
-                                                profile.referer?.let { put("Referer", it) }
-                                            }
-                                        )
-                                    } else if (pinned.url.startsWith("http")) {
-                                        setHttpRequestHeaders(
-                                            mapOf(
-                                                "User-Agent" to "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36"
-                                            )
-                                        )
+                                    if (pinned.url.startsWith("http")) {
+                                        setHttpRequestHeaders(pinned.headers.ifEmpty { headersForStream(pinned.url) })
                                     }
                                 }
                                 .build()
@@ -2019,34 +2021,13 @@ class DualPlayerEngine @Inject constructor(
 
                     fun DataSpec.Builder.applyStreamHeaders(resolvedUri: Uri): DataSpec.Builder {
                         val urlStr = resolvedUri.toString()
-                        val addonHeaders = com.unshoo.pixelmusic.data.addons.AddonStreamRegistry.headersFor(urlStr)
-                        val isYouTubeStream = urlStr.contains("googlevideo.com") || urlStr.contains("youtube.com")
-                        if (addonHeaders.isNotEmpty()) {
-                            val merged = buildMap {
-                                put("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36")
-                                putAll(addonHeaders)
-                            }
-                            this.setHttpRequestHeaders(merged)
-                            if (cleanId != null) {
-                                StreamChoice.remember(cleanId, urlStr, merged)
-                            }
-                        } else if (isYouTubeStream) {
-                            val profile = StreamClientUtils.resolveRequestProfile(urlStr)
-                            val headers = buildMap {
-                                put("User-Agent", profile.userAgent)
-                                profile.origin?.let { put("Origin", it) }
-                                profile.referer?.let { put("Referer", it) }
-                            }
-                            this.setHttpRequestHeaders(headers)
-                            if (cleanId != null) {
-                                StreamChoice.remember(cleanId, urlStr, headers)
-                            }
-                        } else if (urlStr.startsWith("http")) {
-                            this.setHttpRequestHeaders(
-                                mapOf(
-                                    "User-Agent" to "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36"
-                                )
-                            )
+                        if (urlStr.startsWith("http")) {
+                            val headers = headersForStream(urlStr)
+                            setHttpRequestHeaders(headers)
+                            if (cleanId != null && (urlStr.contains("googlevideo.com") ||
+                                    urlStr.contains("youtube.com") ||
+                                    com.unshoo.pixelmusic.data.addons.AddonStreamRegistry.headersFor(urlStr).isNotEmpty())
+                            ) StreamChoice.remember(cleanId, urlStr, headers)
                         }
                         return this
                     }
@@ -2142,13 +2123,7 @@ class DualPlayerEngine @Inject constructor(
 
                 // Inject request headers (User-Agent, Origin, Referer) on pre-resolved HTTPS Google Video streams
                 if (isGoogleVideoStream && (scheme == "https" || scheme == "http")) {
-                    val profile = StreamClientUtils.resolveRequestProfile(uriString)
-                    val headers = buildMap {
-                        putAll(dataSpec.httpRequestHeaders)
-                        put("User-Agent", profile.userAgent)
-                        profile.origin?.let { put("Origin", it) }
-                        profile.referer?.let { put("Referer", it) }
-                    }
+                    val headers = dataSpec.httpRequestHeaders + headersForStream(uriString)
                     if (cleanId != null) {
                         StreamChoice.remember(cleanId, uriString, headers)
                     }
@@ -2933,30 +2908,24 @@ class DualPlayerEngine @Inject constructor(
             } else {
                 STREAM_RESOLVE_TIMEOUT_MS
             }
-            // Reserve time for one emergency fallback; never launch a second unbounded full resolve.
+            // A failed emergency lookup must never restart the same lookup from the catch block.
             val fallbackBudgetMs = 3_000L
-            val primaryBudgetMs = (timeoutMs - fallbackBudgetMs).coerceAtLeast(1_000L)
-            var path = withTimeoutOrNull(primaryBudgetMs) {
-                if (skipLocalAudio) {
-                    com.unshoo.pixelmusic.data.remote.youtube.YoutubeHelper
-                        .getLowestQualityStreamUrl(context, youtubeSong, skipLocalAudio = true)
-                } else {
-                    com.unshoo.pixelmusic.data.remote.youtube.YoutubeHelper.getSongPlayerUrl(
-                        context,
-                        youtubeSong,
-                        isNextInQueue = isNextInQueue,
-                    )
+            val primary = if (skipLocalAudio) null else try {
+                withTimeoutOrNull(timeoutMs - fallbackBudgetMs) {
+                    YoutubeHelper.getSongPlayerUrl(context, youtubeSong, isNextInQueue = isNextInQueue)
                 }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                Timber.tag("DualPlayerEngine").w("Primary audio unavailable (%s)", failure.javaClass.simpleName)
+                resolveLocalDiskFile(uriString)?.let { return@withContext it }
+                null
             }
-
-            if (path.isNullOrBlank() && !skipLocalAudio) {
-                path = withTimeoutOrNull(fallbackBudgetMs) {
-                    com.unshoo.pixelmusic.data.remote.youtube.YoutubeHelper
-                        .getLowestQualityStreamUrl(context, youtubeSong, skipLocalAudio = skipLocalAudio)
-                }
-            }
-
-            val resolvedPath = path?.takeIf { it.isNotBlank() } ?: return@withContext null
+            val resolvedPath = primary?.takeIf { it.isNotBlank() }
+                ?: withTimeoutOrNull(if (skipLocalAudio) timeoutMs else fallbackBudgetMs) {
+                    YoutubeHelper.getLowestQualityStreamUrl(context, youtubeSong, skipLocalAudio = skipLocalAudio)
+                }?.takeIf { it.isNotBlank() }
+                ?: return@withContext null
             when {
                 LosslessStreamResolver.isLosslessUri(resolvedPath) ||
                     resolvedPath.startsWith("data:") ||
@@ -2985,26 +2954,8 @@ class DualPlayerEngine @Inject constructor(
         } catch (cancel: kotlinx.coroutines.CancellationException) {
             throw cancel
         } catch (e: Exception) {
-            Timber.tag("DualPlayerEngine").e(e, "resolveYoutubeUriAsync failed for %s", uriString)
-            val localDiskUri = resolveLocalDiskFile(uriString)
-            if (localDiskUri != null) return@withContext localDiskUri
-
-            val low = withTimeoutOrNull(3_000L) {
-                runCatching {
-                    com.unshoo.pixelmusic.data.remote.youtube.YoutubeHelper
-                        .getLowestQualityStreamUrl(
-                            context,
-                            com.unshoo.pixelmusic.data.model.youtube.Song(youtubeId = youtubeId),
-                            skipLocalAudio = skipLocalAudio,
-                        )
-                }.getOrNull()
-            }
-            when {
-                low.isNullOrBlank() -> null
-                low.startsWith("http") -> Uri.parse(low)
-                java.io.File(low).isFile -> Uri.fromFile(java.io.File(low))
-                else -> null
-            }
+            Timber.tag("DualPlayerEngine").w("YouTube audio unavailable (%s)", e.javaClass.simpleName)
+            if (skipLocalAudio) null else resolveLocalDiskFile(uriString)
         }
     }
 

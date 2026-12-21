@@ -17,6 +17,7 @@ import com.unshoo.pixelmusic.data.lossless.LosslessStreamResolver
 import com.unshoo.pixelmusic.data.preferences.StreamingAudioQuality
 import com.unshoo.pixelmusic.data.preferences.StreamingAudioQuality.*
 import com.unshoo.pixelmusic.data.preferences.UserPreferencesRepository
+import com.unshoo.pixelmusic.data.preferences.PlayerStreamClient
 import com.unshoo.pixelmusic.data.remote.saavn.SaavnAudioQuality
 import com.unshoo.pixelmusic.data.service.player.PlaybackBuffer
 import io.mockk.every
@@ -40,6 +41,17 @@ class PlaybackPolicyTest {
         assertEquals(AUTO, preferences.streamingAudioQualityWifiFlow.first())
         assertEquals(AUTO, preferences.streamingAudioQualityMobileFlow.first())
         assertFalse(preferences.forceHighQualityOnMobileFlow.first())
+        assertEquals(PlayerStreamClient.INNERTUBE_X, preferences.playerStreamClientFlow.first())
+    }
+
+    @Test
+    fun existingPlaybackClientChoicesArePreserved() = runTest {
+        val store = mockk<DataStore<Preferences>>()
+        val key = stringPreferencesKey("player_stream_client")
+        for (client in PlayerStreamClient.entries) {
+            every { store.data } returns flowOf(preferencesOf(key to client.name))
+            assertEquals(client, UserPreferencesRepository(store, Json).playerStreamClientFlow.first())
+        }
     }
 
     @Test

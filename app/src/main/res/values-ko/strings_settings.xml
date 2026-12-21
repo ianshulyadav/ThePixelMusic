@@ -416,7 +416,7 @@
     <string name="setcat_telegram_artwork_title">Telegram 곡에 온라인 앨범 아트 사용</string>
     <string name="setcat_telegram_artwork_desc">Telegram 트랙을 YouTube Music과 일치시켜 고화질 앨범 아트를 표시합니다.</string>
     <string name="setcat_playback_client_title">재생 클라이언트</string>
-    <string name="setcat_playback_client_desc">스트림 클라이언트를 선택합니다. Android VR이 더 빠르며, Web Client는 YouTube Music을 사용합니다.</string>
-    <string name="setcat_playback_client_android_vr">Android VR (기본값)</string>
+    <string name="setcat_playback_client_desc">InnerTubeX는 먼저 직접 오디오 스트림을 시도하고 실패하면 기존 클라이언트를 사용합니다.</string>
+    <string name="setcat_playback_client_android_vr">Android VR</string>
     <string name="setcat_playback_client_web_remix">웹 클라이언트</string>
 </resources>

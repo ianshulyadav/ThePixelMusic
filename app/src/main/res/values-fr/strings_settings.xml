@@ -416,7 +416,7 @@
     <string name="setcat_telegram_artwork_title">Pochettes en ligne pour les titres Telegram</string>
     <string name="setcat_telegram_artwork_desc">Associer les titres Telegram à YouTube Music pour des pochettes HD.</string>
     <string name="setcat_playback_client_title">Client de lecture</string>
-    <string name="setcat_playback_client_desc">Choisir le client. Android VR est plus rapide; Web Client utilise YouTube Music.</string>
-    <string name="setcat_playback_client_android_vr">Android VR (Par défaut)</string>
+    <string name="setcat_playback_client_desc">InnerTubeX essaie d’abord le flux audio direct, puis les anciens clients.</string>
+    <string name="setcat_playback_client_android_vr">Android VR</string>
     <string name="setcat_playback_client_web_remix">Client Web</string>
 </resources>

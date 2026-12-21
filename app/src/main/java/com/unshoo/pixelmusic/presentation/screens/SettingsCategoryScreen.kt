@@ -1537,6 +1537,7 @@ fun SettingsCategoryScreen(
                                     label = stringResource(R.string.setcat_playback_client_title),
                                     description = stringResource(R.string.setcat_playback_client_desc),
                                     options = mapOf(
+                                        PlayerStreamClient.INNERTUBE_X.name to "InnerTubeX",
                                         PlayerStreamClient.ANDROID_VR.name to stringResource(R.string.setcat_playback_client_android_vr),
                                         PlayerStreamClient.WEB_REMIX.name to stringResource(R.string.setcat_playback_client_web_remix)
                                     ),

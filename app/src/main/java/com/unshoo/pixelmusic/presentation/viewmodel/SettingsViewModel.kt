@@ -156,7 +156,7 @@ data class SettingsUiState(
     val preloadQueueSize: Int = 5,
     val autoQueueEnabled: Boolean = true,
     val avoidRepetitiveSongs: Boolean = false,
-    val playerStreamClient: PlayerStreamClient = PlayerStreamClient.ANDROID_VR,
+    val playerStreamClient: PlayerStreamClient = PlayerStreamClient.INNERTUBE_X,
     val pureYtMusicOnly: Boolean = false,
     val localModeEnabled: Boolean = false,
     val contentLanguage: String = com.unshoo.pixelmusic.data.preferences.YtLocaleTags.SYSTEM,

@@ -17,6 +17,11 @@ object PlaybackActivityTracker {
         get() = active.get()
 
     /** Called by MusicService when playback transitions to/from playing. */
+    @Volatile var buffering = false
+        internal set
+
+    val isPlaybackBusy: Boolean get() = isPlaybackActive || buffering
+
     fun setPlaybackActive(active: Boolean) {
         this.active.set(active)
     }

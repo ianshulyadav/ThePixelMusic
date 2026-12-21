@@ -97,3 +97,9 @@ Monochrome verification, FLAC probing and the WebView prompt are adapted from [M
 Apple Music sign-in and the Apple Music and Monochrome settings layouts also adapt the browser, sign-in sheet and module screen from the same Mochy Music release.
 
 The Conductor playback protocol and session handling are adapted from [Mochy Music Monochrome 3.0](https://github.com/realidkroo/Mochy-Music/tree/f7d75568d1576f533378f37f56ab43f754df9ad6/modules/monochrome) under GPL-3.0.
+
+## InnerTubeX
+
+Pixel Music uses [InnerTubeX v0.11.0](https://github.com/MetrolistGroup/innertubex/tree/v0.11.0)
+by the MetrolistGroup contributors for YouTube audio resolution. It is distributed
+under the [GNU General Public License v3.0](https://github.com/MetrolistGroup/innertubex/blob/v0.11.0/LICENSE).

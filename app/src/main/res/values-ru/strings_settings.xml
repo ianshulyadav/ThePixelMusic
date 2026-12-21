@@ -417,7 +417,7 @@
     <string name="setcat_telegram_artwork_title">Обложки из сети для треков Telegram</string>
     <string name="setcat_telegram_artwork_desc">Искать совпадения треков Telegram в YouTube Music для обложек высокого качества.</string>
     <string name="setcat_playback_client_title">Клиент воспроизведения</string>
-    <string name="setcat_playback_client_desc">Выберите клиент. Android VR быстрее; Web Client использует YouTube Music.</string>
-    <string name="setcat_playback_client_android_vr">Android VR (По умолчанию)</string>
+    <string name="setcat_playback_client_desc">InnerTubeX сначала пробует прямой аудиопоток, затем прежние клиенты.</string>
+    <string name="setcat_playback_client_android_vr">Android VR</string>
     <string name="setcat_playback_client_web_remix">Веб-клиент</string>
 </resources>

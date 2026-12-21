@@ -121,6 +121,7 @@ data class AdvancedPerformanceDiagnosticsSettings(
 enum class PlayerStreamClient {
     ANDROID_VR,
     WEB_REMIX,
+    INNERTUBE_X,
 }
 
 enum class PlaylistSuggestionSource {
@@ -1534,8 +1535,8 @@ constructor(
 
     val playerStreamClientFlow: Flow<PlayerStreamClient> =
         dataStore.data.map { preferences ->
-            val name = preferences[PreferencesKeys.PLAYER_STREAM_CLIENT] ?: PlayerStreamClient.ANDROID_VR.name
-            try { PlayerStreamClient.valueOf(name) } catch (_: Exception) { PlayerStreamClient.ANDROID_VR }
+            val stored = preferences[PreferencesKeys.PLAYER_STREAM_CLIENT]
+            PlayerStreamClient.entries.firstOrNull { it.name == stored } ?: PlayerStreamClient.INNERTUBE_X
         }
 
     suspend fun setPlayerStreamClient(client: PlayerStreamClient) {

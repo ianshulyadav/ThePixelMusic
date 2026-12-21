@@ -391,7 +391,7 @@ Prompt: %2$s | Saída: %3$s | Pensei: %4$s</string>
     <string name="setcat_telegram_artwork_title">Usar capas online para músicas do Telegram</string>
     <string name="setcat_telegram_artwork_desc">Vincule faixas do Telegram ao YouTube Music para capas em alta qualidade.</string>
     <string name="setcat_playback_client_title">Cliente de reprodução</string>
-    <string name="setcat_playback_client_desc">Escolha o cliente. Android VR é mais rápido; Web Client usa YouTube Music.</string>
-    <string name="setcat_playback_client_android_vr">Android VR (Padrão)</string>
+    <string name="setcat_playback_client_desc">O InnerTubeX tenta primeiro o áudio direto e depois os clientes anteriores.</string>
+    <string name="setcat_playback_client_android_vr">Android VR</string>
     <string name="setcat_playback_client_web_remix">Web Client</string>
 </resources>

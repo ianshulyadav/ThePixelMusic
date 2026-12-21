@@ -111,7 +111,10 @@ class WrappedGenreResolver @Inject constructor(
         }
         // Remember answers and real misses; a network failure or timeout is tried again next time.
         if (result != null && result.isSuccess) {
-            prefs.edit().putString(cacheKey(song), result.getOrNull() ?: NONE).apply()
+            val genre = result.getOrNull()
+            val editor = prefs.edit().putString(cacheKey(song), genre ?: NONE)
+            if (genre != null && artist.isNotBlank()) editor.putString(artistKey(artist), genre)
+            editor.apply()
         }
         return result?.getOrNull()
     }
@@ -197,6 +200,14 @@ class WrappedGenreResolver @Inject constructor(
         fun cachedGenre(context: Context, songId: String): String? =
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .getString(songId, null)?.takeIf { it != NONE }
+
+        private fun artistKey(artist: String) = "artist:" + artist.trim().lowercase(Locale.ROOT)
+
+        fun cachedArtistGenre(context: Context, artist: String): String? {
+            val primary = artist.split(',', '&').first().trim()
+            if (primary.isBlank()) return null
+            return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(artistKey(primary), null)
+        }
 
         /** Cleans a raw genre tag; returns null for tags that are not real genres. */
         fun normalize(raw: String): String? {
