@@ -365,11 +365,13 @@ class MusicService : MediaLibraryService() {
         onTransitionFinished()
     }
 
+    private val missingAudioCheck = MissingAudioCheck(serviceScope)
     private var observedMusicPlayer: Player? = null
 
     private fun attachPlayerListenerTo(target: Player) {
         val previous = observedMusicPlayer
         if (previous === target) return
+        missingAudioCheck.cancel()
         previous?.removeListener(playerListener)
         observedMusicPlayer = target
         target.addListener(playerListener)
@@ -1849,24 +1851,35 @@ class MusicService : MediaLibraryService() {
                     Player.EVENT_MEDIA_ITEM_TRANSITION
                 )
             ) return
+            missingAudioCheck.cancel()
             val master = engine.masterPlayer
             if (!master.isPlaying || master.currentTracks.isTypeSelected(C.TRACK_TYPE_AUDIO)) return
             val item = master.currentMediaItem ?: return
-            Timber.tag(TAG).w("Playing without selected audio: id=%s positionMs=%d groups=%d",
-                item.mediaId, master.currentPosition, master.currentTracks.groups.size)
-            val fallback = engine.youtubeFallbackForLocalError(item)
-            if (fallback != null) {
-                val position = master.currentPosition
-                val index = master.currentMediaItemIndex
-                engine.noteInPlaceSourceSwap(item.mediaId)
-                master.replaceMediaItem(index, fallback)
-                master.seekTo(index, position)
-                master.prepare()
-            } else {
-                mediaSession?.sendError(SessionError(SessionError.ERROR_NOT_SUPPORTED,
-                    getString(R.string.playback_no_playable_audio)))
-                skipToNextOrPause(master)
-            }
+            val index = master.currentMediaItemIndex
+            missingAudioCheck.schedule(
+                stillMissing = {
+                    !isServiceDestroyed && castPlayback?.active != true &&
+                        master === engine.masterPlayer && master.currentMediaItemIndex == index &&
+                        master.currentMediaItem == item && master.isPlaying &&
+                        !master.currentTracks.isTypeSelected(C.TRACK_TYPE_AUDIO)
+                },
+                recover = {
+                    Timber.tag(TAG).w("Playing without selected audio: id=%s positionMs=%d groups=%d",
+                        item.mediaId, master.currentPosition, master.currentTracks.groups.size)
+                    val fallback = engine.youtubeFallbackForLocalError(item)
+                    if (fallback != null) {
+                        val position = master.currentPosition
+                        engine.noteInPlaceSourceSwap(item.mediaId)
+                        master.replaceMediaItem(index, fallback)
+                        master.seekTo(index, position)
+                        master.prepare()
+                    } else {
+                        mediaSession?.sendError(SessionError(SessionError.ERROR_NOT_SUPPORTED,
+                            getString(R.string.playback_no_playable_audio)))
+                        skipToNextOrPause(master)
+                    }
+                }
+            )
         }
 
         override fun onVolumeChanged(volume: Float) {
