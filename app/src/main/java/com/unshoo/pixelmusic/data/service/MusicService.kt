@@ -824,6 +824,9 @@ class MusicService : MediaLibraryService() {
                 val sessionCommandsBuilder = SessionCommands.Builder()
                     .addSessionCommands(defaultResult.availableSessionCommands.commands)
                 customCommands.forEach { sessionCommandsBuilder.add(it) }
+                if (controller.uid == android.os.Process.myUid()) {
+                    sessionCommandsBuilder.add(SessionCommand(MusicNotificationProvider.CUSTOM_COMMAND_CLEAR_QUEUE, Bundle.EMPTY))
+                }
                 grantArtworkUriPermissions(
                     controller.packageName,
                     listOfNotNull(session.player.currentMediaItem)
@@ -849,6 +852,9 @@ class MusicService : MediaLibraryService() {
                 Timber.tag("MusicService")
                     .d("onCustomCommand received: ${customCommand.customAction}")
                 when (customCommand.customAction) {
+                    MusicNotificationProvider.CUSTOM_COMMAND_CLEAR_QUEUE -> {
+                        AutoQueueManager.clearExceptCurrent()
+                    }
                     MusicNotificationProvider.CUSTOM_COMMAND_SKIP_NEXT -> {
                         session.player.seekToNext()
                     }

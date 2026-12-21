@@ -7638,16 +7638,10 @@ class PlayerViewModel @Inject constructor(
 
     fun clearQueueExceptCurrent() {
         runOnMainImmediate {
-            val controller = mediaController ?: return@runOnMainImmediate
-            val currentSongIndex = controller.currentMediaItemIndex
-            if (currentSongIndex == C.INDEX_UNSET) return@runOnMainImmediate
-            val indicesToRemove = (0 until controller.mediaItemCount)
-                .filter { it != currentSongIndex }
-                .sortedDescending()
-
-            for (index in indicesToRemove) {
-                controller.removeMediaItem(index)
-            }
+            mediaController?.sendCustomCommand(
+                SessionCommand(MusicNotificationProvider.CUSTOM_COMMAND_CLEAR_QUEUE, Bundle.EMPTY),
+                Bundle.EMPTY
+            )
         }
     }
 

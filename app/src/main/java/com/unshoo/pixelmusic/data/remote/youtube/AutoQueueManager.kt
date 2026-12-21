@@ -18,7 +18,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
@@ -43,10 +42,9 @@ object AutoQueueManager {
     private const val SETTINGS_READ_TIMEOUT_MS = 2_000L
 
     @Volatile private var currentQueue: Queue = EmptyQueue
-    private val sessionQueuedIds = LinkedHashSet<String>()
+    @Volatile private var history = AutoQueueHistory()
 
-    private val refillMutex = Mutex()
-    @Volatile private var refillRequestedAgain = false
+    private val refills = AutoQueueRefills()
 
     private val internalScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private var scope: CoroutineScope? = null
@@ -83,8 +81,6 @@ object AutoQueueManager {
     @Volatile private var suppressRefillUntilMs = 0L
     private val refillGeneration = java.util.concurrent.atomic.AtomicLong()
     @Volatile private var lastNonManualSeedId: String? = null
-    @Volatile private var askedFor: String? = null
-    @Volatile private var emptyRetriesFor: Pair<String, Int>? = null
     @Volatile private var sessionRecentPlayedLoaded = false
     private val sessionRecentPlayedIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private const val DUPLICATE_CALL_DEBOUNCE_MS = 400L
@@ -121,7 +117,7 @@ object AutoQueueManager {
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (playbackState == Player.STATE_ENDED) {
                 Timber.tag(TAG).d("STATE_ENDED — forcing immediate refill")
-                checkAndRefill(forceImmediate = true)
+                checkAndRefill()
             }
         }
 
@@ -170,29 +166,6 @@ object AutoQueueManager {
     }
 
     /**
-     * Legacy attach overload for single Player reference.
-     */
-    fun attach(
-        player: Player,
-        context: Context,
-        datastoreRepo: DatastoreRepository,
-        coroutineScope: CoroutineScope,
-        musicDao: MusicDao,
-        engagementDao: com.unshoo.pixelmusic.data.database.EngagementDao,
-        onQueueItemsAdded: (() -> Unit)? = null
-    ) {
-        attach(
-            playerProvider = { player },
-            context = context,
-            datastoreRepo = datastoreRepo,
-            coroutineScope = coroutineScope,
-            musicDao = musicDao,
-            engagementDao = engagementDao,
-            onQueueItemsAdded = onQueueItemsAdded
-        )
-    }
-
-    /**
      * Re-points the listener after a player swap (crossfade transition, cast
      * connect/disconnect, etc). Only affects listener bookkeeping — state reads
      * already go through [livePlayer] and don't depend on this having fired yet,
@@ -229,16 +202,28 @@ object AutoQueueManager {
     }
 
     fun reset() {
-        Timber.tag(TAG).d("reset() called")
-        currentQueue = EmptyQueue
+        resetHistory(history.forNextSession())
+    }
+
+    private fun resetHistory(next: AutoQueueHistory) {
         refillGeneration.incrementAndGet()
+        currentQueue = EmptyQueue
         lastNonManualSeedId = null
-        askedFor = null
-        emptyRetriesFor = null
-        if (sessionQueuedIds.size > 100) {
-            val keep = sessionQueuedIds.toList().takeLast(30)
-            sessionQueuedIds.clear()
-            sessionQueuedIds.addAll(keep)
+        history = next
+    }
+
+    // Called on the session player thread. Avoid controller-side indices that may
+    // already be stale after a track change or a dual-player swap.
+    fun clearExceptCurrent() {
+        val player = livePlayer() ?: return
+        val current = player.currentMediaItem ?: return
+        val seed = effectiveSeedId(current) ?: current.mediaId
+        clearAroundCurrent(player.mediaItemCount, player.currentMediaItemIndex, player::removeMediaItems) { nextHistory ->
+            // Cleared, unplayed recommendations must be eligible again. Played
+            // songs, dislikes and user filters are tracked separately.
+            resetHistory(nextHistory)
+            lastNonManualSeedId = seed
+            scheduleAdaptiveRefill()
         }
     }
 
@@ -306,7 +291,7 @@ object AutoQueueManager {
                 }
                 val currentId = withContext(Dispatchers.Main) { effectiveSeedId(livePlayer()?.currentMediaItem) } ?: return@launch
                 seedFromMediaId(currentId)
-                checkAndRefill(forceImmediate = true)
+                checkAndRefill()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -328,27 +313,20 @@ object AutoQueueManager {
     }
 
     fun scheduleAdaptiveRefill(delayMs: Long? = null, forceRefresh: Boolean = false) {
+        val generation = refillGeneration.get()
         getActiveScope().launch(Dispatchers.IO) {
-            // An explicit playback request may schedule radio while installing its new queue.
-            val generation = refillGeneration.get()
             val waitMs = suppressRefillUntilMs - android.os.SystemClock.elapsedRealtime()
             val delayUntilReady = maxOf(delayMs ?: 0L, waitMs)
             if (delayUntilReady > 0) delay(delayUntilReady)
-            if (generation != refillGeneration.get()) return@launch
-            if (forceRefresh) {
-                val currentId = withContext(Dispatchers.Main) { effectiveSeedId(livePlayer()?.currentMediaItem) }
-                if (currentId != null) seedFromMediaId(currentId)
+            // Explicit requests wait for older fetches even if a listener check is pending.
+            refills.explicit {
+                if (generation == refillGeneration.get()) refillSafely(forceRefresh)
             }
-            doRefill()
         }
     }
 
     fun scheduleRefill(delayMs: Long = 0L, forceRefresh: Boolean = false) {
         scheduleAdaptiveRefill(delayMs = if (delayMs > 0L) delayMs else null, forceRefresh = forceRefresh)
-    }
-
-    fun forceRefill(forceRefresh: Boolean) {
-        scheduleAdaptiveRefill(delayMs = null, forceRefresh = forceRefresh)
     }
 
     fun registerSkip(songId: String, artistName: String? = null) {
@@ -414,47 +392,27 @@ object AutoQueueManager {
         }
     }
 
-    private fun checkAndRefill(forceImmediate: Boolean = false) {
+    private fun checkAndRefill() {
         if (android.os.SystemClock.elapsedRealtime() < suppressRefillUntilMs) return
         getActiveScope().launch(Dispatchers.IO) {
-            try {
-                if (android.os.SystemClock.elapsedRealtime() < suppressRefillUntilMs) return@launch
-                if (!isAutoQueueEnabled()) return@launch
-
-                val (remaining, isPlaying) = withContext(Dispatchers.Main) {
-                    val p = livePlayer() ?: return@withContext Pair(-1, false)
-                    Pair(computeRemainingUpcoming(p), p.isPlaying || p.playWhenReady)
-                }
-                if (remaining < 0 || !isPlaying) return@launch
-
-                if (forceImmediate || remaining <= REFILL_THRESHOLD) {
-                    doRefill()
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Timber.tag(TAG).e(e, "checkAndRefill error")
-            }
+            refills.check { refillSafely() }
         }
     }
 
-    private suspend fun doRefill() {
-        if (!refillMutex.tryLock()) {
-            refillRequestedAgain = true
-            return
-        }
+    private suspend fun refillSafely(forceRefresh: Boolean = false) {
         try {
-            do {
-                refillRequestedAgain = false
-                doRefillLocked()
-            } while (refillRequestedAgain)
-        } finally {
-            refillMutex.unlock()
+            doRefillLocked(forceRefresh)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Timber.tag(TAG).e(e, "AutoQueue refill failed")
         }
     }
 
-    private suspend fun doRefillLocked() {
+    private suspend fun doRefillLocked(forceRefresh: Boolean) {
         val generation = refillGeneration.get()
+        val requestHistory = history
+        val sessionQueuedIds = requestHistory.queuedIds
         if (android.os.SystemClock.elapsedRealtime() < suppressRefillUntilMs || livePlayer() == null) return
         if (!isAutoQueueEnabled()) return
 
@@ -466,13 +424,10 @@ object AutoQueueManager {
 
         val activeSeedId = withContext(Dispatchers.Main) { effectiveSeedId(livePlayer()?.currentMediaItem) }
         if (generation != refillGeneration.get()) return
-        if (activeSeedId != null && askedFor == activeSeedId) {
-            val retries = emptyRetriesFor?.takeIf { it.first == activeSeedId }?.second ?: MAX_EMPTY_RETRIES
-            if (retries >= MAX_EMPTY_RETRIES) return
-        }
+        if (requestHistory.isExhausted(activeSeedId)) return
 
-        if (currentQueue === EmptyQueue && activeSeedId != null) {
-            seedFromMediaId(activeSeedId)
+        if ((forceRefresh || currentQueue === EmptyQueue) && activeSeedId != null) {
+            seedFromMediaId(activeSeedId, generation)
         }
 
         val filterCoverLofi = runCatching { userPreferencesRepository?.filterCoverAndLofiFlow?.first() }.getOrNull() ?: true
@@ -500,7 +455,7 @@ object AutoQueueManager {
                     effectiveSeedId(p.currentMediaItem ?: p.mediaItemCount.takeIf { it > 0 }?.let { p.getMediaItemAt(it - 1) })
                 }
                 if (seedMediaId != null) {
-                    seedFromMediaId(seedMediaId)
+                    seedFromMediaId(seedMediaId, generation)
                 } else {
                     break
                 }
@@ -617,7 +572,7 @@ object AutoQueueManager {
                     }
                     if (reseedId != null) {
                         Timber.tag(TAG).d("Reseeding AutoQueue from song: %s", reseedId)
-                        seedFromMediaId(reseedId)
+                        seedFromMediaId(reseedId, generation)
                     } else {
                         break
                     }
@@ -635,19 +590,7 @@ object AutoQueueManager {
         }
 
         if (generation != refillGeneration.get()) return
-        if (activeSeedId != null) {
-            if (totalAdded > 0) {
-                askedFor = activeSeedId
-                emptyRetriesFor = null
-            } else {
-                val prevRetries = emptyRetriesFor?.takeIf { it.first == activeSeedId }?.second ?: 0
-                val nextRetries = prevRetries + 1
-                emptyRetriesFor = activeSeedId to nextRetries
-                if (nextRetries >= MAX_EMPTY_RETRIES) {
-                    askedFor = activeSeedId
-                }
-            }
-        }
+        requestHistory.record(activeSeedId, totalAdded, MAX_EMPTY_RETRIES)
 
         if (totalAdded > 0) {
             val finalRemaining = withContext(Dispatchers.Main) {
@@ -658,18 +601,12 @@ object AutoQueueManager {
         }
     }
 
-    private suspend fun seedFromMediaId(mediaId: String) {
+    private suspend fun seedFromMediaId(mediaId: String, generation: Long = refillGeneration.get()) {
         val dao = musicDaoRef ?: return
-        val generation = refillGeneration.get()
         val videoId = resolveVideoId(mediaId)
         if (generation != refillGeneration.get()) return
-        if (videoId == null) {
-            currentQueue = ResilientRadioQueue.radio(videoId = null, musicDao = dao, isOnline = ::hasInternet)
-            ensureLocalSeed(mediaId)
-            return
-        }
         currentQueue = ResilientRadioQueue.radio(videoId = videoId, musicDao = dao, isOnline = ::hasInternet)
-        ensureLocalSeed(videoId)
+        ensureLocalSeed(videoId ?: mediaId)
     }
 
     private suspend fun ensureLocalSeed(idOrMediaId: String) {
