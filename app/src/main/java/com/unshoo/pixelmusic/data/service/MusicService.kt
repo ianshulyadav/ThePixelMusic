@@ -291,26 +291,9 @@ class MusicService : MediaLibraryService() {
         private const val STREAM_STALL_THRESHOLD_MS = 9_000L
         private val pendingMediaButtonForegroundStarts = AtomicInteger(0)
 
-        private const val APP_PACKAGE_PREFIX = "com.unshoo.pixelmusic"
-
         /** Where a browsing host says "give me the recent root, not the library root". */
         private const val EXTRA_RECENT = "androidx.media.MediaBrowserCompat.EXTRA_RECENT"
         private const val EXTRA_RECENT_COMPAT = "android.service.media.extra.RECENT"
-        private val BLOCKED_WEAR_CONTROLLER_PREFIXES = listOf(
-            "com.google.android.wearable",
-            "com.google.android.clockwork",
-            "com.google.android.apps.wearable",
-            "com.google.android.apps.wear.companion",
-            "com.samsung.android.app.watchmanager",
-            "com.mobvoi.wear",
-        )
-        private val WEAR_HINT_KEY_MARKERS = listOf(
-            "wear",
-            "clockwork",
-            "companion",
-            "node",
-            "remote_device",
-        )
         private const val DEFAULT_STREAM_BUFFER_SIZE = 8 * 1024
         private const val WIDGET_ART_FAILURE_RETRY_MS = 30_000L
         private const val WIDGET_QUEUE_PREVIEW_LIMIT = 4
@@ -787,25 +770,13 @@ class MusicService : MediaLibraryService() {
                 session: MediaSession,
                 controller: MediaSession.ControllerInfo
             ): MediaSession.ConnectionResult {
-                val controllerPackage = controller.packageName
-                val hintKeys = controller.connectionHints.keySet().joinToString(",")
-                Timber.tag(TAG).d(
-                    "onConnect from package=%s uid=%s trusted=%s version=%s hints=[%s]",
-                    controllerPackage,
-                    controller.uid,
-                    controller.isTrusted,
-                    controller.controllerVersion,
-                    hintKeys
-                )
-                if (shouldRejectWearController(controller)) {
-                    Timber.tag(TAG).i(
-                        "Rejecting Wear system controller connection from package=%s",
-                        controllerPackage
-                    )
-                    return MediaSession.ConnectionResult.reject()
-                }
-
+                // Wear OS mirrors the phone session through standard Media3 controls.
+                // Connection hints are not a reliable way to identify a controller.
                 val defaultResult = super.onConnect(session, controller)
+                if (!defaultResult.isAccepted) return defaultResult
+                val sameApp = controller.uid == android.os.Process.myUid()
+                if (!sameApp && !controller.isTrusted) return defaultResult
+
                 val customCommands = listOf(
                     MusicNotificationProvider.CUSTOM_COMMAND_CLOSE_PLAYER,
                     MusicNotificationProvider.CUSTOM_COMMAND_LIKE,
@@ -826,7 +797,7 @@ class MusicService : MediaLibraryService() {
                 val sessionCommandsBuilder = SessionCommands.Builder()
                     .addSessionCommands(defaultResult.availableSessionCommands.commands)
                 customCommands.forEach { sessionCommandsBuilder.add(it) }
-                if (controller.uid == android.os.Process.myUid()) {
+                if (sameApp) {
                     sessionCommandsBuilder.add(SessionCommand(MusicNotificationProvider.CUSTOM_COMMAND_CLEAR_QUEUE, Bundle.EMPTY))
                 }
                 grantArtworkUriPermissions(
@@ -1261,10 +1232,10 @@ class MusicService : MediaLibraryService() {
                 }
         }
 
-        val localOnlyProvider = LocalOnlyMediaNotificationProvider(this).also {
+        val playbackProvider = PlaybackNotificationProvider(this).also {
             it.setSmallIcon(R.drawable.monochrome_player)
         }
-        setMediaNotificationProvider(localOnlyProvider)
+        setMediaNotificationProvider(playbackProvider)
         serviceScope.launch {
             restorePlaybackQueueSnapshotIfNeeded()
             mediaSession?.let { refreshMediaSessionUi(it) }
@@ -1323,28 +1294,6 @@ class MusicService : MediaLibraryService() {
                 }
             }
         }
-    }
-
-    private fun shouldRejectWearController(controller: MediaSession.ControllerInfo): Boolean {
-        val controllerPackage = controller.packageName
-        if (controllerPackage.startsWith(APP_PACKAGE_PREFIX)) {
-            return false
-        }
-        val blockedByPackage = BLOCKED_WEAR_CONTROLLER_PREFIXES.any { prefix ->
-            controllerPackage.startsWith(prefix)
-        }
-        if (blockedByPackage) {
-            return true
-        }
-
-        val hasWearHints = controller.connectionHints.keySet().any { key ->
-            WEAR_HINT_KEY_MARKERS.any { marker ->
-                key.contains(marker, ignoreCase = true)
-            }
-        }
-        // If hints identify a Wear/remote controller and it's not our app package,
-        // reject to avoid the default Wear system media player hijacking the session.
-        return hasWearHints
     }
 
     private fun createSleepTimerPendingIntent(): PendingIntent {

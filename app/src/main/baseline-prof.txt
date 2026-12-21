@@ -34302,11 +34302,11 @@ SPLcom/unshoo/pixelmusic/data/service/Hilt_MusicService;->createComponentManager
 SPLcom/unshoo/pixelmusic/data/service/Hilt_MusicService;->generatedComponent()Ljava/lang/Object;
 SPLcom/unshoo/pixelmusic/data/service/Hilt_MusicService;->inject()V
 SPLcom/unshoo/pixelmusic/data/service/Hilt_MusicService;->onCreate()V
-Lcom/unshoo/pixelmusic/data/service/LocalOnlyMediaNotificationProvider;
-SPLcom/unshoo/pixelmusic/data/service/LocalOnlyMediaNotificationProvider;-><clinit>()V
-SPLcom/unshoo/pixelmusic/data/service/LocalOnlyMediaNotificationProvider;-><init>(Landroid/content/Context;Landroidx/media3/session/DefaultMediaNotificationProvider;)V
-SPLcom/unshoo/pixelmusic/data/service/LocalOnlyMediaNotificationProvider;-><init>(Landroid/content/Context;Landroidx/media3/session/DefaultMediaNotificationProvider;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-SPLcom/unshoo/pixelmusic/data/service/LocalOnlyMediaNotificationProvider;->setSmallIcon(I)V
+Lcom/unshoo/pixelmusic/data/service/PlaybackNotificationProvider;
+SPLcom/unshoo/pixelmusic/data/service/PlaybackNotificationProvider;-><clinit>()V
+SPLcom/unshoo/pixelmusic/data/service/PlaybackNotificationProvider;-><init>(Landroid/content/Context;Landroidx/media3/session/DefaultMediaNotificationProvider;)V
+SPLcom/unshoo/pixelmusic/data/service/PlaybackNotificationProvider;-><init>(Landroid/content/Context;Landroidx/media3/session/DefaultMediaNotificationProvider;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+SPLcom/unshoo/pixelmusic/data/service/PlaybackNotificationProvider;->setSmallIcon(I)V
 Lcom/unshoo/pixelmusic/data/service/MusicService;
 SPLcom/unshoo/pixelmusic/data/service/MusicService;-><clinit>()V
 SPLcom/unshoo/pixelmusic/data/service/MusicService;-><init>()V
@@ -34335,7 +34335,6 @@ SPLcom/unshoo/pixelmusic/data/service/MusicService;->access$setPersistentShuffle
 SPLcom/unshoo/pixelmusic/data/service/MusicService;->access$setReplayGainEnabled$p(Lcom/unshoo/pixelmusic/data/service/MusicService;Z)V
 SPLcom/unshoo/pixelmusic/data/service/MusicService;->access$setReplayGainUseAlbumGain$p(Lcom/unshoo/pixelmusic/data/service/MusicService;Z)V
 SPLcom/unshoo/pixelmusic/data/service/MusicService;->access$setResumeOnHeadsetReconnectEnabled$p(Lcom/unshoo/pixelmusic/data/service/MusicService;Z)V
-PLcom/unshoo/pixelmusic/data/service/MusicService;->access$shouldRejectWearController(Lcom/unshoo/pixelmusic/data/service/MusicService;Landroidx/media3/session/MediaSession$ControllerInfo;)Z
 PLcom/unshoo/pixelmusic/data/service/MusicService;->access$toWidgetTransportState(Lcom/unshoo/pixelmusic/data/service/MusicService;Lcom/unshoo/pixelmusic/data/model/PlayerInfo;)Lcom/unshoo/pixelmusic/data/model/PlayerInfo;
 PLcom/unshoo/pixelmusic/data/service/MusicService;->access$updateManualShuffleState(Lcom/unshoo/pixelmusic/data/service/MusicService;Landroidx/media3/session/MediaSession;ZZ)V
 SPLcom/unshoo/pixelmusic/data/service/MusicService;->applyReplayGain(Landroidx/media3/common/MediaItem;)V
@@ -34379,7 +34378,6 @@ PLcom/unshoo/pixelmusic/data/service/MusicService;->resolveStoredArtworkUriStrin
 PLcom/unshoo/pixelmusic/data/service/MusicService;->resolveWidgetArtworkUriCandidates$default(Lcom/unshoo/pixelmusic/data/service/MusicService;Landroidx/media3/common/MediaMetadata;Landroid/net/Uri;ILjava/lang/Object;)Ljava/util/List;
 PLcom/unshoo/pixelmusic/data/service/MusicService;->resolveWidgetArtworkUriCandidates(Landroidx/media3/common/MediaMetadata;Landroid/net/Uri;)Ljava/util/List;
 SPLcom/unshoo/pixelmusic/data/service/MusicService;->restorePlaybackQueueSnapshotIfNeeded(Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
-PLcom/unshoo/pixelmusic/data/service/MusicService;->shouldRejectWearController(Landroidx/media3/session/MediaSession$ControllerInfo;)Z
 PLcom/unshoo/pixelmusic/data/service/MusicService;->toWidgetTransportState(Lcom/unshoo/pixelmusic/data/model/PlayerInfo;)Lcom/unshoo/pixelmusic/data/model/PlayerInfo;
 PLcom/unshoo/pixelmusic/data/service/MusicService;->updateGlanceWidgets(Lcom/unshoo/pixelmusic/data/model/PlayerInfo;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 PLcom/unshoo/pixelmusic/data/service/MusicService;->updateManualShuffleState(Landroidx/media3/session/MediaSession;ZZ)V
