@@ -8,9 +8,6 @@ import com.unshoo.pixelmusic.data.service.cast.CastMirror
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.stateIn
-import kotlin.math.roundToInt
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -57,11 +54,6 @@ class CastStateHolder @Inject constructor() {
     private val _remotelySeeking = MutableStateFlow(false)
     val isRemotelySeeking: StateFlow<Boolean> = _remotelySeeking.asStateFlow()
 
-    private val _routeVolume = MutableStateFlow(100)
-    val routeVolume: StateFlow<Int> = CastController.volume
-        .map { (it * 100f).roundToInt().coerceIn(0, 100) }
-        .stateIn(kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main.immediate), kotlinx.coroutines.flow.SharingStarted.Eagerly, 100)
-
     val isRefreshingRoutes: StateFlow<Boolean> = CastController.isRefreshing
 
     val castRoutes: StateFlow<List<MediaRouter.RouteInfo>> = CastController.routes
@@ -89,10 +81,6 @@ class CastStateHolder @Inject constructor() {
     fun setCastConnecting(connecting: Boolean) = Unit
 
     fun setPendingCastRouteId(routeId: String?) = Unit
-
-    fun setRouteVolume(volume: Int) {
-        _routeVolume.value = volume
-    }
 
     fun onCleared() {
         _remotelySeeking.value = false

@@ -81,7 +81,7 @@ object CastController {
 
     private val volumeListener = object : Cast.Listener() {
         override fun onVolumeChanged() {
-            watched?.let { _volume.value = it.volume.toFloat().coerceIn(0f, 1f) }
+            watched?.let(::refreshReceiverVolume)
         }
     }
 
@@ -221,10 +221,12 @@ object CastController {
     }
 
     fun setVolume(level: Float) {
+        if (!level.isFinite()) return
+        val session = currentSession ?: return
         val value = level.coerceIn(0f, 1f)
-        _volume.value = value
         try {
-            castContext?.sessionManager?.currentCastSession?.volume = value.toDouble()
+            session.volume = value.toDouble()
+            _volume.value = value
         } catch (e: Exception) {
             Log.w(TAG, "could not set receiver volume", e)
         }
@@ -246,7 +248,13 @@ object CastController {
         stopWatching()
         watched = session
         runCatching { session.addCastListener(volumeListener) }
-        _volume.value = session.volume.toFloat().coerceIn(0f, 1f)
+        refreshReceiverVolume(session)
+    }
+
+    private fun refreshReceiverVolume(session: CastSession) {
+        // A connecting receiver may not have reported a finite volume yet.
+        val level = session.volume.toFloat()
+        if (level.isFinite()) _volume.value = level.coerceIn(0f, 1f)
     }
 
     private fun stopWatching() {

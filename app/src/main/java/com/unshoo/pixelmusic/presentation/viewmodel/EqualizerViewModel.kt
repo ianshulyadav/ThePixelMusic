@@ -24,7 +24,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import timber.log.Timber
 import javax.inject.Inject
-import kotlin.math.roundToInt
 import kotlinx.serialization.json.Json // Added import
 
 data class EqualizerUiState(
@@ -78,31 +77,11 @@ class EqualizerViewModel @Inject constructor(
         private val json = Json { ignoreUnknownKeys = true } // Assuming Json is needed
     }
 
-    private val audioManager = context.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
-    
-    // UI-only state for view mode
-    // UI-only state for view mode - Now persisted
-    // val isGraphView: StateFlow<Boolean> = _isGraphView.asStateFlow() // Removed local state
-
     private val _uiState = MutableStateFlow(EqualizerUiState())
     val uiState: StateFlow<EqualizerUiState> = _uiState.asStateFlow()
 
-    private val _systemVolume = MutableStateFlow(0f)
-    val systemVolume: StateFlow<Float> = _systemVolume.asStateFlow()
-
-    /**
-     * Keeps the slider in sync with the real media volume. It used to be read once when this
-     * ViewModel was created, so after the hardware keys (or anything else) changed the volume the
-     * slider showed a stale level - and touching it pushed that stale level back to the system.
-     * Volume changes are written to Settings.System, so observing it catches every source.
-     * Declared before init {} so it is non-null when init registers it.
-     */
-    private val systemVolumeObserver =
-        object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
-            override fun onChange(selfChange: Boolean) {
-                loadSystemVolume()
-            }
-        }
+    private val mediaVolume = SystemMediaVolume(context, viewModelScope)
+    val systemVolume = mediaVolume.level
 
     private var persistBandLevelsJob: Job? = null
     private var persistBassBoostJob: Job? = null
@@ -113,49 +92,10 @@ class EqualizerViewModel @Inject constructor(
     init {
         initializeEqualizer()
         observeEqualizerState()
-        loadSystemVolume()
-        observeSystemVolume()
-    }
-    
-    private fun observeSystemVolume() {
-        try {
-            context.contentResolver.registerContentObserver(
-                android.provider.Settings.System.CONTENT_URI, true, systemVolumeObserver
-            )
-        } catch (e: Exception) {
-            Timber.tag(TAG).w(e, "Failed to observe system volume")
-        }
     }
 
-    /** Re-reads the media volume; call when the Equalizer screen becomes visible. */
-    fun refreshSystemVolume() = loadSystemVolume()
+    fun setSystemVolume(percent: Float) = mediaVolume.set(percent)
 
-    private fun loadSystemVolume() {
-        try {
-            val current = audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
-            val max = audioManager.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
-            _systemVolume.value = if (max > 0) current.toFloat() / max.toFloat() else 0.5f
-        } catch (e: Exception) {
-            Timber.tag(TAG).e(e, "Failed to load system volume")
-        }
-    }
-
-    fun setSystemVolume(percent: Float) {
-        try {
-            val max = audioManager.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
-            if (max <= 0) return
-            val target = (percent.coerceIn(0f, 1f) * max).roundToInt().coerceIn(0, max)
-            val current = audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
-            // Only touch the system volume when the slider actually lands on a different step.
-            if (target != current) {
-                audioManager.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, target, 0) // flag 0 to not show system UI
-            }
-            _systemVolume.value = target.toFloat() / max.toFloat()
-        } catch (e: Exception) {
-            Timber.tag(TAG).e(e, "Failed to set system volume")
-        }
-    }
-    
     private fun initializeEqualizer() {
         viewModelScope.launch {
             Timber.tag(TAG).d("Initializing equalizer...")
@@ -552,7 +492,6 @@ class EqualizerViewModel @Inject constructor(
         persistVirtualizerJob?.cancel()
         persistLoudnessJob?.cancel()
         persistLatestStateAsync()
-        try { context.contentResolver.unregisterContentObserver(systemVolumeObserver) } catch (_: Exception) {}
         super.onCleared()
         // Don't release equalizer here - it should persist across screen navigation
         Timber.tag(TAG).d("ViewModel cleared")

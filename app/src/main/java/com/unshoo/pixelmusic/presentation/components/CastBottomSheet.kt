@@ -179,7 +179,7 @@ fun CastBottomSheet(
     val bluetoothAudioDeviceStates by playerViewModel.bluetoothAudioDeviceStates.collectAsStateWithLifecycle()
     val isRemotePlaybackActive by playerViewModel.isRemotePlaybackActive.collectAsStateWithLifecycle()
     val isCastConnecting by playerViewModel.isCastConnecting.collectAsStateWithLifecycle()
-    val trackVolume by playerViewModel.trackVolume.collectAsStateWithLifecycle()
+    val systemVolume by playerViewModel.systemVolume.collectAsStateWithLifecycle()
     val isPlaying = playerViewModel.stablePlayerState.collectAsStateWithLifecycle().value.isPlaying
     val context = LocalContext.current
 
@@ -285,7 +285,7 @@ fun CastBottomSheet(
                             MediaRouter.RouteInfo.CONNECTION_STATE_DISCONNECTED
                         },
                         volumeHandling = MediaRouter.RouteInfo.PLAYBACK_VOLUME_VARIABLE,
-                        volume = if (isConnected) (trackVolume * 100).toInt() else 0,
+                        volume = if (isConnected) (systemVolume * 100).toInt() else 0,
                         volumeMax = 100,
                         isSelected = isConnected && !isRemoteSession,
                         batteryPercent = bluetoothDevice.batteryPercent,
@@ -310,8 +310,7 @@ fun CastBottomSheet(
                 else -> Icons.Filled.Cast
             },
             isConnecting = isCastConnecting,
-            volume = routeVolume.toFloat().coerceAtLeast(0f),
-            volumeRange = 0f..remoteRoute.volumeMax.toFloat().coerceAtLeast(1f),
+            volume = routeVolume,
             connectionLabel = if (isCastConnecting) stringResource(R.string.presentation_batch_g_cast_connecting) else stringResource(R.string.presentation_batch_g_cast_connected)
         )
     } else {
@@ -323,8 +322,7 @@ fun CastBottomSheet(
             isRemote = false,
             icon = if (isBluetoothAudio) Icons.Rounded.Bluetooth else Icons.Rounded.Headphones,
             isConnecting = false,
-            volume = trackVolume,
-            volumeRange = 0f..1f,
+            volume = systemVolume,
             connectionLabel = if (isPlaying) stringResource(R.string.presentation_batch_g_cast_playing) else stringResource(R.string.presentation_batch_g_cast_paused)
         )
     }
@@ -393,9 +391,9 @@ fun CastBottomSheet(
                         },
                         onVolumeChange = { value ->
                             if (uiState.activeDevice.isRemote) {
-                                playerViewModel.setRouteVolume(value.toInt())
+                                playerViewModel.setRouteVolume(value)
                             } else {
-                                playerViewModel.setTrackVolume(value)
+                                playerViewModel.setSystemVolume(value)
                             }
                         },
                         onTurnOnWifi = {
@@ -442,7 +440,6 @@ private data class ActiveDeviceUi(
     val icon: ImageVector,
     val isConnecting: Boolean,
     val volume: Float,
-    val volumeRange: ClosedFloatingPointRange<Float>,
     val connectionLabel: String
 )
 
@@ -1284,14 +1281,8 @@ private fun ActiveDeviceHero(
     onDisconnect: () -> Unit,
     onVolumeChange: (Float) -> Unit
 ) {
-    var sliderValue by remember(device.id, device.volume) { mutableFloatStateOf(device.volume) }
-    LaunchedEffect(device.volume) { sliderValue = device.volume }
+    val sliderValue = device.volume.coerceIn(0f, 1f)
     val haptics = LocalHapticFeedback.current
-
-    val discreteSteps = remember(device.volumeRange) {
-        val span = device.volumeRange.endInclusive - device.volumeRange.start
-        if (span <= 1f) 20 else span.toInt().coerceAtLeast(0) - 1
-    }.coerceAtLeast(0)
     var lastStep by remember(device.id) { mutableIntStateOf(-1) }
 
     val heroShape = AbsoluteSmoothCornerShape(
@@ -1424,28 +1415,23 @@ private fun ActiveDeviceHero(
                         color = MaterialTheme.colorScheme.onTertiaryContainer
                     )
                     Text(
-                        text = buildVolumeLabel(sliderValue, device.volumeRange.endInclusive),
+                        text = "${(sliderValue * 100).roundToInt()}%",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onTertiaryContainer
                     )
                 }
                 val interactionSource = remember { MutableInteractionSource() }
                 Slider(
-                    value = sliderValue.coerceIn(device.volumeRange.start, device.volumeRange.endInclusive),
+                    value = sliderValue,
                     onValueChange = { newValue ->
-                        sliderValue = newValue
-                        val quantized = if (device.volumeRange.endInclusive <= 1f) {
-                            (newValue * 20).toInt()
-                        } else {
-                            newValue.toInt()
-                        }
+                        val quantized = (newValue * 20).roundToInt()
                         if (quantized != lastStep) {
                             lastStep = quantized
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         }
                         onVolumeChange(newValue)
                     },
-                    valueRange = device.volumeRange,
+                    valueRange = 0f..1f,
                     track = { sliderState ->
                         SliderDefaults.Track(
                             sliderState = sliderState,
@@ -1477,14 +1463,6 @@ private fun ActiveDeviceHero(
                 )
             }
         }
-    }
-}
-
-private fun buildVolumeLabel(value: Float, max: Float): String {
-    return if (max <= 1f) {
-        "${(value * 100).toInt()}%"
-    } else {
-        "${value.toInt()} / ${max.toInt()}"
     }
 }
 
@@ -1952,7 +1930,6 @@ private fun CastSheetScanningPreview() {
             icon = Icons.Rounded.Headphones,
             isConnecting = false,
             volume = 0.4f,
-            volumeRange = 0f..1f,
             connectionLabel = "Playing"
         ),
         isBluetoothEnabled = true,
@@ -2010,8 +1987,7 @@ private fun CastSheetDevicesPreview() {
             isRemote = true,
             icon = Icons.Rounded.Bluetooth,
             isConnecting = false,
-            volume = 12f,
-            volumeRange = 0f..25f,
+            volume = 12f / 25f,
             connectionLabel = "Connected"
         ),
         isBluetoothEnabled = true,
@@ -2045,7 +2021,6 @@ private fun CastSheetWifiOffPreview() {
             icon = Icons.Rounded.Headphones,
             isConnecting = false,
             volume = 0.5f,
-            volumeRange = 0f..1f,
             connectionLabel = "Paused"
         ),
         isBluetoothEnabled = false

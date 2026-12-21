@@ -1271,7 +1271,7 @@ class PlayerViewModel @Inject constructor(
         .map { it.connectedName }
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
-    val routeVolume: StateFlow<Int> = castStateHolder.routeVolume
+    val routeVolume: StateFlow<Float> = CastController.volume
     val isRefreshingRoutes: StateFlow<Boolean> = castStateHolder.isRefreshingRoutes
 
     fun startCastDiscovery() {
@@ -1302,9 +1302,8 @@ class PlayerViewModel @Inject constructor(
     val isCastConnecting: StateFlow<Boolean> = castStateHolder.isCastConnecting
     val remotePosition: StateFlow<Long> = castStateHolder.remotePosition
 
-    private val _trackVolume = MutableStateFlow(1.0f)
-    val trackVolume: StateFlow<Float> = _trackVolume.asStateFlow()
-
+    private val mediaVolume = SystemMediaVolume(context, viewModelScope)
+    val systemVolume = mediaVolume.level
 
     @Inject
     lateinit var mediaMapper: com.unshoo.pixelmusic.data.media.MediaMapper
@@ -1552,13 +1551,7 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
-    fun setTrackVolume(volume: Float) {
-        mediaController?.let {
-            val clampedVolume = volume.coerceIn(0f, 1f)
-            it.volume = clampedVolume
-            _trackVolume.value = clampedVolume
-        }
-    }
+    fun setSystemVolume(volume: Float) = mediaVolume.set(volume)
 
     fun sendToast(message: String) {
         viewModelScope.launch {
@@ -5463,7 +5456,6 @@ class PlayerViewModel @Inject constructor(
     private fun setupMediaControllerListeners() {
         Trace.beginSection("PlayerViewModel.setupMediaControllerListeners")
         val playerCtrl = mediaController ?: return Trace.endSection()
-        _trackVolume.value = playerCtrl.volume
         playbackStateHolder.updateStablePlayerState {
             it.copy(
                 isShuffleEnabled = playerCtrl.shuffleModeEnabled,
@@ -5533,11 +5525,6 @@ class PlayerViewModel @Inject constructor(
 
         mediaControllerPlaybackListener?.let(playerCtrl::removeListener)
         mediaControllerPlaybackListener = object : Player.Listener {
-            override fun onVolumeChanged(volume: Float) {
-                if (dualPlayerEngine.isTransitionRunning()) return
-                _trackVolume.value = volume
-            }
-
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (isRemoteSessionControllingPlayback()) return
                 playbackStateHolder.updateStablePlayerState {
@@ -7653,9 +7640,7 @@ class PlayerViewModel @Inject constructor(
         CastController.disconnect(resumeHere = true)
     }
 
-    fun setRouteVolume(volume: Int) {
-        CastController.setVolume(volume / 100f)
-    }
+    fun setRouteVolume(volume: Float) = CastController.setVolume(volume)
 
     fun refreshCastRoutes() {
         CastController.discover(active = true)
