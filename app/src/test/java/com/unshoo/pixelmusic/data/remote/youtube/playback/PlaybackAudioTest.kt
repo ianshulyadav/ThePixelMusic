@@ -1,5 +1,6 @@
 package com.unshoo.pixelmusic.data.remote.youtube.playback
 
+import com.metrolist.innertubex.extraction.strategy.PlaybackClientCatalog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -67,5 +68,58 @@ class PlaybackAudioTest {
         job.join()
         assertFalse(legacy)
         assertTrue(job.isCancelled)
+    }
+
+    @Test fun visionUsesMusicProfilesInOrderAndSkipsUnusableAudio() = runTest {
+        val versions = mutableListOf<String>()
+        val audio = VisionClient.resolve(128) { profile ->
+            val client = checkNotNull(PlaybackClientCatalog.find(profile)).client
+            assertEquals("VISIONOS", client.clientName)
+            assertTrue(client.useMusicPlayerEndpoint)
+            assertFalse(client.loginSupported)
+            versions.add(client.clientVersion)
+            if (versions.size == 1) PlaybackAudio(url, "audio/webm", 256000, emptyMap(), null) else direct
+        }
+        assertEquals(listOf("0.1", "1.02"), versions)
+        assertSame(direct, audio)
+        assertEquals(setOf("VISIONOS_0_1", "VISIONOS"), VisionClient.excludedOnFallback)
+    }
+
+    @Test fun visionStopsOnFirstSuccess() = runTest {
+        val attempts = mutableListOf<String>()
+        assertSame(direct, VisionClient.resolve(128) { attempts.add(it); direct })
+        assertEquals(listOf("VISIONOS_0_1"), attempts)
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test fun visionLeavesTimeForAutomaticExtraction() = runTest {
+        val result = resolvePlaybackAudio(
+            modern = {
+                VisionClient.resolve(128) { delay(5000); direct } ?: run { delay(500); direct }
+            },
+            legacy = { error("budget unexpectedly exhausted") },
+            onSelected = {},
+            ceilingKbps = 128,
+        )
+        assertEquals(url, result.first)
+        assertEquals(2300L, testScheduler.currentTime)
+    }
+
+    @Test fun visionStopsOnCancellationAndAdvancesOnTransportFailure() = runTest {
+        var calls = 0
+        assertSame(direct, VisionClient.resolve(128) {
+            if (++calls == 1) throw IOException("unavailable")
+            direct
+        })
+        assertEquals(2, calls)
+        calls = 0
+        val job = launch {
+            VisionClient.resolve(128) { calls++; delay(5000); direct }
+            fail("cancellation swallowed")
+        }
+        yield()
+        job.cancel()
+        job.join()
+        assertEquals(1, calls)
     }
 }

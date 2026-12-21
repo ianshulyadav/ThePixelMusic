@@ -210,6 +210,7 @@ import com.unshoo.pixelmusic.data.preferences.NavBarStyle
 import com.unshoo.pixelmusic.data.preferences.ThemePreference
 import com.unshoo.pixelmusic.data.preferences.PlayerBackgroundStyle
 import com.unshoo.pixelmusic.data.preferences.PlayerStreamClient
+import com.unshoo.pixelmusic.presentation.screens.lossless.playbackClientOptions
 import com.unshoo.pixelmusic.data.model.Song
 import com.unshoo.pixelmusic.data.model.LyricsSourcePreference
 import com.unshoo.pixelmusic.presentation.components.CollapsibleCommonTopBar
@@ -1536,11 +1537,7 @@ fun SettingsCategoryScreen(
                                 ThemeSelectorItem(
                                     label = stringResource(R.string.setcat_playback_client_title),
                                     description = stringResource(R.string.setcat_playback_client_desc),
-                                    options = mapOf(
-                                        PlayerStreamClient.INNERTUBE_X.name to "InnerTubeX",
-                                        PlayerStreamClient.ANDROID_VR.name to stringResource(R.string.setcat_playback_client_android_vr),
-                                        PlayerStreamClient.WEB_REMIX.name to stringResource(R.string.setcat_playback_client_web_remix)
-                                    ),
+                                    options = playbackClientOptions(),
                                     selectedKey = uiState.playerStreamClient.name,
                                     onSelectionChanged = { key ->
                                         settingsViewModel.onPlayerStreamClientChange(PlayerStreamClient.valueOf(key))
@@ -2255,6 +2252,8 @@ fun SettingsCategoryScreen(
                         SettingsCategory.LOSSLESS_SOURCES -> {
                             com.unshoo.pixelmusic.presentation.screens.lossless.LosslessSourcesSettings(
                                 navController = navController,
+                                playbackClient = uiState.playerStreamClient,
+                                onSelectClient = settingsViewModel::onPlayerStreamClientChange,
                                 onSubNavChange = { onSubBack ->
                                     customCategoryOnBack = onSubBack
                                 },

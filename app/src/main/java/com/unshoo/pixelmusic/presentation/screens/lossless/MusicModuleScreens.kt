@@ -39,6 +39,7 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.unshoo.pixelmusic.R
+import com.unshoo.pixelmusic.data.preferences.PlayerStreamClient
 import com.unshoo.pixelmusic.data.addons.MonochromeInstancePool
 import com.unshoo.pixelmusic.data.lossless.SourceCheckResult
 import com.unshoo.pixelmusic.data.lossless.constants.AppleMusicQuality
@@ -46,6 +47,36 @@ import com.unshoo.pixelmusic.presentation.viewmodel.LosslessSourcesUiState
 import com.unshoo.pixelmusic.presentation.viewmodel.PoolCounts
 import kotlin.math.abs
 import kotlin.math.sin
+
+@Composable
+internal fun playbackClientOptions() = linkedMapOf(
+    PlayerStreamClient.INNERTUBE_X.name to "InnerTubeX",
+    PlayerStreamClient.VISIONOS.name to "Vision (visionOS)",
+    PlayerStreamClient.ANDROID_VR.name to stringResource(R.string.setcat_playback_client_android_vr),
+    PlayerStreamClient.WEB_REMIX.name to stringResource(R.string.setcat_playback_client_web_remix),
+)
+
+@Composable
+internal fun InnerTubeXModuleScreen(
+    selected: PlayerStreamClient,
+    onSelect: (PlayerStreamClient) -> Unit,
+    onOpenOrder: () -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("InnerTubeX", Modifier.padding(horizontal = 8.dp).semantics { heading() },
+            style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        Hint(stringResource(R.string.setcat_playback_client_desc))
+        SectionTitle(stringResource(R.string.setcat_playback_client_title))
+        Column(Modifier.selectableGroup()) {
+            for ((key, label) in playbackClientOptions()) {
+                OptionRow(label, selected.name == key) { onSelect(PlayerStreamClient.valueOf(key)) }
+            }
+        }
+        Hint(stringResource(R.string.module_vision_details))
+        LinkRow(Icons.Outlined.SwapVert, stringResource(R.string.module_order),
+            stringResource(R.string.module_order_hint), onOpenOrder)
+    }
+}
 
 @Composable
 internal fun AppleMusicModuleScreen(
@@ -89,8 +120,8 @@ internal fun AppleMusicModuleScreen(
         Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             // Existing preference values map to the web player's ctrp256 and ctrp64 variants.
             val low = state.appleQuality == AppleMusicQuality.AAC
-            QualityRow(stringResource(R.string.module_aac), !low) { onSelectQuality(AppleMusicQuality.LOSSLESS) }
-            QualityRow(stringResource(R.string.module_he_aac), low) { onSelectQuality(AppleMusicQuality.AAC) }
+            OptionRow(stringResource(R.string.module_aac), !low) { onSelectQuality(AppleMusicQuality.LOSSLESS) }
+            OptionRow(stringResource(R.string.module_he_aac), low) { onSelectQuality(AppleMusicQuality.AAC) }
         }
         Hint(stringResource(R.string.module_quality_hint))
         ModuleDiagnostics(AudioSourceType.APPLE, search, isBusy, checkResult, onCheckServer)
@@ -257,7 +288,7 @@ private fun LinkRow(icon: ImageVector, title: String, subtitle: String, onClick:
 }
 
 @Composable
-private fun QualityRow(title: String, selected: Boolean, onClick: () -> Unit) {
+private fun OptionRow(title: String, selected: Boolean, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val corner by animateDpAsState(if (selected) 26.dp else 12.dp, spring(), label = "qualityCorner")
     Surface(selected = selected, onClick = onClick, shape = RoundedCornerShape(corner),

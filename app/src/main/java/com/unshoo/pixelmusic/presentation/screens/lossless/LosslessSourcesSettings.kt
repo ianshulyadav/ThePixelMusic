@@ -5,6 +5,10 @@ package com.unshoo.pixelmusic.presentation.screens.lossless
 import com.unshoo.pixelmusic.presentation.screens.AiApiKeyItem
 import com.unshoo.pixelmusic.presentation.screens.SettingsItem
 import com.unshoo.pixelmusic.BuildConfig
+import com.unshoo.pixelmusic.R
+import com.unshoo.pixelmusic.data.preferences.PlayerStreamClient
+import androidx.compose.ui.res.stringResource
+import androidx.compose.material.icons.outlined.PlayCircle
 
 import android.view.HapticFeedbackConstants
 import android.widget.Toast
@@ -132,6 +136,7 @@ import sh.calvin.reorderable.rememberReorderableLazyListState
 
 private enum class LosslessSubScreen {
     HUB,
+    INNERTUBE_X,
     APPLE_MUSIC,
     MONOCHROME,
     ARCHIVETUNE_POOL,
@@ -142,6 +147,8 @@ private enum class LosslessSubScreen {
 @Composable
 fun LosslessSourcesSettings(
     navController: NavController,
+    playbackClient: PlayerStreamClient,
+    onSelectClient: (PlayerStreamClient) -> Unit,
     viewModel: LosslessSourcesViewModel = hiltViewModel(),
     onSubNavChange: (onSubBack: (() -> Unit)?) -> Unit = {},
     onResetScroll: () -> Unit = {}
@@ -215,6 +222,7 @@ fun LosslessSourcesSettings(
             LosslessSubScreen.HUB -> {
                 ModulesHubScreen(
                     navController = navController,
+                    playbackClient = playbackClient,
                     state = state,
                     poolCounts = poolCounts,
                     installedAddons = installedAddons,
@@ -231,6 +239,12 @@ fun LosslessSourcesSettings(
                     onClearCache = viewModel::clearResolvedCache
                 )
             }
+
+            LosslessSubScreen.INNERTUBE_X -> InnerTubeXModuleScreen(
+                selected = playbackClient,
+                onSelect = onSelectClient,
+                onOpenOrder = { showOrderBottomSheet = true },
+            )
 
             LosslessSubScreen.APPLE_MUSIC -> {
                 AppleMusicModuleScreen(
@@ -434,6 +448,7 @@ fun LosslessSourcesSettings(
 @Composable
 private fun ModulesHubScreen(
     navController: NavController,
+    playbackClient: PlayerStreamClient,
     state: LosslessSourcesUiState,
     poolCounts: PoolCounts,
     installedAddons: List<InstalledAddon>,
@@ -678,7 +693,17 @@ private fun ModulesHubScreen(
             onClick = { onOpenSubScreen(LosslessSubScreen.APPLE_MUSIC) }
         )
 
-        // 4. ArchiveTune Pool (Houses Tidal, Qobuz, Deezer, Apple Music)
+        ModuleCard(
+            icon = Icons.Outlined.PlayCircle,
+            iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
+            iconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            title = "InnerTubeX",
+            subtitle = "YouTube · " + playbackClientOptions().getValue(playbackClient.name),
+            versionTag = stringResource(R.string.module_builtin),
+            onClick = { onOpenSubScreen(LosslessSubScreen.INNERTUBE_X) }
+        )
+
+        // ArchiveTune Pool (Houses Tidal, Qobuz, Deezer, Apple Music)
         val isPoolConfigured = state.poolApiKey.isNotBlank() || state.poolBuildTimeKeyPresent
         val poolSubtitle = if (isPoolConfigured) {
             "${poolCounts.total} pooled accounts (${poolCounts.apple} Apple, ${poolCounts.tidal} Tidal, ${poolCounts.qobuz} Qobuz, ${poolCounts.deezer} Deezer)"

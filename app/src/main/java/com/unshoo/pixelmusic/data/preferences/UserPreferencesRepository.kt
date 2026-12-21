@@ -122,6 +122,9 @@ enum class PlayerStreamClient {
     ANDROID_VR,
     WEB_REMIX,
     INNERTUBE_X,
+    VISIONOS;
+
+    val usesInnerTubeX: Boolean get() = this == INNERTUBE_X || this == VISIONOS
 }
 
 enum class PlaylistSuggestionSource {

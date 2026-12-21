@@ -29,8 +29,14 @@ The Android reference at revision `2f5b168` has a host and separately installed 
 
 ## Playback client
 
-Open **Settings → Playback → Streaming & Data Saving → Playback Client**. InnerTubeX is the default when no preference was saved. Choosing Android VR or Web Client keeps the classic flow. An existing explicit choice is retained. Changing clients invalidates future lookups without interrupting audio already playing.
+Open **Settings → Developer Options → Lossless Streaming Sources → Modules → InnerTubeX** or **Settings → Playback → Streaming & Data Saving → Playback Client**. Both screens share the same saved choice. The module controls the existing YouTube source independently of the lossless switch. It does not add a second YouTube source to playback order.
+
+* **InnerTubeX** uses automatic profile selection by default when no preference was saved.
+* **Vision (visionOS)** follows the direct profile order in [LastWave Native](https://github.com/Clash-Projects/LastWave-Native/tree/e226878/app/src/main/java/com/lastwave/app/data/music). Its `InnerTubeMusicModels.kt` and `YouTubePlaybackRequest.kt` define the profiles and order. `InnerTubeMusicApiStreamResolver.kt` falls back to automatic extraction. Pixel Music uses the matching InnerTubeX profiles `VISIONOS_0_1` and `VISIONOS` for versions 0.1 and 1.02. The first attempt allows 1.2 seconds for configuration and playback resolution. The second allows 600 ms. Both use the shared 2.4-second window. Automatic extraction excludes both attempted profiles. If that fails, the legacy resolver takes over.
+* **Android VR** and **Web Client** keep the classic route. Existing choices are retained. Changing clients invalidates future lookups without interrupting current playback.
 
 ## Device verification
+
+Select Vision in the module, check the Playback Client setting, force close and reopen the app, then confirm both screens still show Vision. Switch to Web Client in Playback and verify the module reflects that selection. Repeat with the lossless toggle off. Select Vision again before testing its playback.
 
 Use a cold public track, a preloaded next track, a signed-in private track and a downloaded track in airplane mode. Check LOW, MEDIUM and HIGH. Compare tap-to-audio time and stalls on Wi-Fi and metered data. During buffering, seek, pause, skip, and switch to Cast. No obsolete attempt should resume audio or advance the new item. Interrupt connectivity mid-song and restore it. Check that a failed attempt preserves position, a second stall ends loading with a retryable state, and normal playback resets the retry budget. Run library sync at the same time and confirm genre requests never serialize audio resolution.

@@ -416,6 +416,7 @@
     <string name="setcat_telegram_artwork_title">Bruk nettbasert omslag for Telegram-sanger</string>
     <string name="setcat_telegram_artwork_desc">Koble Telegram-spor til YouTube Music for høyoppløselige omslag.</string>
     <string name="setcat_playback_client_title">Avspillingsklient</string>
+    <string name="module_vision_details">Vision prøver først visionOS 0.1 og deretter 1.02. Hvis begge mislykkes, velger InnerTubeX en annen klient. Android VR og nettklienten bruker den gamle spilleren.</string>
     <string name="setcat_playback_client_desc">InnerTubeX prøver først direkte lyd og deretter de eldre klientene.</string>
     <string name="setcat_playback_client_android_vr">Android VR</string>
     <string name="setcat_playback_client_web_remix">Nettklient</string>

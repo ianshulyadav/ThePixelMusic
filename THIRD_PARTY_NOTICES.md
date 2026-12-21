@@ -103,3 +103,10 @@ The Conductor playback protocol and session handling are adapted from [Mochy Mus
 Pixel Music uses [InnerTubeX v0.11.0](https://github.com/MetrolistGroup/innertubex/tree/v0.11.0)
 by the MetrolistGroup contributors for YouTube audio resolution. It is distributed
 under the [GNU General Public License v3.0](https://github.com/MetrolistGroup/innertubex/blob/v0.11.0/LICENSE).
+
+## LastWave Native
+
+The Vision profile selection order in `VisionClient.kt` is adapted from
+[LastWave Native](https://github.com/Clash-Projects/LastWave-Native/tree/e226878/app/src/main/java/com/lastwave/app/data/music)
+by Clash Projects and contributors (GPL-3.0), revision `e226878`.
+Pixel Music uses the published InnerTubeX profiles and its own playback budget and fallback handling.

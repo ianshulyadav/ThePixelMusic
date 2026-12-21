@@ -416,6 +416,7 @@
     <string name="setcat_telegram_artwork_title">Gunakan sampul online untuk lagu Telegram</string>
     <string name="setcat_telegram_artwork_desc">Cocokkan lagu Telegram dengan YouTube Music untuk sampul resolusi tinggi.</string>
     <string name="setcat_playback_client_title">Klien Pemutaran</string>
+    <string name="module_vision_details">Vision mencoba visionOS 0.1, lalu 1.02. Jika keduanya gagal, InnerTubeX memilih klien lain. Android VR dan Klien Web menggunakan pemutar lama.</string>
     <string name="setcat_playback_client_desc">InnerTubeX mencoba audio langsung terlebih dahulu, lalu beralih ke klien lama.</string>
     <string name="setcat_playback_client_android_vr">Android VR</string>
     <string name="setcat_playback_client_web_remix">Web Client</string>
