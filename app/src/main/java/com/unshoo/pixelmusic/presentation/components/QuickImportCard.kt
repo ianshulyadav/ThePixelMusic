@@ -58,8 +58,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.unshoo.pixelmusic.R
+import com.unshoo.pixelmusic.presentation.viewmodel.SpotifyImportResult
 import com.unshoo.pixelmusic.ui.theme.GoogleSansRounded
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
+
+typealias SpotifyImportAction = (
+    url: String,
+    onProgress: (Int, Int) -> Unit,
+    onDone: (Result<SpotifyImportResult>) -> Unit
+) -> Unit
 
 enum class QuickImportSource {
     SPOTIFY,
@@ -69,7 +76,7 @@ enum class QuickImportSource {
 @Composable
 fun QuickImportCard(
     modifier: Modifier = Modifier,
-    onImportSpotify: (url: String, onDone: (Result<String>) -> Unit) -> Unit,
+    onImportSpotify: SpotifyImportAction,
     onImportYouTube: (url: String, onDone: (Result<String>) -> Unit) -> Unit,
     onSuccess: (playlistId: String) -> Unit = {}
 ) {
@@ -77,6 +84,7 @@ fun QuickImportCard(
     val keyboardController = LocalSoftwareKeyboardController.current
     var selectedSource by remember { mutableStateOf(QuickImportSource.SPOTIFY) }
     var urlText by remember { mutableStateOf("") }
+    var progress by remember { mutableStateOf<String?>(null) }
     var isLoading by remember { mutableStateOf(false) }
 
     val cardShape = AbsoluteSmoothCornerShape(26.dp, 60)
@@ -93,22 +101,33 @@ fun QuickImportCard(
         keyboardController?.hide()
         isLoading = true
 
-        val onDone: (Result<String>) -> Unit = { result ->
+        fun finish(result: Result<String>, message: String) {
             isLoading = false
-            if (result.isSuccess) {
-                val pId = result.getOrThrow()
-                Toast.makeText(context, "Playlist imported successfully! Syncing songs...", Toast.LENGTH_SHORT).show()
-                urlText = ""
-                onSuccess(pId)
-            } else {
-                val err = result.exceptionOrNull()?.message ?: "Failed to import playlist"
-                Toast.makeText(context, err, Toast.LENGTH_LONG).show()
-            }
+            progress = null
+            result.fold(
+                onSuccess = { id ->
+                    Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                    urlText = ""
+                    onSuccess(id)
+                },
+                onFailure = { error ->
+                    Toast.makeText(context, error.message ?: "Failed to import playlist", Toast.LENGTH_LONG).show()
+                }
+            )
         }
 
         when (selectedSource) {
-            QuickImportSource.SPOTIFY -> onImportSpotify(trimmed, onDone)
-            QuickImportSource.YOUTUBE -> onImportYouTube(trimmed, onDone)
+            QuickImportSource.SPOTIFY -> onImportSpotify(trimmed, { done, total ->
+                progress = context.getString(R.string.spotify_matching_progress, done, total)
+            }) { result ->
+                val message = result.getOrNull()?.let {
+                    context.getString(R.string.spotify_import_result, it.imported, it.total, it.unmatched, it.duplicates)
+                }
+                finish(result.map { it.playlistId }, message.orEmpty())
+            }
+            QuickImportSource.YOUTUBE -> onImportYouTube(trimmed) { result ->
+                finish(result, "Playlist imported successfully! Syncing songs...")
+            }
         }
     }
 
@@ -254,7 +273,7 @@ fun QuickImportCard(
 
             // Description text
             Text(
-                text = if (selectedSource == QuickImportSource.SPOTIFY) {
+                text = progress ?: if (selectedSource == QuickImportSource.SPOTIFY) {
                     "Import public playlist from Spotify"
                 } else {
                     "Import public playlist from YT Music"

@@ -1,0 +1,52 @@
+package com.unshoo.pixelmusic.data.database
+
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Test
+
+private class MemoryPlaylistDao : LocalPlaylistDao {
+    var row: PlaylistEntity? = null
+    val rows = mutableListOf<PlaylistSongEntity>()
+    override suspend fun getPlaylistById(playlistId: String) = row
+    override suspend fun getSongIdsForPlaylist(playlistId: String) = rows.sortedBy { it.sortOrder }.map { it.songId }
+    override suspend fun upsertPlaylist(entity: PlaylistEntity) { row = entity }
+    override suspend fun updatePlaylist(entity: PlaylistEntity) { row = entity }
+    override suspend fun upsertPlaylistSongs(entities: List<PlaylistSongEntity>) { rows.addAll(entities) }
+    override suspend fun clearPlaylistSongs(playlistId: String) { rows.clear() }
+    override fun observePlaylistsWithSongs() = error("unexpected")
+    override fun observePlaylistWithSongs(playlistId: String) = error("unexpected")
+    override fun observePlaylistSongs(playlistId: String) = error("unexpected")
+    override suspend fun getPlaylistCount() = error("unexpected")
+    override suspend fun deletePlaylist(playlistId: String) = error("unexpected")
+    override suspend fun clearAllPlaylistSongs() = error("unexpected")
+    override suspend fun clearAllPlaylists() = error("unexpected")
+}
+
+class SpotifyImportSaveTest {
+    private val src = PlaylistEntity("spotify_x", "My cover", coverImageUri = "file:///photo", source = "SPOTIFY")
+    private val songs = (1..40).map(Int::toString)
+
+    @Test
+    fun preservesOrderAndMetadata() = runBlocking {
+        val dao = MemoryPlaylistDao()
+        dao.saveSpotifyImport(src, songs.take(20), 20)
+        assertEquals(songs.take(20), dao.getSongIdsForPlaylist(src.id))
+        dao.saveSpotifyImport(src.copy(name = "New", coverImageUri = null, lastModified = 99), songs.reversed(), 0)
+        assertEquals(src.copy(lastModified = 99), dao.row)
+        assertEquals(songs.reversed(), dao.getSongIdsForPlaylist(src.id))
+    }
+
+    @Test
+    fun smallerOrPartialRetryDoesNotReplacePlaylist() = runBlocking {
+        val dao = MemoryPlaylistDao()
+        dao.saveSpotifyImport(src, songs, 0)
+        for ((incoming, missed) in listOf(songs.take(20) to 0, songs.take(20) to 20, songs.reversed() to 1)) {
+            assertThrows(IllegalStateException::class.java) {
+                runBlocking { dao.saveSpotifyImport(src.copy(name = "retry"), incoming, missed) }
+            }
+            assertEquals(src, dao.row)
+            assertEquals(songs, dao.getSongIdsForPlaylist(src.id))
+        }
+    }
+}

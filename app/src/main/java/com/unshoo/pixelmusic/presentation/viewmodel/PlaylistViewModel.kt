@@ -20,6 +20,10 @@ import com.unshoo.pixelmusic.data.repository.MusicRepository
 import unshoo.ianshulyadav.pixelmusic.innertube.YouTube
 import unshoo.ianshulyadav.pixelmusic.innertube.models.SongItem
 import com.unshoo.pixelmusic.data.playlist.SpotifyPlaylistParser
+import com.unshoo.pixelmusic.data.playlist.SpotifyCandidate
+import com.unshoo.pixelmusic.data.playlist.SpotifyTrackMatcher
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import com.unshoo.pixelmusic.data.remote.youtube.toNativeSong
 import com.unshoo.pixelmusic.data.remote.youtube.toYoutubeSong
 import com.unshoo.pixelmusic.data.remote.youtube.YouTubeItemFilter
@@ -70,6 +74,14 @@ import com.unshoo.pixelmusic.data.database.SourceType
 import com.unshoo.pixelmusic.data.database.serializeArtistRefs
 import com.unshoo.pixelmusic.data.model.ArtistRef
 import kotlin.math.absoluteValue
+
+data class SpotifyImportResult(
+    val playlistId: String,
+    val imported: Int,
+    val total: Int,
+    val unmatched: Int,
+    val duplicates: Int
+)
 
 data class PlaylistUiState(
     val playlists: List<Playlist> = emptyList(),
@@ -868,153 +880,68 @@ class PlaylistViewModel @Inject constructor(
         }
     }
 
-    fun importFromSpotifyUrl(url: String, onComplete: (Result<String>) -> Unit) {
+    fun importFromSpotifyUrl(
+        url: String,
+        onProgress: (Int, Int) -> Unit,
+        onComplete: (Result<SpotifyImportResult>) -> Unit
+    ) {
+        val id = SpotifyPlaylistParser.extractPlaylistId(url)
+        if (id == null) {
+            onComplete(Result.failure(IllegalArgumentException("Invalid Spotify playlist URL or ID")))
+            return
+        }
+        val playlistId = "spotify_$id"
+        if (playlistId in _syncingPlaylists.value) {
+            onComplete(Result.failure(IllegalStateException("This playlist is already importing.")))
+            return
+        }
+        _syncingPlaylists.update { it + playlistId }
         viewModelScope.launch {
-            try {
-                val parseResult = SpotifyPlaylistParser.parse(url)
-                if (parseResult.isFailure) {
-                    onComplete(Result.failure(parseResult.exceptionOrNull() ?: Exception("Failed to parse Spotify playlist")))
-                    return@launch
-                }
-                val parsed = parseResult.getOrThrow()
-                if (parsed.tracks.isEmpty()) {
-                    onComplete(Result.failure(Exception("No tracks found in playlist")))
-                    return@launch
-                }
-
-                // 1. Immediately create local playlist
-                val customId = "spotify_${parsed.id}"
-                val newPlaylist = playlistPreferencesRepository.createPlaylist(
-                    name = parsed.title,
-                    songIds = emptyList(),
-                    coverImageUri = parsed.coverUrl,
-                    customId = customId,
-                    source = "SPOTIFY"
-                )
-
-                val totalTracks = parsed.tracks.size
-                _playlistSyncProgress.update { it + (newPlaylist.id to Pair(0, totalTracks)) }
-                _syncingPlaylists.update { it + newPlaylist.id }
-
-                onComplete(Result.success(newPlaylist.id))
-
-                // 2. Map Spotify tracks to YouTube Music IDs sequentially in background
-                viewModelScope.launch(Dispatchers.IO) {
-                    var currentCoverPath: String? = parsed.coverUrl
-
-                    // Download Spotify playlist cover art to internal storage
-                    if (!parsed.coverUrl.isNullOrBlank()) {
-                        try {
-                            val localCover = saveCoverImageToInternalStorage(
-                                uri = Uri.parse(parsed.coverUrl),
-                                uniqueId = newPlaylist.id,
-                                cropScale = 1f,
-                                cropPanX = 0f,
-                                cropPanY = 0f
-                            )
-                            if (!localCover.isNullOrBlank()) {
-                                currentCoverPath = localCover
-                                playlistPreferencesRepository.updatePlaylist(
-                                    newPlaylist.copy(coverImageUri = localCover)
-                                )
+            val result: Result<SpotifyImportResult> = try {
+                val parsed = SpotifyPlaylistParser.parse(id)
+                onProgress(0, parsed.tracks.size)
+                val matches = SpotifyTrackMatcher.resolve(parsed, { done, total ->
+                    _playlistSyncProgress.update { it + (playlistId to (done to total)) }
+                    onProgress(done, total)
+                }) { query ->
+                    delay(150)
+                    withContext(Dispatchers.IO) {
+                        YouTube.search(query, YouTube.SearchFilter.FILTER_SONG).getOrThrow()
+                            .items.filterIsInstance<SongItem>().map { item ->
+                                SpotifyCandidate(item.id, item.title, item.artists.map { it.name }, item.duration, item)
                             }
-                        } catch (e: Exception) {
-                            Timber.w(e, "Failed to download Spotify playlist cover to local storage")
-                        }
                     }
-
-                    val resolvedSongIds = mutableListOf<String>()
-
-                    parsed.tracks.forEachIndexed { index, track ->
-                        try {
-                            val query = "${track.title} ${track.artist}"
-                            val searchResult = YouTube.search(query, YouTube.SearchFilter.FILTER_SONG)
-                            val matchedItem = searchResult.getOrNull()?.items
-                                ?.filterIsInstance<SongItem>()
-                                ?.minByOrNull { item ->
-                                    val durDiff = item.duration?.let { durSec ->
-                                        kotlin.math.abs((durSec * 1000L) - track.durationMs)
-                                    } ?: Long.MAX_VALUE
-                                    durDiff
-                                } ?: searchResult.getOrNull()?.items?.filterIsInstance<SongItem>()?.firstOrNull()
-
-                            val songToSave: Song = if (matchedItem != null) {
-                                matchedItem.toNativeSong().copy(
-                                    path = track.spotifyUrl.ifBlank { matchedItem.toNativeSong().path }
-                                )
-                            } else {
-                                Song(
-                                    id = "spotify_${parsed.id}_$index",
-                                    title = track.title,
-                                    artist = track.artist,
-                                    artistId = 0L,
-                                    artists = emptyList(),
-                                    album = track.album.ifBlank { parsed.title },
-                                    albumId = 0L,
-                                    albumArtist = track.artist,
-                                    path = track.spotifyUrl,
-                                    contentUriString = track.spotifyUrl,
-                                    albumArtUriString = track.coverUrl ?: currentCoverPath,
-                                    duration = track.durationMs,
-                                    genre = "Spotify",
-                                    lyrics = null,
-                                    isFavorite = false,
-                                    trackNumber = index + 1,
-                                    discNumber = null,
-                                    year = 0,
-                                    dateAdded = System.currentTimeMillis(),
-                                    dateModified = System.currentTimeMillis(),
-                                    mimeType = "audio/opus",
-                                    bitrate = 128000,
-                                    sampleRate = 44100,
-                                    youtubeId = null,
-                                    albumBrowseId = null
-                                )
-                            }
-
-                            if (songToSave.youtubeId != null) {
-                                musicRepository.insertYoutubeSongs(listOf(songToSave))
-                            }
-                            resolvedSongIds.add(songToSave.id)
-
-                            // Fallback: If playlist still lacks a cover, use first matched song's cover
-                            if (currentCoverPath.isNullOrBlank() && !songToSave.albumArtUriString.isNullOrBlank()) {
-                                currentCoverPath = songToSave.albumArtUriString
-                            }
-
-                            // Periodically update playlist entry in Room DB every 5 tracks or on last track
-                            if ((index + 1) % 5 == 0 || index == parsed.tracks.lastIndex) {
-                                playlistPreferencesRepository.updatePlaylist(
-                                    newPlaylist.copy(
-                                        coverImageUri = currentCoverPath,
-                                        songIds = resolvedSongIds.toList()
-                                    )
-                                )
-                            }
-
-                            _playlistSyncProgress.update { it + (newPlaylist.id to Pair(index + 1, totalTracks)) }
-
-                            // Smooth 150ms delay between search requests
-                            kotlinx.coroutines.delay(150L)
-                        } catch (e: Exception) {
-                            Timber.w(e, "Error resolving Spotify track: ${track.title}")
-                        }
-                    }
-
-                    // Final update
-                    playlistPreferencesRepository.updatePlaylist(
-                        newPlaylist.copy(
-                            coverImageUri = currentCoverPath,
-                            songIds = resolvedSongIds.toList()
-                        )
+                }
+                check(matches.songs.isNotEmpty()) { "No matching songs found for ${parsed.sourceCount} Spotify entries." }
+                withContext(Dispatchers.IO) {
+                    val songs = matches.songs.map { it.toNativeSong() }
+                    musicRepository.insertYoutubeSongs(songs)
+                    val ids = matches.songs.map { YouTubeIdUtils.toUnifiedYoutubeSongId(it.id).toString() }
+                    val cover = parsed.coverUrl ?: songs.first().albumArtUriString
+                    val playlist = Playlist(
+                        id = playlistId,
+                        name = parsed.title,
+                        songIds = ids,
+                        coverImageUri = cover,
+                        source = "SPOTIFY"
                     )
-                    _playlistSyncProgress.update { it - newPlaylist.id }
-                    _syncingPlaylists.update { it - newPlaylist.id }
+                    playlistPreferencesRepository.saveSpotifyImport(playlist, matches.unmatched) { url ->
+                        saveCoverImageToInternalStorage(Uri.parse(url), playlistId, 1f, 0f, 0f)
+                    }
                 }
+                Result.success(
+                    SpotifyImportResult(playlistId, matches.songs.size, parsed.sourceCount, matches.unmatched, matches.duplicates)
+                )
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                Timber.e(e, "Error importing Spotify playlist")
-                onComplete(Result.failure(e))
+                Timber.e(e, "Spotify playlist import failed")
+                Result.failure(e)
+            } finally {
+                _playlistSyncProgress.update { it - playlistId }
+                _syncingPlaylists.update { it - playlistId }
             }
+            onComplete(result)
         }
     }
 

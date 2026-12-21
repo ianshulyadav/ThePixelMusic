@@ -174,6 +174,7 @@ import com.unshoo.pixelmusic.presentation.components.AlbumMultiSelectionOptionSh
 import androidx.compose.material3.HorizontalDivider
 import com.unshoo.pixelmusic.presentation.components.PlaylistMultiSelectionBottomSheet
 import com.unshoo.pixelmusic.presentation.components.QuickImportCard
+import com.unshoo.pixelmusic.presentation.components.SpotifyImportAction
 import com.unshoo.pixelmusic.presentation.components.scrollReveal
 import com.unshoo.pixelmusic.presentation.components.PlaylistCreationTypeDialog
 import com.unshoo.pixelmusic.presentation.components.CreateAiPlaylistDialog
@@ -2356,9 +2357,7 @@ fun LibraryScreen(
                 showImportSheet = false
                 csvImportLauncher.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "application/octet-stream", "*/*"))
             },
-            onImportSpotify = { url, onDone ->
-                playlistViewModel.importFromSpotifyUrl(url, onDone)
-            },
+            onImportSpotify = playlistViewModel::importFromSpotifyUrl,
             onImportYouTube = { url, onDone ->
                 playlistViewModel.importFromYouTubeUrl(url, onDone)
             }
@@ -2644,7 +2643,7 @@ private fun ImportPlaylistSheet(
     onDismiss: () -> Unit,
     onImportM3u: () -> Unit,
     onImportCsv: () -> Unit,
-    onImportSpotify: (url: String, onDone: (Result<String>) -> Unit) -> Unit,
+    onImportSpotify: SpotifyImportAction,
     onImportYouTube: (url: String, onDone: (Result<String>) -> Unit) -> Unit,
 ) {
     val importPlaylistTitle = stringResource(R.string.presentation_batch_b_import_playlist)

@@ -66,6 +66,22 @@ interface LocalPlaylistDao {
     }
 
     @Transaction
+    suspend fun saveSpotifyImport(entity: PlaylistEntity, songIds: List<String>, unmatched: Int) {
+        require(songIds.isNotEmpty())
+        val existing = getPlaylistById(entity.id)
+        if (existing == null) {
+            upsertPlaylist(entity)
+        } else {
+            val previous = getSongIdsForPlaylist(entity.id)
+            check(previous.isEmpty() || (unmatched == 0 && songIds.size >= previous.size)) {
+                "Matched ${songIds.size} unique songs. Existing playlist kept because this import was incomplete or smaller."
+            }
+            updatePlaylist(existing.copy(lastModified = entity.lastModified))
+        }
+        replacePlaylistSongs(entity.id, songIds)
+    }
+
+    @Transaction
     suspend fun replaceAllPlaylistsTransactional(playlists: List<Pair<PlaylistEntity, List<String>>>) {
         clearAllPlaylistSongs()
         clearAllPlaylists()

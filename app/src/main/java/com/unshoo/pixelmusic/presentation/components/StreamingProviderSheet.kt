@@ -151,9 +151,7 @@ fun StreamingProviderSheet(
           }
 
             QuickImportCard(
-                onImportSpotify = { url, onDone ->
-                    playlistViewModel.importFromSpotifyUrl(url, onDone)
-                },
+                onImportSpotify = playlistViewModel::importFromSpotifyUrl,
                 onImportYouTube = { url, onDone ->
                     playlistViewModel.importFromYouTubeUrl(url, onDone)
                 },

@@ -249,6 +249,21 @@ class PlaylistPreferencesRepository @Inject constructor(
     suspend fun setTelegramTopicDisplayMode(mode: TelegramTopicDisplayMode) =
         userPreferencesRepository.setTelegramTopicDisplayMode(mode)
 
+    suspend fun saveSpotifyImport(
+        playlist: Playlist,
+        unmatched: Int,
+        cacheCover: suspend (String) -> String?
+    ) {
+        ensureMigratedIfNeeded()
+        val cover = playlist.coverImageUri
+        // Cache a new cover outside the transaction. Never overwrite a user's artwork on retry.
+        val cached = if (cover != null && localPlaylistDao.getPlaylistById(playlist.id) == null) {
+            cacheCover(cover)
+        } else null
+        val entity = playlist.toEntity().copy(coverImageUri = cached ?: cover)
+        localPlaylistDao.saveSpotifyImport(entity, playlist.songIds, unmatched)
+    }
+
     suspend fun createPlaylist(
         name: String,
         songIds: List<String> = emptyList(),
