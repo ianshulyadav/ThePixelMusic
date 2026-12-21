@@ -78,6 +78,18 @@ private const val SONG_DETAIL_PROJECTION = """
 internal const val LIBRARY_SONGS_QUERY = """
     FROM songs
     WHERE (:applyDirectoryFilter = 0 OR id < 0 OR parent_directory_path IN (:allowedParentDirs))
+    -- Hide only a scanned alias of a visible download. Keep the underlying local
+    -- row intact for folders, favorites and existing playlist references.
+    AND (source_type != 0 OR id NOT IN (
+        SELECT device.id
+        FROM youtube_library_tracks yt
+        JOIN songs download ON download.content_uri_string = yt.uri
+        CROSS JOIN songs device
+        WHERE yt.downloaded = 1 AND yt.download_path IS NOT NULL AND yt.download_path != ''
+          AND download.source_type = 7 AND download.is_disliked = 0
+          AND (:applyDirectoryFilter = 0 OR download.id < 0 OR download.parent_directory_path IN (:allowedParentDirs))
+          AND (device.file_path = yt.download_path OR device.content_uri_string = yt.download_path)
+    ))
     AND is_disliked = 0
     AND (
         source_type = 0

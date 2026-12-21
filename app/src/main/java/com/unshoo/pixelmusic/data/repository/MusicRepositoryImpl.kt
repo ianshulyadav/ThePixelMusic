@@ -130,7 +130,14 @@ class MusicRepositoryImpl @Inject constructor(
     private val youtubeLibraryReady = flow {
         emitAll(AppDatabase.getInstance(context).playlistRepository().observeLibraryTracks())
     }.distinctUntilChanged()
-        .map { tracks -> musicDao.refreshYouTubeLibraryTracks(tracks) }
+        .map { tracks ->
+            val primaryRoot = android.os.Environment.getExternalStorageDirectory().absolutePath
+            musicDao.refreshYouTubeLibraryTracks(tracks.map { track ->
+                if (!track.downloaded) track else track.copy(
+                    downloadPath = com.unshoo.pixelmusic.data.database.downloadIdentity(track.downloadPath, primaryRoot)
+                )
+            })
+        }
         .retryWhen { error, _ ->
             Timber.w(error, "Could not refresh YouTube tracks for Library")
             emit(Unit) // Keep local music and the last complete snapshot available.

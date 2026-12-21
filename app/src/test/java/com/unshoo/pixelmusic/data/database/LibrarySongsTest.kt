@@ -30,7 +30,7 @@ class LibrarySongsTest {
         execute("CREATE TABLE playlists(id TEXT PRIMARY KEY, source TEXT, is_ai_generated INTEGER)")
         execute("CREATE TABLE playlist_songs(playlist_id TEXT, song_id TEXT)")
         execute("CREATE TABLE offline_tracks(source_uri TEXT, local_path TEXT, state TEXT)")
-        execute("CREATE TABLE youtube_library_tracks(uri TEXT PRIMARY KEY, downloaded INTEGER)")
+        execute("CREATE TABLE youtube_library_tracks(uri TEXT PRIMARY KEY, downloaded INTEGER, download_path TEXT)")
         execute("CREATE TABLE library_membership(song_key TEXT PRIMARY KEY)")
         execute("""INSERT INTO songs(id, title, content_uri_string, source_type, album_browse_id) VALUES
             (1, 'Device', 'content://music/1', 0, NULL),
@@ -53,6 +53,29 @@ class LibrarySongsTest {
                 buildList { while (rows.next()) add(rows.getInt("id")) }
             }
         }
+
+    @Test
+    fun downloadWinsOnlyForTheSameFileAndRemovalRestoresDeviceEntry() {
+        execute("UPDATE songs SET title='Device', file_path='/Music/A' WHERE id IN (1,-2)")
+        execute("INSERT INTO youtube_library_tracks VALUES ('youtube://played',1,'/Music/A')")
+        assertThat(ids()).containsExactly(-2)
+        assertThat(ids(mode = 1)).containsExactly(-2)
+        execute("UPDATE youtube_library_tracks SET download_path='/Music/B'")
+        assertThat(ids()).containsExactly(1, -2)
+        execute("UPDATE youtube_library_tracks SET download_path='content://music/1'")
+        assertThat(ids()).containsExactly(-2)
+        execute("UPDATE songs SET is_disliked=1 WHERE id=-2")
+        assertThat(ids()).containsExactly(1)
+        execute("DELETE FROM youtube_library_tracks")
+        execute("UPDATE songs SET is_disliked=0, file_path='' WHERE id=-2")
+        assertThat(ids()).containsExactly(1)
+    }
+
+    @Test
+    fun missingDownloadRecordDoesNotHideLocalFile() {
+        execute("INSERT INTO youtube_library_tracks VALUES ('youtube://missing',1,'content://music/1')")
+        assertThat(ids()).containsExactly(1)
+    }
 
     @Test
     fun historySearchCacheAndSavedAlbumsNeedAnIndependentReason() {
@@ -136,7 +159,7 @@ class LibrarySongsTest {
                     execute("DELETE FROM youtube_library_tracks")
                     statement.executeQuery(YOUTUBE_LIBRARY_TRACKS_QUERY).use { rows ->
                         while (rows.next()) {
-                            execute("INSERT INTO youtube_library_tracks VALUES ('${rows.getString(1)}', ${rows.getInt(2)})")
+                            execute("INSERT INTO youtube_library_tracks(uri, downloaded) VALUES ('${rows.getString(1)}', ${rows.getInt(2)})")
                         }
                     }
                 }

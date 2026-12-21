@@ -12,4 +12,5 @@ import androidx.room.PrimaryKey
 data class YouTubeLibraryTrack(
     @PrimaryKey val uri: String,
     val downloaded: Boolean,
+    @androidx.room.ColumnInfo(name = "download_path") val downloadPath: String? = null,
 )

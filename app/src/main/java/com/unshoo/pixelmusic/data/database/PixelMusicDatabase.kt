@@ -32,7 +32,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         YouTubeLibraryTrack::class,
         OfflineTrackEntity::class
     ],
-    version = 49,
+    version = 50,
     exportSchema = true
 )
 abstract class PixelMusicDatabase : RoomDatabase() {
@@ -820,6 +820,12 @@ abstract class PixelMusicDatabase : RoomDatabase() {
                     "CREATE TABLE IF NOT EXISTS youtube_library_tracks (" +
                         "uri TEXT NOT NULL PRIMARY KEY, downloaded INTEGER NOT NULL)"
                 )
+            }
+        }
+
+        val MIGRATION_49_50 = object : Migration(49, 50) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE youtube_library_tracks ADD COLUMN download_path TEXT")
             }
         }
 

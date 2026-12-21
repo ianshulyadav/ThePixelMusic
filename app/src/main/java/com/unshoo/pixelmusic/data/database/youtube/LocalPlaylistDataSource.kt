@@ -21,9 +21,9 @@ data class PlaylistSongCountRow(
 // The download pseudo-playlist can contain pending jobs. Radio, mixes, albums
 // and liked shelves aren't regular playlists even when their songs are stored.
 internal const val YOUTUBE_LIBRARY_TRACKS_QUERY = """
-        SELECT 'youtube://' || videoId AS uri, MAX(isDownload) AS downloaded
+        SELECT 'youtube://' || videoId AS uri, MAX(isDownload) AS downloaded, MAX(location) AS download_path
         FROM (
-            SELECT r.songId AS videoId, 0 AS isDownload
+            SELECT r.songId AS videoId, 0 AS isDownload, NULL AS location
             FROM PlaylistSongCrossRef r
             INNER JOIN (
                 SELECT id, CASE WHEN id GLOB 'VL*' THEN substr(id, 3) ELSE id END AS cleanId
@@ -34,7 +34,7 @@ internal const val YOUTUBE_LIBRARY_TRACKS_QUERY = """
               AND p.cleanId NOT GLOB 'OLAK*'
               AND p.cleanId NOT GLOB 'SE*'
             UNION ALL
-            SELECT youtubeId AS videoId, 1 AS isDownload FROM songs
+            SELECT youtubeId AS videoId, 1 AS isDownload, audioFilePath AS location FROM songs
             WHERE audioFilePath NOT LIKE '%/cache/%'
               AND (audioFilePath LIKE '/%' OR audioFilePath LIKE 'file://%' OR audioFilePath LIKE 'content://%')
         )
