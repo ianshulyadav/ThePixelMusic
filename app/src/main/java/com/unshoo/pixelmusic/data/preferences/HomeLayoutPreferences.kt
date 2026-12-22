@@ -29,6 +29,14 @@ enum class HomeSectionId(val storageKey: String) {
     }
 }
 
+enum class YourMixStyle(val storageKey: String) {
+    CLASSIC("classic"), MODERN("modern"), CAROUSEL("carousel");
+
+    companion object {
+        fun fromKey(key: String?): YourMixStyle = entries.firstOrNull { it.storageKey == key } ?: CLASSIC
+    }
+}
+
 /** Time window used by the "Most listened" card. */
 enum class MostListenedRange(val storageKey: String) {
     TODAY("today"), WEEK("week"), MONTH("month"), YEAR("year"), ALL_TIME("all");
@@ -54,7 +62,8 @@ data class HomeLayoutConfig(
     /** Show the greeting line at the top of Home. */
     val showGreeting: Boolean = true,
     /** User's own greeting; blank = the automatic time-of-day greeting. "{name}" = account name. */
-    val customGreeting: String = ""
+    val customGreeting: String = "",
+    val yourMixStyle: YourMixStyle = YourMixStyle.CLASSIC
 )
 
 /**
@@ -64,6 +73,7 @@ data class HomeLayoutConfig(
 object HomeLayoutPreferences {
     private val SECTIONS = stringPreferencesKey("home_layout_sections")
     private val QUEUE_HISTORY_CUSTOMIZABLE = booleanPreferencesKey("home_queue_history_customizable")
+    private val YOUR_MIX_STYLE = stringPreferencesKey("home_your_mix_style")
     private val MOST_LISTENED_RANGE = stringPreferencesKey("home_most_listened_range")
     private val MOST_LISTENED_KIND = stringPreferencesKey("home_most_listened_kind")
     private val SHOW_GREETING = androidx.datastore.preferences.core.booleanPreferencesKey("home_show_greeting")
@@ -87,6 +97,7 @@ object HomeLayoutPreferences {
             }
             HomeLayoutConfig(
                 sections = sections,
+                yourMixStyle = YourMixStyle.fromKey(prefs[YOUR_MIX_STYLE]),
                 mostListenedRange = MostListenedRange.fromKey(prefs[MOST_LISTENED_RANGE]),
                 mostListenedKind = MostListenedKind.fromKey(prefs[MOST_LISTENED_KIND]),
                 showGreeting = prefs[SHOW_GREETING] ?: true,
@@ -99,6 +110,10 @@ object HomeLayoutPreferences {
             it[SECTIONS] = sections.distinct().joinToString(",") { s -> s.storageKey }
             it[QUEUE_HISTORY_CUSTOMIZABLE] = true
         }
+    }
+
+    suspend fun setYourMixStyle(context: Context, style: YourMixStyle) {
+        context.applicationContext.dataStore.edit { it[YOUR_MIX_STYLE] = style.storageKey }
     }
 
     suspend fun setMostListenedRange(context: Context, range: MostListenedRange) {
@@ -120,6 +135,7 @@ object HomeLayoutPreferences {
     suspend fun reset(context: Context) {
         context.applicationContext.dataStore.edit {
             it.remove(SECTIONS)
+            it.remove(YOUR_MIX_STYLE)
             it.remove(MOST_LISTENED_RANGE)
             it.remove(MOST_LISTENED_KIND)
         }

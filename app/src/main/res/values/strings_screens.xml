@@ -130,6 +130,7 @@
     <string name="dialog_delete_song_message">\"%1$s\" by %2$s\n\nThis song will be permanently deleted from your device and cannot be recovered.</string>
 
     <!-- Home / detail shared -->
+    <string name="home_for_you_mix">For You Mix</string>
     <string name="home_your_mix_title">Your\nMix</string>
     <string name="home_empty_placeholder_title">No data to show yet</string>
     <string name="home_empty_placeholder_subtitle">Your mix will appear here when PixelMusic finds songs or syncs a source.</string>

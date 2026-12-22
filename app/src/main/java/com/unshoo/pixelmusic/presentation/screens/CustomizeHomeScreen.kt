@@ -28,6 +28,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -35,6 +37,9 @@ import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.BubbleChart
+import androidx.compose.material.icons.rounded.Dashboard
+import androidx.compose.material.icons.rounded.ViewCarousel
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DragIndicator
@@ -79,6 +84,7 @@ import com.unshoo.pixelmusic.data.preferences.HomeLayoutPreferences
 import com.unshoo.pixelmusic.data.preferences.HomeSectionId
 import com.unshoo.pixelmusic.data.preferences.MostListenedKind
 import com.unshoo.pixelmusic.data.preferences.MostListenedRange
+import com.unshoo.pixelmusic.data.preferences.YourMixStyle
 import kotlinx.coroutines.launch
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
@@ -302,6 +308,7 @@ fun CustomizeHomeScreen(
                     onCustomGreetingChange = { scope.launch { HomeLayoutPreferences.setCustomGreeting(context, it) } },
                     onQuickPicksModeChange = settingsViewModel::setQuickPicksDisplayMode,
                     onQuickPicksSourceChange = settingsViewModel::setDiscover,
+                    onMixStyleChange = { scope.launch { HomeLayoutPreferences.setYourMixStyle(context, it) } },
                     onCollageEnabledChange = settingsViewModel::setCollageEnabled,
                     onCollagePatternChange = settingsViewModel::setCollagePattern,
                     onCollageAutoRotateChange = settingsViewModel::setCollageAutoRotate,
@@ -384,6 +391,7 @@ private fun HomeOptionsTab(
     onCustomGreetingChange: (String) -> Unit,
     onQuickPicksModeChange: (com.unshoo.pixelmusic.data.preferences.QuickPicksDisplayMode) -> Unit,
     onQuickPicksSourceChange: (com.unshoo.pixelmusic.data.preferences.QuickPicks) -> Unit,
+    onMixStyleChange: (YourMixStyle) -> Unit,
     onCollageEnabledChange: (Boolean) -> Unit,
     onCollagePatternChange: (com.unshoo.pixelmusic.data.preferences.CollagePattern) -> Unit,
     onCollageAutoRotateChange: (Boolean) -> Unit,
@@ -475,30 +483,34 @@ private fun HomeOptionsTab(
                 icon = homeSectionIcon(HomeSectionId.YOUR_MIX),
                 highlighted = focusedSection == HomeSectionId.YOUR_MIX
             ) {
-                ToggleRow(
-                    title = stringResource(R.string.setcat_show_collage_title),
-                    subtitle = stringResource(R.string.setcat_show_collage_subtitle),
-                    checked = settingsState.collageEnabled,
-                    onCheckedChange = onCollageEnabledChange
-                )
-                AnimatedVisibility(
-                    visible = settingsState.collageEnabled,
-                    enter = expandVertically() + fadeIn(),
-                    exit = shrinkVertically() + fadeOut()
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        OptionLabel(stringResource(R.string.setcat_collage_pattern_label))
-                        ChipRow(
-                            options = com.unshoo.pixelmusic.data.preferences.CollagePattern.entries.map { it to it.label },
-                            selected = settingsState.collagePattern,
-                            onSelect = onCollagePatternChange
-                        )
-                        ToggleRow(
-                            title = stringResource(R.string.setcat_auto_rotate_patterns_title),
-                            subtitle = stringResource(R.string.setcat_auto_rotate_patterns_subtitle),
-                            checked = settingsState.collageAutoRotate,
-                            onCheckedChange = onCollageAutoRotateChange
-                        )
+                OptionLabel(stringResource(R.string.home_mix_layout))
+                YourMixStylePicker(config.yourMixStyle, onMixStyleChange)
+                if (config.yourMixStyle == YourMixStyle.CLASSIC) {
+                    ToggleRow(
+                        title = stringResource(R.string.setcat_show_collage_title),
+                        subtitle = stringResource(R.string.setcat_show_collage_subtitle),
+                        checked = settingsState.collageEnabled,
+                        onCheckedChange = onCollageEnabledChange
+                    )
+                    AnimatedVisibility(
+                        visible = settingsState.collageEnabled,
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut()
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            OptionLabel(stringResource(R.string.setcat_collage_pattern_label))
+                            ChipRow(
+                                options = com.unshoo.pixelmusic.data.preferences.CollagePattern.entries.map { it to it.label },
+                                selected = settingsState.collagePattern,
+                                onSelect = onCollagePatternChange
+                            )
+                            ToggleRow(
+                                title = stringResource(R.string.setcat_auto_rotate_patterns_title),
+                                subtitle = stringResource(R.string.setcat_auto_rotate_patterns_subtitle),
+                                checked = settingsState.collageAutoRotate,
+                                onCheckedChange = onCollageAutoRotateChange
+                            )
+                        }
                     }
                 }
             }
@@ -571,6 +583,40 @@ private fun HomeOptionsTab(
                     }
                     Icon(Icons.Rounded.RestartAlt, contentDescription = null)
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun YourMixStylePicker(selected: YourMixStyle, onSelect: (YourMixStyle) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        YourMixStyle.entries.forEach { style ->
+            val (label, icon) = when (style) {
+                YourMixStyle.CLASSIC -> R.string.home_mix_classic to Icons.Rounded.Dashboard
+                YourMixStyle.MODERN -> R.string.home_mix_modern to Icons.Rounded.BubbleChart
+                YourMixStyle.CAROUSEL -> R.string.home_mix_carousel to Icons.Rounded.ViewCarousel
+            }
+            val active = style == selected
+            val tint = if (active) colors.onPrimary else colors.onSurfaceVariant
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(if (active) colors.primary else colors.surfaceContainerHighest)
+                    .selectable(active, role = androidx.compose.ui.semantics.Role.RadioButton) { onSelect(style) }
+                    .padding(vertical = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(icon, contentDescription = null, tint = tint)
+                Text(
+                    text = stringResource(label),
+                    style = MaterialTheme.typography.labelLarge,
+                    textAlign = TextAlign.Center,
+                    color = tint
+                )
             }
         }
     }

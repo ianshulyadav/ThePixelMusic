@@ -103,8 +103,11 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.unshoo.pixelmusic.R
 import com.unshoo.pixelmusic.data.model.Song
 import com.unshoo.pixelmusic.data.preferences.CollagePattern
+import com.unshoo.pixelmusic.data.preferences.YourMixStyle
 import com.unshoo.pixelmusic.data.preferences.QuickPicksDisplayMode
 import com.unshoo.pixelmusic.presentation.components.AlbumArtCollage
+import com.unshoo.pixelmusic.presentation.components.ModernYourMix
+import com.unshoo.pixelmusic.presentation.components.YourMixCarousel
 import com.unshoo.pixelmusic.presentation.components.BetaInfoBottomSheet
 import com.unshoo.pixelmusic.presentation.components.ChangelogBottomSheet
 import com.unshoo.pixelmusic.presentation.components.DailyMixSection
@@ -652,57 +655,61 @@ fun HomeScreen(
                                                 )
                                             }
                                         } else {
-                                            item(
-                                                key = "your_mix_header",
-                                                contentType = "your_mix_header"
-                                            ) {
-                                                YourMixHeader(
-                                                    song = yourMixSong,
-                                                    isShuffleEnabled = isShuffleEnabled,
-                                                     onPlayShuffled = {
-                                                         val songsToUse = quickPicks.ifEmpty { yourMixSongs }
-                                                         if (songsToUse.isNotEmpty()) {
-                                                             playerViewModel.playSongsShuffled(songsToUse, "Your Mix")
-                                                         }
-                                                     }
-                                                )
-                                            }
-                                        }
-
-                                        // Collage
-                                        if (yourMixSongs.isNotEmpty() && settingsUiState.collageEnabled) {
-                                            item(
-                                                key = "album_art_collage",
-                                                contentType = "album_art_collage"
-                                            ) {
-                                                val basePattern = settingsUiState.collagePattern
-                                                val isAutoRotate = settingsUiState.collageAutoRotate
-                                                val patterns = remember { CollagePattern.entries }
-
-                                                val activePattern = if (isAutoRotate) {
-                                                    var rotationIndex by rememberSaveable { mutableIntStateOf(-1) }
-                                                    LaunchedEffect(Unit) { rotationIndex++ }
-                                                    remember(rotationIndex) {
-                                                        patterns[rotationIndex.coerceAtLeast(0) % patterns.size]
-                                                    }
+                                            val style = homeLayout.yourMixStyle
+                                            val onSongClick: (Song) -> Unit = { song ->
+                                                if (usesFallbackHomeMix) {
+                                                    playerViewModel.showAndPlaySongFromLibrary(song, queueName = "Your Mix")
                                                 } else {
-                                                    basePattern
+                                                    playerViewModel.showAndPlaySong(song, yourMixSongs, "Your Mix")
                                                 }
+                                            }
+                                            val shuffle: () -> Unit = {
+                                                // Classic has always preferred Quick Picks for its shuffle button.
+                                                val songs = if (style == YourMixStyle.CLASSIC) quickPicks.ifEmpty { yourMixSongs } else yourMixSongs
+                                                playerViewModel.playSongsShuffled(songs, "Your Mix")
+                                            }
+                                            if (style == YourMixStyle.MODERN) {
+                                                item(key = "modern_your_mix", contentType = "modern_your_mix") {
+                                                    ModernYourMix(yourMixSongs, onSongClick, shuffle)
+                                                }
+                                            } else {
+                                                item(key = "your_mix_header", contentType = "your_mix_header") {
+                                                    YourMixHeader(yourMixSong, isShuffleEnabled, shuffle)
+                                                }
+                                            }
 
-                                                AlbumArtCollage(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    songs = yourMixSongs,
-                                                    padding = 14.dp,
-                                                    height = 400.dp,
-                                                    pattern = activePattern,
-                                                    onSongClick = { song ->
-                                                        if (usesFallbackHomeMix) {
-                                                            playerViewModel.showAndPlaySongFromLibrary(song, queueName = "Your Mix")
-                                                        } else {
-                                                            playerViewModel.showAndPlaySong(song, yourMixSongs, "Your Mix")
+                                            if (style == YourMixStyle.CAROUSEL) {
+                                                item(key = "your_mix_carousel", contentType = "your_mix_carousel") {
+                                                    YourMixCarousel(yourMixSongs, onSongClick)
+                                                }
+                                            } else if (style == YourMixStyle.CLASSIC && settingsUiState.collageEnabled) {
+                                                item(
+                                                    key = "album_art_collage",
+                                                    contentType = "album_art_collage"
+                                                ) {
+                                                    val basePattern = settingsUiState.collagePattern
+                                                    val isAutoRotate = settingsUiState.collageAutoRotate
+                                                    val patterns = remember { CollagePattern.entries }
+
+                                                    val activePattern = if (isAutoRotate) {
+                                                        var rotationIndex by rememberSaveable { mutableIntStateOf(-1) }
+                                                        LaunchedEffect(Unit) { rotationIndex++ }
+                                                        remember(rotationIndex) {
+                                                            patterns[rotationIndex.coerceAtLeast(0) % patterns.size]
                                                         }
+                                                    } else {
+                                                        basePattern
                                                     }
-                                                )
+
+                                                    AlbumArtCollage(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        songs = yourMixSongs,
+                                                        padding = 14.dp,
+                                                        height = 400.dp,
+                                                        pattern = activePattern,
+                                                        onSongClick = onSongClick
+                                                    )
+                                                }
                                             }
                                         }
                                     }

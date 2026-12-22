@@ -33,6 +33,30 @@ import kotlinx.coroutines.withContext
 @Stable
 data class Config(val size: Dp, val width: Dp, val height: Dp, val align: Alignment, val rot: Float, val shape: Shape, val offsetX: Dp, val offsetY: Dp)
 
+/** Prefer distinct artwork, then other tracks with covers, then tracks without artwork. */
+internal fun mixCoverSongs(songs: List<Song>): ImmutableList<Song> {
+    val selected = ArrayList<Song>(6)
+    val ids = HashSet<String>(6)
+    val artwork = HashSet<String>(6)
+    for (song in songs) {
+        val uri = song.albumArtUriString
+        if (!uri.isNullOrBlank() && song.id !in ids && artwork.add(uri)) {
+            selected.add(song)
+            ids.add(song.id)
+            if (selected.size == 6) return selected.toImmutableList()
+        }
+    }
+    for (withArt in listOf(true, false)) {
+        for (song in songs) {
+            if ((!song.albumArtUriString.isNullOrBlank()) == withArt && ids.add(song.id)) {
+                selected.add(song)
+                if (selected.size == 6) return selected.toImmutableList()
+            }
+        }
+    }
+    return selected.toImmutableList()
+}
+
 /**
  * Muestra hasta 6 portadas en un layout de collage con formas simplificadas y redondeadas.
  * Las formas se dividen en dos grupos (superior e inferior) para evitar superposición.
@@ -51,16 +75,11 @@ fun AlbumArtCollage(
 ) {
     val context = LocalContext.current
     val performanceModeEnabled = com.unshoo.pixelmusic.ui.theme.LocalPerformanceModeEnabled.current || SmartImageCache.performanceModeEnabled
-    val songsToShow = remember(songs) {
-        val withArt = songs.filterNot { it.albumArtUriString.isNullOrBlank() }
-        val uniqueCovers = withArt.distinctBy { it.albumArtUriString }
-        val preview = (uniqueCovers + withArt + songs).distinctBy { it.id }.take(6)
-        (preview + List(6 - preview.size) { null }).toImmutableList()
-    }
+    val songsToShow = remember(songs) { mixCoverSongs(songs) }
 
     val requests = remember(songsToShow, performanceModeEnabled) {
         songsToShow.map { song ->
-            song?.albumArtUriString?.let {
+            song.albumArtUriString?.takeIf { it.isNotBlank() }?.let {
                 ImageRequest.Builder(context)
                     .data(it)
                     .dispatcher(Dispatchers.IO)

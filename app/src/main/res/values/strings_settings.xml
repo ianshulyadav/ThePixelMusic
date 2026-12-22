@@ -169,6 +169,10 @@
     <string name="setcat_carousel_no_peek">No Peek</string>
     <string name="setcat_carousel_one_peek">One Peek</string>
     <string name="setcat_home_collage">Home Collage</string>
+    <string name="home_mix_layout">Mix layout</string>
+    <string name="home_mix_classic">Classic</string>
+    <string name="home_mix_modern">Modern</string>
+    <string name="home_mix_carousel">Carousel</string>
     <string name="setcat_show_collage_title">Show Collage</string>
     <string name="setcat_show_collage_subtitle">Display the shape collage in Your Mix on the Home screen.</string>
     <string name="setcat_collage_pattern_label">Collage Pattern</string>
