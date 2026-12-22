@@ -45,7 +45,6 @@ import androidx.media3.common.Format
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import android.content.Context
-import android.content.Intent
 import android.os.Bundle
 import android.os.Looper
 import androidx.compose.runtime.mutableStateOf
@@ -57,10 +56,8 @@ import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
 import androidx.media3.session.SessionToken
-import androidx.mediarouter.media.MediaControlIntent
 import androidx.mediarouter.media.MediaRouter
 import com.google.android.gms.cast.framework.SessionManager
-import com.google.android.gms.cast.framework.media.RemoteMediaClient
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
@@ -82,7 +79,6 @@ import com.unshoo.pixelmusic.data.lossless.LosslessStreamResolver
 import com.unshoo.pixelmusic.data.model.StorageFilter
 import com.unshoo.pixelmusic.data.model.SortOption
 import com.unshoo.pixelmusic.data.model.toLibraryTabIdOrNull
-import com.unshoo.pixelmusic.data.provider.SharedArtworkContentProvider
 import com.unshoo.pixelmusic.data.preferences.CarouselStyle
 import com.unshoo.pixelmusic.data.preferences.LibraryNavigationMode
 import com.unshoo.pixelmusic.data.preferences.NavBarStyle
@@ -108,9 +104,7 @@ import com.unshoo.pixelmusic.utils.AppReadinessSignal
 import com.unshoo.pixelmusic.utils.AppShortcutManager
 import com.unshoo.pixelmusic.utils.YouTubeIdUtils
 import com.unshoo.pixelmusic.utils.ValidatedLyricsImport
-import com.unshoo.pixelmusic.utils.QueueUtils
 import com.unshoo.pixelmusic.utils.MediaItemBuilder
-import com.unshoo.pixelmusic.utils.LocalArtworkUri
 import com.unshoo.pixelmusic.utils.LyricsUtils
 import com.unshoo.pixelmusic.utils.StorageType
 import com.unshoo.pixelmusic.utils.StorageUtils
@@ -147,7 +141,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
@@ -159,16 +152,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.buildJsonArray
 import com.unshoo.pixelmusic.data.listenbrainz.ListenBrainz
 import com.unshoo.pixelmusic.data.listenbrainz.MixTrack
 import unshoo.ianshulyadav.pixelmusic.innertube.YouTube
@@ -179,8 +164,6 @@ import javax.inject.Inject
 import androidx.paging.PagingData
 import androidx.paging.cachedIn
 import coil.imageLoader
-import coil.memory.MemoryCache
-import coil.request.ImageRequest
 import dagger.Lazy
 
 private const val CAST_LOG_TAG = "PlayerCastTransfer"
@@ -631,8 +614,6 @@ class PlayerViewModel @Inject constructor(
     val bottomBarHeight: StateFlow<Int> = _bottomBarHeight.asStateFlow()
     private val _predictiveBackCollapseFraction = MutableStateFlow(0f)
     val predictiveBackCollapseFraction: StateFlow<Float> = _predictiveBackCollapseFraction.asStateFlow()
-    private val _predictiveBackSwipeEdge = MutableStateFlow<Int?>(null)
-    val predictiveBackSwipeEdge: StateFlow<Int?> = _predictiveBackSwipeEdge.asStateFlow()
     private val _isQueueSheetVisible = MutableStateFlow(false)
     val isQueueSheetVisible: StateFlow<Boolean> = _isQueueSheetVisible.asStateFlow()
     private val _isCastSheetVisible = MutableStateFlow(false)
@@ -2224,13 +2205,8 @@ class PlayerViewModel @Inject constructor(
         _predictiveBackCollapseFraction.value = fraction.coerceIn(0f, 1f)
     }
 
-    fun updatePredictiveBackSwipeEdge(edge: Int?) {
-        _predictiveBackSwipeEdge.value = edge
-    }
-
     fun resetPredictiveBackState() {
         _predictiveBackCollapseFraction.value = 0f
-        _predictiveBackSwipeEdge.value = null
     }
 
     fun updateQueueSheetVisibility(visible: Boolean) {

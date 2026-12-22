@@ -28,6 +28,7 @@ internal suspend fun <T> Call.useForDownload(read: suspend (Response) -> T): T =
 }
 
 internal object AudioDownloadTransfer {
+    private const val BUFFER_BYTES = 128 * 1024
     private const val CHUNK_BYTES = 2L * 1024 * 1024
     private const val MAX_CHUNK_BYTES = 12L * 1024 * 1024
 
@@ -86,28 +87,33 @@ internal object AudioDownloadTransfer {
             // waiting for a fixed half of a large recording to finish.
             val next = AtomicLong(firstEnd + 1)
             val chunk = AtomicLong(CHUNK_BYTES)
-            suspend fun drain() {
+            // A writer handles ranges sequentially. Reuse its buffer across
+            // capped responses and retries, keeping parallel writers isolated.
+            suspend fun drain(buffer: ByteArray) {
                 while (true) {
                     val size = chunk.get()
                     val start = next.getAndAdd(size)
                     if (start >= total) return
                     val end = minOf(total - 1, start + size - 1)
-                    copyRange(client, request, file, start, end, total, validator, meter)
+                    copyRange(client, request, file, start, end, total, validator, meter, buffer)
                 }
             }
-            if (total > firstEnd + 1) repeat(connections - 1) { launch { drain() } }
+            if (total > firstEnd + 1) repeat(connections - 1) {
+                launch { if (next.get() < total) drain(ByteArray(BUFFER_BYTES)) }
+            }
+            val buffer = ByteArray(BUFFER_BYTES)
             var offset = 0L
             try {
-                copyBody(response, file, 0, firstEnd.takeIf { total >= 0 }, coroutineContext, meter) { offset += it }
+                copyBody(response, file, 0, firstEnd.takeIf { total >= 0 }, coroutineContext, meter, buffer) { offset += it }
             } catch (e: IOException) {
                 ensureActive()
                 if (range == null || e is RangeUnsupported || offset > firstEnd) throw e
                 // Resume a broken first range without discarding completed parallel writes.
             }
-            if (offset <= firstEnd) copyRange(client, request, file, offset, firstEnd, total, validator, meter)
+            if (offset <= firstEnd) copyRange(client, request, file, offset, firstEnd, total, validator, meter, buffer)
             if (next.get() < total) {
                 chunk.set(chunkSize(total - next.get(), connections, received - requested, System.nanoTime() - received))
-                drain()
+                drain(buffer)
             }
             Unit
         }
@@ -122,6 +128,7 @@ internal object AudioDownloadTransfer {
         total: Long,
         validator: String?,
         meter: DownloadMeter?,
+        buffer: ByteArray,
     ) {
         var offset = start
         var retried = false
@@ -142,7 +149,7 @@ internal object AudioDownloadTransfer {
                     if (validator?.startsWith('"') == true && etag != null && etag != validator) {
                         throw RangeUnsupported()
                     }
-                    copyBody(response, file, offset, range.end, context, meter) { offset += it }
+                    copyBody(response, file, offset, range.end, context, meter, buffer) { offset += it }
                 }
             } catch (e: IOException) {
                 context.ensureActive()
@@ -176,10 +183,10 @@ internal object AudioDownloadTransfer {
         end: Long?,
         context: kotlin.coroutines.CoroutineContext,
         meter: DownloadMeter?,
+        buffer: ByteArray,
         onWrite: (Int) -> Unit,
     ) {
         val input = response.body.byteStream()
-        val buffer = ByteArray(128 * 1024)
         var position = start
         RandomAccessFile(file, "rw").use { output ->
             output.seek(start)

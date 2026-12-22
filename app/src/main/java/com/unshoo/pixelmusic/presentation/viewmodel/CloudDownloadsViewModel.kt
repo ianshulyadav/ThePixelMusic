@@ -31,6 +31,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -96,202 +100,187 @@ class CloudDownloadsViewModel @Inject constructor(
     )
     private val localSongsFlow = appDatabase.songRepository().observeDownloadedSongs()
     private val cloudDownloadsFlow = repository.observeAll()
+        .flowOn(Dispatchers.IO)
+        .shareIn(viewModelScope, SharingStarted.WhileSubscribed(replayExpirationMillis = 0), replay = 1)
 
     fun toggleFilterMode() {
         filterModeFlow.update { if (it == DownloadFilterMode.DOWNLOADED_ONLY) DownloadFilterMode.ALL_OFFLINE else DownloadFilterMode.DOWNLOADED_ONLY }
     }
 
-    private data class UiControlsState(
-        val selectedIds: Set<String>,
-        val isPaused: Boolean,
+    private data class ActiveDownloads(
+        val items: List<ActiveDownloadDisplayItem>,
+        val failed: List<OfflineDownload>,
+        val remaining: Int
+    )
+
+    private data class CompletedDownloads(
+        val items: List<CloudDownloadedSongItem>,
+        val ids: Set<String>,
+        val storageBytes: Long,
         val filterMode: DownloadFilterMode
     )
 
-    private val uiControlsFlow = combine(
-        selectedSongIdsFlow,
-        isDownloadsPausedFlow,
-        filterModeFlow
-    ) { ids, paused, mode ->
-        UiControlsState(ids, paused, mode)
-    }
-
-    val uiState: StateFlow<CloudDownloadsUiState> = combine(
+    private val activeDownloads = combine(
         playlistWorksFlow,
         songWorksFlow,
+        cloudDownloadsFlow.map { downloads ->
+            downloads.filter { it.status != OfflineDownloadStatus.COMPLETE }
+        }.distinctUntilChanged()
+    ) { playlistWorks, songWorks, cloudDownloads ->
+        val activeItems = ArrayList<ActiveDownloadDisplayItem>()
+        val failed = ArrayList<OfflineDownload>()
+        var extraPlaylistTracks = 0
+
+        // 1. Process active playlist downloads from WorkManager
+        val activePlaylistWorks = playlistWorks.filter {
+            it.state == WorkInfo.State.RUNNING ||
+                it.state == WorkInfo.State.ENQUEUED ||
+                it.state == WorkInfo.State.BLOCKED
+        }
+        val activePlaylistTags = mutableSetOf<String>()
+
+        for (work in activePlaylistWorks) {
+            val playlistTag = work.tags.firstOrNull { it.startsWith("playlist_dl_") }
+            val playlistId = playlistTag?.removePrefix("playlist_dl_")
+                ?: work.tags.firstOrNull {
+                    it != PlaylistDownloadWorker::class.java.name &&
+                        !it.startsWith("dl_") &&
+                        !it.startsWith("tag_")
+                }
+
+            if (playlistTag != null) {
+                activePlaylistTags.add(playlistTag)
+            }
+
+            val label = work.progress.getString(PlaylistDownloadWorker.PLAYLIST_TITLE)
+                ?.takeIf { it.isNotBlank() }
+            val total = work.progress.getInt(PlaylistDownloadWorker.PROGRESS_TOTAL, 0)
+            val current = work.progress.getInt(PlaylistDownloadWorker.PROGRESS_CURRENT, 0)
+            // Enqueued jobs may not have reported yet. Never load every song just
+            // to render the playlist name or count the remaining tracks.
+            val playlists = appDatabase.playlistRepository()
+            val effectiveTotal = if (total > 0) total else {
+                playlistId?.let { playlists.getPlaylistSongCount(it) } ?: 0
+            }
+            extraPlaylistTracks += (effectiveTotal - current - 1).coerceAtLeast(0)
+            val progressFloat = if (effectiveTotal > 0) {
+                (current.toFloat() / effectiveTotal.toFloat()).coerceIn(0f, 1f)
+            } else null
+            val percent = progressFloat?.let { (it * 100).toInt() }
+            val title = label ?: playlistId?.let { playlists.getPlaylistInfo(it)?.title }
+                ?.takeIf { it.isNotBlank() } ?: "Playlist Download"
+            val subtitle = if (effectiveTotal > 0) "$current of $effectiveTotal · ${percent ?: 0}%" else "Downloading…"
+
+            activeItems.add(
+                ActiveDownloadDisplayItem(
+                    id = work.id.toString(),
+                    title = title,
+                    subtitle = subtitle,
+                    progress = progressFloat,
+                    progressPercent = percent,
+                    isPlaylist = true,
+                    playlistId = playlistId,
+                    workId = work.id.toString()
+                )
+            )
+        }
+
+        // 2. Process active single song downloads from WorkManager
+        val activeSongWorks = songWorks.filter {
+            it.state == WorkInfo.State.RUNNING ||
+                it.state == WorkInfo.State.ENQUEUED ||
+                it.state == WorkInfo.State.BLOCKED
+        }
+
+        for (work in activeSongWorks) {
+            if (SongDownloadWorker.AUTO_CACHE_TAG in work.tags) continue
+            val belongsToActivePlaylist = work.tags.any { tag -> tag in activePlaylistTags }
+            if (belongsToActivePlaylist) continue
+
+            val songId = work.tags.firstOrNull { it.startsWith("dl_playlist_song_") }?.removePrefix("dl_playlist_song_")
+                ?: work.tags.firstOrNull { it.startsWith("dl_liked_") }?.removePrefix("dl_liked_")
+                ?: work.tags.firstOrNull { it.startsWith("dl_") }?.removePrefix("dl_")
+                ?: work.tags.firstOrNull { it.startsWith(Constants.Downloads.DOWNLOADED_PLAYLIST_ID) }
+                    ?.removePrefix(Constants.Downloads.DOWNLOADED_PLAYLIST_ID)
+
+            val song = songId?.let { appDatabase.songRepository().getSong(it) }
+            val title = song?.title?.takeIf { it.isNotBlank() } ?: "Downloading track…"
+            val subtitle = song?.artist?.takeIf { it.isNotBlank() } ?: "Downloading…"
+
+            activeItems.add(
+                ActiveDownloadDisplayItem(
+                    id = work.id.toString(),
+                    title = title,
+                    subtitle = subtitle,
+                    progress = null,
+                    progressPercent = null,
+                    isPlaylist = false,
+                    workId = work.id.toString()
+                )
+            )
+        }
+
+        // 3. Process CloudOfflineRepository downloads
+        for (download in cloudDownloads) {
+            when (download.status) {
+                OfflineDownloadStatus.QUEUED, OfflineDownloadStatus.DOWNLOADING -> {
+                    activeItems.add(
+                        ActiveDownloadDisplayItem(
+                            id = download.downloadId,
+                            title = download.title.ifBlank { "Cloud Download" },
+                            subtitle = if (download.status == OfflineDownloadStatus.DOWNLOADING) {
+                                val pct = download.progress?.let { (it * 100).toInt() }
+                                if (pct != null) "Downloading… ($pct%)" else "Downloading…"
+                            } else {
+                                "Queued"
+                            },
+                            progress = download.progress,
+                            progressPercent = download.progress?.let { (it * 100).toInt() },
+                            isPlaylist = false,
+                            sourceUri = download.sourceUri
+                        )
+                    )
+                }
+                OfflineDownloadStatus.FAILED -> {
+                    failed.add(download)
+                }
+                OfflineDownloadStatus.COMPLETE -> Unit
+            }
+        }
+        ActiveDownloads(activeItems, failed, activeItems.size + extraPlaylistTracks)
+    }.flowOn(Dispatchers.IO)
+
+    // File stats, SAF lookups and directory walks depend on completed downloads,
+    // never on byte progress, pause state or which rows the user selected.
+    private val completedDownloads = combine(
         localSongsFlow,
-        cloudDownloadsFlow,
-        uiControlsFlow
-    ) { playlistWorks, songWorks, localSongs, cloudDownloads, controls ->
-        withContext(Dispatchers.IO) {
-            val filterMode = controls.filterMode
-            val selectedIds = controls.selectedIds
-            val isPaused = controls.isPaused
-            val activeItems = ArrayList<ActiveDownloadDisplayItem>()
-            val failed = ArrayList<OfflineDownload>()
-            val completedItems = ArrayList<CloudDownloadedSongItem>()
-
-            // 1. Process active playlist downloads from WorkManager
-            val activePlaylistWorks = playlistWorks.filter {
-                it.state == WorkInfo.State.RUNNING ||
-                    it.state == WorkInfo.State.ENQUEUED ||
-                    it.state == WorkInfo.State.BLOCKED
+        cloudDownloadsFlow.map { downloads ->
+            downloads.filter { it.status == OfflineDownloadStatus.COMPLETE }
+        }.distinctUntilChanged(),
+        filterModeFlow
+    ) { localSongs, cloudDownloads, filterMode ->
+        val completedItems = ArrayList<CloudDownloadedSongItem>()
+        for (download in cloudDownloads) {
+            val file = download.localPath?.let(::File)
+            val size = if (file != null && file.isFile) file.length() else 0L
+            if (file != null && size > 0L) {
+                completedItems.add(CloudDownloadedSongItem(resolveSongForDownload(download, file), download, size))
+            } else {
+                dao.deleteBySourceUri(download.sourceUri)
             }
-            val activePlaylistTags = mutableSetOf<String>()
+        }
 
-            for (work in activePlaylistWorks) {
-                val playlistTag = work.tags.firstOrNull { it.startsWith("playlist_dl_") }
-                val playlistId = playlistTag?.removePrefix("playlist_dl_")
-                    ?: work.tags.firstOrNull {
-                        it != PlaylistDownloadWorker::class.java.name &&
-                            !it.startsWith("dl_") &&
-                            !it.startsWith("tag_")
-                    }
-
-                if (playlistTag != null) {
-                    activePlaylistTags.add(playlistTag)
-                }
-
-                val label = work.progress.getString(PlaylistDownloadWorker.PLAYLIST_TITLE)
-                val playlist = if (label.isNullOrBlank()) {
-                    playlistId?.let { appDatabase.playlistRepository().getPlaylistById(it) }
-                } else null
-                val total = work.progress.getInt(PlaylistDownloadWorker.PROGRESS_TOTAL, 0)
-                val current = work.progress.getInt(PlaylistDownloadWorker.PROGRESS_CURRENT, 0)
-                val effectiveTotal = if (total > 0) total else (playlist?.songs?.size ?: 0)
-                val progressFloat = if (effectiveTotal > 0) {
-                    (current.toFloat() / effectiveTotal.toFloat()).coerceIn(0f, 1f)
-                } else null
-                val percent = progressFloat?.let { (it * 100).toInt() }
-                val title = (label ?: playlist?.info?.title)?.takeIf { it.isNotBlank() } ?: "Playlist Download"
-                val subtitle = if (effectiveTotal > 0) "$current of $effectiveTotal · ${percent ?: 0}%" else "Downloading…"
-
-                activeItems.add(
-                    ActiveDownloadDisplayItem(
-                        id = work.id.toString(),
-                        title = title,
-                        subtitle = subtitle,
-                        progress = progressFloat,
-                        progressPercent = percent,
-                        isPlaylist = true,
-                        playlistId = playlistId,
-                        workId = work.id.toString()
-                    )
-                )
-            }
-
-            // 2. Process active single song downloads from WorkManager
-            val activeSongWorks = songWorks.filter {
-                it.state == WorkInfo.State.RUNNING ||
-                    it.state == WorkInfo.State.ENQUEUED ||
-                    it.state == WorkInfo.State.BLOCKED
-            }
-
-            for (work in activeSongWorks) {
-                if (SongDownloadWorker.AUTO_CACHE_TAG in work.tags) continue
-                val belongsToActivePlaylist = work.tags.any { tag -> tag in activePlaylistTags }
-                if (belongsToActivePlaylist) continue
-
-                val songId = work.tags.firstOrNull { it.startsWith("dl_playlist_song_") }?.removePrefix("dl_playlist_song_")
-                    ?: work.tags.firstOrNull { it.startsWith("dl_liked_") }?.removePrefix("dl_liked_")
-                    ?: work.tags.firstOrNull { it.startsWith("dl_") }?.removePrefix("dl_")
-                    ?: work.tags.firstOrNull { it.startsWith(Constants.Downloads.DOWNLOADED_PLAYLIST_ID) }
-                        ?.removePrefix(Constants.Downloads.DOWNLOADED_PLAYLIST_ID)
-
-                val song = songId?.let { appDatabase.songRepository().getSong(it) }
-                val title = song?.title?.takeIf { it.isNotBlank() } ?: "Downloading track…"
-                val subtitle = song?.artist?.takeIf { it.isNotBlank() } ?: "Downloading…"
-
-                activeItems.add(
-                    ActiveDownloadDisplayItem(
-                        id = work.id.toString(),
-                        title = title,
-                        subtitle = subtitle,
-                        progress = null,
-                        progressPercent = null,
-                        isPlaylist = false,
-                        workId = work.id.toString()
-                    )
-                )
-            }
-
-            // 3. Process CloudOfflineRepository downloads
-            for (download in cloudDownloads) {
-                when (download.status) {
-                    OfflineDownloadStatus.QUEUED, OfflineDownloadStatus.DOWNLOADING -> {
-                        activeItems.add(
-                            ActiveDownloadDisplayItem(
-                                id = download.downloadId,
-                                title = download.title.ifBlank { "Cloud Download" },
-                                subtitle = if (download.status == OfflineDownloadStatus.DOWNLOADING) {
-                                    val pct = download.progress?.let { (it * 100).toInt() }
-                                    if (pct != null) "Downloading… ($pct%)" else "Downloading…"
-                                } else {
-                                    "Queued"
-                                },
-                                progress = download.progress,
-                                progressPercent = download.progress?.let { (it * 100).toInt() },
-                                isPlaylist = false,
-                                sourceUri = download.sourceUri
-                            )
-                        )
-                    }
-                    OfflineDownloadStatus.FAILED -> {
-                        failed.add(download)
-                    }
-                    OfflineDownloadStatus.COMPLETE -> {
-                        val localFile = download.localPath?.let(::File)
-                        if (localFile != null && localFile.isFile && localFile.length() > 0L) {
-                            val fileSize = localFile.length()
-                            val song = resolveSongForDownload(download, localFile)
-                            completedItems.add(
-                                CloudDownloadedSongItem(
-                                    song = song,
-                                    download = download,
-                                    fileSizeBytes = fileSize
-                                )
-                            )
-                        } else {
-                            dao.deleteBySourceUri(download.sourceUri)
-                        }
-                    }
-                }
-            }
-
-            // 4. Process local YouTube / Playlist downloads
-            for (ySong in localSongs) {
-                val path = ySong.audioFilePath
-                // Downloads saved into a custom (SAF) folder are content:// documents.
-                if (path != null && path.startsWith("content://")) {
-                    val doc = runCatching {
-                        androidx.documentfile.provider.DocumentFile.fromSingleUri(context, android.net.Uri.parse(path))
-                    }.getOrNull()
-                    val docSize = runCatching { doc?.takeIf { it.exists() }?.length() ?: 0L }.getOrDefault(0L)
-                    if (doc != null && docSize > 0L) {
-                        val song = resolveSongFromLocal(ySong, path, runCatching { doc.lastModified() }.getOrDefault(0L), null)
-                        completedItems.add(
-                            CloudDownloadedSongItem(
-                                song = song,
-                                download = OfflineDownload(
-                                    downloadId = ySong.youtubeId,
-                                    sourceUri = "youtube://${ySong.youtubeId}",
-                                    status = OfflineDownloadStatus.COMPLETE,
-                                    bytesDownloaded = docSize,
-                                    totalBytes = docSize,
-                                    localPath = path,
-                                    errorMessage = null,
-                                    title = song.title,
-                                    provider = "youtube"
-                                ),
-                                fileSizeBytes = docSize
-                            )
-                        )
-                    }
-                    continue
-                }
-                val file = path?.let(::File)
-                if (file != null && file.isFile && file.length() > 0L) {
-                    val fileSize = file.length()
-                    val song = resolveSongFromLocal(ySong, file.absolutePath, file.lastModified(), file.parentFile)
+        // 4. Process local YouTube / Playlist downloads
+        for (ySong in localSongs) {
+            val path = ySong.audioFilePath
+            // Downloads saved into a custom (SAF) folder are content:// documents.
+            if (path != null && path.startsWith("content://")) {
+                val doc = runCatching {
+                    androidx.documentfile.provider.DocumentFile.fromSingleUri(context, android.net.Uri.parse(path))
+                }.getOrNull()
+                val docSize = runCatching { doc?.length() ?: 0L }.getOrDefault(0L)
+                if (doc != null && docSize > 0L) {
+                    val song = resolveSongFromLocal(ySong, path, runCatching { doc.lastModified() }.getOrDefault(0L), null)
                     completedItems.add(
                         CloudDownloadedSongItem(
                             song = song,
@@ -299,135 +288,148 @@ class CloudDownloadsViewModel @Inject constructor(
                                 downloadId = ySong.youtubeId,
                                 sourceUri = "youtube://${ySong.youtubeId}",
                                 status = OfflineDownloadStatus.COMPLETE,
+                                bytesDownloaded = docSize,
+                                totalBytes = docSize,
+                                localPath = path,
+                                errorMessage = null,
+                                title = song.title,
+                                provider = "youtube"
+                            ),
+                            fileSizeBytes = docSize
+                        )
+                    )
+                }
+                continue
+            }
+            val file = path?.let(::File)
+            if (file != null && file.isFile && file.length() > 0L) {
+                val fileSize = file.length()
+                val song = resolveSongFromLocal(ySong, file.absolutePath, file.lastModified(), file.parentFile)
+                completedItems.add(
+                    CloudDownloadedSongItem(
+                        song = song,
+                        download = OfflineDownload(
+                            downloadId = ySong.youtubeId,
+                            sourceUri = "youtube://${ySong.youtubeId}",
+                            status = OfflineDownloadStatus.COMPLETE,
+                            bytesDownloaded = fileSize,
+                            totalBytes = fileSize,
+                            localPath = file.absolutePath,
+                            errorMessage = null,
+                            title = song.title,
+                            provider = "youtube"
+                        ),
+                        fileSizeBytes = fileSize
+                    )
+                )
+            }
+        }
+
+        // 5. Process local device storage songs if in ALL_OFFLINE mode
+        if (filterMode == DownloadFilterMode.ALL_OFFLINE) {
+            val existingPaths = HashSet<String>(completedItems.size * 2)
+            val existingUris = HashSet<String>(completedItems.size)
+            for (item in completedItems) {
+                val p = item.song.path.takeIf(String::isNotBlank) ?: item.download.localPath
+                if (!p.isNullOrBlank()) {
+                    existingPaths.add(p.trim().lowercase())
+                    runCatching { File(p).canonicalPath.lowercase() }.getOrNull()?.let(existingPaths::add)
+                }
+                item.song.contentUriString.takeIf(String::isNotBlank)?.let(existingUris::add)
+                item.download.sourceUri.takeIf(String::isNotBlank)?.let(existingUris::add)
+            }
+
+            val localEntities = musicDao.getSongsBySourceType(0) // SourceType.LOCAL
+            for (localEntity in localEntities) {
+                val path = localEntity.filePath
+                if (path.isBlank()) continue
+                val normPath = path.trim().lowercase()
+                val canonical = runCatching { File(path).canonicalPath.lowercase() }.getOrNull()
+                if (normPath in existingPaths || (canonical != null && canonical in existingPaths)) continue
+                if (localEntity.contentUriString in existingUris) continue
+
+                val file = File(path)
+                if (file.isFile && file.length() > 0L) {
+                    val fileSize = file.length()
+                    val nativeSong = localEntity.toSong()
+                    completedItems.add(
+                        CloudDownloadedSongItem(
+                            song = nativeSong,
+                            download = OfflineDownload(
+                                downloadId = nativeSong.id,
+                                sourceUri = nativeSong.contentUriString,
+                                status = OfflineDownloadStatus.COMPLETE,
                                 bytesDownloaded = fileSize,
                                 totalBytes = fileSize,
                                 localPath = file.absolutePath,
                                 errorMessage = null,
-                                title = song.title,
-                                provider = "youtube"
+                                title = nativeSong.title,
+                                provider = "local"
                             ),
                             fileSizeBytes = fileSize
                         )
                     )
                 }
             }
-
-            // 5. Process local device storage songs if in ALL_OFFLINE mode
-            if (filterMode == DownloadFilterMode.ALL_OFFLINE) {
-                val existingPaths = HashSet<String>(completedItems.size * 2)
-                val existingUris = HashSet<String>(completedItems.size)
-                for (item in completedItems) {
-                    val p = item.song.path.takeIf(String::isNotBlank) ?: item.download.localPath
-                    if (!p.isNullOrBlank()) {
-                        existingPaths.add(p.trim().lowercase())
-                        runCatching { File(p).canonicalPath.lowercase() }.getOrNull()?.let(existingPaths::add)
-                    }
-                    item.song.contentUriString.takeIf(String::isNotBlank)?.let(existingUris::add)
-                    item.download.sourceUri.takeIf(String::isNotBlank)?.let(existingUris::add)
-                }
-
-                val localEntities = musicDao.getSongsBySourceType(0) // SourceType.LOCAL
-                for (localEntity in localEntities) {
-                    val path = localEntity.filePath
-                    if (path.isBlank()) continue
-                    val normPath = path.trim().lowercase()
-                    val canonical = runCatching { File(path).canonicalPath.lowercase() }.getOrNull()
-                    if (normPath in existingPaths || (canonical != null && canonical in existingPaths)) continue
-                    if (localEntity.contentUriString in existingUris) continue
-
-                    val file = File(path)
-                    if (file.isFile && file.length() > 0L) {
-                        val fileSize = file.length()
-                        val nativeSong = localEntity.toSong()
-                        completedItems.add(
-                            CloudDownloadedSongItem(
-                                song = nativeSong,
-                                download = OfflineDownload(
-                                    downloadId = nativeSong.id,
-                                    sourceUri = nativeSong.contentUriString,
-                                    status = OfflineDownloadStatus.COMPLETE,
-                                    bytesDownloaded = fileSize,
-                                    totalBytes = fileSize,
-                                    localPath = file.absolutePath,
-                                    errorMessage = null,
-                                    title = nativeSong.title,
-                                    provider = "local"
-                                ),
-                                fileSizeBytes = fileSize
-                            )
-                        )
-                    }
-                }
-            }
-
-            // Deduplicate completed items across path, ID, content URI, and track identity
-            val seenPaths = HashSet<String>(completedItems.size * 2)
-            val seenIds = HashSet<String>(completedItems.size)
-            val seenUris = HashSet<String>(completedItems.size)
-            val seenTrackKeys = HashSet<String>(completedItems.size)
-            val uniqueCompleted = ArrayList<CloudDownloadedSongItem>(completedItems.size)
-
-            for (item in completedItems) {
-                val rawPath = item.song.path.takeIf(String::isNotBlank) ?: item.download.localPath
-                val normPath = rawPath?.trim()?.lowercase()
-                val canonicalPath = rawPath?.let { runCatching { File(it).canonicalPath.lowercase() }.getOrNull() }
-                val id = item.song.id.trim()
-                val uri = item.song.contentUriString.takeIf(String::isNotBlank) ?: item.download.sourceUri.takeIf(String::isNotBlank)
-                val trackKey = if (item.song.title.isNotBlank()) {
-                    "${LocalAudioDuplicateMatcher.cleanMetadataText(item.song.title)}|${LocalAudioDuplicateMatcher.cleanMetadataText(item.song.artist)}"
-                } else null
-
-                val isDuplicate = (normPath != null && normPath in seenPaths) ||
-                    (canonicalPath != null && canonicalPath in seenPaths) ||
-                    (id.isNotBlank() && id in seenIds) ||
-                    (uri != null && uri in seenUris) ||
-                    (trackKey != null && trackKey in seenTrackKeys && item.download.provider == "local")
-
-                if (!isDuplicate) {
-                    if (normPath != null) seenPaths.add(normPath)
-                    if (canonicalPath != null) seenPaths.add(canonicalPath)
-                    if (id.isNotBlank()) seenIds.add(id)
-                    if (uri != null) seenUris.add(uri)
-                    if (trackKey != null) seenTrackKeys.add(trackKey)
-                    uniqueCompleted.add(item)
-                }
-            }
-            uniqueCompleted.sortByDescending { it.song.dateAdded }
-
-            val totalUsedBytes = calculateStorageUsed(context, uniqueCompleted, filterMode == DownloadFilterMode.ALL_OFFLINE)
-
-            var activeRemainingSongs = 0
-            for (activeItem in activeItems) {
-                if (activeItem.isPlaylist && activeItem.playlistId != null) {
-                    val pl = appDatabase.playlistRepository().getPlaylistById(activeItem.playlistId)
-                    val plTotal = pl?.songs?.size ?: 0
-                    val pct = activeItem.progress ?: 0f
-                    val currentDownloaded = (pct * plTotal).toInt()
-                    activeRemainingSongs += (plTotal - currentDownloaded).coerceAtLeast(1)
-                } else {
-                    activeRemainingSongs += 1
-                }
-            }
-
-            val validSelectedIds = selectedIds.filter { id ->
-                uniqueCompleted.any { it.song.id == id }
-            }.toSet()
-
-            CloudDownloadsUiState(
-                completedDownloads = uniqueCompleted,
-                activeDownloads = activeItems,
-                failedDownloads = failed,
-                storageUsedBytes = totalUsedBytes,
-                totalCompletedCount = uniqueCompleted.size,
-                totalCount = uniqueCompleted.size + activeRemainingSongs + failed.size,
-                selectedSongIds = validSelectedIds,
-                isSelectionMode = validSelectedIds.isNotEmpty(),
-                isDownloadsPaused = isPaused,
-                isLoading = false,
-                filterMode = filterMode
-            )
         }
-    }.stateIn(
+
+        // Deduplicate completed items across path, ID, content URI, and track identity
+        val seenPaths = HashSet<String>(completedItems.size * 2)
+        val seenIds = HashSet<String>(completedItems.size)
+        val seenUris = HashSet<String>(completedItems.size)
+        val seenTrackKeys = HashSet<String>(completedItems.size)
+        val uniqueCompleted = ArrayList<CloudDownloadedSongItem>(completedItems.size)
+
+        for (item in completedItems) {
+            val rawPath = item.song.path.takeIf(String::isNotBlank) ?: item.download.localPath
+            val normPath = rawPath?.trim()?.lowercase()
+            val canonicalPath = rawPath?.let { runCatching { File(it).canonicalPath.lowercase() }.getOrNull() }
+            val id = item.song.id.trim()
+            val uri = item.song.contentUriString.takeIf(String::isNotBlank) ?: item.download.sourceUri.takeIf(String::isNotBlank)
+            val trackKey = if (item.song.title.isNotBlank()) {
+                "${LocalAudioDuplicateMatcher.cleanMetadataText(item.song.title)}|${LocalAudioDuplicateMatcher.cleanMetadataText(item.song.artist)}"
+            } else null
+
+            val isDuplicate = (normPath != null && normPath in seenPaths) ||
+                (canonicalPath != null && canonicalPath in seenPaths) ||
+                (id.isNotBlank() && id in seenIds) ||
+                (uri != null && uri in seenUris) ||
+                (trackKey != null && trackKey in seenTrackKeys && item.download.provider == "local")
+
+            if (!isDuplicate) {
+                if (normPath != null) seenPaths.add(normPath)
+                if (canonicalPath != null) seenPaths.add(canonicalPath)
+                if (id.isNotBlank()) seenIds.add(id)
+                if (uri != null) seenUris.add(uri)
+                if (trackKey != null) seenTrackKeys.add(trackKey)
+                uniqueCompleted.add(item)
+            }
+        }
+        uniqueCompleted.sortByDescending { it.song.dateAdded }
+
+        val totalUsedBytes = calculateStorageUsed(context, uniqueCompleted, filterMode == DownloadFilterMode.ALL_OFFLINE)
+
+        CompletedDownloads(uniqueCompleted, uniqueCompleted.mapTo(HashSet()) { it.song.id }, totalUsedBytes, filterMode)
+    }.flowOn(Dispatchers.IO)
+
+    val uiState: StateFlow<CloudDownloadsUiState> = combine(
+        completedDownloads, activeDownloads, selectedSongIdsFlow, isDownloadsPausedFlow
+    ) { completed, active, selectedIds, isPaused ->
+        val validSelectedIds = selectedIds.intersect(completed.ids)
+        CloudDownloadsUiState(
+            completedDownloads = completed.items,
+            activeDownloads = active.items,
+            failedDownloads = active.failed,
+            storageUsedBytes = completed.storageBytes,
+            totalCompletedCount = completed.items.size,
+            totalCount = completed.items.size + active.remaining + active.failed.size,
+            selectedSongIds = validSelectedIds,
+            isSelectionMode = validSelectedIds.isNotEmpty(),
+            isDownloadsPaused = isPaused,
+            isLoading = false,
+            filterMode = completed.filterMode
+        )
+    }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = CloudDownloadsUiState()

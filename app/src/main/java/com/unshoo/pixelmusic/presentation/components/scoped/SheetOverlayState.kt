@@ -6,86 +6,42 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.unit.Density
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlin.math.max
 
 internal data class SheetOverlayState(
     val internalIsKeyboardVisible: Boolean,
-    val actuallyShowSheetContent: Boolean,
-    val isQueueVisible: Boolean,
-    val queueVisualOpenFraction: Float,
-    val bottomSheetOpenFraction: Float,
-    val queueScrimAlpha: Float
+    val bottomSheetOpenFraction: State<Float>,
+    val queueScrimAlpha: State<Float>
 )
 
 @Composable
 internal fun rememberSheetOverlayState(
     density: Density,
-    showPlayerContentArea: Boolean,
-    hideMiniPlayer: Boolean,
     showQueueSheet: Boolean,
-    queueHiddenOffsetPx: Float,
     screenHeightPx: Float,
-    castSheetOpenFraction: Float
+    castSheetOpenFraction: State<Float>
 ): SheetOverlayState {
-    var internalIsKeyboardVisible by remember { mutableStateOf(false) }
-
-    val imeInsets = WindowInsets.ime
-    LaunchedEffect(imeInsets, density) {
-        snapshotFlow { imeInsets.getBottom(density) > 0 }
-            .distinctUntilChanged()
-            .collectLatest { isVisible ->
-                if (internalIsKeyboardVisible != isVisible) {
-                    internalIsKeyboardVisible = isVisible
-                }
-            }
+    val ime = WindowInsets.ime
+    val keyboardVisible = remember(ime, density) {
+        derivedStateOf { ime.getBottom(density) > 0 }
     }
 
-    val shouldShowSheet by remember(showPlayerContentArea, hideMiniPlayer) {
-        derivedStateOf { showPlayerContentArea && !hideMiniPlayer }
-    }
-
-    // Note: previously wrapped in derivedStateOf, which was redundant — it just returned
-    // shouldShowSheet unchanged. Removing the extra State object saves one frame-phase read.
-    val actuallyShowSheetContent = shouldShowSheet
-
-    val isQueueVisible by remember(showQueueSheet, queueHiddenOffsetPx, screenHeightPx) {
-        derivedStateOf {
-            showQueueSheet &&
-                queueHiddenOffsetPx > 0f &&
-                screenHeightPx > 0f
-        }
-    }
-
-    val queueVisualOpenFraction by animateFloatAsState(
+    // Keep animation samples out of the sheet composition. Only the layers that
+    // draw the scrim and scale the player need to observe every frame.
+    val queueFraction = animateFloatAsState(
         targetValue = if (showQueueSheet && screenHeightPx > 0f) 1f else 0f,
         animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
         label = "queueVisualOpenFraction"
     )
-
-    val bottomSheetOpenFraction by remember(queueVisualOpenFraction, castSheetOpenFraction) {
-        derivedStateOf { max(queueVisualOpenFraction, castSheetOpenFraction) }
+    val openFraction = remember(queueFraction, castSheetOpenFraction) {
+        derivedStateOf { max(queueFraction.value, castSheetOpenFraction.value) }
     }
-
-    val queueScrimAlpha by remember(queueVisualOpenFraction) {
-        derivedStateOf { (queueVisualOpenFraction * 0.45f).coerceIn(0f, 0.45f) }
+    val scrimAlpha = remember(queueFraction) {
+        derivedStateOf { (queueFraction.value * 0.45f).coerceIn(0f, 0.45f) }
     }
-
-    return SheetOverlayState(
-        internalIsKeyboardVisible = internalIsKeyboardVisible,
-        actuallyShowSheetContent = actuallyShowSheetContent,
-        isQueueVisible = isQueueVisible,
-        queueVisualOpenFraction = queueVisualOpenFraction,
-        bottomSheetOpenFraction = bottomSheetOpenFraction,
-        queueScrimAlpha = queueScrimAlpha
-    )
+    return SheetOverlayState(keyboardVisible.value, openFraction, scrimAlpha)
 }

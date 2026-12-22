@@ -3,7 +3,7 @@ package com.unshoo.pixelmusic.presentation.components.scoped
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -13,9 +13,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import com.unshoo.pixelmusic.data.preferences.NavBarStyle
 import com.unshoo.pixelmusic.presentation.viewmodel.PlayerSheetState
-
-private const val PREDICTIVE_BACK_SWIPE_EDGE_LEFT = 0
-private const val PREDICTIVE_BACK_SWIPE_EDGE_RIGHT = 1
 
 internal data class SheetVisualState(
     val currentBottomPadding: Dp,
@@ -36,8 +33,7 @@ internal fun rememberSheetVisualState(
     collapsedStateHorizontalPadding: Dp,
     collapsedStartPaddingOverride: Dp? = null,
     collapsedEndPaddingOverride: Dp? = null,
-    predictiveBackCollapseProgress: Float,
-    predictiveBackSwipeEdge: Int?,
+    predictiveBackCollapseProgress: State<Float>,
     currentSheetContentState: PlayerSheetState,
     playerContentExpansionFraction: Animatable<Float, AnimationVector1D>,
     containerHeight: Dp,
@@ -48,7 +44,7 @@ internal fun rememberSheetVisualState(
     isNavBarHidden: Boolean,
     isPlaying: Boolean,
     hasCurrentSong: Boolean,
-    swipeDismissProgress: Float
+    swipeDismissProgress: State<Float>
 ): SheetVisualState {
     val currentBottomPadding = 0.dp
 
@@ -65,7 +61,7 @@ internal fun rememberSheetVisualState(
     ) {
         {
             if (showPlayerContentArea) {
-                val effectiveFraction = playerContentExpansionFraction.value * (1f - predictiveBackCollapseProgress)
+                val effectiveFraction = playerContentExpansionFraction.value * (1f - predictiveBackCollapseProgress.value)
                 androidx.compose.ui.util.lerp(miniHeightPx, containerHeightPx, effectiveFraction)
             } else {
                 0f
@@ -76,13 +72,13 @@ internal fun rememberSheetVisualState(
     // Lambda provider: read inside .offset { } block (layout phase) — avoids recomposition
     // at ~60fps during drag gestures. The lambda captures Animatable refs and reads them at
     // layout time, same pattern as the horizontal padding providers above.
-    val predictiveBackCollapseProgressState = rememberUpdatedState(predictiveBackCollapseProgress)
     val visualSheetTranslationYProvider: () -> Float = remember(
         currentSheetTranslationY,
+        predictiveBackCollapseProgress,
         sheetCollapsedTargetY
     ) {
         {
-            val progress = predictiveBackCollapseProgressState.value
+            val progress = predictiveBackCollapseProgress.value
             val rawY = currentSheetTranslationY.value * (1f - progress) +
                 (sheetCollapsedTargetY * progress)
             rawY.coerceIn(0f, sheetCollapsedTargetY)
@@ -109,7 +105,7 @@ internal fun rememberSheetVisualState(
             }
 
             if (showPlayerContentArea) {
-                val effectiveFraction = playerContentExpansionFraction.value * (1f - predictiveBackCollapseProgress)
+                val effectiveFraction = playerContentExpansionFraction.value * (1f - predictiveBackCollapseProgress.value)
                 val expandedTarget = 0.dp
                 lerp(collapsedCornerTarget, expandedTarget, effectiveFraction)
             } else {
@@ -134,6 +130,7 @@ internal fun rememberSheetVisualState(
         showPlayerContentArea,
         playerContentExpansionFraction,
         predictiveBackCollapseProgress,
+        currentSheetContentState,
         swipeDismissProgress,
         isNavBarHidden,
         navBarCornerRadiusDp
@@ -149,7 +146,7 @@ internal fun rememberSheetVisualState(
                 navBarCornerRadiusDp
             }
 
-            val effectiveFraction = playerContentExpansionFraction.value * (1f - predictiveBackCollapseProgress)
+            val effectiveFraction = playerContentExpansionFraction.value * (1f - predictiveBackCollapseProgress.value)
             val calculatedNormally =
                 if (showPlayerContentArea) {
                     val expandedTarget = 0.dp
@@ -165,15 +162,14 @@ internal fun rememberSheetVisualState(
             if (isNavBarHidden) {
                 calculatedNormally
             } else if (currentSheetContentState == PlayerSheetState.COLLAPSED &&
-                swipeDismissProgress > 0f &&
+                swipeDismissProgress.value > 0f &&
                 showPlayerContentArea &&
                 playerContentExpansionFraction.value < 0.01f
             ) {
                 if (navBarStyle == NavBarStyle.DEFAULT) {
-                    lerp(10.dp, navBarCornerRadiusDp, swipeDismissProgress)
+                    lerp(10.dp, navBarCornerRadiusDp, swipeDismissProgress.value)
                 } else {
-                    val baseCollapsedRadius = if (isNavBarHidden) 32.dp else navBarCornerRadiusDp
-                    lerp(baseCollapsedRadius, navBarCornerRadiusDp, swipeDismissProgress)
+                    navBarCornerRadiusDp
                 }
             } else {
                 calculatedNormally
@@ -203,7 +199,7 @@ internal fun rememberSheetVisualState(
     ) {
         {
             if (showPlayerContentArea) {
-                val effectiveFraction = playerContentExpansionFraction.value * (1f - predictiveBackCollapseProgress)
+                val effectiveFraction = playerContentExpansionFraction.value * (1f - predictiveBackCollapseProgress.value)
                 androidx.compose.ui.util.lerp(collapsedStartPaddingPx, 0f, effectiveFraction)
             } else {
                 collapsedStartPaddingPx
@@ -219,7 +215,7 @@ internal fun rememberSheetVisualState(
     ) {
         {
             if (showPlayerContentArea) {
-                val effectiveFraction = playerContentExpansionFraction.value * (1f - predictiveBackCollapseProgress)
+                val effectiveFraction = playerContentExpansionFraction.value * (1f - predictiveBackCollapseProgress.value)
                 androidx.compose.ui.util.lerp(collapsedEndPaddingPx, 0f, effectiveFraction)
             } else {
                 collapsedEndPaddingPx

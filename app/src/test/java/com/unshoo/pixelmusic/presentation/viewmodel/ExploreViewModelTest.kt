@@ -3,6 +3,8 @@ package com.unshoo.pixelmusic.presentation.viewmodel
 import android.content.Context
 import com.unshoo.pixelmusic.MainCoroutineExtension
 import com.unshoo.pixelmusic.data.database.MusicDao
+import com.unshoo.pixelmusic.data.database.youtube.AppDatabase
+import com.unshoo.pixelmusic.data.database.youtube.LocalSongDataSource
 import com.unshoo.pixelmusic.data.model.Song
 import com.unshoo.pixelmusic.data.preferences.PlaylistPreferencesRepository
 import com.unshoo.pixelmusic.data.preferences.UserPreferencesRepository
@@ -27,10 +29,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.filterIsInstance
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -92,6 +91,13 @@ class ExploreViewModelTest {
         Dispatchers.setMain(testDispatcher)
         tempCacheDir = Files.createTempDirectory("explore_vm_test").toFile()
         every { context.cacheDir } returns tempCacheDir
+        // Keep offline loading on the test dispatcher instead of opening a real Room database.
+        val database = mockk<AppDatabase>()
+        val songs = mockk<LocalSongDataSource>()
+        every { database.songRepository() } returns songs
+        coEvery { songs.getDownloadedSongs() } returns emptyList()
+        mockkObject(AppDatabase.Companion)
+        every { AppDatabase.getInstance(context) } returns database
 
         every { userPreferencesRepository.localModeEnabledFlow } returns flowOf(false)
         every { userPreferencesRepository.advancedExplorePageFlow } returns flowOf(true)
@@ -115,6 +121,7 @@ class ExploreViewModelTest {
     fun tearDown() {
         Dispatchers.resetMain()
         unmockkObject(YouTube)
+        unmockkObject(AppDatabase.Companion)
         tempCacheDir.deleteRecursively()
     }
 
@@ -328,10 +335,11 @@ class ExploreViewModelTest {
         val viewModel = createViewModel()
         advanceUntilIdle()
 
-        val content = withTimeout(5000) {
-            viewModel.uiState.filterIsInstance<ExploreScreenUiState.Content>().first()
-        }
+        val state = viewModel.uiState.value
+        assertTrue(state is ExploreScreenUiState.Content, "Offline load failed: ${viewModel.errorState.value}")
+        val content = state as ExploreScreenUiState.Content
         assertEquals("Local", content.selectedCategory)
+        assertEquals("Offline Song", content.legacyState?.localSongs?.get("101")?.title)
         coVerify(exactly = 0) { YouTube.home(any(), any(), any()) }
     }
 
@@ -862,7 +870,18 @@ class ExploreViewModelTest {
             seed = track
         )
         viewModel.playMix(mix, mockPlayerViewModel)
-        coVerify(atLeast = 1) {
+        coVerify(exactly = 1) {
+            mockPlayerViewModel.playRadio(
+                endpoint = match { it.videoId == track.videoId && it.playlistId == "RDAMVMtrack_123" },
+                title = "Artist Name Radio",
+                artistName = track.artist,
+                artistSongs = match { it.singleOrNull()?.id == "youtube_track_123" }
+            )
+        }
+
+        // Without a video ID, the mix still falls back to playing the seed.
+        viewModel.playMix(mix.copy(seed = track.copy(videoId = "")), mockPlayerViewModel)
+        coVerify(exactly = 1) {
             mockPlayerViewModel.showAndPlaySong(any(), any(), queueName = "Chill Mix")
         }
     }

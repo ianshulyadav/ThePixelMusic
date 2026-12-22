@@ -6,7 +6,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
-import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
 
 /**
  * Hosts lifecycle effects for queue sheet synchronization and haptic feedback.
@@ -32,18 +33,11 @@ internal fun QueueSheetRuntimeEffects(
     }
 
     LaunchedEffect(queueHiddenOffsetPx, showQueueSheet) {
-        if (queueHiddenOffsetPx == 0f) return@LaunchedEffect
-        var hasHitTopEdge = showQueueSheet && queueSheetOffset.value <= 0.5f
-        snapshotFlow { queueSheetOffset.value to showQueueSheet }
-            .collectLatest { (offset, isShown) ->
-                val isFullyOpen = isShown && offset <= 0.5f
-                if (isFullyOpen && !hasHitTopEdge) {
-                    onTopEdgeReachedState.value()
-                    hasHitTopEdge = true
-                } else if (!isFullyOpen) {
-                    hasHitTopEdge = false
-                }
-            }
+        if (!showQueueSheet || queueHiddenOffsetPx == 0f) return@LaunchedEffect
+        snapshotFlow { queueSheetOffset.value <= 0.5f }
+            .drop(1) // Do not vibrate if the queue was already open.
+            .filter { it }
+            .collect { onTopEdgeReachedState.value() }
     }
 
     LaunchedEffect(allowQueueSheetInteraction, queueHiddenOffsetPx) {

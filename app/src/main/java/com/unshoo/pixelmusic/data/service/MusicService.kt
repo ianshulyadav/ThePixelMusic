@@ -3329,7 +3329,7 @@ class MusicService : MediaLibraryService() {
         debouncedWidgetUpdateJob?.cancel()
         debouncedWidgetUpdateJob = serviceScope.launch {
             delay(WIDGET_STATE_DEBOUNCE_MS)
-            widgetDelivery.publish(buildPlayerInfo(), ::updateGlanceWidgets)
+            refreshGlanceWidgets()
         }
     }
 
@@ -3802,34 +3802,48 @@ class MusicService : MediaLibraryService() {
         return output.toByteArray().takeIf { it.isNotEmpty() }
     }
 
-    private suspend fun updateGlanceWidgets(playerInfo: PlayerInfo): Boolean = withContext(Dispatchers.IO) {
-        val manager = GlanceAppWidgetManager(applicationContext)
-        val state = playerInfo.toWidgetTransportState()
-        val widgets = listOf(PixelMusicGlanceWidget(), BarWidget4x1(), ControlWidget4x2(), GridWidget2x2())
+    private suspend fun refreshGlanceWidgets() {
+        // Resolve recipients before loading artwork, palettes, preferences and queue
+        // metadata. Most playback events need no widget snapshot at all.
         var complete = true
-        for (widget in widgets) {
-            val ids = try {
-                manager.getGlanceIds(widget.javaClass)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Timber.tag(TAG).e(e, "Cannot list %s widgets", widget.javaClass.simpleName)
-                complete = false
-                continue
-            }
-            for (id in ids) {
+        val targets = withContext(Dispatchers.IO) {
+            val manager = GlanceAppWidgetManager(applicationContext)
+            val widgets = listOf(PixelMusicGlanceWidget(), BarWidget4x1(), ControlWidget4x2(), GridWidget2x2())
+            widgets.mapNotNull { widget ->
                 try {
-                    updateAppWidgetState(applicationContext, PlayerInfoStateDefinition, id) { state }
-                    widget.update(applicationContext, id)
+                    val ids = manager.getGlanceIds(widget.javaClass)
+                    if (ids.isEmpty()) null else widget to ids
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    Timber.tag(TAG).e(e, "Cannot update widget %s", id)
+                    Timber.tag(TAG).e(e, "Cannot list %s widgets", widget.javaClass.simpleName)
                     complete = false
+                    null
                 }
             }
         }
-        complete
+        if (!complete || targets.isEmpty()) widgetDelivery.invalidate()
+        if (targets.isEmpty()) return
+
+        widgetDelivery.publish(buildPlayerInfo()) { info ->
+            withContext(Dispatchers.IO) {
+                val state = info.toWidgetTransportState()
+                for ((widget, ids) in targets) {
+                    for (id in ids) {
+                        try {
+                            updateAppWidgetState(applicationContext, PlayerInfoStateDefinition, id) { state }
+                            widget.update(applicationContext, id)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            Timber.tag(TAG).e(e, "Cannot update widget %s", id)
+                            complete = false
+                        }
+                    }
+                }
+                complete
+            }
+        }
     }
 
     private fun PlayerInfo.toWidgetTransportState(): PlayerInfo {

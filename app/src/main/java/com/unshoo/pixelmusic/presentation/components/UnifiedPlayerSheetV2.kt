@@ -5,11 +5,8 @@ import com.unshoo.pixelmusic.presentation.components.ExpressiveOfflineDialog
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.spring
-import com.unshoo.pixelmusic.ui.theme.ExpressiveSprings
 import androidx.compose.foundation.MutatorMutex
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -37,9 +34,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -62,7 +57,6 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.currentBackStackEntryAsState
 import com.unshoo.pixelmusic.data.model.Song
-import com.unshoo.pixelmusic.data.preferences.PlayerBackgroundStyle
 import com.unshoo.pixelmusic.data.preferences.sanitizeNavBarCornerRadius
 import com.unshoo.pixelmusic.presentation.components.player.FullPlayerAtmosphereBackground
 import com.unshoo.pixelmusic.presentation.components.scoped.PlayerAlbumNavigationEffect
@@ -76,7 +70,6 @@ import com.unshoo.pixelmusic.presentation.components.scoped.rememberFullPlayerCo
 import com.unshoo.pixelmusic.presentation.components.scoped.rememberCastSheetState
 import com.unshoo.pixelmusic.presentation.components.scoped.rememberFullPlayerVisualState
 import com.unshoo.pixelmusic.presentation.components.scoped.rememberMiniPlayerDismissGestureHandler
-import com.unshoo.pixelmusic.presentation.components.scoped.rememberPrewarmFullPlayer
 import com.unshoo.pixelmusic.presentation.components.scoped.rememberQueueSheetState
 import com.unshoo.pixelmusic.presentation.components.scoped.rememberSheetActionHandlers
 import com.unshoo.pixelmusic.presentation.components.scoped.rememberSheetBackAndDragState
@@ -87,9 +80,7 @@ import com.unshoo.pixelmusic.presentation.components.scoped.rememberSheetThemeSt
 import com.unshoo.pixelmusic.presentation.components.scoped.rememberSheetVisualState
 import com.unshoo.pixelmusic.presentation.viewmodel.PlayerSheetState
 import com.unshoo.pixelmusic.presentation.viewmodel.PlayerViewModel
-import com.unshoo.pixelmusic.presentation.viewmodel.StablePlayerState
 import com.unshoo.pixelmusic.ui.theme.LocalPixelMusicDarkTheme
-import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -209,9 +200,7 @@ fun UnifiedPlayerSheetV2(
     val preparingSongId = playerUiSheetSlice.preparingSongId
 
     val currentSheetContentState by playerViewModel.sheetState.collectAsStateWithLifecycle()
-    val predictiveBackCollapseProgress by playerViewModel.predictiveBackCollapseFraction.collectAsStateWithLifecycle()
-    val predictiveBackSwipeEdge by playerViewModel.predictiveBackSwipeEdge.collectAsStateWithLifecycle()
-    val prewarmFullPlayer = rememberPrewarmFullPlayer(infrequentPlayerState.currentSong?.id)
+    val predictiveBackCollapseProgress = playerViewModel.predictiveBackCollapseFraction.collectAsStateWithLifecycle()
 
     val playerConfig by playerViewModel.playerConfigSlice.collectAsStateWithLifecycle()
     val navBarCornerRadius = sanitizeNavBarCornerRadius(playerConfig.navBarCornerRadius)
@@ -227,15 +216,11 @@ fun UnifiedPlayerSheetV2(
     val scope = rememberCoroutineScope()
 
     val offsetAnimatable = remember { Animatable(0f) }
-    // Dismiss micro-animation properties — all driven by MiniPlayerDismissGestureHandler
-    val dismissAlpha = remember { Animatable(1f) }
-    val dismissRotation = remember { Animatable(0f) }
-    val dismissScale = remember { Animatable(1f) }
     val screenWidthPx = remember(configuration, density) {
         with(density) { configuration.screenWidthDp.dp.toPx() }
     }
     val dismissThresholdPx = remember(screenWidthPx) { screenWidthPx * 0.4f }
-    val swipeDismissProgress by remember(dismissThresholdPx) {
+    val swipeDismissProgress = remember(dismissThresholdPx) {
         derivedStateOf {
             if (dismissThresholdPx == 0f) 0f
             else (abs(offsetAnimatable.value) / dismissThresholdPx).coerceIn(0f, 1f)
@@ -376,7 +361,6 @@ fun UnifiedPlayerSheetV2(
         collapsedStartPaddingOverride = collapsedStartPaddingOverride,
         collapsedEndPaddingOverride = collapsedEndPaddingOverride,
         predictiveBackCollapseProgress = predictiveBackCollapseProgress,
-        predictiveBackSwipeEdge = predictiveBackSwipeEdge,
         currentSheetContentState = currentSheetContentState,
         playerContentExpansionFraction = playerContentExpansionFraction,
         containerHeight = containerHeight,
@@ -408,7 +392,6 @@ fun UnifiedPlayerSheetV2(
     val showQueueSheet = queueSheetState.showQueueSheet
     val allowQueueSheetInteraction = queueSheetState.allowQueueSheetInteraction
     val queueSheetOffset = queueSheetState.queueSheetOffset
-    val queueSheetHeightPx = queueSheetState.queueSheetHeightPx
     val queueHiddenOffsetPx = queueSheetState.queueHiddenOffsetPx
     val queueSheetController = queueSheetState.queueSheetController
     val onQueueSheetHeightPxChange = queueSheetState.onQueueSheetHeightPxChange
@@ -430,44 +413,21 @@ fun UnifiedPlayerSheetV2(
 
     val sheetOverlayState = rememberSheetOverlayState(
         density = density,
-        showPlayerContentArea = showPlayerContentArea,
-        hideMiniPlayer = hideMiniPlayer,
         showQueueSheet = showQueueSheet,
-        queueHiddenOffsetPx = queueHiddenOffsetPx,
         screenHeightPx = screenHeightPx,
         castSheetOpenFraction = castSheetState.castSheetOpenFraction
     )
     val internalIsKeyboardVisible = sheetOverlayState.internalIsKeyboardVisible
-    val actuallyShowSheetContent = sheetOverlayState.actuallyShowSheetContent
-    val isQueueVisible = sheetOverlayState.isQueueVisible
     val bottomSheetOpenFraction = sheetOverlayState.bottomSheetOpenFraction
     val queueScrimAlpha = sheetOverlayState.queueScrimAlpha
-    val shouldRenderQueueHost = true
-    val isQueueTelemetryActive = showQueueSheet
-
     val isFullPlayerModalOpen by playerViewModel.isFullPlayerModalOpen.collectAsStateWithLifecycle()
 
     // The full-player handler is eligible only when no modal, bottom sheet, lyrics, or queue owns Back.
     // Queue, lyrics, and bottom sheets own Back hierarchically first: Bottom Sheets -> Queue/Lyrics -> FullPlayer.
-    val canHandlePlayerBack by remember(
-        sheetBackAndDragState.predictiveBackEnabled,
-        showQueueSheet,
-        isQueueVisible,
-        isFullPlayerModalOpen,
-        castSheetState.showCastSheet,
-        selectedSongForInfo,
-        pendingSaveQueueOverlay
-    ) {
-        derivedStateOf {
-            sheetBackAndDragState.predictiveBackEnabled &&
-                !showQueueSheet &&
-                !isQueueVisible &&
-                !isFullPlayerModalOpen &&
-                !castSheetState.showCastSheet &&
-                selectedSongForInfo == null &&
-                pendingSaveQueueOverlay == null
-        }
-    }
+    val canHandlePlayerBack = sheetBackAndDragState.predictiveBackEnabled &&
+        !showQueueSheet && !isFullPlayerModalOpen && !castSheetState.showCastSheet &&
+        selectedSongForInfo == null && pendingSaveQueueOverlay == null
+
     val sheetActionHandlers = rememberSheetActionHandlers(
         scope = scope,
         navController = navController,
@@ -509,17 +469,14 @@ fun UnifiedPlayerSheetV2(
         sheetExpandedTargetY = sheetExpandedTargetY,
         sheetMotionController = sheetMotionController,
         animationDurationMs = ANIMATION_DURATION_MS,
-        onSwipeEdgeChanged = { playerViewModel.updatePredictiveBackSwipeEdge(it) },
         registrationKey = currentBackStackEntry?.id
     )
 
     // Keep navigation behind the player disabled for the entire modal lifetime.
-    // isQueueVisible depends on measured height and can briefly be false while
-    // the queue is already opening; showQueueSheet is the authoritative state.
     val isPlayerSheetHandlingBack =
         (currentSheetContentState == PlayerSheetState.EXPANDED && showPlayerContentArea) ||
             canHandlePlayerBack ||
-            ((showQueueSheet || isQueueVisible) && !internalIsKeyboardVisible) ||
+            (showQueueSheet && !internalIsKeyboardVisible) ||
             isFullPlayerModalOpen ||
             castSheetState.showCastSheet ||
             selectedSongForInfo != null ||
@@ -615,7 +572,7 @@ fun UnifiedPlayerSheetV2(
         onDraggingPlayerAreaChange = sheetBackAndDragState.onDraggingPlayerAreaChange
     )
 
-    if (!actuallyShowSheetContent || !showPlayerContentArea) return
+    if (hideMiniPlayer || !showPlayerContentArea) return
 
     val playerSheetSemanticsDescription = remember(
         currentSheetContentState,
@@ -682,11 +639,9 @@ fun UnifiedPlayerSheetV2(
                             )
                             .graphicsLayer {
                                 translationX = offsetAnimatable.value
-                                // Immersive dismiss: tilt, fade, and scale-down as card is swiped
-                                rotationZ = dismissRotation.value
-                                alpha = miniReadyAlpha.value * dismissAlpha.value
-                                scaleX = dismissScale.value * miniAppearScale.value
-                                scaleY = visualOvershootScaleY.value * dismissScale.value * miniAppearScale.value
+                                alpha = miniReadyAlpha.value
+                                scaleX = miniAppearScale.value
+                                scaleY = visualOvershootScaleY.value * miniAppearScale.value
                                 // Pivot at bottom-center: card tilts as if held at its base
                                 transformOrigin = TransformOrigin(0.5f, 1f)
                             }
@@ -759,25 +714,6 @@ fun UnifiedPlayerSheetV2(
                         )
                     }
                 }
-
-                UnifiedPlayerPrewarmLayer(
-                    prewarmFullPlayer = prewarmFullPlayer && !shouldRenderFullPlayer,
-                    currentSong = infrequentPlayerState.currentSong,
-                    containerHeight = containerHeight,
-                    albumColorScheme = albumColorScheme,
-                    currentQueueSourceName = currentQueueSourceName,
-                    infrequentPlayerState = infrequentPlayerState,
-                    carouselStyle = carouselStyle,
-                    fullPlayerLoadingTweaks = fullPlayerLoadingTweaks,
-                    playerViewModel = playerViewModel,
-                    currentPositionProvider = positionToDisplayProvider,
-                    isCastConnecting = isCastConnecting,
-                    isFavorite = isFavorite,
-                    onShowQueueClicked = sheetActionHandlers.openQueueSheet,
-                    onQueueDragStart = sheetActionHandlers.beginQueueDrag,
-                    onQueueDrag = sheetActionHandlers.dragQueueBy,
-                    onQueueRelease = sheetActionHandlers.endQueueDrag
-                )
             }
 
             // Priority 1: Top-most Bottom Sheets & Overlays (Song Info, Save Queue)
@@ -793,22 +729,17 @@ fun UnifiedPlayerSheetV2(
 
             // Priority 2: Queue Sheet (closes queue sheet, preserves full player)
             BackHandler(
-                enabled = (showQueueSheet || isQueueVisible) && selectedSongForInfo == null && pendingSaveQueueOverlay == null && !internalIsKeyboardVisible
+                enabled = showQueueSheet && selectedSongForInfo == null && pendingSaveQueueOverlay == null && !internalIsKeyboardVisible
             ) {
                 sheetActionHandlers.animateQueueSheet(false)
             }
 
             UnifiedPlayerQueueAndSongInfoHost(
-                shouldRenderHost = shouldRenderQueueHost,
-                isQueueTelemetryActive = isQueueTelemetryActive,
                 albumColorScheme = albumColorScheme,
                 queueScrimAlpha = queueScrimAlpha,
                 showQueueSheet = showQueueSheet,
-                queueHiddenOffsetPx = queueHiddenOffsetPx,
                 queueSheetOffset = queueSheetOffset,
-                queueSheetHeightPx = queueSheetHeightPx,
                 onQueueSheetHeightPxChange = onQueueSheetHeightPxChange,
-                configurationResetKey = configuration,
                 currentQueueSourceName = currentQueueSourceName,
                 infrequentPlayerState = infrequentPlayerState,
                 playerViewModel = playerViewModel,
@@ -832,7 +763,6 @@ fun UnifiedPlayerSheetV2(
         albumColorScheme = albumColorScheme,
         playerViewModel = playerViewModel,
         onDismiss = castSheetState.dismissCastSheet,
-        onExpansionChanged = castSheetState.onCastExpansionChanged
     )
 
     UnifiedPlayerSaveQueueLayer(

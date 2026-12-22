@@ -71,6 +71,9 @@ interface LocalPlaylistDataSource {
     @Query("SELECT * FROM playlists")
     fun observeAllPlaylistInfo(): Flow<List<PlaylistInfo>>
 
+    @Query("SELECT COUNT(*) FROM PlaylistSongCrossRef WHERE playlistId = :playlistId")
+    suspend fun getPlaylistSongCount(playlistId: String): Int
+
     @Query("SELECT playlistId, COUNT(songId) AS songCount FROM PlaylistSongCrossRef GROUP BY playlistId")
     fun observePlaylistSongCounts(): Flow<List<PlaylistSongCountRow>>
 

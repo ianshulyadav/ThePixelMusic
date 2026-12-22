@@ -11,7 +11,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.util.lerp
 import androidx.media3.common.util.UnstableApi
-import com.unshoo.pixelmusic.presentation.viewmodel.PlayerSheetState
 import com.unshoo.pixelmusic.presentation.viewmodel.PlayerViewModel
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
@@ -26,7 +25,6 @@ internal fun PlayerSheetPredictiveBackHandler(
     sheetExpandedTargetY: Float,
     sheetMotionController: SheetMotionController,
     animationDurationMs: Int,
-    onSwipeEdgeChanged: (Int?) -> Unit,
     registrationKey: Any?
 ) {
     val scope = rememberCoroutineScope()
@@ -35,7 +33,6 @@ internal fun PlayerSheetPredictiveBackHandler(
             PredictiveBackHandler(enabled = enabled) { progressFlow ->
                 try {
                     progressFlow.collect { backEvent ->
-                        onSwipeEdgeChanged(backEvent.swipeEdge)
                         playerViewModel.updatePredictiveBackCollapseFraction(backEvent.progress)
                     }
                     scope.launch {
@@ -49,7 +46,6 @@ internal fun PlayerSheetPredictiveBackHandler(
                         playerViewModel.updatePredictiveBackCollapseFraction(1f)
                         playerViewModel.collapsePlayerSheet()
                         playerViewModel.updatePredictiveBackCollapseFraction(0f)
-                        onSwipeEdgeChanged(null)
                     }
                 } catch (_: CancellationException) {
                     scope.launch {
@@ -59,11 +55,6 @@ internal fun PlayerSheetPredictiveBackHandler(
                         ) {
                             playerViewModel.updatePredictiveBackCollapseFraction(this.value)
                         }
-
-                        // Cancellation is not a committed Back action. Restore only the
-                        // transient predictive animation; mutating sheet state here races
-                        // with concurrent animations and can collapse the player by mistake.
-                        onSwipeEdgeChanged(null)
                     }
                 }
             }

@@ -3,7 +3,6 @@ package com.unshoo.pixelmusic.presentation.components.scoped
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -20,7 +19,6 @@ internal data class QueueSheetState(
     val showQueueSheet: Boolean,
     val allowQueueSheetInteraction: Boolean,
     val queueSheetOffset: Animatable<Float, AnimationVector1D>,
-    val queueSheetHeightPx: Float,
     val queueHiddenOffsetPx: Float,
     val queueSheetController: QueueSheetController,
     val onQueueSheetHeightPxChange: (Float) -> Unit
@@ -36,33 +34,16 @@ internal fun rememberQueueSheetState(
     currentSheetContentState: PlayerSheetState
 ): QueueSheetState {
     var showQueueSheet by remember { mutableStateOf(false) }
-    val allowQueueSheetInteraction by remember(showPlayerContentArea, currentSheetContentState) {
-        derivedStateOf {
-            showPlayerContentArea && currentSheetContentState == PlayerSheetState.EXPANDED
-        }
-    }
+    val allowQueueSheetInteraction = showPlayerContentArea && currentSheetContentState == PlayerSheetState.EXPANDED
     val queueSheetOffset = remember(screenHeightPx) { Animatable(screenHeightPx) }
     var queueSheetHeightPx by remember { mutableFloatStateOf(0f) }
-    val queueHiddenOffsetPx by remember(currentBottomPadding, queueSheetHeightPx, density) {
-        derivedStateOf {
-            val basePadding = with(density) { currentBottomPadding.toPx() }
-            if (queueSheetHeightPx == 0f) 0f else queueSheetHeightPx + basePadding
-        }
+    val queueHiddenOffsetPx = if (queueSheetHeightPx == 0f) 0f else {
+        queueSheetHeightPx + with(density) { currentBottomPadding.toPx() }
     }
-    val minQueueDragThresholdPx = remember(density) { with(density) { 14.dp.toPx() } }
-    val maxQueueDragThresholdPx = remember(density) { with(density) { 56.dp.toPx() } }
-    val queueDragThresholdPx by remember(
-        queueHiddenOffsetPx,
-        minQueueDragThresholdPx,
-        maxQueueDragThresholdPx
-    ) {
-        derivedStateOf {
-            (queueHiddenOffsetPx * 0.05f).coerceIn(minQueueDragThresholdPx, maxQueueDragThresholdPx)
-        }
+    val queueDragThresholdPx = with(density) {
+        (queueHiddenOffsetPx * 0.05f).coerceIn(14.dp.toPx(), 56.dp.toPx())
     }
-    val queueMinFlingTravelPx by remember(density) {
-        derivedStateOf { with(density) { 12.dp.toPx() } }
-    }
+    val queueMinFlingTravelPx = with(density) { 12.dp.toPx() }
 
     val queueHiddenOffsetPxState = rememberUpdatedState(queueHiddenOffsetPx)
     val allowQueueSheetInteractionState = rememberUpdatedState(allowQueueSheetInteraction)
@@ -89,7 +70,6 @@ internal fun rememberQueueSheetState(
         showQueueSheet = showQueueSheet,
         allowQueueSheetInteraction = allowQueueSheetInteraction,
         queueSheetOffset = queueSheetOffset,
-        queueSheetHeightPx = queueSheetHeightPx,
         queueHiddenOffsetPx = queueHiddenOffsetPx,
         queueSheetController = queueSheetController,
         onQueueSheetHeightPxChange = { queueSheetHeightPx = it }

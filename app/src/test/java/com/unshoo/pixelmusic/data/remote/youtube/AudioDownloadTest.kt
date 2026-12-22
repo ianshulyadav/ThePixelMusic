@@ -100,6 +100,20 @@ class AudioDownloadTest {
         assertArrayEquals(byteArrayOf(1, 2, 3, 4), file.readBytes())
     }
 
+    @Test fun cappedParallelResponsesPreserveEveryByteAndCountItOnce() = runBlocking {
+        val audio = ByteArray(firstSize * 3 + 43) { (it % 239).toByte() }
+        val http = client { req ->
+            val (start, requestedEnd) = req.header("Range")!!.removePrefix("bytes=").split("-").map(String::toInt)
+            val end = minOf(start + 137_123, requestedEnd, audio.lastIndex)
+            req.respond(audio.copyOfRange(start, end + 1), "$start-$end/${audio.size}")
+        }
+        val meter = PlaylistTransfers(1).start("a", "A", 1)
+        AudioDownloadTransfer.download(http, request, file, 3, meter)
+        assertTrue(ranges.size > 30)
+        assertEquals(audio.size.toLong(), meter.bytes.get())
+        assertArrayEquals(audio, file.readBytes())
+    }
+
     @Test fun incorrectRangeIsNeverSplicedIntoFile() = runBlocking {
         val http = client { req ->
             if (req.header("Range") == null) req.respond(byteArrayOf(9, 8, 7))

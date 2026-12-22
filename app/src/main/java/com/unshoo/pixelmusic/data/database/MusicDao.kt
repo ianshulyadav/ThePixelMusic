@@ -141,6 +141,11 @@ internal const val LIBRARY_SONGS_QUERY = """
                    WHERE saved.uri = songs.content_uri_string AND saved.downloaded = 1)
         OR EXISTS (SELECT 1 FROM offline_tracks saved
                    WHERE saved.source_uri = songs.content_uri_string AND saved.state = 'complete' AND saved.local_path != '')
+        -- Build a local title set once per query. Most synced tracks have no
+        -- local counterpart, so avoid probing every similar-duration row for them.
+        OR TRIM(songs.title) COLLATE NOCASE NOT IN (
+            SELECT TRIM(title) FROM songs WHERE source_type = 0 AND is_disliked = 0
+        )
         OR NOT EXISTS (
             SELECT 1 FROM songs device
             WHERE songs.duration > 0 AND device.duration > 0

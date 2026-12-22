@@ -72,6 +72,19 @@ class LibrarySongsTest {
     }
 
     @Test
+    fun sameDurationOnlyHidesMatchingTitlesAndArtists() {
+        execute("INSERT INTO youtube_library_tracks VALUES ('youtube://played',0,NULL), ('youtube://radio',0,NULL), ('youtube://found',0,NULL)")
+        execute("UPDATE songs SET duration=180000, artist_name='Artist'")
+        execute("UPDATE songs SET title=' DEVICE ' WHERE id=-2")
+        execute("UPDATE songs SET title='Device', artist_name='Another' WHERE id=-3")
+        assertThat(ids()).containsExactly(1, -3, -4)
+        execute("UPDATE songs SET title='Search' WHERE id=1")
+        assertThat(ids()).containsExactly(1, -2, -3)
+        execute("DELETE FROM songs WHERE source_type=0")
+        assertThat(ids()).containsExactly(-2, -3, -4)
+    }
+
+    @Test
     fun weakMatchesAndDifferentRecordingsStayVisible() {
         execute("INSERT INTO youtube_library_tracks VALUES ('youtube://played',0,NULL)")
         for (difference in listOf("duration=0", "duration=185000", "title='Song (Live)'",

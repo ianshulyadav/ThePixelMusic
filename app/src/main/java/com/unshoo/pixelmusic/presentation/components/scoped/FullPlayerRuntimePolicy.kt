@@ -3,6 +3,7 @@ package com.unshoo.pixelmusic.presentation.components.scoped
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -12,27 +13,17 @@ internal data class FullPlayerRuntimePolicy(
     val allowRealtimeUpdates: Boolean
 )
 
-/**
- * Gates high-frequency UI updates (progress bar sampling, animations) behind
- * conditions that only flip at expansion thresholds — not on every frame.
- *
- * [expansionFraction] is read inside [derivedStateOf], producing a Boolean that
- * changes only when crossing the 0.985 / 0.95 thresholds. This avoids per-frame
- * recomposition of the caller during gestures.
- *
- * [currentSheetState] and [bottomSheetOpenFraction] are used as `remember` keys
- * because they change infrequently (state transitions / queue sheet interactions).
- */
+/** Sample playback once the player is mostly open and no overlay covers it. */
 @Composable
 internal fun rememberFullPlayerRuntimePolicy(
     currentSheetState: PlayerSheetState,
     expansionFraction: Animatable<Float, AnimationVector1D>,
-    bottomSheetOpenFraction: Float
+    bottomSheetOpenFraction: State<Float>
 ): FullPlayerRuntimePolicy {
-    val allowRealtimeUpdates by remember(currentSheetState, bottomSheetOpenFraction) {
+    val allowRealtimeUpdates by remember(currentSheetState, expansionFraction, bottomSheetOpenFraction) {
         derivedStateOf {
             val ef = expansionFraction.value
-            val isOccluded = bottomSheetOpenFraction >= 0.08f
+            val isOccluded = bottomSheetOpenFraction.value >= 0.08f
 
             // Enable live position updates once the player is >65% open.
             // The old 98.5% threshold was the cause of the seekbar "glitch" — the progress

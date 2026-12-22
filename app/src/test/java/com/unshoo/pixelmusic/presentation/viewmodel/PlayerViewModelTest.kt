@@ -35,10 +35,10 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -47,8 +47,6 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.extension.ExtendWith
-import com.unshoo.pixelmusic.MainCoroutineExtension
 import com.unshoo.pixelmusic.data.service.player.DualPlayerEngine
 import com.unshoo.pixelmusic.data.telegram.TelegramCacheManager
 import com.unshoo.pixelmusic.data.worker.SyncManager
@@ -61,7 +59,6 @@ import app.cash.turbine.Turbine
 import androidx.core.content.ContextCompat
 
 @ExperimentalCoroutinesApi
-@ExtendWith(MainCoroutineExtension::class)
 class PlayerViewModelTest {
 
     private lateinit var playerViewModel: PlayerViewModel
@@ -107,7 +104,9 @@ class PlayerViewModelTest {
     private val mockYouTubeLibrarySyncManager: YouTubeLibrarySyncManager = mockk(relaxed = true)
     private lateinit var mockMediaControllerFactory: com.unshoo.pixelmusic.data.media.MediaControllerFactory
 
-    private val testDispatcher = StandardTestDispatcher()
+    // The player schedules a permanent health check. Run Main work eagerly
+    // without advancing virtual time through every future health check.
+    private val testDispatcher = UnconfinedTestDispatcher()
 
     // Test Flows
     private val _allSongsFlow = MutableStateFlow<ImmutableList<Song>>(persistentListOf())
@@ -123,10 +122,13 @@ class PlayerViewModelTest {
     private var controllerRepeatMode = Player.REPEAT_MODE_OFF
 
     @BeforeEach
-    fun setUp() {
+    fun setUp(@org.junit.jupiter.api.io.TempDir cache: java.io.File) {
         Dispatchers.setMain(testDispatcher)
         MockKAnnotations.init(this)
 
+        every { mockContext.applicationContext } returns mockContext
+        every { mockContext.cacheDir } returns cache
+        every { mockContext.getSystemService(Context.AUDIO_SERVICE) } returns mockk<android.media.AudioManager>(relaxed = true)
         mockkStatic(ContextCompat::class)
         val directExecutor = java.util.concurrent.Executor { it.run() }
         every { ContextCompat.getMainExecutor(any()) } returns directExecutor
@@ -159,6 +161,7 @@ class PlayerViewModelTest {
         coEvery { mockUserPreferencesRepository.hapticsEnabledFlow } returns flowOf(true)
         coEvery { mockUserPreferencesRepository.foldersSortOptionFlow } returns flowOf("FolderNameAZ") // Added missing mock
         coEvery { mockUserPreferencesRepository.persistentShuffleEnabledFlow } returns flowOf(false) // Added missing mock
+        every { mockUserPreferencesRepository.preferTelegramAlternativeFlow } returns flowOf(false)
         coEvery { mockUserPreferencesRepository.isShuffleOnFlow } returns flowOf(false) // Added missing mock
         every { mockUserPreferencesRepository.repeatModeFlow } returns _repeatModeFlow
         coEvery { mockThemePreferencesRepository.playerThemePreferenceFlow } returns flowOf("Global")
@@ -169,6 +172,7 @@ class PlayerViewModelTest {
 
         // Mock StateHolders Flows
         every { mockLibraryStateHolder.allSongs } returns _allSongsFlow
+        every { mockLibraryStateHolder.allSongsById } returns MutableStateFlow(emptyMap())
         every { mockLibraryStateHolder.isLoadingLibrary } returns MutableStateFlow(false)
         every { mockLibraryStateHolder.isLoadingCategories } returns MutableStateFlow(false)
         every { mockLibraryStateHolder.genres } returns MutableStateFlow(persistentListOf())
@@ -185,6 +189,7 @@ class PlayerViewModelTest {
 
         every { mockSearchStateHolder.searchHistory } returns _searchHistoryFlow
         every { mockSearchStateHolder.searchResults } returns _searchResultsFlow
+        every { mockSearchStateHolder.isSearching } returns MutableStateFlow(false)
         every { mockSearchStateHolder.selectedSearchFilter } returns _selectedSearchFilterFlow
         every { mockSearchStateHolder.loadSearchHistory(any()) } just runs
         every { mockSearchStateHolder.clearSearchHistory() } just runs
@@ -202,6 +207,7 @@ class PlayerViewModelTest {
         every { mockCastStateHolder.startDiscovery() } just runs // Added missing mock
 
         // Connectivity mocks removed as properties differ from expectations
+        every { mockConnectivityStateHolder.isOnline } returns MutableStateFlow(true)
         every { mockConnectivityStateHolder.initialize() } just runs
         every { mockConnectivityStateHolder.offlinePlaybackBlocked } returns MutableSharedFlow()
 
@@ -243,6 +249,9 @@ class PlayerViewModelTest {
         
         // Mock ListenableFuture for MediaController creation
         mockController = mockk(relaxed = true)
+        every { mockController.isConnected } returns true
+        every { mockController.currentMediaItem } returns null
+        every { mockDualPlayerEngine.masterPlayer.currentMediaItem } returns null
         every { mockController.repeatMode } answers { controllerRepeatMode }
         every { mockController.repeatMode = any() } answers {
             controllerRepeatMode = firstArg()
@@ -303,6 +312,7 @@ class PlayerViewModelTest {
 
     @AfterEach
     fun tearDown() {
+        if (::playerViewModel.isInitialized) playerViewModel.viewModelScope.cancel()
         Dispatchers.resetMain()
         unmockkAll()
     }
@@ -323,7 +333,6 @@ class PlayerViewModelTest {
 
         private fun setupViewModelWithSongs(songs: List<Song>) {
             _allSongsFlow.value = songs.toImmutableList()
-            testDispatcher.scheduler.advanceUntilIdle() // Ensure ViewModel collects the update
             
             // Still mock repository for getMusicByGenre calls
             val genreSlot = slot<String>()
@@ -335,7 +344,7 @@ class PlayerViewModelTest {
         }
 
         @Test
-        fun `single song with genre returns its cover`() = runTest {
+        fun `single song with genre returns its cover`() = runBlocking {
             val testSongs = listOf(song1)
             setupViewModelWithSongs(testSongs)
 
@@ -344,7 +353,7 @@ class PlayerViewModelTest {
         }
 
         @Test
-        fun `multiple songs with same genre return all covers`() = runTest {
+        fun `multiple songs with same genre return all covers`() = runBlocking {
             val testSongs = listOf(song1, song3)
             setupViewModelWithSongs(testSongs)
 
@@ -353,7 +362,7 @@ class PlayerViewModelTest {
         }
 
         @Test
-        fun `no songs with genre returns empty list`() = runTest {
+        fun `no songs with genre returns empty list`() = runBlocking {
             val testSongs = listOf(song2, song4) // Pop and Jazz
             setupViewModelWithSongs(testSongs)
 
@@ -362,7 +371,7 @@ class PlayerViewModelTest {
         }
         
         @Test
-        fun `genre with more than 3 songs returns first 4 valid covers`() = runTest {
+        fun `genre with more than 3 songs returns first 4 valid covers`() = runBlocking {
              // song1, song3, song5, song6, song7 are all Rock (5 songs)
             val testSongs = listOf(song1, song3, song5, song6, song7)
             setupViewModelWithSongs(testSongs)
@@ -373,7 +382,7 @@ class PlayerViewModelTest {
         }
 
         @Test
-        fun `songs with blank album art are ignored`() = runTest {
+        fun `songs with blank album art are ignored`() = runBlocking {
             val testSongs = listOf(song1, song8) // song8 has empty cover
             setupViewModelWithSongs(testSongs)
 
@@ -382,7 +391,7 @@ class PlayerViewModelTest {
         }
 
         @Test
-        fun `empty allSongs list returns empty list for any genre`() = runTest {
+        fun `empty allSongs list returns empty list for any genre`() = runBlocking {
             setupViewModelWithSongs(emptyList())
 
             val uris = playerViewModel.getSongUrisForGenre("Rock").first()
@@ -390,7 +399,7 @@ class PlayerViewModelTest {
         }
 
         @Test
-        fun `case insensitive genre matching`() = runTest {
+        fun `case insensitive genre matching`() = runBlocking {
             val testSongs = listOf(song1, song3)
             setupViewModelWithSongs(testSongs)
 
@@ -399,7 +408,7 @@ class PlayerViewModelTest {
         }
 
         @Test
-        fun `genre not found among songs with null genres`() = runTest {
+        fun `genre not found among songs with null genres`() = runBlocking {
             val testSongs = listOf(song9) // song9 has null genre
             setupViewModelWithSongs(testSongs)
 
@@ -407,7 +416,7 @@ class PlayerViewModelTest {
             assertTrue(uris.isEmpty())
         }
          @Test
-        fun `songs with null genre do not match specific genre query`() = runTest {
+        fun `songs with null genre do not match specific genre query`() = runBlocking {
             val testSongs = listOf(song1, song9)
             setupViewModelWithSongs(testSongs)
 
@@ -417,22 +426,19 @@ class PlayerViewModelTest {
     }
 
     @Test
-    fun `repeat preference changes after startup are not pushed back into controller`() = runTest {
-        advanceUntilIdle()
+    fun `repeat preference changes after startup are not pushed back into controller`() = runBlocking {
         controllerRepeatModeWrites.clear()
 
         _repeatModeFlow.value = Player.REPEAT_MODE_ONE
-        advanceUntilIdle()
 
         assertTrue(controllerRepeatModeWrites.isEmpty())
         assertEquals(Player.REPEAT_MODE_OFF, controllerRepeatMode)
     }
 
     @Test
-    fun `album navigation from player accepts synthetic negative album ids`() = runTest {
+    fun `album navigation from player accepts synthetic negative album ids`() = runBlocking {
         playerViewModel.albumNavigationRequests.test {
             playerViewModel.triggerAlbumNavigationFromPlayer(-42L)
-            advanceUntilIdle()
 
             assertEquals("-42", awaitItem())
             cancelAndConsumeRemainingEvents()
@@ -440,10 +446,9 @@ class PlayerViewModelTest {
     }
 
     @Test
-    fun `album navigation from player still ignores sentinel album id`() = runTest {
+    fun `album navigation from player still ignores sentinel album id`() = runBlocking {
         playerViewModel.albumNavigationRequests.test {
             playerViewModel.triggerAlbumNavigationFromPlayer(-1L)
-            advanceUntilIdle()
 
             expectNoEvents()
         }
@@ -496,16 +501,15 @@ class PlayerViewModelTest {
         }
 
         @Test
-        fun `shuffleAllSongs uses the full sorted library at index zero`() = runTest {
+        fun `shuffleAllSongs uses the full sorted library at index zero`() = runBlocking {
             val randomSongs = List(640) { index -> song2.copy(id = (index + 1).toString()) }
             stubLibrarySelection(randomSongs)
             stubShuffledPlayback(randomSongs, "All Songs (Shuffled)", startSong = randomSongs.first())
 
             playerViewModel.shuffleAllSongs()
-            advanceUntilIdle()
 
-            coVerify { mockMusicRepository.getSongIdsSorted(SortOption.SongTitleAZ, StorageFilter.ALL) }
-            coVerify {
+            coVerify(timeout = 5_000) { mockMusicRepository.getSongIdsSorted(SortOption.SongTitleAZ, StorageFilter.ALL) }
+            coVerify(timeout = 5_000) {
                 mockQueueStateHolder.prepareShuffledQueueSuspending(
                     randomSongs,
                     true
@@ -514,15 +518,14 @@ class PlayerViewModelTest {
         }
 
         @Test
-        fun `playRandomSong calls prepareShuffledQueue with startAtZero`() = runTest {
+        fun `playRandomSong calls prepareShuffledQueue with startAtZero`() = runBlocking {
             val randomSongs = listOf(song3, song1, song2)
             stubLibrarySelection(randomSongs)
             stubShuffledPlayback(randomSongs, "All Songs (Shuffled)", startSong = song3)
 
             playerViewModel.playRandomSong()
-            advanceUntilIdle()
 
-            coVerify {
+            coVerify(timeout = 5_000) {
                 mockQueueStateHolder.prepareShuffledQueueSuspending(
                     randomSongs,
                     true
@@ -531,17 +534,16 @@ class PlayerViewModelTest {
         }
 
         @Test
-        fun `shuffleFavoriteSongs calls prepareShuffledQueue with startAtZero`() = runTest {
+        fun `shuffleFavoriteSongs calls prepareShuffledQueue with startAtZero`() = runBlocking {
             val favoriteSongs = listOf(song1, song3)
             coEvery { mockMusicRepository.getFavoriteSongIdsSorted(SortOption.LikedSongTitleAZ, StorageFilter.ALL) } returns listOf(1L, 3L)
             every { mockLibraryStateHolder.allSongsById } returns MutableStateFlow(favoriteSongs.associateBy { it.id })
             stubShuffledPlayback(favoriteSongs, "Liked Songs (Shuffled)", startSong = song1)
 
             playerViewModel.shuffleFavoriteSongs()
-            advanceUntilIdle()
 
-            coVerify { mockMusicRepository.getFavoriteSongIdsSorted(SortOption.LikedSongTitleAZ, StorageFilter.ALL) }
-            coVerify {
+            coVerify(timeout = 5_000) { mockMusicRepository.getFavoriteSongIdsSorted(SortOption.LikedSongTitleAZ, StorageFilter.ALL) }
+            coVerify(timeout = 5_000) {
                 mockQueueStateHolder.prepareShuffledQueueSuspending(
                     favoriteSongs,
                     true
@@ -550,7 +552,7 @@ class PlayerViewModelTest {
         }
 
         @Test
-        fun `shuffleRandomAlbum calls prepareShuffledQueue with startAtZero`() = runTest {
+        fun `shuffleRandomAlbum calls prepareShuffledQueue with startAtZero`() = runBlocking {
             val album = Album(
                 id = 77L,
                 title = "Album Roulette",
@@ -565,9 +567,8 @@ class PlayerViewModelTest {
             stubShuffledPlayback(listOf(song1, song2, song3), album.title, startSong = song2)
 
             playerViewModel.shuffleRandomAlbum()
-            advanceUntilIdle()
 
-            coVerify {
+            coVerify(timeout = 5_000) {
                 mockQueueStateHolder.prepareShuffledQueueSuspending(
                     listOf(song1, song2, song3),
                     true
@@ -576,16 +577,15 @@ class PlayerViewModelTest {
         }
 
         @Test
-        fun `shuffleRandomArtist calls prepareShuffledQueue with startAtZero`() = runTest {
+        fun `shuffleRandomArtist calls prepareShuffledQueue with startAtZero`() = runBlocking {
             val artist = Artist(id = 88L, name = "Artist Roulette", songCount = 3)
             every { mockLibraryStateHolder.artists } returns MutableStateFlow(persistentListOf(artist))
             every { mockMusicRepository.getSongsForArtist(artist.id) } returns flowOf(listOf(song3, song2, song1))
             stubShuffledPlayback(listOf(song3, song2, song1), artist.name, startSong = song3)
 
             playerViewModel.shuffleRandomArtist()
-            advanceUntilIdle()
 
-            coVerify {
+            coVerify(timeout = 5_000) {
                 mockQueueStateHolder.prepareShuffledQueueSuspending(
                     listOf(song3, song2, song1),
                     true
@@ -594,16 +594,15 @@ class PlayerViewModelTest {
         }
 
         @Test
-        fun `triggerShuffleAllFromTile uses startAtZero when library is already loaded`() = runTest {
+        fun `triggerShuffleAllFromTile uses startAtZero when library is already loaded`() = runBlocking {
             val songs = listOf(song1, song2, song3)
             _allSongsFlow.value = songs.toImmutableList()
             stubLibrarySelection(songs)
             stubShuffledPlayback(songs, "All Songs (Shuffled)", startSong = song1)
 
             playerViewModel.triggerShuffleAllFromTile()
-            advanceUntilIdle()
 
-            coVerify {
+            coVerify(timeout = 5_000) {
                 mockQueueStateHolder.prepareShuffledQueueSuspending(
                     songs,
                     true
@@ -617,7 +616,7 @@ class PlayerViewModelTest {
     inner class SearchHistoryTests {
 
         @Test
-        fun `test_loadSearchHistory_updatesUiState`() = runTest {
+        fun `test_loadSearchHistory_updatesUiState`() = runBlocking {
             val historyItems = listOf(SearchHistoryItem(query = "q1", timestamp = 1L))
              // Mock the SearchStateHolder's loadSearchHistory to update the flow
             every { mockSearchStateHolder.loadSearchHistory(any()) } answers {
@@ -642,7 +641,7 @@ class PlayerViewModelTest {
 
 
         @Test
-        fun `test_clearSearchHistory_callsRepository_andUpdatesUiState`() = runTest {
+        fun `test_clearSearchHistory_callsRepository_andUpdatesUiState`() = runBlocking {
             // Initialize with some history
             val initialHistory = listOf(SearchHistoryItem(query = "q1", timestamp = 1L))
             _searchHistoryFlow.value = initialHistory.toImmutableList()
@@ -672,7 +671,7 @@ class PlayerViewModelTest {
         }
 
         @Test
-        fun `test_deleteSearchHistoryItem_callsRepository_andRefreshesHistory`() = runTest {
+        fun `test_deleteSearchHistoryItem_callsRepository_andRefreshesHistory`() = runBlocking {
             val queryToDelete = "delete me"
             val keepQuery = "keep me"
             val initialHistory = listOf(SearchHistoryItem(query = queryToDelete, timestamp = 1L), SearchHistoryItem(query = keepQuery, timestamp = 2L))
@@ -706,7 +705,7 @@ class PlayerViewModelTest {
         }
         
         @Test
-        fun `test_updateSearchFilter_updatesUiState`() = runTest {
+        fun `test_updateSearchFilter_updatesUiState`() = runBlocking {
              val newFilter = SearchFilterType.ARTISTS
              
              // Mock update behavior
@@ -739,7 +738,7 @@ class PlayerViewModelTest {
         private val song3 = Song(id = "3", title = "Song 3", artist = "Artist C", genre = "Jazz", albumArtUriString = "cover3.png", artistId = 3L, albumId = 3L, contentUriString = "content://dummy/3", duration = 210000L, bitrate = null, sampleRate = null, album = "Album", path = "path", mimeType = "audio/mpeg")
 
         @Test
-        fun `when queue is set, lyrics for next 2 songs are cached`() = runTest {
+        fun `when queue is set, lyrics for next 2 songs are cached`() = runBlocking {
             mockkObject(MediaItemBuilder)
             every { MediaItemBuilder.build(any()) } returns MediaItem.Builder()
                 .setMediaId("test")
@@ -762,12 +761,11 @@ class PlayerViewModelTest {
             
             val testSongs = listOf(song1, song2, song3)
             playerViewModel.playSongs(testSongs, song1, "Test Queue")
-            advanceUntilIdle()
 
-            coVerify(atLeast = 1) { 
+            coVerify(atLeast = 1, timeout = 5_000) {
                 mockMusicRepository.getLyrics(song2, any(), false) 
             }
-            coVerify(atLeast = 1) { 
+            coVerify(atLeast = 1, timeout = 5_000) {
                 mockMusicRepository.getLyrics(song3, any(), false) 
             }
         }
