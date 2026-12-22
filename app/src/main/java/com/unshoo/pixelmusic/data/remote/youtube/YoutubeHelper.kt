@@ -1488,7 +1488,8 @@ object YoutubeHelper {
         maxBitrateKbps: Int = 0,
         forDownload: Boolean = true,
         bypassLossless: Boolean = false,
-        bypassSaavn: Boolean = false
+        bypassSaavn: Boolean = false,
+        requestedDownloadQuality: com.unshoo.pixelmusic.data.preferences.DownloadAudioQuality? = null,
     ): String {
         val videoId = song.youtubeId
 
@@ -1519,9 +1520,9 @@ object YoutubeHelper {
         val connectivityStateHolder = entryPoint.connectivityStateHolder()
 
         val isSaavnEnabled = userPreferencesRepository.enableSaavnStreamingFlow.first()
-        val saavnQuality = userPreferencesRepository.saavnAudioQualityFlow.first()
-        val wifiQuality = userPreferencesRepository.streamingAudioQualityWifiFlow.first()
-        val isLosslessEnabled = com.unshoo.pixelmusic.data.lossless.LosslessStreamResolver.isEnabled(context)
+        val saavnQuality = if (forDownload) SaavnAudioQuality.AUTO else userPreferencesRepository.saavnAudioQualityFlow.first()
+        val wifiQuality = if (forDownload) StreamingAudioQuality.AUTO else userPreferencesRepository.streamingAudioQualityWifiFlow.first()
+        val isLosslessEnabled = !bypassLossless && LosslessStreamResolver.isEnabled(context)
 
         val cacheKey = if (maxBitrateKbps > 0) "${videoId}_q${maxBitrateKbps}" else "${videoId}_high"
         if (!forDownload) {
@@ -1534,7 +1535,7 @@ object YoutubeHelper {
         // Effective quality determination:
         // Downloads use the dedicated download quality preference.
         // Playback uses the streaming/saavn quality settings.
-        val downloadQuality = if (forDownload) userPreferencesRepository.downloadAudioQualityFlow.first() else null
+        val downloadQuality = if (forDownload) requestedDownloadQuality ?: userPreferencesRepository.downloadAudioQualityFlow.first() else null
         val effectiveQuality = if (forDownload) {
             when (downloadQuality) {
                 com.unshoo.pixelmusic.data.preferences.DownloadAudioQuality.MAX -> StreamingAudioQuality.HIGH
@@ -1557,12 +1558,10 @@ object YoutubeHelper {
         }
 
         val isMetered = connectivityStateHolder.isMeteredNetwork.value
-        val forceHigh = userPreferencesRepository.forceHighQualityOnMobileFlow.first()
-        val targetQuality = if (isMetered && !forceHigh) {
+        val forceHigh = !forDownload && isMetered && userPreferencesRepository.forceHighQualityOnMobileFlow.first()
+        val targetQuality = if (!forDownload && isMetered && !forceHigh) {
             userPreferencesRepository.streamingAudioQualityMobileFlow.first()
-        } else {
-            userPreferencesRepository.streamingAudioQualityWifiFlow.first()
-        }
+        } else wifiQuality
         val isAutoQuality = !forDownload && (targetQuality == StreamingAudioQuality.AUTO || saavnQuality == SaavnAudioQuality.AUTO)
         val speed = connectivityStateHolder.linkDownstreamBandwidthKbps.value
         val isLowBandwidth = (isMetered && !forceHigh) || (!isMetered && speed in 1..2_000) || connectivityStateHolder.isNetworkRecentlyUnstable.value

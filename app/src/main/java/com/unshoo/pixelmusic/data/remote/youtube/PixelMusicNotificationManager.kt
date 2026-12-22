@@ -1,6 +1,10 @@
 package com.unshoo.pixelmusic.data.remote.youtube
 
+import android.app.Notification
 import android.app.NotificationChannel
+import android.net.Uri
+import android.text.format.Formatter
+import com.unshoo.pixelmusic.R
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
@@ -11,19 +15,6 @@ import com.unshoo.pixelmusic.data.model.youtube.Playlist
 import com.unshoo.pixelmusic.data.model.youtube.Song
 import kotlin.math.abs
 
-/**
- * Spotify-style download notification manager.
- *
- * Progress notifications:
- *  - Title   : song/playlist name (truncated to 40 chars)
- *  - Text    : "3 of 12 · 25%"  or  "25%"  for single songs
- *  - Sub-text: "PixelMusic · Downloading"
- *  - Progress: live deterministic progress bar (setOnlyAlertOnce = no repeated sound/vibration)
- *  - Actions : [Cancel] button wired to WorkManager via DownloadCancelReceiver broadcast
- *
- * Completion / failure:
- *  - Auto-cancel on tap, no action buttons — clean and minimal like Spotify
- */
 object PixelMusicNotificationManager {
 
     private lateinit var notificationManager: NotificationManager
@@ -53,41 +44,53 @@ object PixelMusicNotificationManager {
 
     // ───────────────────── Playlist download progress ─────────────────────────
 
-    /**
-     * Call each time a song in the playlist finishes.
-     * [workId] is the UUID string of the WorkManager task — powers the Cancel button.
-     */
-    fun showPlaylistDownloadProgress(
-        context: Context,
-        playlist: Playlist,
-        currentSong: Int,
-        totalSongs: Int,
-        workId: String? = null
-    ) {
-        ensureInit(context)
-        val percent = if (totalSongs > 0)
-            ((currentSong.toFloat() / totalSongs) * 100).toInt().coerceIn(0, 100)
-        else 0
-        val notifId = getNotifId(playlist.info.id)
+    // WorkManager removes its foreground ID on exit. Keep the result notification separate.
+    internal fun progressId(workId: String) = getNotifId(workId) or Int.MIN_VALUE
 
-        val builder = baseBuilder(context, Channel.PLAYLIST_DOWNLOAD)
-            .setContentTitle(playlist.info.title.truncate(40))
-            .setContentText("$currentSong of $totalSongs · $percent%")
-            .setSubText("Downloading")
+    internal fun playlistProgress(
+        context: Context,
+        playlistTitle: String,
+        progress: PlaylistProgress,
+        workId: String,
+    ): Notification {
+        ensureInit(context)
+        val id = progressId(workId)
+        val paused = progress.paused
+        val percent = progress.percent
+        val size = Formatter.formatShortFileSize(context, progress.bytes)
+        val text = if (percent == null) {
+            context.getString(R.string.playlist_download_size, progress.position, progress.count, size)
+        } else {
+            context.getString(R.string.playlist_download_progress, progress.position, progress.count,
+                size, Formatter.formatShortFileSize(context, progress.total), percent)
+        }
+        val label = if (paused) R.string.playlist_download_paused else R.string.playlist_download_active
+        return baseBuilder(context, Channel.PLAYLIST_DOWNLOAD)
+            .setContentTitle(context.getString(label, progress.title.ifBlank { playlistTitle }))
+            .setContentText(text)
+            .setSubText(playlistTitle)
             .setSmallIcon(android.R.drawable.stat_sys_download)
-            .setProgress(totalSongs, currentSong, false)
+            .setProgress(100, percent ?: 0, percent == null && !paused)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .setGroup(Channel.PLAYLIST_DOWNLOAD.group)
+            .setSilent(true)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .setPriority(NotificationCompat.PRIORITY_LOW)
+            .addAction(downloadAction(context, workId, id,
+                if (paused) DownloadCancelReceiver.ACTION_RESUME else DownloadCancelReceiver.ACTION_PAUSE,
+                if (paused) R.string.playlist_download_resume else R.string.cd_pause,
+                if (paused) android.R.drawable.ic_media_play else android.R.drawable.ic_media_pause))
+            .addAction(downloadAction(context, workId, id))
+            .build()
+    }
 
-        if (workId != null) builder.addAction(cancelAction(context, workId, notifId))
+    internal fun publishProgress(workId: String, notification: Notification) {
+        notificationManager.notify(progressId(workId), notification)
+    }
 
-        val notification = builder.build()
-        com.unshoo.pixelmusic.data.service.LiveUpdateUtil.promote(notification)
-        notificationManager.notify(notifId, notification)
-        updateGroupSummary(context)
+    internal fun dismissProgress(workId: String) {
+        if (::notificationManager.isInitialized) notificationManager.cancel(progressId(workId))
     }
 
     fun showPlaylistDownloadSuccess(context: Context, playlist: Playlist) {
@@ -108,13 +111,14 @@ object PixelMusicNotificationManager {
         updateGroupSummary(context)
     }
 
-    fun showPlaylistDownloadFailure(context: Context, playlist: Playlist) {
+    fun showPlaylistDownloadFailure(context: Context, playlist: Playlist, failed: Int = 0, total: Int = 0) {
         ensureInit(context)
         val id = getNotifId(playlist.info.id)
         notificationManager.cancel(id)
         val n = baseBuilder(context, Channel.PLAYLIST_DOWNLOAD)
             .setContentTitle(playlist.info.title.truncate(40))
-            .setContentText("Download failed")
+            .setContentText(if (failed > 0) context.getString(R.string.playlist_download_failed, failed, total)
+                else "Download failed")
             .setSubText("PixelMusic")
             .setSmallIcon(android.R.drawable.stat_notify_error)
             .setAutoCancel(true)
@@ -124,10 +128,6 @@ object PixelMusicNotificationManager {
             .build()
         notificationManager.notify(id, n)
         updateGroupSummary(context)
-    }
-
-    fun showPlaylistDownloadCanceled(context: Context, playlist: Playlist) {
-        cancelPlaylistDownloadNotification(context, playlist.info.id)
     }
 
     fun cancelPlaylistDownloadNotification(context: Context, playlistId: String) {
@@ -169,7 +169,7 @@ object PixelMusicNotificationManager {
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .setPriority(NotificationCompat.PRIORITY_LOW)
 
-        if (workId != null) builder.addAction(cancelAction(context, workId, notifId))
+        if (workId != null) builder.addAction(downloadAction(context, workId, notifId))
 
         val notification = builder.build()
         com.unshoo.pixelmusic.data.service.LiveUpdateUtil.promote(notification)
@@ -216,17 +216,17 @@ object PixelMusicNotificationManager {
         NotificationCompat.Builder(context, channel.channelId)
             .setContentIntent(openAppIntent)
 
-    /**
-     * Builds a "Cancel" action PendingIntent that fires [DownloadCancelReceiver]
-     * to cancel the WorkManager job and auto-dismiss this notification.
-     */
-    private fun cancelAction(
+    private fun downloadAction(
         context: Context,
         workId: String,
-        notifId: Int
+        notifId: Int,
+        command: String = DownloadCancelReceiver.ACTION_CANCEL,
+        label: Int = R.string.cancel,
+        icon: Int = android.R.drawable.ic_menu_close_clear_cancel,
     ): NotificationCompat.Action {
         val intent = Intent(context, DownloadCancelReceiver::class.java).apply {
-            action = DownloadCancelReceiver.ACTION_CANCEL
+            action = command
+            data = Uri.parse("pixelmusic://download/$workId")
             putExtra(DownloadCancelReceiver.EXTRA_WORK_ID, workId)
             putExtra(DownloadCancelReceiver.EXTRA_NOTIF_ID, notifId)
         }
@@ -234,11 +234,7 @@ object PixelMusicNotificationManager {
             context, notifId, intent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
-        return NotificationCompat.Action(
-            android.R.drawable.ic_menu_close_clear_cancel,
-            "Cancel",
-            pi
-        )
+        return NotificationCompat.Action(icon, context.getString(label), pi)
     }
 
     private fun updateGroupSummary(context: Context) {

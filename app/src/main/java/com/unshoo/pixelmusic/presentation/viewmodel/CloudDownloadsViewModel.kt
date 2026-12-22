@@ -151,7 +151,10 @@ class CloudDownloadsViewModel @Inject constructor(
                     activePlaylistTags.add(playlistTag)
                 }
 
-                val playlist = playlistId?.let { appDatabase.playlistRepository().getPlaylistById(it) }
+                val label = work.progress.getString(PlaylistDownloadWorker.PLAYLIST_TITLE)
+                val playlist = if (label.isNullOrBlank()) {
+                    playlistId?.let { appDatabase.playlistRepository().getPlaylistById(it) }
+                } else null
                 val total = work.progress.getInt(PlaylistDownloadWorker.PROGRESS_TOTAL, 0)
                 val current = work.progress.getInt(PlaylistDownloadWorker.PROGRESS_CURRENT, 0)
                 val effectiveTotal = if (total > 0) total else (playlist?.songs?.size ?: 0)
@@ -159,7 +162,7 @@ class CloudDownloadsViewModel @Inject constructor(
                     (current.toFloat() / effectiveTotal.toFloat()).coerceIn(0f, 1f)
                 } else null
                 val percent = progressFloat?.let { (it * 100).toInt() }
-                val title = playlist?.info?.title?.takeIf { it.isNotBlank() } ?: "Playlist Download"
+                val title = (label ?: playlist?.info?.title)?.takeIf { it.isNotBlank() } ?: "Playlist Download"
                 val subtitle = if (effectiveTotal > 0) "$current of $effectiveTotal · ${percent ?: 0}%" else "Downloading…"
 
                 activeItems.add(
@@ -617,10 +620,7 @@ class CloudDownloadsViewModel @Inject constructor(
                 val downloadRepo = DownloadRepository(context)
                 for (item in toResume) {
                     if (item.isPlaylist && !item.playlistId.isNullOrBlank()) {
-                        val pl = appDatabase.playlistRepository().getPlaylistById(item.playlistId)
-                        if (pl != null) {
-                            downloadRepo.downloadPlaylist(pl)
-                        }
+                        downloadRepo.enqueuePlaylist(item.playlistId, item.title)
                     } else if (!item.sourceUri.isNullOrBlank()) {
                         repository.retry(item.sourceUri)
                     }

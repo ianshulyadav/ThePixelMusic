@@ -160,6 +160,11 @@
                 <data android:scheme="discord-1574046094302773258" />
             </intent-filter>
         </activity>
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:foregroundServiceType="dataSync"
+            tools:node="merge" />
+
         <!-- Voice-chat foreground service from the SDK (microphone) is not used. -->
         <service
             android:name="com.discord.socialsdk.ForegroundService"

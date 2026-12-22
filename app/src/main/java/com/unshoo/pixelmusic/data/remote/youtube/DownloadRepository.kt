@@ -23,24 +23,50 @@ class DownloadRepository(appContext: Context) {
     private val localSongRepository = AppDatabase.getInstance(_appContext).songRepository()
 
     suspend fun downloadPlaylist(playlist: Playlist) {
-        val existingWork = getExistingJobs(playlist.info.id)
+        val existingWork = getExistingJobs(PlaylistDownloadWorker.tag(playlist.info.id))
         if (existingWork.isNotEmpty()) {
             PixelMusicHelper.printd("Download is already ongoing for playlist ${playlist.info.title}")
             return
         }
         localPlaylistRepository.insertPlaylistWithSongs(playlist)
-        val request = OneTimeWorkRequestBuilder<PlaylistDownloadWorker>().setInputData(
-            workDataOf(
-                PlaylistDownloadWorker.PLAYLIST_KEY to playlist.info.id
-            )
-        ).setConstraints(
-            Constraints(
-                requiredNetworkType = NetworkType.CONNECTED,
-                requiresStorageNotLow = true
-            )
-        ).build()
+        enqueuePlaylist(playlist.info.id, playlist.info.title)
+    }
 
-        workManager.enqueueUniqueWork(playlist.info.id, ExistingWorkPolicy.KEEP, request)
+    /** All entry points share one work name, cancellation tag and playlist progress stream. */
+    internal suspend fun enqueuePlaylist(id: String, title: String, fallbackIds: List<String> = emptyList()) {
+        val tag = PlaylistDownloadWorker.tag(id)
+        if (fallbackIds.isNotEmpty() && getExistingJobs(tag).isNotEmpty()) return
+        val request = OneTimeWorkRequestBuilder<PlaylistDownloadWorker>()
+            .setInputData(workDataOf(
+                PlaylistDownloadWorker.PLAYLIST_KEY to id,
+                PlaylistDownloadWorker.PLAYLIST_TITLE to title.take(200),
+            ))
+            .addTag(tag)
+            .setConstraints(Constraints(requiredNetworkType = NetworkType.CONNECTED, requiresStorageNotLow = true))
+            .build()
+
+        // Unsaved playlist screens have no durable membership. Keep their ordered IDs out
+        // of WorkManager's 10 KiB input and keep the snapshot across constraint retries.
+        if (fallbackIds.isNotEmpty() && localPlaylistRepository.getPlaylistInfo(id) == null) {
+            val local = dagger.hilt.android.EntryPointAccessors.fromApplication(
+                _appContext, PlaylistDownloadWorker.WorkerEntryPoint::class.java
+            ).localPlaylistDao()
+            if (local.getPlaylistById(id) == null) {
+                val snapshot = PlaylistDownloadWorker.snapshotFile(_appContext, request.id.toString())
+                try {
+                    snapshot.bufferedWriter().use { out ->
+                        fallbackIds.forEach { key ->
+                            if (key.toLongOrNull() != null || key.startsWith("youtube_")) out.appendLine(key)
+                        }
+                    }
+                } catch (e: java.io.IOException) {
+                    snapshot.delete()
+                    timber.log.Timber.w(e, "Could not save temporary playlist download")
+                    return
+                }
+            }
+        }
+        workManager.enqueueUniqueWork(tag, ExistingWorkPolicy.KEEP, request)
     }
 
     suspend fun deletePlaylist(playlist: Playlist) {
@@ -97,7 +123,7 @@ class DownloadRepository(appContext: Context) {
 
     fun cancelPlaylistDownload(playlist: Playlist) {
         PixelMusicHelper.printd("stopping work ${playlist.info.title}")
-        workManager.cancelUniqueWork(playlist.info.id)
+        workManager.cancelUniqueWork(PlaylistDownloadWorker.tag(playlist.info.id))
     }
 
     fun cancelSongDownload(youtubeId: String) {
@@ -111,7 +137,7 @@ class DownloadRepository(appContext: Context) {
     }
 
     fun getExistingJobFlow(playlist: Playlist): Flow<List<WorkInfo>> {
-        return workManager.getWorkInfosForUniqueWorkFlow(playlist.info.id)
+        return workManager.getWorkInfosForUniqueWorkFlow(PlaylistDownloadWorker.tag(playlist.info.id))
     }
 
     fun getSongDownloadWorkInfoFlow(youtubeId: String): Flow<List<WorkInfo>> {

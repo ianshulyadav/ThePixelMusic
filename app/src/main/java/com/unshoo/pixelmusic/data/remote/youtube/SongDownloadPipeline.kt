@@ -20,7 +20,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
 import java.io.File
@@ -37,7 +36,7 @@ internal class SongDownloadPipeline(
     private val lowEnd = DevicePerformanceUtils.isLowEndDevice(appContext)
 
     companion object {
-        // Albums and local playlists also enqueue individual WorkManager jobs.
+        // Albums can also enqueue individual WorkManager jobs.
         // Share the limit across those jobs and any simultaneous playlist workers.
         private val slots = Semaphore(3)
         private val lowEndSlots = Semaphore(1)
@@ -60,11 +59,12 @@ internal class SongDownloadPipeline(
         stored: Song?,
         single: Boolean,
         cacheOnly: Boolean = false,
+        meter: DownloadMeter? = null,
         candidates: suspend () -> List<LocalAudioCandidate>,
-    ): Boolean = (if (lowEnd) lowEndSlots else slots).withPermit {
+    ): Boolean = (if (lowEnd) lowEndSlots else slots).withDownloadSlot(meter) {
         val downloads = Constants.Downloads.DOWNLOADED_PLAYLIST_ID
-        if (cacheOnly && AutoSongCache.find(appContext, id) != null) return@withPermit true
-        if (cloudOfflineRepository.resolveLocalUri("youtube://$id") != null) return@withPermit true
+        if (cacheOnly && AutoSongCache.find(appContext, id) != null) return@withDownloadSlot true
+        if (cloudOfflineRepository.resolveLocalUri("youtube://$id") != null) return@withDownloadSlot true
         // Single-song jobs from albums and local playlists may only carry an ID.
         // Reuse the same library row for the path check and the recording metadata.
         val known = OfflineAudioResolver.readableAudioPath(appContext, stored?.audioFilePath)
@@ -77,7 +77,7 @@ internal class SongDownloadPipeline(
                 ?: OfflineAudioResolver.readableAudioPath(appContext, it.contentUriString)
         }
         if (existing != null) {
-            if (cacheOnly) return@withPermit true
+            if (cacheOnly) return@withDownloadSlot true
             if (stored == null) {
                 localSongRepository.create(Song(youtubeId = id, audioFilePath = existing,
                     isPermanentlyDownloaded = true, downloadTimestamp = System.currentTimeMillis()))
@@ -86,7 +86,7 @@ internal class SongDownloadPipeline(
             }
             playlistRepository.appendSongIfMissing(downloads, id)
             OfflineAudioResolver.recordDownload(id, existing)
-            return@withPermit true
+            return@withDownloadSlot true
         }
 
         // Only wait for metadata required to match the recording. Album and cover can
@@ -107,16 +107,17 @@ internal class SongDownloadPipeline(
         val needsIdentity = cached == null || cached.title.isBlank() ||
             cached.artist.isBlank() || cached.duration.isBlank()
         val song = if (needsIdentity) {
-            val fresh = fetchInfo(id)
+            val fresh = withTimeoutOrNull(4_000L) { fetchInfo(id) }
             currentCoroutineContext().ensureActive()
-            cached?.fillMissing(fresh) ?: fresh ?: return@withPermit false
+            cached?.fillMissing(fresh) ?: fresh ?: return@withDownloadSlot false
         } else {
             requireNotNull(cached)
         }
+        meter?.title = song.title
         // Automatic cache jobs must never create a download entry or write to a
         // public music folder. A later manual download still uses the normal path.
         if (cacheOnly) {
-            return@withPermit DownloadHelper.downloadAudio(
+            return@withDownloadSlot DownloadHelper.downloadAudio(
                 appContext, song, connections = 1, folder = folder, cacheOnly = true
             ) != null
         }
@@ -130,7 +131,7 @@ internal class SongDownloadPipeline(
                 single && slots.availablePermits == 2 -> 4
                 else -> 2
             }
-            transfer(song, connections, lookupTags = !needsIdentity) ?: return@withPermit false
+            transfer(song, connections, lookupTags = !needsIdentity, meter = meter) ?: return@withDownloadSlot false
         }
         currentCoroutineContext().ensureActive()
         val complete = ready.copy(isPermanentlyDownloaded = true, downloadTimestamp = System.currentTimeMillis())
@@ -157,7 +158,7 @@ internal class SongDownloadPipeline(
         null
     }
 
-    private suspend fun transfer(song: Song, connections: Int, lookupTags: Boolean): Song? = coroutineScope {
+    private suspend fun transfer(song: Song, connections: Int, lookupTags: Boolean, meter: DownloadMeter?): Song? = coroutineScope {
         val details = async {
             if (lookupTags && (song.album.isNullOrBlank() || song.thumbnailHref.isBlank())) {
                 song.fillMissing(withTimeoutOrNull(4_000L) { fetchInfo(song.youtubeId) })
@@ -167,22 +168,24 @@ internal class SongDownloadPipeline(
             val url = song.thumbnailHref.ifBlank { details.await().thumbnailHref }
             DownloadHelper.downloadImage(appContext, url, song.youtubeId)
         }
+        var metadata = song
+        var image: File? = null
         val audioPath = DownloadHelper.downloadAudio(
-            appContext, song, connections, folder,
+            appContext, song, connections, folder, meter = meter,
         ) { file ->
-            val metadata = details.await()
-            val image = cover.await()
+            // Optional artwork should not keep the next song waiting on a slow image host.
+            withTimeoutOrNull(1_200L) {
+                metadata = details.await()
+                image = cover.await()
+            }
             DownloadHelper.withLowPriorityPostProcessing {
                 embedAudioMetadata(file.absolutePath, metadata.title, metadata.artist,
                     metadata.album?.takeIf { it.isNotBlank() } ?: "YouTube Music", image)
             }
         }
-        if (audioPath == null) {
-            cover.cancel()
-            details.cancel()
-            return@coroutineScope null
-        }
-        details.await().copy(thumbnailPath = cover.await()?.path ?: song.thumbnailPath, audioFilePath = audioPath)
+        cover.cancel()
+        details.cancel()
+        audioPath?.let { metadata.copy(thumbnailPath = image?.path ?: song.thumbnailPath, audioFilePath = it) }
     }
 
     private fun embedAudioMetadata(
@@ -302,7 +305,7 @@ internal class SongDownloadPipeline(
                     else -> 0L
                 }
             } else {
-                song.duration.toLongOrNull() ?: 0L
+                (song.duration.toLongOrNull() ?: 0L) * 1000L
             }
         } catch (e: Exception) {
             0L

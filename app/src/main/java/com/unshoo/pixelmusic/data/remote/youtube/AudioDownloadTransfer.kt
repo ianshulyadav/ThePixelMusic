@@ -12,34 +12,47 @@ import okhttp3.Response
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.coroutineContext
 
 // Run on Dispatchers.IO. Keep the response and file handles inside the worker's lifetime,
 // and interrupt a blocked network read immediately when WorkManager stops the worker.
-internal suspend fun <T> Call.useForDownload(read: (Response) -> T): T =
+internal suspend fun <T> Call.useForDownload(read: suspend (Response) -> T): T = coroutineScope {
     suspendCancellableCoroutine { continuation ->
-        continuation.invokeOnCancellation { cancel() }
-        continuation.resumeWith(runCatching { execute().use(read) })
+        continuation.invokeOnCancellation { this@useForDownload.cancel() }
+        // Keep cancellation attached during both execute() and a suspended body read.
+        launch(Dispatchers.IO) {
+            continuation.resumeWith(runCatching { execute().use { read(it) } })
+        }
     }
+}
 
 internal object AudioDownloadTransfer {
-    private const val FIRST_BYTES = 3L * 1024 * 1024
-    private const val MIN_PART_BYTES = 1024L * 1024
+    private const val CHUNK_BYTES = 2L * 1024 * 1024
+    private const val MAX_CHUNK_BYTES = 12L * 1024 * 1024
+
+    // Larger requests amortize expensive round trips. Keep a short work queue on
+    // bandwidth-limited links so a slow socket cannot own half of a large track.
+    internal fun chunkSize(remaining: Long, connections: Int, headerNanos: Long, bodyNanos: Long): Long {
+        if (headerNanos < bodyNanos / 2) return CHUNK_BYTES
+        return ((remaining + connections - 1) / connections).coerceIn(CHUNK_BYTES, MAX_CHUNK_BYTES)
+    }
+
     private val contentRange = Regex("""bytes (\d+)-(\d+)/(\d+)""", RegexOption.IGNORE_CASE)
 
     private class RangeUnsupported : IOException("Server did not honor byte range")
     private class HttpFailure(code: Int) : IOException("Audio download HTTP $code")
 
-    suspend fun download(client: Call.Factory, request: Request, file: File, connections: Int) =
+    suspend fun download(client: Call.Factory, request: Request, file: File, connections: Int, meter: DownloadMeter? = null) =
         withContext(Dispatchers.IO) {
             val parallelism = connections.coerceIn(1, 4)
             try {
-                transfer(client, request, file, parallelism)
+                transfer(client, request, file, parallelism, meter)
             } catch (e: RangeUnsupported) {
                 ensureActive()
                 // Some CDNs accept the first range but return 200 for later offsets.
                 // All range writers have exited before we truncate and start over.
-                transfer(client, request, file, 1, plain = true)
+                transfer(client, request, file, 1, meter, plain = true)
             }
         }
 
@@ -48,15 +61,19 @@ internal object AudioDownloadTransfer {
         request: Request,
         file: File,
         connections: Int,
+        meter: DownloadMeter?,
         plain: Boolean = false,
     ) = coroutineScope {
+        meter?.awaitRunning()
         RandomAccessFile(file, "rw").use { it.setLength(0) }
         // This first response is audio, even for small files and servers that ignore Range.
         val first = request.newBuilder().apply {
             if (plain) removeHeader("Range")
-            else header("Range", if (connections == 1) "bytes=0-" else "bytes=0-${FIRST_BYTES - 1}")
+            else header("Range", if (connections == 1) "bytes=0-" else "bytes=0-${CHUNK_BYTES - 1}")
         }.build()
+        val requested = System.nanoTime()
         client.newCall(first).useForDownload { response ->
+            val received = System.nanoTime()
             if (response.code == 416 && !plain) throw RangeUnsupported()
             checkResponse(response)
             val range = if (response.code == 206) parseRange(response, 0) else null
@@ -64,35 +81,33 @@ internal object AudioDownloadTransfer {
             val firstEnd = range?.end ?: (total - 1)
             val validator = response.header("ETag")?.takeUnless { it.startsWith("W/") }
                 ?: response.header("Last-Modified")
-            val remaining = total - firstEnd - 1
-            // With large files, give the first connection a second piece once it finishes
-            // the opening range, instead of leaving a single playlist socket to fetch most of a FLAC.
-            val reserve = if (connections > 1 && total / connections > firstEnd + 1 + MIN_PART_BYTES) {
-                total / connections - (firstEnd + 1)
-            } else 0L
-            if (remaining > 0 && connections > 1) {
-                val parts = (remaining / MIN_PART_BYTES).coerceIn(1L, connections - 1L)
-                val size = (remaining - reserve) / parts
-                repeat(parts.toInt()) { index ->
-                    val start = firstEnd + 1 + size * index
-                    val end = if (index == parts.toInt() - 1) total - reserve - 1 else start + size - 1
-                    launch { copyRange(client, request, file, start, end, total, validator) }
+            meter?.reset(total)
+            // Pull bounded work on demand. A fast socket can help a slow one instead of
+            // waiting for a fixed half of a large recording to finish.
+            val next = AtomicLong(firstEnd + 1)
+            val chunk = AtomicLong(CHUNK_BYTES)
+            suspend fun drain() {
+                while (true) {
+                    val size = chunk.get()
+                    val start = next.getAndAdd(size)
+                    if (start >= total) return
+                    val end = minOf(total - 1, start + size - 1)
+                    copyRange(client, request, file, start, end, total, validator, meter)
                 }
             }
+            if (total > firstEnd + 1) repeat(connections - 1) { launch { drain() } }
             var offset = 0L
             try {
-                copyBody(response, file, 0, firstEnd.takeIf { total >= 0 }, coroutineContext) { offset += it }
+                copyBody(response, file, 0, firstEnd.takeIf { total >= 0 }, coroutineContext, meter) { offset += it }
             } catch (e: IOException) {
                 ensureActive()
                 if (range == null || e is RangeUnsupported || offset > firstEnd) throw e
                 // Resume a broken first range without discarding completed parallel writes.
             }
-            val end = if (connections == 1) total - 1 else firstEnd
-            if (offset <= end || reserve > 0) {
-                launch {
-                    if (offset <= end) copyRange(client, request, file, offset, end, total, validator)
-                    if (reserve > 0) copyRange(client, request, file, total - reserve, total - 1, total, validator)
-                }
+            if (offset <= firstEnd) copyRange(client, request, file, offset, firstEnd, total, validator, meter)
+            if (next.get() < total) {
+                chunk.set(chunkSize(total - next.get(), connections, received - requested, System.nanoTime() - received))
+                drain()
             }
             Unit
         }
@@ -106,12 +121,14 @@ internal object AudioDownloadTransfer {
         end: Long,
         total: Long,
         validator: String?,
+        meter: DownloadMeter?,
     ) {
         var offset = start
         var retried = false
         val context = coroutineContext
         while (offset <= end) {
             context.ensureActive()
+            meter?.awaitRunning()
             val part = request.newBuilder().header("Range", "bytes=$offset-$end").apply {
                 if (validator != null) header("If-Range", validator)
             }.build()
@@ -125,7 +142,7 @@ internal object AudioDownloadTransfer {
                     if (validator?.startsWith('"') == true && etag != null && etag != validator) {
                         throw RangeUnsupported()
                     }
-                    copyBody(response, file, offset, range.end, context) { offset += it }
+                    copyBody(response, file, offset, range.end, context, meter) { offset += it }
                 }
             } catch (e: IOException) {
                 context.ensureActive()
@@ -152,13 +169,14 @@ internal object AudioDownloadTransfer {
         return Range(end, total)
     }
 
-    private fun copyBody(
+    private suspend fun copyBody(
         response: Response,
         file: File,
         start: Long,
         end: Long?,
         context: kotlin.coroutines.CoroutineContext,
-        onWrite: (Int) -> Unit = {},
+        meter: DownloadMeter?,
+        onWrite: (Int) -> Unit,
     ) {
         val input = response.body.byteStream()
         val buffer = ByteArray(128 * 1024)
@@ -167,11 +185,13 @@ internal object AudioDownloadTransfer {
             output.seek(start)
             while (true) {
                 context.ensureActive()
+                meter?.awaitRunning()
                 val count = input.read(buffer)
                 if (count < 0) break
                 if (end != null && count > end - position + 1) throw RangeUnsupported()
                 output.write(buffer, 0, count)
                 position += count
+                meter?.bytes?.addAndGet(count.toLong())
                 onWrite(count)
             }
         }

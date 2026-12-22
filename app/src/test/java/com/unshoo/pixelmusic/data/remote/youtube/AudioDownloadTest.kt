@@ -36,7 +36,7 @@ class AudioDownloadTest {
     @TempDir lateinit var dir: File
     private val request = Request.Builder().url("https://example.test/song").header("X-Test", "value").build()
     private val file get() = File(dir, "audio.tmp")
-    private val firstSize = 3 * 1024 * 1024
+    private val firstSize = 2 * 1024 * 1024
     private val ranges = CopyOnWriteArrayList<String?>()
 
     private fun client(reply: (Request) -> Response): OkHttpClient =
@@ -82,8 +82,10 @@ class AudioDownloadTest {
             val actualEnd = if (start == firstSize) start + 1000 else end
             req.respond(audio.copyOfRange(start, actualEnd + 1), "$start-$end/${audio.size}")
         }
-        AudioDownloadTransfer.download(http, request, file, 3)
-        assertEquals(4, ranges.size)
+        val meter = PlaylistTransfers(1).start("a", "A", 1)
+        AudioDownloadTransfer.download(http, request, file, 3, meter)
+        assertEquals(audio.size.toLong(), meter.bytes.get())
+        assertEquals(audio.size.toLong(), meter.total)
         assertTrue(ranges.any { it?.startsWith("bytes=${firstSize + 1001}-") == true })
         assertArrayEquals(audio, file.readBytes())
     }
@@ -103,7 +105,9 @@ class AudioDownloadTest {
             if (req.header("Range") == null) req.respond(byteArrayOf(9, 8, 7))
             else req.respond(byteArrayOf(1, 2), "0-1/4")
         }
-        AudioDownloadTransfer.download(http, request, file, 2)
+        val meter = PlaylistTransfers(1).start("a", "A", 1)
+        AudioDownloadTransfer.download(http, request, file, 2, meter)
+        assertEquals(3L, meter.bytes.get())
         assertEquals(listOf("bytes=0-${firstSize - 1}", "bytes=2-3", null), ranges)
         assertArrayEquals(byteArrayOf(9, 8, 7), file.readBytes())
     }
@@ -137,7 +141,7 @@ class AudioDownloadTest {
     }
 
     @Test fun manifestFetchesOverlapButOutputIsOrdered() = runBlocking {
-        val second = CountDownLatch(1)
+        val simultaneous = CountDownLatch(2)
         val active = AtomicInteger()
         val peak = AtomicInteger()
         fun box(value: Int) = byteArrayOf(0, 0, 0, 9) + "mdat".toByteArray() + value.toByte()
@@ -150,11 +154,13 @@ class AudioDownloadTest {
                     "/playlist.m3u8" -> manifest.toByteArray()
                     "/init" -> byteArrayOf(0)
                     "/one" -> {
-                        assertTrue(second.await(3, TimeUnit.SECONDS))
+                        simultaneous.countDown()
+                        assertTrue(simultaneous.await(3, TimeUnit.SECONDS))
                         box(1)
                     }
                     "/two" -> {
-                        second.countDown()
+                        simultaneous.countDown()
+                        assertTrue(simultaneous.await(3, TimeUnit.SECONDS))
                         box(2)
                     }
                     "/three" -> box(3)
@@ -199,8 +205,75 @@ class AudioDownloadTest {
             req.respond(audio.copyOfRange(start, end + 1), "$start-$end/$size")
         }
         AudioDownloadTransfer.download(http, request, file, 2)
-        assertEquals(3, ranges.size)
+        assertTrue(ranges.size >= 3)
+        assertTrue(ranges.all {
+            val (start, end) = it!!.removePrefix("bytes=").split("-").map(String::toInt)
+            end - start + 1 <= (size - firstSize + 1) / 2
+        })
         assertArrayEquals(audio, file.readBytes())
+    }
+
+    @Test fun adaptiveRangeSizeBalancesRequestCostAgainstSlowWriters() {
+        val mib = 1024L * 1024
+        assertEquals(2 * mib, AudioDownloadTransfer.chunkSize(16 * mib, 2, 10, 100))
+        assertEquals(8 * mib, AudioDownloadTransfer.chunkSize(16 * mib, 2, 50, 40))
+        assertEquals(4 * mib, AudioDownloadTransfer.chunkSize(16 * mib, 4, 50, 40))
+        assertEquals(12 * mib, AudioDownloadTransfer.chunkSize(128 * mib, 2, 50, 40))
+    }
+
+    @Test fun pauseOnlyStopsTheSelectedPlaylistAndCanBeCancelled() = runBlocking {
+        val batch = PlaylistTransfers(2)
+        val first = batch.start("a", "First", 1)
+        val second = batch.start("b", "Second", 2)
+        batch.setPaused(true)
+        val blocked = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { first.awaitRunning() }
+        val cancelled = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { second.awaitRunning() }
+        assertFalse(blocked.isCompleted)
+        assertTrue(batch.snapshot()!!.paused)
+        withTimeout(1000) {
+            PlaylistTransfers(1).start("a", "First", 1).awaitRunning()
+            cancelled.cancelAndJoin()
+            batch.setPaused(false)
+            blocked.await()
+        }
+        assertTrue(cancelled.isCancelled)
+    }
+
+    @Test fun pausedRangeWritersYieldOneSlotAndReacquireItOnce() = runBlocking {
+        val slots = kotlinx.coroutines.sync.Semaphore(1)
+        val batch = PlaylistTransfers(1)
+        val meter = batch.start("a", "A", 1)
+        withTimeout(3000) {
+            slots.withDownloadSlot(meter) {
+                batch.setPaused(true)
+                kotlinx.coroutines.coroutineScope {
+                    val readers = List(3) {
+                        async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { meter.awaitRunning() }
+                    }
+                    assertEquals(1, slots.availablePermits)
+                    slots.withDownloadSlot(null) { assertEquals(0, slots.availablePermits) }
+                    batch.setPaused(false)
+                    readers.forEach { it.await() }
+                    assertEquals(0, slots.availablePermits)
+                }
+            }
+            assertEquals(1, slots.availablePermits)
+        }
+    }
+
+    @Test fun parallelProgressKeepsTitleAndBytesTogetherAndCountsFailures() {
+        val batch = PlaylistTransfers(4)
+        val first = batch.start("a", "First", 1)
+        val second = batch.start("b", "Second", 3)
+        first.reset(8000)
+        first.bytes.set(2000)
+        second.bytes.set(1000)
+        assertEquals(PlaylistProgress("First", 1, 4, 0, 2000, 8000, false), batch.snapshot())
+        assertEquals(25, batch.snapshot()?.percent)
+        batch.finish("a", 2, false)
+        assertEquals(2, batch.failures())
+        assertEquals(PlaylistProgress("Second", 3, 4, 2, 1000, -1, false), batch.snapshot())
+        assertNull(batch.snapshot()?.percent)
     }
 
     @Test fun completeCaptureMustMatchBothSongAndResolvedUrl() {

@@ -49,6 +49,11 @@ internal object MonochromeSessions {
 
 internal class MonochromeCheckPending : IOException("Monochrome quick check pending or unavailable")
 
+// OkHttp copies request tags into every range. Remember a challenge for this transfer only.
+internal class DownloadSessionHint {
+    @Volatile var required = false
+}
+
 internal class MonochromeSessionManager(
     private val check: () -> String?,
     private val client: OkHttpClient,
@@ -76,10 +81,12 @@ internal class MonochromeSessionManager(
         val legacy = !conductor && url.encodedPath.startsWith("/track/")
         if (!gated(url) || !(search || play || legacy)) return@Interceptor chain.proceed(request)
         // Some download endpoints still serve public ranges. Only request a session on rejection.
-        if (search || forDownload) {
+        val hint = request.tag(DownloadSessionHint::class.java)
+        if (search || (forDownload && hint?.required != true)) {
             val public = chain.proceed(request)
             if (public.code != 401 && (search || public.code != 403)) return@Interceptor public
             public.close()
+            if (!search) hint?.required = true
         }
         fun open(held: Session): Response {
             val signed = url.newBuilder().removeAllQueryParameters("s").apply {

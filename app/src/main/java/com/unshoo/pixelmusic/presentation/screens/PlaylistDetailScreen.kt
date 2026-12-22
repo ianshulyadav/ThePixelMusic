@@ -824,7 +824,7 @@ fun PlaylistDetailScreen(
                                         when {
                                             isPlaylistDownloading -> playerViewModel.cancelPlaylistDownload(currentPlaylist.id)
                                             isPlaylistFullyDownloaded -> Toast.makeText(context, "Playlist already fully downloaded", Toast.LENGTH_SHORT).show()
-                                            else -> playerViewModel.downloadPlaylistSongs(currentPlaylist.id, currentPlaylist.songIds)
+                                            else -> playerViewModel.downloadPlaylistSongs(currentPlaylist.id, currentPlaylist.songIds, currentPlaylist.name)
                                         }
                                     },
                                     colors = IconButtonDefaults.filledTonalIconButtonColors(
@@ -1111,7 +1111,7 @@ fun PlaylistDetailScreen(
                                 if (isPlaylistDownloading) {
                                     playerViewModel.cancelPlaylistDownload(playlist.id)
                                 } else {
-                                    playerViewModel.downloadPlaylistSongs(playlist.id, playlist.songIds)
+                                    playerViewModel.downloadPlaylistSongs(playlist.id, playlist.songIds, playlist.name)
                                 }
                             }
                         }

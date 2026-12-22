@@ -372,4 +372,10 @@
     <string name="web_check_body">Tap the box so Monochrome can play</string>
     <string name="spotify_matching_progress">Matching songs %1$d of %2$d</string>
     <string name="spotify_import_result">Imported %1$d of %2$d. %3$d unavailable or unmatched, %4$d duplicate matches.</string>
+    <string name="playlist_download_active">Downloading: %1$s</string>
+    <string name="playlist_download_paused">Paused: %1$s</string>
+    <string name="playlist_download_size">Song %1$d/%2$d · %3$s downloaded</string>
+    <string name="playlist_download_progress">Song %1$d/%2$d · %3$s of %4$s (%5$d%%)</string>
+    <string name="playlist_download_failed">%1$d of %2$d songs failed</string>
+    <string name="playlist_download_resume">Resume</string>
 </resources>

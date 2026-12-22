@@ -115,11 +115,12 @@ object DownloadHelper {
         connections: Int = 4,
         folder: DownloadFolderIndex,
         cacheOnly: Boolean = false,
+        meter: DownloadMeter? = null,
         onFileReady: (suspend (File) -> Unit)? = null,
     ): String? {
         val lockIndex = (song.youtubeId.hashCode() and Int.MAX_VALUE) % downloadLocks.size
         return downloadLocks[lockIndex].withLock {
-            downloadAudioToStorage(context, song, connections, folder, cacheOnly, onFileReady)
+            downloadAudioToStorage(context, song, connections, folder, cacheOnly, meter, onFileReady)
         }
     }
 
@@ -129,6 +130,7 @@ object DownloadHelper {
         connections: Int,
         folder: DownloadFolderIndex,
         cacheOnly: Boolean,
+        meter: DownloadMeter?,
         onFileReady: (suspend (File) -> Unit)?,
     ): String? = withContext(Dispatchers.IO) {
 
@@ -224,13 +226,16 @@ object DownloadHelper {
         for (attempt in 1..maxRetries) {
             try {
                 ensureActive()
+                meter?.awaitRunning()
+                meter?.reset()
                 val url = YoutubeHelper.getSongPlayerUrlWithQuality(
                     context = context,
                     song = song,
                     maxBitrateKbps = 0,
                     forDownload = true,
                     bypassLossless = bypassLossless,
-                    bypassSaavn = bypassSaavn
+                    bypassSaavn = bypassSaavn,
+                    requestedDownloadQuality = downloadQuality,
                 )
                 if (url.isBlank()) {
                     throw IOException("Empty stream URL for song ${song.youtubeId}")
@@ -267,6 +272,7 @@ object DownloadHelper {
                         outputFile = tempFile,
                         extraHeaders = addonHeaders,
                         connections = connections,
+                        meter = meter,
                     )
                     val segExt = assembled.extension
                     val segDynamicName = "$safeTitle - $safeArtist.$segExt"
@@ -315,6 +321,8 @@ object DownloadHelper {
                 }
 
                 val request = Request.Builder()
+                    .tag(com.unshoo.pixelmusic.data.addons.DownloadSessionHint::class.java,
+                        com.unshoo.pixelmusic.data.addons.DownloadSessionHint())
                     .url(url)
                     .header("User-Agent", userAgent)
                     .apply {
@@ -333,12 +341,25 @@ object DownloadHelper {
                     LosslessFileCache.openMatchingCapture(context, song.youtubeId, url)
                 } else null
                 if (cached != null) {
-                    cached.use { input -> tempFile.outputStream().use { input.copyTo(it, IO_BUFFER) } }
+                    cached.use { input ->
+                        tempFile.outputStream().buffered(IO_BUFFER).use { output ->
+                            val buffer = ByteArray(IO_BUFFER)
+                            while (true) {
+                                ensureActive()
+                                meter?.awaitRunning()
+                                val read = input.read(buffer)
+                                if (read < 0) break
+                                output.write(buffer, 0, read)
+                                meter?.bytes?.addAndGet(read.toLong())
+                            }
+                        }
+                    }
                     ensureActive()
                 } else {
-                    AudioDownloadTransfer.download(client, request, tempFile, connections)
+                    AudioDownloadTransfer.download(client, request, tempFile, connections, meter)
                 }
 
+                meter?.awaitRunning()
                 if (!tempFile.exists() || tempFile.length() <= 0) {
                     throw IOException("Downloaded file is zero bytes")
                 }

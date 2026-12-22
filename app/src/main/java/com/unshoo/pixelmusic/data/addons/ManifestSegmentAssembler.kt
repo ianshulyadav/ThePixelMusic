@@ -1,6 +1,7 @@
 package com.unshoo.pixelmusic.data.addons
 
 import com.unshoo.pixelmusic.data.remote.youtube.useForDownload
+import com.unshoo.pixelmusic.data.remote.youtube.DownloadMeter
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -50,12 +51,13 @@ object ManifestSegmentAssembler {
 
     fun isSegmentedStream(url: String): Boolean = isManifestStream(url)
 
-    suspend fun assembleToFile(
+    internal suspend fun assembleToFile(
         httpClient: OkHttpClient,
         streamUri: String,
         outputFile: File,
         extraHeaders: Map<String, String> = emptyMap(),
         connections: Int = 2,
+        meter: DownloadMeter? = null,
     ): AssembledFileResult {
         val registered = AddonStreamRegistry.get(streamUri)
         val audioMime = registered?.audioMimeType.orEmpty().lowercase(Locale.ROOT)
@@ -70,6 +72,7 @@ object ManifestSegmentAssembler {
             targetExtension = targetExt,
             outputFile = outputFile,
             connections = connections,
+            meter = meter,
         )
         return AssembledFileResult(
             extension = targetExt,
@@ -77,7 +80,7 @@ object ManifestSegmentAssembler {
         )
     }
 
-    suspend fun downloadToFile(
+    internal suspend fun downloadToFile(
         httpClient: OkHttpClient,
         cacheDir: File,
         manifestUrl: String,
@@ -85,8 +88,10 @@ object ManifestSegmentAssembler {
         targetExtension: String,
         outputFile: File,
         connections: Int = 2,
+        meter: DownloadMeter? = null,
     ) = withContext(Dispatchers.IO) {
         suspend fun fetchBytes(url: String): ByteArray {
+            meter?.awaitRunning()
             val req = Request.Builder().url(url).apply {
                 headers.forEach { (k, v) -> header(k, v) }
                 if (headers.keys.none { it.equals("User-Agent", ignoreCase = true) }) {
@@ -127,12 +132,19 @@ object ManifestSegmentAssembler {
         // Only keep one small window in flight, including the initialization segment.
         // Await in manifest order even if a later response arrives first.
         val urls = (sequenceOf(plan.initializationUrl) + plan.mediaUrls.asSequence()).iterator()
-        fun nextSegment() = urls.next().let { url -> async { fetchBytes(url) } }
+        fun nextSegment() = urls.next().let { url ->
+            async {
+                val bytes = fetchBytes(url)
+                meter?.bytes?.addAndGet(bytes.size.toLong())
+                bytes
+            }
+        }
         val pending = ArrayDeque<Deferred<ByteArray>>()
         repeat(connections.coerceIn(1, 4)) {
             if (urls.hasNext()) pending.addLast(nextSegment())
         }
         suspend fun takeNext(): ByteArray {
+            meter?.awaitRunning()
             val bytes = pending.removeFirst().await()
             if (urls.hasNext()) pending.addLast(nextSegment())
             return bytes

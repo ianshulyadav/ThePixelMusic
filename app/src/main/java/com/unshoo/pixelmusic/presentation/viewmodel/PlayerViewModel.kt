@@ -6564,91 +6564,15 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
-    fun downloadPlaylistSongs(playlistId: String, songIds: List<String>) {
+    fun downloadPlaylistSongs(playlistId: String, songIds: List<String>, title: String) {
         viewModelScope.launch(Dispatchers.IO) {
-            val downloadTag = playlistDownloadTag(playlistId)
-            val ytDb = com.unshoo.pixelmusic.data.database.youtube.AppDatabase.getInstance(context)
-            // The worker loads the songs. Only check the playlist row when enqueueing.
-            if (ytDb.playlistRepository().getPlaylistInfo(playlistId) != null) {
-                val workRequest = OneTimeWorkRequestBuilder<PlaylistDownloadWorker>()
-                    .setInputData(
-                        workDataOf(
-                            PlaylistDownloadWorker.PLAYLIST_KEY to playlistId,
-                            "user_initiated" to true
-                        )
-                    )
-                    // Tagged so cancelPlaylistDownload() can stop this regardless of which of
-                    // the two enqueue paths below was taken (single worker vs per-song
-                    // fallback), without the caller needing to know which one ran.
-                    .addTag(downloadTag)
-                    .setConstraints(
-                        Constraints.Builder()
-                            .setRequiredNetworkType(NetworkType.CONNECTED)
-                            .setRequiresStorageNotLow(true)
-                            .build()
-                    )
-                    .build()
-                WorkManager.getInstance(context).enqueueUniqueWork(
-                    "playlist_dl_$playlistId",
-                    ExistingWorkPolicy.KEEP,
-                    workRequest
-                )
-            } else {
-                val songs = musicRepository.getSongsByIds(songIds).first()
-                songs.forEach { song ->
-                    val videoId = song.youtubeId ?: if (song.contentUriString?.startsWith("youtube://") == true) {
-                        song.contentUriString.substringAfter("youtube://")
-                    } else if (song.id.startsWith("youtube_")) {
-                        song.id.substringAfter("youtube_")
-                    } else {
-                        null
-                    }
-                    if (videoId != null) {
-                        val offlineAudio = com.unshoo.pixelmusic.utils.OfflineAudioResolver
-                        val knownPath = offlineAudio.readableAudioPath(context, song.path)
-                            ?: offlineAudio.readableAudioPath(context, song.contentUriString)
-                            ?: offlineAudio.readableAudioPath(
-                                context, offlineAudio.getDownloadedAudioUri(context, videoId)?.toString()
-                            )
-                        if (knownPath != null) return@forEach
-                        val workRequest = OneTimeWorkRequestBuilder<SongDownloadWorker>()
-                            .setInputData(workDataOf(SongDownloadWorker.SONG_KEY to videoId))
-                            .addTag(downloadTag)
-                            .setConstraints(
-                                Constraints.Builder()
-                                    .setRequiredNetworkType(NetworkType.CONNECTED)
-                                    .setRequiresStorageNotLow(true)
-                                    .build()
-                            )
-                            .build()
-                        WorkManager.getInstance(context).enqueueUniqueWork(
-                            "dl_playlist_song_$videoId",
-                            ExistingWorkPolicy.KEEP,
-                            workRequest
-                        )
-                    }
-                }
-            }
+            com.unshoo.pixelmusic.data.remote.youtube.DownloadRepository(context)
+                .enqueuePlaylist(playlistId, title, songIds)
         }
     }
 
-    private fun playlistDownloadTag(playlistId: String) = "playlist_dl_$playlistId"
-
-    /**
-     * Cancels an in-progress playlist download started via [downloadPlaylistSongs]. Previously
-     * there was no way to cancel a playlist download at all: the work was enqueued under unique
-     * names that nothing in the app ever called `cancelUniqueWork` on. Cancelling here stops
-     * whichever of the two enqueue strategies is actually running, since both are tagged with
-     * the same [playlistDownloadTag].
-     *
-     * Songs that already finished downloading are left on disk (`DownloadHelper.downloadAudio`
-     * skips files that already exist), so calling [downloadPlaylistSongs] again later resumes
-     * from where this left off instead of starting over. That combination -- cancel now, resume
-     * later by re-invoking the same download call -- is how pause/resume is implemented, since
-     * WorkManager itself has no native "pause" primitive for running work.
-     */
     fun cancelPlaylistDownload(playlistId: String) {
-        WorkManager.getInstance(context).cancelAllWorkByTag(playlistDownloadTag(playlistId))
+        WorkManager.getInstance(context).cancelAllWorkByTag(PlaylistDownloadWorker.tag(playlistId))
         com.unshoo.pixelmusic.data.remote.youtube.PixelMusicNotificationManager.cancelPlaylistDownloadNotification(context, playlistId)
     }
 
@@ -6664,7 +6588,7 @@ class PlayerViewModel @Inject constructor(
      */
     fun observePlaylistDownloadStatus(playlistId: String): Flow<PlaylistDownloadStatus> {
         return WorkManager.getInstance(context)
-            .getWorkInfosByTagFlow(playlistDownloadTag(playlistId))
+            .getWorkInfosByTagFlow(PlaylistDownloadWorker.tag(playlistId))
             .map { infos -> toPlaylistDownloadStatus(infos) }
     }
 
