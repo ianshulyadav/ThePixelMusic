@@ -37,7 +37,9 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import androidx.lifecycle.viewModelScope
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.job
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.jupiter.api.AfterEach
@@ -312,9 +314,15 @@ class PlayerViewModelTest {
 
     @AfterEach
     fun tearDown() {
-        if (::playerViewModel.isInitialized) playerViewModel.viewModelScope.cancel()
-        Dispatchers.resetMain()
-        unmockkAll()
+        try {
+            // Queue preparation can still be returning from IO when a verification succeeds.
+            if (::playerViewModel.isInitialized) runBlocking {
+                withTimeout(5_000) { playerViewModel.viewModelScope.coroutineContext.job.cancelAndJoin() }
+            }
+        } finally {
+            Dispatchers.resetMain()
+            unmockkAll()
+        }
     }
 
     @Nested
