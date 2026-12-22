@@ -43,16 +43,44 @@ class LibrarySongsTest {
     @AfterEach
     fun close() = db.close()
 
-    private fun ids(mode: Int = 0, sort: String = "song_title_az"): List<Int> =
+    private fun ids(mode: Int = 0, sort: String = "song_title_az", directory: String? = null): List<Int> =
         db.prepareStatement("SELECT id $LIBRARY_SONGS_QUERY").use { statement ->
-            statement.setInt(1, 0)
-            statement.setString(2, "")
+            statement.setInt(1, if (directory == null) 0 else 1)
+            statement.setString(2, directory.orEmpty())
             statement.setInt(3, mode)
             statement.setString(4, sort)
             statement.executeQuery().use { rows ->
                 buildList { while (rows.next()) add(rows.getInt("id")) }
             }
         }
+
+    @Test
+    fun deviceRecordingWinsStreamOnlyMatchRegardlessOfSyncOrder() {
+        execute("INSERT INTO youtube_library_tracks VALUES ('youtube://played',0,NULL)")
+        execute("UPDATE songs SET title='Song', artist_name='Artist', duration=180000 WHERE id=-2")
+        execute("UPDATE songs SET title=' SONG ', artist_name='artist', duration=181500, parent_directory_path='/Music' WHERE id=1")
+        assertThat(ids()).containsExactly(1)
+        assertThat(ids(mode = 3)).containsExactly(-2)
+        assertThat(ids(mode = 4)).containsExactly(-2)
+        assertThat(ids(directory = "/Other")).containsExactly(-2)
+        execute("UPDATE songs SET is_disliked=1 WHERE id=1")
+        assertThat(ids()).containsExactly(-2)
+        execute("DELETE FROM songs WHERE id=1")
+        assertThat(ids()).containsExactly(-2)
+        execute("INSERT INTO songs(id,title,artist_name,duration,source_type,content_uri_string) VALUES (9,'Song','Artist',180000,0,'content://music/9')")
+        assertThat(ids()).containsExactly(9)
+    }
+
+    @Test
+    fun weakMatchesAndDifferentRecordingsStayVisible() {
+        execute("INSERT INTO youtube_library_tracks VALUES ('youtube://played',0,NULL)")
+        for (difference in listOf("duration=0", "duration=185000", "title='Song (Live)'",
+            "artist_name='Other'", "artist_name='Unknown Artist'", "album_name='Live'")) {
+            execute("UPDATE songs SET title='Song', artist_name='Artist', album_name='Album', duration=180000 WHERE id IN (1,-2)")
+            execute("UPDATE songs SET $difference WHERE id=-2")
+            assertThat(ids()).containsExactly(1, -2)
+        }
+    }
 
     @Test
     fun downloadWinsOnlyForTheSameFileAndRemovalRestoresDeviceEntry() {

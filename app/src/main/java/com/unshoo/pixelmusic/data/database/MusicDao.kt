@@ -132,6 +132,31 @@ internal const val LIBRARY_SONGS_QUERY = """
         )
         OR (:filterMode = 4 AND source_type != 0)
     )
+    -- Keep the device recording in the combined library for a streaming-only
+    -- sync match. Source-specific views and actual downloads retain their own IDs.
+    AND (:filterMode != 0 OR source_type != 7
+        OR (file_path != '' AND file_path NOT LIKE '%/cache/%'
+            AND (file_path LIKE '/%' OR file_path LIKE 'file://%' OR file_path LIKE 'content://%'))
+        OR EXISTS (SELECT 1 FROM youtube_library_tracks saved
+                   WHERE saved.uri = songs.content_uri_string AND saved.downloaded = 1)
+        OR EXISTS (SELECT 1 FROM offline_tracks saved
+                   WHERE saved.source_uri = songs.content_uri_string AND saved.state = 'complete' AND saved.local_path != '')
+        OR NOT EXISTS (
+            SELECT 1 FROM songs device
+            WHERE songs.duration > 0 AND device.duration > 0
+              AND device.duration BETWEEN songs.duration - 2000 AND songs.duration + 2000
+              -- Use the selective duration range index instead of scanning every local row.
+              AND +device.source_type = 0 AND device.is_disliked = 0
+              AND (:applyDirectoryFilter = 0 OR device.id < 0 OR device.parent_directory_path IN (:allowedParentDirs))
+              AND (device.file_path != '' OR device.content_uri_string LIKE 'content://%')
+              AND TRIM(songs.title) != '' AND TRIM(device.title) = TRIM(songs.title) COLLATE NOCASE
+              AND LOWER(TRIM(songs.artist_name)) NOT IN ('', 'unknown', '<unknown>', 'unknown artist', 'various artists')
+              AND TRIM(device.artist_name) = TRIM(songs.artist_name) COLLATE NOCASE
+              AND (LOWER(TRIM(COALESCE(songs.album_name, ''))) IN ('', 'youtube music', 'unknown album', '<unknown>')
+                   OR LOWER(TRIM(COALESCE(device.album_name, ''))) IN ('', 'unknown album', '<unknown>')
+                   OR TRIM(device.album_name) = TRIM(songs.album_name) COLLATE NOCASE)
+        )
+    )
     ORDER BY
         CASE WHEN :sortOrder = 'song_default_order' THEN track_number END ASC,
         CASE WHEN :sortOrder = 'song_title_az' THEN title END COLLATE NOCASE ASC,
