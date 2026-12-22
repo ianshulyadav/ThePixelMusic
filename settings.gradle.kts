@@ -19,11 +19,15 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
-        // These multiplatform artifacts need Gradle metadata to select the Android variants.
-        maven("https://jitpack.io") {
-            name = "InnerTubeX"
-            metadataSources { gradleMetadata() }
-            content {
+        // These JitPack-only artifacts need Gradle metadata to select their Android variants.
+        exclusiveContent {
+            forRepository {
+                maven("https://jitpack.io") {
+                    name = "InnerTubeX"
+                    metadataSources { gradleMetadata() }
+                }
+            }
+            filter {
                 includeGroup("com.github.MetrolistGroup.innertubex")
                 includeGroup("com.github.MetrolistGroup.quackjs")
             }
