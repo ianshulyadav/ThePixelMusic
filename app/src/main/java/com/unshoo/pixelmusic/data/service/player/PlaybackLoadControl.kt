@@ -50,7 +50,7 @@ internal object PlaybackBuffer {
 @UnstableApi
 internal class PlaybackLoadControl(
     private val preloadAllowed: () -> Boolean = { true },
-    private val monochrome: () -> Boolean = { false },
+    private val canStartEarly: () -> Boolean = { false },
     private val budget: Int = PlaybackBuffer.budgetBytes(Runtime.getRuntime().maxMemory()),
     private val memory: DefaultAllocator = DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE),
 ) : DefaultLoadControl(
@@ -69,7 +69,7 @@ internal class PlaybackLoadControl(
         if (super.shouldStartPlayback(parameters)) return true
         return !parameters.rebuffering &&
             parameters.bufferedDurationUs >= PlaybackBuffer.MONOCHROME_START_MS * 1_000L * parameters.playbackSpeed &&
-            monochrome()
+            canStartEarly()
     }
 
     override fun shouldContinueLoading(parameters: LoadControl.Parameters): Boolean {

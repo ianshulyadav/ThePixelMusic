@@ -71,6 +71,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import com.unshoo.pixelmusic.data.preferences.StreamingAudioQuality
+import com.unshoo.pixelmusic.data.remote.youtube.YouTubePlaybackPolicy
 import kotlinx.coroutines.async
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -80,6 +81,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
+import unshoo.ianshulyadav.pixelmusic.innertube.YouTube
 import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -937,6 +939,7 @@ class DualPlayerEngine @Inject constructor(
         }
         var stepDown: Boolean? = null
         if (!videoId.isNullOrBlank()) {
+            com.unshoo.pixelmusic.data.remote.youtube.YoutubeHelper.noteRefusedMusicStream(videoId, failingUrl)
             val isLosslessOrMono = isMonoUrl || LosslessStreamResolver.isLosslessUri(failingUrl)
             if (isLosslessOrMono) {
                 stepDown = LosslessStreamResolver.markCurrentSourceFailedForTrack(
@@ -1405,6 +1408,12 @@ class DualPlayerEngine @Inject constructor(
     }
 
     private fun startPreferenceCollectors() {
+        scope.launch {
+            YouTube.authStateFlow.distinctUntilChanged { old, new -> old.sameAccountAs(new) }
+                .drop(1).collect {
+                    onStreamPolicyChanged(resetProviders = false)
+                }
+        }
         scope.launch {
             combine(
                 userPreferencesRepository.streamingAudioQualityWifiFlow,
@@ -2277,9 +2286,15 @@ class DualPlayerEngine @Inject constructor(
             .setMediaSourceFactory(createMediaSourceFactory())
             .setLoadControl(PlaybackLoadControl(
                 preloadAllowed = { preloadAllowed },
-                monochrome = {
+                canStartEarly = {
                     directMonochrome || LosslessStreamResolver.resultFor(readAheadId)?.source ==
-                        com.unshoo.pixelmusic.data.lossless.constants.AudioSourceType.MONOCHROME
+                        com.unshoo.pixelmusic.data.lossless.constants.AudioSourceType.MONOCHROME ||
+                        YouTubePlaybackPolicy.canStartEarly(
+                            url = readAheadId?.let { StreamChoice.of(it)?.url },
+                            metered = connectivityStateHolder.isMeteredNetwork.value,
+                            unstable = connectivityStateHolder.isNetworkRecentlyUnstable.value,
+                            downstreamKbps = connectivityStateHolder.linkDownstreamBandwidthKbps.value,
+                        )
                 },
             ))
             .build().apply {
@@ -3040,11 +3055,8 @@ class DualPlayerEngine @Inject constructor(
             builder.setMimeType(androidx.media3.common.MimeTypes.AUDIO_FLAC)
         } else if (scheme == "youtube" && !isLossless) {
             val videoId = uri.toString().removePrefix("youtube://")
-            val cachedMime = com.unshoo.pixelmusic.data.remote.youtube.YoutubeHelper.streamMimeTypeLruCache.let { cache ->
-                cache.get("${videoId}_high")
-                    ?: cache.get("${videoId}_low")
-                    ?: cache.snapshot().keys.find { it.startsWith("${videoId}_") }?.let { cache.get(it) }
-            }
+            val helper = com.unshoo.pixelmusic.data.remote.youtube.YoutubeHelper
+            val cachedMime = helper.cacheKeyForUrl(videoId, resolvedStr)?.let { helper.streamMimeTypeLruCache.get(it) }
             if (cachedMime != null) {
                 builder.setMimeType(cachedMime)
             }

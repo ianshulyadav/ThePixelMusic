@@ -1650,9 +1650,25 @@ object YouTube {
         poToken: String? = null,
         setLogin: Boolean = true,
         authState: PlaybackAuthState = currentPlaybackAuthState(),
-    ): Result<PlayerResponse> = runCatching {
+    ): Result<PlayerResponse> = playerForStream(
+        videoId, playlistId, client, signatureTimestamp, poToken, setLogin, authState,
+    ).map { it.response }
+
+    // Keep URL resolution on the same session as its player response, including any
+    // request-scoped tokens. Never install a per-video token on the global account.
+    internal class StreamResponse(val response: PlayerResponse, val session: PlaybackAuthState)
+
+    internal suspend fun playerForStream(
+        videoId: String,
+        playlistId: String? = null,
+        client: YouTubeClient,
+        signatureTimestamp: Int? = null,
+        poToken: String? = null,
+        setLogin: Boolean = true,
+        authState: PlaybackAuthState = currentPlaybackAuthState(),
+    ): Result<StreamResponse> = runCatching {
         val botGuardTokens = if (authState.webClientPoTokenEnabled) {
-            val sessionId = authState.visitorData ?: authState.dataSyncId ?: authState.sessionId
+            val sessionId = if (setLogin && client.loginSupported) authState.sessionId else authState.visitorData
             if (!sessionId.isNullOrBlank()) {
                 BotGuardTokenGenerator.mintToken(videoId, sessionId)
             } else {
@@ -1669,7 +1685,7 @@ object YouTube {
         } else {
             authState
         }
-        innerTube.player(
+        val response = innerTube.player(
             client = client,
             videoId = videoId,
             playlistId = playlistId,
@@ -1678,6 +1694,7 @@ object YouTube {
             setLogin = setLogin,
             authState = requestAuthState,
         ).body<PlayerResponse>()
+        StreamResponse(response, requestAuthState)
     }
 
     suspend fun registerPlayback(

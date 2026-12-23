@@ -2266,6 +2266,7 @@ class MusicService : MediaLibraryService() {
                         val ytVideoId = engine.youtubeIdOf(rawItem)
 
                         if (!ytVideoId.isNullOrBlank() && !isLosslessStream && !rawIsSaavn) {
+                            com.unshoo.pixelmusic.data.remote.youtube.YoutubeHelper.noteRefusedMusicStream(ytVideoId, failedUriForSource)
                             com.unshoo.pixelmusic.data.remote.youtube.YoutubeHelper.markStreamStalledOrThrottled(ytVideoId)
                         }
 

@@ -14,6 +14,8 @@ import androidx.work.Configuration
 import coil.ImageLoader
 import coil.ImageLoaderFactory
 import com.unshoo.pixelmusic.data.preferences.UserPreferencesRepository
+import com.unshoo.pixelmusic.data.remote.youtube.DatastoreRepository
+import com.unshoo.pixelmusic.data.remote.youtube.YoutubeHelper
 import com.unshoo.pixelmusic.data.repository.ArtistImageRepository
 import com.unshoo.pixelmusic.data.telegram.TelegramRepository
 import com.unshoo.pixelmusic.presentation.viewmodel.LibraryStateHolder
@@ -30,11 +32,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import timber.log.Timber
+import unshoo.ianshulyadav.pixelmusic.innertube.YouTube
 import javax.inject.Inject
 
 @HiltAndroidApp
@@ -188,6 +192,20 @@ class PixelMusicApplication : Application(), ImageLoaderFactory, Configuration.P
         // 50-150ms on cold start. We move it to startupScope.
         MediaItemBuilder.initialize(this)
         BotGuardTokenGenerator.initialize(this)
+
+        // The playback service can start without an Activity (widget, headset, Android Auto).
+        startupScope.launch {
+            DatastoreRepository(this@PixelMusicApplication).youtubeSession.distinctUntilChanged()
+                .collect { (cookie, dataSyncId) ->
+                    val previous = YouTube.currentPlaybackAuthState()
+                    val session = previous.copy(cookie = cookie, dataSyncId = dataSyncId).normalized()
+                    if (!previous.sameAccountAs(session)) {
+                        YouTube.authState = session
+                        YoutubeHelper.clearStreamCache()
+                    }
+                    YouTube.useLoginForBrowse = session.hasLoginCookie
+                }
+        }
 
         // Lossless sources (ArchiveTune source-pool port): initialize token providers, cached accounts,
         // and background instance health on startupScope immediately upon app launch, off the main thread.

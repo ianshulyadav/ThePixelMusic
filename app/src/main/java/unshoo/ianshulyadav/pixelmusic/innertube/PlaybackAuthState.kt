@@ -27,8 +27,12 @@ data class PlaybackAuthState(
         get() {
             val currentCookie = cookie ?: return false
             val map = parseCookieString(currentCookie)
-            return "SAPISID" in map || "__Secure-3PAPISID" in map || "__Secure-1PAPISID" in map
+            return !map["SAPISID"].isNullOrBlank() || !map["__Secure-3PAPISID"].isNullOrBlank() ||
+                !map["__Secure-1PAPISID"].isNullOrBlank()
         }
+
+    fun sameAccountAs(other: PlaybackAuthState): Boolean =
+        cookie == other.cookie && dataSyncId == other.dataSyncId
 
     val hasPlaybackLoginContext: Boolean
         get() = hasLoginCookie && !dataSyncId.isNullOrBlank()

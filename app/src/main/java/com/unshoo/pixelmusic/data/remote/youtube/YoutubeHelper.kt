@@ -3,6 +3,7 @@ package com.unshoo.pixelmusic.data.remote.youtube
 import android.content.Context
 import com.unshoo.pixelmusic.data.remote.youtube.playback.InnerTubeXAudio
 import com.unshoo.pixelmusic.data.remote.youtube.playback.MediaHeaders
+import com.unshoo.pixelmusic.data.remote.youtube.playback.PlaybackAudio
 import com.unshoo.pixelmusic.data.remote.youtube.playback.resolvePlaybackAudio
 import androidx.collection.LruCache
 import androidx.core.net.toUri
@@ -22,11 +23,12 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -137,6 +139,15 @@ object YoutubeHelper {
      */
     val streamBitrateLruCache = LruCache<String, Int>(200)
 
+    /** A prepared queue entry can have a different itag than the one currently playing. */
+    internal fun cacheKeyForUrl(videoId: String, url: String): String? {
+        val high = "${videoId}_high"
+        if (streamUrlLruCache.get(high) == url) return high
+        return streamUrlLruCache.snapshot().entries.firstOrNull {
+            it.key.startsWith("${videoId}_") && it.value == url
+        }?.key
+    }
+
     /** Clear all resolved stream URL and format caches (e.g. when quality or Saavn toggle changes or app updates). */
     fun clearStreamCache() {
         mediaHeaders.clear()
@@ -148,6 +159,7 @@ object YoutubeHelper {
         playbackTrackingCache.clear()
         watchtimeTrackingCache.clear()
         throttledVideoIds.clear()
+        refusedMusicStreams.evictAll()
         quarantinedClients.clear()
         com.unshoo.pixelmusic.data.service.player.StreamChoice.clear()
     }
@@ -167,6 +179,20 @@ object YoutubeHelper {
     @Volatile private var lastSuccessfulClientKey: String? = null
 
     private val throttledVideoIds = ConcurrentHashMap<String, Long>()
+    private val refusedMusicStreams = LruCache<String, Long>(64)
+
+    // If the CDN rejects a signed Music link, let the next resolve use the direct client.
+    // Retrying the same player profile can return an equally unusable link for this track.
+    internal fun noteRefusedMusicStream(videoId: String, url: String) {
+        if (!url.contains("googlevideo.com", ignoreCase = true)) return
+        if (StreamClientUtils.resolveRequestProfile(url).requestedClientName == WEB_REMIX.clientName) {
+            refusedMusicStreams.put(videoId, System.currentTimeMillis() + 60_000L)
+        }
+    }
+
+    internal fun isMusicStreamRefused(videoId: String): Boolean =
+        (refusedMusicStreams.get(videoId) ?: 0L) > System.currentTimeMillis()
+
     private val quarantinedClients = ConcurrentHashMap<String, Long>()
     private const val CLIENT_QUARANTINE_MS = 10 * 60 * 1000L // 10 min quarantine
 
@@ -702,7 +728,7 @@ object YoutubeHelper {
                 target != StreamingAudioQuality.AUTO -> target
                 isMetered || connectivityStateHolder.isNetworkRecentlyUnstable.value || speed in 1..999 ->
                     StreamingAudioQuality.LOW
-                speed in 1000..3499 -> StreamingAudioQuality.MEDIUM
+                speed in 1000 until YouTubePlaybackPolicy.AUTO_HIGH_MIN_KBPS -> StreamingAudioQuality.MEDIUM
                 else -> StreamingAudioQuality.HIGH
             }
             StreamQualityPlan(
@@ -726,9 +752,6 @@ object YoutubeHelper {
             )
         }
     }
-
-    private suspend fun getTargetBitrateCeiling(context: Context): Int =
-        resolveStreamQualityPlan(context).maxBitrateKbps
 
     private fun parseDurationToSeconds(durationStr: String?): Int? {
         if (durationStr.isNullOrBlank()) return null
@@ -1149,6 +1172,7 @@ object YoutubeHelper {
                 retries = 1,
                 lowQuality = useLowQuality,
                 maxBitrateKbps = maxBitrate,
+                configuredQuality = plan.configuredQuality,
             )
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
@@ -1259,13 +1283,16 @@ object YoutubeHelper {
             return savedSong.audioFilePath
         }
 
-        val maxBitrate = getTargetBitrateCeiling(context)
+        val plan = resolveStreamQualityPlan(context)
+        val maxBitrate = plan.maxBitrateKbps
         val cacheKey = if (maxBitrate > 0) "${videoId}_q$maxBitrate" else "${videoId}_high"
         streamUrlLruCache.get(cacheKey)?.let { 
             if (isYoutubeUrlValid(it)) return it 
         }
 
-        val highResult = getSongUrlFromYoutube(context, song, lowQuality = false, maxBitrateKbps = maxBitrate, legacyOnly = true)
+        val highResult = getSongUrlFromYoutube(
+            context, song, maxBitrateKbps = maxBitrate, configuredQuality = plan.configuredQuality, legacyOnly = true
+        )
         val highUrl = highResult.first
         val mimeType = highResult.second
         val bitrate = highResult.third
@@ -1699,6 +1726,7 @@ object YoutubeHelper {
             lowQuality = (forDownload && effectiveQuality == StreamingAudioQuality.LOW),
             maxBitrateKbps = maxBitrateKbps,
             legacyOnly = forDownload,
+            configuredQuality = if (forDownload) null else targetQuality,
         )
         val url = urlResult.first
         val mimeType = urlResult.second
@@ -1897,12 +1925,28 @@ object YoutubeHelper {
     internal val mediaHeaders = MediaHeaders()
     private val directAudio by lazy { InnerTubeXAudio(okhttp3.Dns { host -> YouTube.dns.lookup(host) }) }
 
+    private fun playerAudio(
+        url: String,
+        format: PlayerResponse.StreamingData.Format,
+        tracking: PlayerResponse.PlaybackTracking?,
+    ) = PlaybackAudio(
+        url = url,
+        mimeType = normalizeMimeType(format.mimeType),
+        bitrate = format.averageBitrate?.takeIf { it > 0 } ?: format.bitrate,
+        headers = null,
+        expiresAtMs = null,
+        playbackUrl = tracking?.videostatsPlaybackUrl?.baseUrl,
+        watchtimeUrl = tracking?.videostatsWatchtimeUrl?.baseUrl,
+    )
+
+    /** Downloads and emergency retries omit configuredQuality and keep their existing resolver. */
     internal suspend fun getSongUrlFromYoutube(
         context: Context,
         song: Song,
         retries: Int = Constants.YoutubeApi.RETRY_COUNT,
         lowQuality: Boolean = false,
         maxBitrateKbps: Int = 0,
+        configuredQuality: StreamingAudioQuality? = null,
         legacyOnly: Boolean = false,
     ): Triple<String, String?, Int?> {
         val videoId = song.youtubeId
@@ -1914,20 +1958,48 @@ object YoutubeHelper {
         } catch (_: java.io.IOException) {
             PlayerStreamClient.ANDROID_VR
         }
-        suspend fun legacy() = resolveLegacyAudio(prefs, client, song, retries, lowQuality, maxBitrateKbps)
-        // No credentials go to the public resolver. The existing client handles account-only
-        // media on fallback and remains the only client used with custom proxies.
-        if (legacyOnly || isVideoThrottled(videoId) || YouTube.proxy != null) return legacy()
+        val auth = YouTube.currentPlaybackAuthState()
+        val musicRefused = isMusicStreamRefused(videoId)
+        val mode = YouTubePlaybackPolicy.mode(
+            configuredQuality.takeUnless { musicRefused }, maxBitrateKbps, lowQuality, auth
+        )
+        val throttled = isVideoThrottled(videoId) && !musicRefused
         return resolvePlaybackAudio(
             client = client,
-            modern = { visionFirst -> directAudio.resolve(videoId, lowQuality, maxBitrateKbps, visionFirst) },
-            legacy = ::legacy,
+            ceilingKbps = maxBitrateKbps,
+            mode = mode,
+            music = { resolveSignedInMusic(videoId, auth) },
+            modern = { visionFirst ->
+                // InnerTubeX stays anonymous. Only the existing clients support custom proxies.
+                if (legacyOnly || throttled || YouTube.proxy != null) null
+                else directAudio.resolve(videoId, lowQuality, maxBitrateKbps, visionFirst)
+            },
+            directFallback = {
+                if (client == PlayerStreamClient.WEB_REMIX || throttled || isClientQuarantined("ANDROID_VR")) {
+                    null
+                } else {
+                    val direct = resolveAndroidVrStreamUrl(videoId, lowQuality, maxBitrateKbps, retries)
+                    currentCoroutineContext().ensureActive()
+                    if (direct == null) quarantineClient("ANDROID_VR") else clearClientQuarantine("ANDROID_VR")
+                    direct
+                }
+            },
+            legacy = {
+                resolveLegacyAudio(
+                    prefs, client, song, retries, lowQuality, maxBitrateKbps,
+                    skipMusic = musicRefused || mode != YouTubePlaybackPolicy.Mode.STANDARD,
+                )
+            },
             onSelected = { stream ->
+                if (!auth.sameAccountAs(YouTube.currentPlaybackAuthState())) {
+                    throw kotlinx.coroutines.CancellationException("YouTube account changed during playback resolution")
+                }
                 mediaHeaders.remember(stream)
                 stream.playbackUrl?.let { playbackTrackingCache[videoId] = it }
                 stream.watchtimeUrl?.let { watchtimeTrackingCache[videoId] = it }
+                val itag = stream.url.substringAfter("itag=", "").substringBefore('&').toIntOrNull()
+                PixelMusicHelper.printd("$videoId : YouTube mode=$mode itag=$itag bitrate=${stream.bitrate}")
             },
-            ceilingKbps = maxBitrateKbps,
         )
     }
 
@@ -1938,24 +2010,13 @@ object YoutubeHelper {
         retries: Int,
         lowQuality: Boolean,
         maxBitrateKbps: Int,
+        skipMusic: Boolean,
     ): Triple<String, String?, Int?> {
         val videoId = song.youtubeId
         var lastError: Throwable? = null
 
-        // YouTube recently throttles raw ANDROID_VR streams without PoToken after ~30s on mobile data.
-        if (client != PlayerStreamClient.WEB_REMIX && !isVideoThrottled(videoId) && !isClientQuarantined("ANDROID_VR")) {
-            val vrResult = resolveAndroidVrStreamUrl(videoId, lowQuality, maxBitrateKbps, retries)
-            currentCoroutineContext().ensureActive()
-            if (vrResult != null) {
-                clearClientQuarantine("ANDROID_VR")
-                return vrResult
-            } else {
-                quarantineClient("ANDROID_VR")
-            }
-        }
-
         // Preserve authenticated client fallback before the final extractor.
-        resolveArchiveTuneStreamUrl(prefs, client, videoId, lowQuality, maxBitrateKbps)?.let { return it }
+        resolveArchiveTuneStreamUrl(prefs, client, videoId, lowQuality, maxBitrateKbps, skipMusic)?.let { return it }
 
         // Stage 3 — NewPipe extractor (both apps' final fallback).
         PixelMusicHelper.printd("$videoId : Falling back to NewPipe extractor")
@@ -1975,6 +2036,48 @@ object YoutubeHelper {
         throw Exception("Could not resolve audio after $retries attempts", lastError)
     }
 
+    // NewPipe's blocking API can outlive cancellation of a socket read. Bound the number of
+    // those calls and let playback stop waiting immediately when another client wins.
+    private val extractionDispatcher = Dispatchers.IO.limitedParallelism(2)
+
+    private suspend fun <T> awaitExtraction(block: () -> T): T {
+        currentCoroutineContext().ensureActive()
+        val work = backgroundScope.async(extractionDispatcher) { runInterruptible { block() } }
+        return try {
+            work.await()
+        } finally {
+            work.cancel()
+        }
+    }
+
+    private suspend fun resolveSignedInMusic(videoId: String, auth: PlaybackAuthState): PlaybackAudio? {
+        val timestamp = awaitExtraction { NewPipeUtils.getSignatureTimestamp(videoId).getOrNull() }
+        val result = YouTube.playerForStream(
+            videoId = videoId,
+            client = WEB_REMIX,
+            signatureTimestamp = timestamp,
+            setLogin = true,
+            authState = auth,
+        ).getOrNull() ?: return null
+        val response = result.response
+        if (response.playabilityStatus.status != "OK" ||
+            response.videoDetails?.videoId?.let { it != videoId } == true
+        ) return null
+        val formats = response.streamingData?.adaptiveFormats ?: return null
+        for (format in YouTubePlaybackPolicy.musicCandidates(formats)) {
+            currentCoroutineContext().ensureActive()
+            if (shouldSkipCipheredWebCandidate(WEB_REMIX, format, result.session)) continue
+            val url = awaitExtraction {
+                NewPipeUtils.getStreamUrl(format, videoId, WEB_REMIX, result.session).getOrNull()
+            } ?: continue
+            if (url.isBlank()) continue
+            return playerAudio(
+                StreamClientUtils.patchClientVersion(url, WEB_REMIX.clientVersion), format, response.playbackTracking
+            )
+        }
+        return null
+    }
+
     /**
      * umihi-music fast path: a single Innertube player request with the ANDROID_VR client.
      * BotGuard minting is explicitly skipped for this call (copy of the auth state with
@@ -1986,7 +2089,7 @@ object YoutubeHelper {
         lowQuality: Boolean,
         maxBitrateKbps: Int,
         retries: Int
-    ): Triple<String, String?, Int?>? = withContext(Dispatchers.IO) {
+    ): PlaybackAudio? = withContext(Dispatchers.IO) {
         repeat(retries) { attempt ->
             val previousVisitorData = YouTube.visitorData
 
@@ -2010,16 +2113,7 @@ object YoutubeHelper {
             if (status == "OK") {
                 val picked = pickDirectAudioFormat(response, lowQuality, maxBitrateKbps)
                 if (picked != null) {
-                    response.playbackTracking?.videostatsPlaybackUrl?.baseUrl?.let {
-                        playbackTrackingCache[videoId] = it
-                    }
-                    response.playbackTracking?.videostatsWatchtimeUrl?.baseUrl?.let {
-                        watchtimeTrackingCache[videoId] = it
-                    }
-                    PixelMusicHelper.printd(
-                        "$videoId : INSTANT stream via ANDROID_VR (bitrate=${picked.bitrate} low=$lowQuality)"
-                    )
-                    return@withContext Triple(picked.url!!, normalizeMimeType(picked.mimeType), picked.bitrate)
+                    return@withContext playerAudio(picked.url!!, picked, response.playbackTracking)
                 }
 
                 PixelMusicHelper.printe("$videoId : ANDROID_VR returned no direct audio formats")
@@ -2195,6 +2289,7 @@ object YoutubeHelper {
         videoId: String,
         lowQuality: Boolean,
         maxBitrateKbps: Int,
+        skipMusic: Boolean,
     ): Triple<String, String?, Int?>? = withContext(Dispatchers.IO) {
         if (lastSuccessfulClientKey == null) {
             try {
@@ -2225,6 +2320,7 @@ object YoutubeHelper {
 
         for (client in clients) {
             currentCoroutineContext().ensureActive()
+            if (skipMusic && client == WEB_REMIX) continue
             // ArchiveTune rule: never burn a request on a login-required client when anonymous.
             if (client.loginRequired && !(authState.hasPlaybackLoginContext && client.loginSupported)) {
                 continue

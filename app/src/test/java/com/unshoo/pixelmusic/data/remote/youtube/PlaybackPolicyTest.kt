@@ -103,7 +103,7 @@ class PlaybackPolicyTest {
         every { timeline.getWindow(0, any()) } returns Timeline.Window().apply { mediaItem = MediaItem.EMPTY }
         var allowed = true
         var mono = false
-        val control = PlaybackLoadControl(preloadAllowed = { allowed }, monochrome = { mono })
+        val control = PlaybackLoadControl(preloadAllowed = { allowed }, canStartEarly = { mono })
         fun params(ms: Long, rebuffer: Boolean = false) = LoadControl.Parameters(
             id, timeline, period, 0L, ms * 1000L, 1f, true, rebuffer, C.TIME_UNSET, C.TIME_UNSET,
         )

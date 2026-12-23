@@ -1,6 +1,7 @@
 package com.unshoo.pixelmusic.data.remote.youtube.playback
 
 import com.unshoo.pixelmusic.data.preferences.PlayerStreamClient
+import com.unshoo.pixelmusic.data.remote.youtube.YouTubePlaybackPolicy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -12,7 +13,8 @@ internal class PlaybackAudio(
     val url: String,
     val mimeType: String?,
     val bitrate: Int?,
-    val headers: Map<String, String>,
+    // A null header set uses the player's existing URL-based client profile.
+    val headers: Map<String, String>?,
     val expiresAtMs: Long?,
     val playbackUrl: String? = null,
     val watchtimeUrl: String? = null,
@@ -38,6 +40,7 @@ internal class MediaHeaders(private val capacity: Int = 200) {
     private val entries = LinkedHashMap<String, Map<String, String>>(16, 0.75f, true)
 
     @Synchronized fun remember(audio: PlaybackAudio) {
+        if (audio.headers == null) return
         entries[audio.url] = audio.headers.filterKeys {
             it.lowercase() in ALLOWED
         }
@@ -59,18 +62,26 @@ internal suspend fun resolvePlaybackAudio(
     onSelected: (PlaybackAudio) -> Unit,
     ceilingKbps: Int,
     client: PlayerStreamClient,
+    mode: YouTubePlaybackPolicy.Mode = YouTubePlaybackPolicy.Mode.STANDARD,
+    music: suspend () -> PlaybackAudio? = { null },
+    directFallback: suspend () -> PlaybackAudio? = { null },
 ): Triple<String, String?, Int?> {
-    currentCoroutineContext().ensureActive()
-    if (!client.usesInnerTubeX) return legacy()
-    val audio = try {
-        withTimeoutOrNull(2_400L) { modern(client.prefersVision) }
-    } catch (cancelled: CancellationException) {
-        throw cancelled
-    } catch (_: Exception) {
-        null
+    suspend fun resolveModern(): PlaybackAudio? {
+        if (!client.usesInnerTubeX) return null
+        val audio = try {
+            withTimeoutOrNull(2_400L) { modern(client.prefersVision) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+        currentCoroutineContext().ensureActive()
+        return audio?.takeIf { it.usable(System.currentTimeMillis(), ceilingKbps) }
     }
     currentCoroutineContext().ensureActive()
-    if (audio == null || !audio.usable(System.currentTimeMillis(), ceilingKbps)) return legacy()
+    val audio = YouTubePlaybackPolicy.resolve(mode, music) { resolveModern() ?: directFallback() }
+    currentCoroutineContext().ensureActive()
+    if (audio == null) return legacy()
     onSelected(audio)
     return Triple(audio.url, audio.mimeType, audio.bitrate)
 }

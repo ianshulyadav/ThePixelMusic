@@ -826,7 +826,7 @@ class ExploreViewModel @Inject constructor(
 
     /**
      * Makes sure the signed-in cookie is on the InnerTube client BEFORE the first home request.
-     * MainViewModel copies it asynchronously, so on a cold start Explore used to fetch the
+     * PixelMusicApplication copies it asynchronously, so on a cold start Explore used to fetch the
      * anonymous home first and then swap in the personalised one a moment later.
      * Returns the account key used to tag/validate the disk cache.
      */

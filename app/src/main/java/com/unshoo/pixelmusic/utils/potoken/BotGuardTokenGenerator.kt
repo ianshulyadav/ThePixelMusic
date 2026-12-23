@@ -13,7 +13,10 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -158,7 +161,9 @@ object BotGuardTokenGenerator {
         // Check player token cache first
         mutex.withLock {
             val cachedPlayer = playerTokenCache[videoId]
-            if (cachedPlayer != null && cachedSessionToken != null && engineReady) {
+            if (cachedPlayer != null && engineSessionId == sessionId && cachedSessionToken != null &&
+                engineReady && engine?.isExpired == false
+            ) {
                 Timber.tag(TAG).d("Cache hit for $videoId")
                 return PoTokenResult(playerToken = cachedPlayer, sessionToken = cachedSessionToken!!)
             }
@@ -173,16 +178,21 @@ object BotGuardTokenGenerator {
                 val result = mintTokenInternal(ctx, videoId, sessionId, forceNewEngine = false)
                 // Cache the player token
                 mutex.withLock {
-                    playerTokenCache[videoId] = result.playerToken
+                    if (engineSessionId == sessionId && cachedSessionToken == result.sessionToken) {
+                        playerTokenCache[videoId] = result.playerToken
+                    }
                 }
                 val elapsed = android.os.SystemClock.elapsedRealtime() - startTime
                 Timber.tag(TAG).i("Minted token for $videoId in ${elapsed}ms (firstCall=$isFirstCall)")
                 result
             }
         } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
             Timber.tag(TAG).w("Timed out after ${timeout}ms — proceeding without PoToken")
             destroyEngine()
             null
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: BrokenWebViewException) {
             Timber.tag(TAG).e(e, "Permanently broken WebView")
             permanentlyBroken = true
@@ -248,7 +258,12 @@ object BotGuardTokenGenerator {
             if (needsNew) {
                 destroyEngineLocked()
                 val newEngine = BotGuardEngine.create(ctx)
-                val newSessionToken = newEngine.mint(sessionId)
+                val newSessionToken = try {
+                    newEngine.mint(sessionId)
+                } catch (failure: Throwable) {
+                    withContext(NonCancellable + Dispatchers.Main) { newEngine.close() }
+                    throw failure
+                }
                 engine = newEngine
                 engineSessionId = sessionId
                 cachedSessionToken = newSessionToken
@@ -258,6 +273,7 @@ object BotGuardTokenGenerator {
                 val currentEngine = engine!!
                 val token = if (engineSessionId != sessionId || cachedSessionToken == null) {
                     val minted = currentEngine.mint(sessionId)
+                    playerTokenCache.clear()
                     engineSessionId = sessionId
                     cachedSessionToken = minted
                     minted
@@ -271,6 +287,7 @@ object BotGuardTokenGenerator {
         val playerTok = try {
             eng.mint(videoId)
         } catch (e: Throwable) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             if (wasNew) throw e
             Timber.tag(TAG).w(e, "mint failed, retrying with fresh engine")
             return mintTokenInternal(ctx, videoId, sessionId, forceNewEngine = true)
@@ -287,12 +304,13 @@ object BotGuardTokenGenerator {
 
     private suspend fun destroyEngineLocked() {
         val eng = engine
+        playerTokenCache.clear()
         engine = null
         engineSessionId = null
         cachedSessionToken = null
         engineReady = false
         if (eng != null) {
-            withContext(Dispatchers.Main) {
+            withContext(NonCancellable + Dispatchers.Main) {
                 eng.close()
             }
         }
@@ -428,14 +446,13 @@ object BotGuardTokenGenerator {
         @JavascriptInterface
         fun onMintOk(identifier: String, csvBytes: String) {
             val base64 = commaSeparatedBytesToBase64(csvBytes)
-            Timber.tag(TAG).d("Minted token for $identifier (${base64.length} chars)")
             val deferred = pendingMints.remove(identifier)
             deferred?.complete(base64)
         }
 
         @JavascriptInterface
         fun onMintErr(identifier: String, error: String) {
-            Timber.tag(TAG).e("Mint failed for $identifier: $error")
+            Timber.tag(TAG).e("Mint failed")
             val deferred = pendingMints.remove(identifier)
             deferred?.completeExceptionally(classifyJsError(error))
         }
@@ -555,7 +572,7 @@ object BotGuardTokenGenerator {
                 try {
                     engine.awaitReady()
                 } catch (e: Throwable) {
-                    withContext(Dispatchers.Main) {
+                    withContext(NonCancellable + Dispatchers.Main) {
                         engine.close()
                     }
                     throw e

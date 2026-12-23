@@ -2,6 +2,7 @@ package com.unshoo.pixelmusic.data.remote.youtube.playback
 
 import com.metrolist.innertubex.extraction.strategy.PlaybackClientCatalog
 import com.unshoo.pixelmusic.data.preferences.PlayerStreamClient
+import com.unshoo.pixelmusic.data.remote.youtube.YouTubePlaybackPolicy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -16,6 +17,42 @@ class PlaybackAudioTest {
     private val direct = PlaybackAudio(url, "audio/webm", 127000,
         mapOf("User-Agent" to "player", "Cookie" to "private", "Range" to "bytes=0-9"), null)
     private val fallback = Triple("legacy", "audio/mp4", 64000)
+
+    @Test fun highWaitsForMusicAndDoesNotPublishTheEarlierVisionResponse() = runTest {
+        val music = PlaybackAudio("$url&itag=774", "audio/opus", 255840, null, null)
+        val cache = MediaHeaders()
+        val published = mutableListOf<PlaybackAudio>()
+        var started = false
+        val result = resolvePlaybackAudio(
+            modern = { started = true; direct },
+            legacy = { error("unexpected legacy fallback") },
+            onSelected = { published.add(it); cache.remember(it) },
+            ceilingKbps = 0,
+            client = PlayerStreamClient.INNERTUBE_X,
+            mode = YouTubePlaybackPolicy.Mode.HIGH,
+            music = { delay(550); music },
+        )
+        assertTrue(started)
+        assertEquals(music.url, result.first)
+        assertEquals(listOf(music), published)
+        assertNull(cache[direct.url])
+        assertNull(cache[music.url])
+    }
+
+    @Test fun autoAcceptsTheFirstValidDirectStreamAndKeepsItsHeaders() = runTest {
+        val cache = MediaHeaders()
+        val result = resolvePlaybackAudio(
+            modern = { delay(30); direct },
+            legacy = { error("unexpected legacy fallback") },
+            onSelected = cache::remember,
+            ceilingKbps = 0,
+            client = PlayerStreamClient.INNERTUBE_X_AUTO,
+            mode = YouTubePlaybackPolicy.Mode.AUTO,
+            music = { delay(500); error("late Music request was not cancelled") },
+        )
+        assertEquals(direct.url, result.first)
+        assertEquals(mapOf("User-Agent" to "player"), cache[direct.url])
+    }
 
     @Test fun validSourceWinsAndHeadersStayWithExactUrl() = runTest {
         val cache = MediaHeaders(1)

@@ -38,16 +38,14 @@ class MainViewModel @Inject constructor(
             playlistPreferencesRepository.pruneExpiredPlaylists()
         }
         viewModelScope.launch {
-            datastoreRepository.youtubeSession
-                .distinctUntilChanged()
-                .collect { (rawCookie, dataSyncId) ->
-                    val previous = YouTube.authState
-                    YouTube.authState = previous.copy(cookie = rawCookie, dataSyncId = dataSyncId)
-                    val hasAuth = YouTube.hasLoginCookie()
-                    YouTube.useLoginForBrowse = hasAuth
+            YouTube.authStateFlow
+                .distinctUntilChanged { old, new -> old.sameAccountAs(new) }
+                .collect { session ->
+                    val rawCookie = session.cookie.orEmpty()
                     val isInitialValue = lastKnownCookie == null
+                    if (isInitialValue && !session.hasLoginCookie) return@collect
                     lastKnownCookie = rawCookie
-                    if (hasAuth) {
+                    if (session.hasLoginCookie) {
                         refreshProfile(rawCookie, delayForColdStart = isInitialValue)
                     } else {
                         profileRefreshJob?.cancel()

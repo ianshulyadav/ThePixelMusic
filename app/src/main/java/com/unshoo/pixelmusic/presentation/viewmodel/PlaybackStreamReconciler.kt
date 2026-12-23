@@ -129,7 +129,7 @@ object PlaybackStreamReconciler {
             val isBogusLow = confirmedBitrate != null && confirmedBitrate in BOGUS_LOW_MIN..BOGUS_LOW_MAX
             val default = if (family == AudioFamily.OPUS) DEFAULT_OPUS_BITRATE else DEFAULT_LOSSY_BITRATE
             when {
-                isBogusLow -> default
+                isBogusLow -> offer?.bitrate?.takeIf { it > MIN_TRUSTED_LOSSY_BITRATE } ?: default
                 confirmedBitrate != null && confirmedBitrate > MIN_TRUSTED_LOSSY_BITRATE -> confirmedBitrate
                 else -> offer?.bitrate?.takeIf { it > MIN_TRUSTED_LOSSY_BITRATE }
                     ?: prior?.bitrate?.takeIf { it > MIN_TRUSTED_LOSSY_BITRATE }

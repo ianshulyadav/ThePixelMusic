@@ -108,6 +108,21 @@ class PlaybackStreamReconcilerTest {
     }
 
     @Test
+    fun `selected opus keeps its reported Music bitrate when Media3 has only a chunk estimate`() {
+        val offer = OfferedStream(
+            mimeType = "audio/opus", bitrate = 255_840, sampleRate = 48_000,
+            bitDepth = null, sourceName = "YouTube", labelSaysHiRes = false,
+        )
+        for (bitrate in listOf(null, 50_000)) {
+            val result = PlaybackStreamReconciler.reconcile(id, opus(bitrate), offer, null)
+            assertEquals(255_840, result.bitrate)
+            assertFalse(result.isLossless)
+        }
+        assertEquals(159_000, PlaybackStreamReconciler.reconcile(id, opus(159_000), offer, null).bitrate)
+        assertEquals(160_000, PlaybackStreamReconciler.reconcile(id, opus(null), offer.copy(mimeType = "audio/mp4"), null).bitrate)
+    }
+
+    @Test
     fun `dash chunk bitrate is replaced by the codec default`() {
         val result = PlaybackStreamReconciler.reconcile(id, opus(bitrate = 51_000), null, null)
         assertEquals(160_000, result.bitrate)

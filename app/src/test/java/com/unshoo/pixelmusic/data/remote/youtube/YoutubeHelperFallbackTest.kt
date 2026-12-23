@@ -7,6 +7,7 @@ import com.unshoo.pixelmusic.data.database.youtube.AppDatabase
 import com.unshoo.pixelmusic.data.lossless.LosslessStreamResolver
 import com.unshoo.pixelmusic.data.lossless.constants.AudioSourceType
 import com.unshoo.pixelmusic.data.model.youtube.Song
+import com.unshoo.pixelmusic.data.preferences.PlayerStreamClient
 import com.unshoo.pixelmusic.data.preferences.StreamingAudioQuality
 import com.unshoo.pixelmusic.data.preferences.UserPreferencesRepository
 import com.unshoo.pixelmusic.data.remote.saavn.SaavnAudioQuality
@@ -24,14 +25,22 @@ import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.mockkStatic
 import io.mockk.unmockkAll
+import io.mockk.unmockkObject
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.nio.file.Files
+import unshoo.ianshulyadav.pixelmusic.innertube.NewPipeUtils
+import unshoo.ianshulyadav.pixelmusic.innertube.PlaybackAuthState
+import unshoo.ianshulyadav.pixelmusic.innertube.YouTube
+import unshoo.ianshulyadav.pixelmusic.innertube.models.YouTubeClient
+import unshoo.ianshulyadav.pixelmusic.innertube.models.response.PlayerResponse
 
 class YoutubeHelperFallbackTest {
 
@@ -69,6 +78,7 @@ class YoutubeHelperFallbackTest {
         every { connectivity.isNetworkRecentlyUnstable } returns MutableStateFlow(false)
 
         prefsRepo = mockk(relaxed = true)
+        every { prefsRepo.playerStreamClientFlow } returns flowOf(PlayerStreamClient.ANDROID_VR)
         every { prefsRepo.forceHighQualityOnMobileFlow } returns flowOf(false)
         every { prefsRepo.streamingAudioQualityMobileFlow } returns flowOf(StreamingAudioQuality.AUTO)
         every { prefsRepo.streamingAudioQualityWifiFlow } returns flowOf(StreamingAudioQuality.AUTO)
@@ -137,6 +147,72 @@ class YoutubeHelperFallbackTest {
     )
 
     @Test
+    fun `signed in playback resolves the Music response with its own session and publishes only the winner`() = runBlocking {
+        unmockkObject(YoutubeHelper)
+        mockkObject(YouTube, NewPipeUtils)
+        val song = testSong()
+        val auth = PlaybackAuthState(cookie = "SAPISID=fixture", dataSyncId = "channel")
+        val requestSession = auth.copy(poTokenGvs = "request-scoped")
+        val premium = ytUrl.replace("251", "774")
+        val response = Json { explicitNulls = false }.decodeFromString<PlayerResponse>(
+            """
+            {
+              "responseContext": {},
+              "playabilityStatus": {"status":"OK"},
+              "streamingData": {"adaptiveFormats":[
+                {"itag":251,"mimeType":"audio/webm; codecs=\"opus\"","bitrate":160000,"quality":"tiny","url":"$ytUrl"},
+                {"itag":774,"mimeType":"audio/webm; codecs=\"opus\"","bitrate":278000,"averageBitrate":255840,"quality":"tiny","url":"$premium"}
+              ]},
+              "playbackTracking":{"videostatsPlaybackUrl":{"baseUrl":"https://music.youtube.com/selected"}}
+            }
+            """.trimIndent()
+        )
+        every { YouTube.currentPlaybackAuthState() } returns auth
+        every { NewPipeUtils.getSignatureTimestamp(any()) } returns Result.success(123)
+        coEvery { YouTube.player(any(), any(), any(), any(), any(), any(), any()) } returns Result.success(response)
+        coEvery {
+            YouTube.playerForStream(song.youtubeId, null, YouTubeClient.WEB_REMIX, 123, null, true, auth)
+        } returns Result.success(YouTube.StreamResponse(response, requestSession))
+        every {
+            NewPipeUtils.getStreamUrl(match { it.itag == 774 }, song.youtubeId, YouTubeClient.WEB_REMIX, requestSession)
+        } returns Result.success(premium)
+
+        val chosen = YoutubeHelper.getSongUrlFromYoutube(context, song, 1, false, 0, StreamingAudioQuality.HIGH)
+        assertEquals(Triple(premium, "audio/opus", 255_840), chosen)
+        assertEquals("https://music.youtube.com/selected", YoutubeHelper.playbackTrackingCache[song.youtubeId])
+        YoutubeHelper.invalidateStreamCache(song.youtubeId)
+    }
+
+    @Test
+    fun `high and auto reach different YouTube policies and the queue reuses the selected URL`() = runTest {
+        saavnEnabledFlow.value = false
+        isMeteredFlow.value = false
+        coEvery { LosslessStreamResolver.isEnabled(any()) } returns false
+        val song = testSong()
+        val premium = ytUrl.replace("251", "774")
+        every { prefsRepo.streamingAudioQualityWifiFlow } returns flowOf(StreamingAudioQuality.HIGH)
+        coEvery {
+            YoutubeHelper.getSongUrlFromYoutube(any(), any(), 1, false, 0, StreamingAudioQuality.HIGH)
+        } returns Triple(premium, "audio/opus", 255_840)
+
+        assertEquals(premium, YoutubeHelper.getSongPlayerUrl(context, song, isNextInQueue = true))
+        assertEquals(premium, YoutubeHelper.getSongPlayerUrl(context, song))
+        val cacheKey = YoutubeHelper.cacheKeyForUrl(song.youtubeId, premium)
+        assertEquals("${song.youtubeId}_high", cacheKey)
+        assertEquals(255_840, YoutubeHelper.streamBitrateLruCache.get(cacheKey!!))
+        assertEquals(null, YoutubeHelper.cacheKeyForUrl(song.youtubeId, ytUrl))
+        coVerify(exactly = 1) { YoutubeHelper.getSongUrlFromYoutube(any(), any(), 1, false, 0, StreamingAudioQuality.HIGH) }
+
+        YoutubeHelper.invalidateAllStreamCaches()
+        every { prefsRepo.streamingAudioQualityWifiFlow } returns flowOf(StreamingAudioQuality.AUTO)
+        assertEquals(ytUrl, YoutubeHelper.getSongPlayerUrl(context, song))
+        coVerify(exactly = 1) { YoutubeHelper.getSongUrlFromYoutube(any(), any(), 1, false, 0, StreamingAudioQuality.AUTO) }
+        isMeteredFlow.value = true
+        YoutubeHelper.getSongPlayerUrl(context, song)
+        coVerify(exactly = 1) { YoutubeHelper.getSongUrlFromYoutube(any(), any(), 1, true, 64, StreamingAudioQuality.AUTO) }
+    }
+
+    @Test
     fun `a failed Saavn fallback after Monochrome advances to YouTube`() = runTest {
         val song = testSong("bQw4w9WgXcQ")
         every { LosslessStreamResolver.failedSources(song.youtubeId, any()) } returns
@@ -193,7 +269,9 @@ class YoutubeHelperFallbackTest {
         assertEquals(losslessUrl, YoutubeHelper.getSongPlayerUrl(context, testSong()))
         isMeteredFlow.value = true
         assertEquals(ytUrl, YoutubeHelper.getSongPlayerUrl(context, testSong(), isNextInQueue = true))
-        coVerify(exactly = 1) { YoutubeHelper.getSongUrlFromYoutube(any(), any(), 1, false, 128, false) }
+        coVerify(exactly = 1) {
+            YoutubeHelper.getSongUrlFromYoutube(any(), any(), 1, false, 128, StreamingAudioQuality.MEDIUM)
+        }
 
         every { prefsRepo.streamingAudioQualityWifiFlow } returns flowOf(StreamingAudioQuality.LOW)
         every { prefsRepo.streamingAudioQualityMobileFlow } returns flowOf(StreamingAudioQuality.LOSSLESS)

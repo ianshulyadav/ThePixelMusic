@@ -13,6 +13,8 @@ import androidx.work.workDataOf
 import androidx.work.ExistingWorkPolicy
 import com.unshoo.pixelmusic.data.remote.youtube.SongDownloadWorker
 import com.unshoo.pixelmusic.data.remote.youtube.PlaylistDownloadWorker
+import com.unshoo.pixelmusic.data.remote.youtube.YouTubePlaybackPolicy
+import com.unshoo.pixelmusic.data.remote.youtube.YoutubeHelper
 import com.unshoo.pixelmusic.data.remote.youtube.toNativeSong
 import com.unshoo.pixelmusic.data.database.SongEntity
 import com.unshoo.pixelmusic.data.database.AlbumEntity
@@ -5126,12 +5128,25 @@ class PlayerViewModel @Inject constructor(
         else -> 320_000
     }
 
-    private fun parseYoutubeItag(itag: String): Pair<Int, String> = when (itag) {
+    private fun parseYoutubeItag(itag: String): Pair<Int, String>? = when (itag) {
+        "251" -> 160_000 to "audio/webm; codecs=\"opus\""
         "140" -> 128_000 to "audio/mp4; codecs=\"mp4a.40.2\""
         "171" -> 128_000 to "audio/webm; codecs=\"vorbis\""
         "250" -> 70_000 to "audio/webm; codecs=\"opus\""
         "249" -> 50_000 to "audio/webm; codecs=\"opus\""
-        else -> 160_000 to "audio/webm; codecs=\"opus\""
+        else -> YouTubePlaybackPolicy.highFormat(itag)
+    }
+
+    private fun youtubeOffer(videoId: String, url: String): OfferedStream? {
+        if (!url.contains("googlevideo.com")) return null
+        val key = YoutubeHelper.cacheKeyForUrl(videoId, url)
+        val nominal = parseYoutubeItag(url.substringAfter("itag=", "").substringBefore('&'))
+        val mime = key?.let { YoutubeHelper.streamMimeTypeLruCache.get(it) } ?: nominal?.second ?: return null
+        return OfferedStream(
+            mimeType = mime,
+            bitrate = key?.let { YoutubeHelper.streamBitrateLruCache.get(it) } ?: nominal?.first,
+            sampleRate = null, bitDepth = null, sourceName = "YouTube", labelSaysHiRes = false,
+        )
     }
 
     private fun refreshPlaybackAudioMetadata(player: Player, tracks: Tracks = player.currentTracks) {
@@ -5188,7 +5203,7 @@ class PlayerViewModel @Inject constructor(
                     channelCount = selectedAudioFormat.channelCount.takeIf { it > 0 },
                     bitDepth = extractBitDepthFromPcmEncoding(selectedAudioFormat.pcmEncoding),
                 ),
-                offered = offered?.toOfferedStream(),
+                offered = youtubeOffer(cleanMediaId, playingUriString) ?: offered?.toOfferedStream(),
                 previous = previous,
             )
 
@@ -5220,25 +5235,13 @@ class PlayerViewModel @Inject constructor(
         if (isYoutube) {
             val videoId = mediaId.removePrefix("youtube_")
             val ytHelper = com.unshoo.pixelmusic.data.remote.youtube.YoutubeHelper
-            val cacheKey = ytHelper.streamUrlLruCache.snapshot().entries.find { it.value == playingUriString }?.key
-            var cachedBitrate = cacheKey?.let { ytHelper.streamBitrateLruCache.get(it) }?.takeIf { it > 65_000 }
+            val playing = youtubeOffer(videoId, playingUriString)
+            val cachedBitrate = playing?.bitrate
                 ?: ytHelper.streamBitrateLruCache.get("${videoId}_high")
                 ?: ytHelper.streamBitrateLruCache.get("${videoId}_low")
-            var cachedMime = cacheKey?.let { ytHelper.streamMimeTypeLruCache.get(it) }
+            val cachedMime = playing?.mimeType
                 ?: ytHelper.streamMimeTypeLruCache.get("${videoId}_high")
                 ?: ytHelper.streamMimeTypeLruCache.get("${videoId}_low")
-
-            if (cachedBitrate == null || cachedMime == null) {
-                if (playingUriString.contains("saavncdn.com") || playingUriString.contains("jiosaavn.com")) {
-                    cachedMime = "audio/mp4; codecs=\"mp4a.40.2\""
-                    cachedBitrate = parseSaavnBitrate(playingUriString)
-                } else {
-                    val itag = playingUriString.substringAfter("itag=", "").substringBefore("&")
-                    val (itagBitrate, itagMime) = parseYoutubeItag(itag)
-                    if (cachedBitrate == null) cachedBitrate = itagBitrate
-                    if (cachedMime == null) cachedMime = itagMime
-                }
-            }
             
             _playbackAudioMetadata.update { current ->
                 if (current.mediaId != mediaId && current.mediaId?.removePrefix("youtube_") != cleanMediaId) return@update current
