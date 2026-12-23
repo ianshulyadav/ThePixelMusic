@@ -107,12 +107,12 @@ class YouTubePlaybackPolicyTest {
     fun highKeepsMusicWhenGuestFinishesFirst() = runTest {
         var guestReady = false
         val winner = policy.resolve(Mode.HIGH,
-            music = { delay(900); 774 },
+            music = { delay(1_900); 774 },
             direct = { delay(80); guestReady = true; 251 },
         )
         assertTrue(guestReady)
         assertEquals(774, winner)
-        assertEquals(900L, testScheduler.currentTime)
+        assertEquals(1_900L, testScheduler.currentTime)
     }
 
     @Test
@@ -122,7 +122,40 @@ class YouTubePlaybackPolicyTest {
             direct = { delay(100); 251 },
         )
         assertEquals(251, winner)
-        assertEquals(2_000L, testScheduler.currentTime)
+        assertEquals(YouTubePlaybackPolicy.MUSIC_TIMEOUT_MS, testScheduler.currentTime)
+    }
+
+    @Test
+    fun highWaitsFullHeadStartBeforeLaunchingFallback() = runTest {
+        var directStartedAt = -1L
+        val winner = policy.resolve(Mode.HIGH,
+            music = { delay(1_200L); 774 },
+            direct = { directStartedAt = testScheduler.currentTime; 251 },
+        )
+        assertEquals(774, winner)
+        assertEquals(-1L, directStartedAt)
+        val slower = policy.resolve(Mode.HIGH,
+            music = { delay(1_700L); 774 },
+            direct = { directStartedAt = testScheduler.currentTime; 251 },
+        )
+        assertEquals(774, slower)
+        assertEquals(1_200L + YouTubePlaybackPolicy.HIGH_HEAD_START_MS, directStartedAt)
+    }
+
+    @Test
+    fun authNormalizationKeepsDelegatedIdAndNeverFakesPoTokens() {
+        val brand = PlaybackAuthState(
+            cookie = "SAPISID=test",
+            dataSyncId = "delegated123||user456",
+        ).normalized()
+        assertEquals("delegated123", brand.dataSyncId)
+        val trailing = PlaybackAuthState(
+            cookie = "SAPISID=test",
+            dataSyncId = "onlyUser||",
+        ).normalized()
+        assertEquals("onlyUser", trailing.dataSyncId)
+        assertNull(brand.resolvePlayerPoToken(unshoo.ianshulyadav.pixelmusic.innertube.models.YouTubeClient.WEB_REMIX))
+        assertNull(brand.resolveGvsPoToken(unshoo.ianshulyadav.pixelmusic.innertube.models.YouTubeClient.WEB_REMIX))
     }
 
     @Test

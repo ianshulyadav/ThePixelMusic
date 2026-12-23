@@ -151,6 +151,9 @@ object YoutubeHelper {
     /** Clear all resolved stream URL and format caches (e.g. when quality or Saavn toggle changes or app updates). */
     fun clearStreamCache() {
         mediaHeaders.clear()
+        if (directAudioDelegate.isInitialized()) {
+            directAudio.clearPremiumSession()
+        }
         streamUrlLruCache.evictAll()
         streamMimeTypeLruCache.evictAll()
         streamBitrateLruCache.evictAll()
@@ -1923,7 +1926,8 @@ object YoutubeHelper {
     }
 
     internal val mediaHeaders = MediaHeaders()
-    private val directAudio by lazy { InnerTubeXAudio(okhttp3.Dns { host -> YouTube.dns.lookup(host) }) }
+    private val directAudioDelegate = lazy { InnerTubeXAudio(okhttp3.Dns { host -> YouTube.dns.lookup(host) }) }
+    private val directAudio: InnerTubeXAudio by directAudioDelegate
 
     private fun playerAudio(
         url: String,
@@ -1968,7 +1972,7 @@ object YoutubeHelper {
             client = client,
             ceilingKbps = maxBitrateKbps,
             mode = mode,
-            music = { resolveSignedInMusic(videoId, auth) },
+            music = { resolveSignedInMusic(videoId, auth, client, legacyOnly) },
             modern = { visionFirst ->
                 // InnerTubeX stays anonymous. Only the existing clients support custom proxies.
                 if (legacyOnly || throttled || YouTube.proxy != null) null
@@ -2050,7 +2054,29 @@ object YoutubeHelper {
         }
     }
 
-    private suspend fun resolveSignedInMusic(videoId: String, auth: PlaybackAuthState): PlaybackAudio? {
+    private suspend fun resolveSignedInMusic(
+        videoId: String,
+        auth: PlaybackAuthState,
+        client: PlayerStreamClient,
+        legacyOnly: Boolean,
+    ): PlaybackAudio? {
+        if (!legacyOnly && YouTube.proxy == null && client.usesInnerTubeX) {
+            val modernPremium = try {
+                directAudio.resolvePremium(videoId, auth)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                PixelMusicHelper.printd("$videoId : InnerTubeX Premium failed (${e.message}), falling back to legacy WEB_REMIX")
+                null
+            }
+            currentCoroutineContext().ensureActive()
+            val usable = modernPremium?.takeIf { it.usable(System.currentTimeMillis(), ceilingKbps = 0) }
+            if (usable != null) return usable
+        }
+        return resolveSignedInMusicLegacy(videoId, auth)
+    }
+
+    private suspend fun resolveSignedInMusicLegacy(videoId: String, auth: PlaybackAuthState): PlaybackAudio? {
         val timestamp = awaitExtraction { NewPipeUtils.getSignatureTimestamp(videoId).getOrNull() }
         val result = YouTube.playerForStream(
             videoId = videoId,
@@ -2537,7 +2563,15 @@ object YoutubeHelper {
         }
 
         val directFirst = compareByDescending<PlayerResponse.StreamingData.Format> { it.url != null }
-        val preferHigher = directFirst
+        val highTierFirst = compareByDescending<PlayerResponse.StreamingData.Format> {
+            when (it.itag) {
+                YouTubePlaybackPolicy.OPUS_HIGH -> 2
+                YouTubePlaybackPolicy.AAC_HIGH -> 1
+                else -> 0
+            }
+        }
+        val preferHigher = highTierFirst
+            .thenComparing(directFirst)
             .thenByDescending { codecRank(it.mimeType) }
             .thenByDescending { it.bitrate }
             .thenByDescending { it.audioSampleRate ?: 0 }

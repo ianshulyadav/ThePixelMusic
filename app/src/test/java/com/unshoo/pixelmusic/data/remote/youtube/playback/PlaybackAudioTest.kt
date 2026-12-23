@@ -30,7 +30,7 @@ class PlaybackAudioTest {
             ceilingKbps = 0,
             client = PlayerStreamClient.INNERTUBE_X,
             mode = YouTubePlaybackPolicy.Mode.HIGH,
-            music = { delay(550); music },
+            music = { delay(1_700); music },
         )
         assertTrue(started)
         assertEquals(music.url, result.first)

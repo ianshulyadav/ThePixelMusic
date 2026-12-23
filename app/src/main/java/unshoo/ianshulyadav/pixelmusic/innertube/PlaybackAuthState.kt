@@ -72,22 +72,14 @@ data class PlaybackAuthState(
         if (!webClientPoTokenEnabled) return null
         if (!needsServiceIntegrity(client)) return null
         val token = poTokenPlayer ?: poToken
-        if (token.isNullOrBlank()) {
-            val id = sessionId ?: java.util.UUID.randomUUID().toString()
-            return unshoo.ianshulyadav.pixelmusic.innertube.utils.PoTokenGenerator.generateSessionToken(id)
-        }
-        return token
+        return token?.takeIf { it.isNotBlank() }
     }
 
     fun resolveGvsPoToken(client: YouTubeClient? = null): String? {
         if (client != null && !needsServiceIntegrity(client)) return null
         if (!webClientPoTokenEnabled) return null
         val token = poTokenGvs ?: poToken
-        if (token.isNullOrBlank()) {
-            val id = sessionId ?: java.util.UUID.randomUUID().toString()
-            return unshoo.ianshulyadav.pixelmusic.innertube.utils.PoTokenGenerator.generateSessionToken(id)
-        }
-        return token
+        return token?.takeIf { it.isNotBlank() }
     }
 
     companion object {
@@ -114,7 +106,7 @@ private fun String?.normalizeAuthValue(): String? {
 
 private fun String?.normalizeDataSyncId(): String? {
     val normalized = this.normalizeAuthValue() ?: return null
-    return normalized.takeIf { !it.contains("||") }
-        ?: normalized.takeIf { it.endsWith("||") }?.substringBefore("||")
-        ?: normalized.substringAfter("||")
+    if (!normalized.contains("||")) return normalized
+    val delegated = normalized.substringBefore("||").trim()
+    return delegated.takeIf { it.isNotEmpty() } ?: normalized.substringAfter("||").trim().takeIf { it.isNotEmpty() }
 }

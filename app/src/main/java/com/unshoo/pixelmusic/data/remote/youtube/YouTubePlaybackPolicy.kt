@@ -66,8 +66,8 @@ internal object YouTubePlaybackPolicy {
                 .thenByDescending { !it.url.isNullOrBlank() }
         )
 
-    private const val HIGH_HEAD_START_MS = 400L
-    private const val MUSIC_TIMEOUT_MS = 2_000L
+    internal const val HIGH_HEAD_START_MS = 1_500L
+    internal const val MUSIC_TIMEOUT_MS = 4_500L
 
     /**
      * Race player responses only. The caller publishes the winner and opens a single media URL.

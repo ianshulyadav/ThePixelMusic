@@ -407,7 +407,7 @@ class PixelMusicApplication : Application(), ImageLoaderFactory, Configuration.P
             MediaMetadataRetrieverPool.clear()
         }
 
-        if (isUiHidden || isBackground) {
+        if ((isUiHidden || isBackground) && !com.unshoo.pixelmusic.data.service.PlaybackActivityTracker.isPlaybackBusy) {
             startupScope.launch { BotGuardTokenGenerator.onAppBackgrounded() }
         }
 
