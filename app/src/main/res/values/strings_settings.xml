@@ -395,7 +395,7 @@
     <string name="setcat_lossless_unavailable">Enable a source in Lossless Sources to play lossless audio. Until then, the best available stream plays.</string>
     <string name="setcat_mobile_quality_forced">Force high quality is on. Low, Medium and Auto will play at High or better.</string>
     <string name="setcat_streaming_audio_quality_wifi_title">WiFi Streaming Quality</string>
-    <string name="setcat_streaming_audio_quality_wifi_desc">High and Lossless try enabled lossless sources first, then the best available alternative.</string>
+    <string name="setcat_streaming_audio_quality_wifi_desc">Auto picks the fastest stream for your network.</string>
     <string name="setcat_streaming_audio_quality_mobile_title">Mobile Data Streaming Quality</string>
     <string name="setcat_streaming_audio_quality_mobile_desc">Lossless uses more mobile data. Choose Low or Medium to limit data use.</string>
     <string name="setcat_force_high_quality_mobile_title">Force high quality on mobile data</string>
@@ -453,9 +453,9 @@
     <string name="setcat_telegram_artwork_title">Prefer online album art</string>
     <string name="setcat_telegram_artwork_desc">Look up covers for Telegram audio. Turn off to use the artwork in the file or its Telegram thumbnail.</string>
     <string name="setcat_playback_client_title">Playback Client</string>
-    <string name="module_vision_details">Vision tries visionOS 0.1, then 1.02. If both fail, InnerTubeX selects another client. Android VR and Web Client use the legacy player.</string>
+    <string name="module_vision_details">InnerTubeX Auto selects the best client automatically and uses authenticated Premium playback when signed in on High/Auto. Android VR and Web Client use the legacy player with TV, iOS, and visionOS fallbacks.</string>
     <string name="module_innertubex_auto">InnerTubeX · Auto</string>
-    <string name="setcat_playback_client_desc">InnerTubeX tries Vision first by default. If both Vision profiles fail, it selects another client automatically, then tries the legacy player.</string>
+    <string name="setcat_playback_client_desc">InnerTubeX Auto is the default. It picks the fastest client automatically, prefers Premium audio when signed in, and falls back to legacy Android VR, TV, iOS, visionOS, and Web clients.</string>
     <string name="setcat_playback_client_android_vr">Android VR</string>
     <string name="setcat_playback_client_web_remix">Web Client</string>
 

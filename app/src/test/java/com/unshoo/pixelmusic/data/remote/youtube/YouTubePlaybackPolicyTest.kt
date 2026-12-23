@@ -41,7 +41,7 @@ class YouTubePlaybackPolicyTest {
     fun onlyUncappedSignedInHighAndAutoTryMusic() {
         for (quality in StreamingAudioQuality.entries) {
             val expected = when (quality) {
-                StreamingAudioQuality.HIGH -> Mode.HIGH
+                StreamingAudioQuality.HIGH, StreamingAudioQuality.LOSSLESS -> Mode.HIGH
                 StreamingAudioQuality.AUTO -> Mode.AUTO
                 else -> Mode.STANDARD
             }

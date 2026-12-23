@@ -57,6 +57,7 @@ import unshoo.ianshulyadav.pixelmusic.innertube.models.YouTubeClient.Companion.A
 import unshoo.ianshulyadav.pixelmusic.innertube.models.YouTubeClient.Companion.ANDROID_VR_1_61_48
 import unshoo.ianshulyadav.pixelmusic.innertube.models.YouTubeClient.Companion.ANDROID_VR_NO_AUTH
 import unshoo.ianshulyadav.pixelmusic.innertube.models.YouTubeClient.Companion.IOS
+import unshoo.ianshulyadav.pixelmusic.innertube.models.YouTubeClient.Companion.IOS_MUSIC
 import unshoo.ianshulyadav.pixelmusic.innertube.models.YouTubeClient.Companion.IPADOS
 import unshoo.ianshulyadav.pixelmusic.innertube.models.YouTubeClient.Companion.MOBILE
 import unshoo.ianshulyadav.pixelmusic.innertube.models.YouTubeClient.Companion.TVHTML5
@@ -239,17 +240,18 @@ object YoutubeHelper {
         ANDROID_VR_NO_AUTH,
         ANDROID_VR_1_61_48,
         ANDROID_VR_1_43_32,
+        VISIONOS,
+        IOS,
+        IOS_MUSIC,
+        IPADOS,
         TVHTML5,
+        TVHTML5_SIMPLY_EMBEDDED_PLAYER,
         WEB_CREATOR,
         WEB_REMIX,
         WEB,
-        IOS,
         MOBILE,
         ANDROID_MUSIC,
         ANDROID_CREATOR,
-        IPADOS,
-        VISIONOS,
-        TVHTML5_SIMPLY_EMBEDDED_PLAYER,
     )
 
     fun extractYouTubeVideoId(url: String): String? {
@@ -1973,10 +1975,10 @@ object YoutubeHelper {
             ceilingKbps = maxBitrateKbps,
             mode = mode,
             music = { resolveSignedInMusic(videoId, auth, client, legacyOnly) },
-            modern = { visionFirst ->
-                // InnerTubeX stays anonymous. Only the existing clients support custom proxies.
+            modern = {
+                // Only legacy clients handle custom proxies.
                 if (legacyOnly || throttled || YouTube.proxy != null) null
-                else directAudio.resolve(videoId, lowQuality, maxBitrateKbps, visionFirst)
+                else directAudio.resolve(videoId, lowQuality, maxBitrateKbps)
             },
             directFallback = {
                 if (client == PlayerStreamClient.WEB_REMIX || throttled || isClientQuarantined("ANDROID_VR")) {
@@ -2509,7 +2511,7 @@ object YoutubeHelper {
         }
 
         return when (preferredStreamClient) {
-            PlayerStreamClient.INNERTUBE_X, PlayerStreamClient.INNERTUBE_X_AUTO, PlayerStreamClient.ANDROID_VR ->
+            PlayerStreamClient.INNERTUBE_X_AUTO, PlayerStreamClient.ANDROID_VR ->
                 if (authState.hasPlaybackLoginContext) ANDROID_MUSIC else ANDROID_VR_NO_AUTH
             PlayerStreamClient.WEB_REMIX -> WEB_REMIX
         }

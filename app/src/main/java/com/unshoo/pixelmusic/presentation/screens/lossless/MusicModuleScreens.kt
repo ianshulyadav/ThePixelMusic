@@ -50,7 +50,6 @@ import kotlin.math.sin
 
 @Composable
 internal fun playbackClientOptions() = linkedMapOf(
-    PlayerStreamClient.INNERTUBE_X.name to "InnerTubeX · Vision",
     PlayerStreamClient.INNERTUBE_X_AUTO.name to stringResource(R.string.module_innertubex_auto),
     PlayerStreamClient.ANDROID_VR.name to stringResource(R.string.setcat_playback_client_android_vr),
     PlayerStreamClient.WEB_REMIX.name to stringResource(R.string.setcat_playback_client_web_remix),

@@ -57,7 +57,7 @@ internal class MediaHeaders(private val capacity: Int = 200) {
 
 /** Leave time in the player's primary budget for the existing resolver. A parent timeout must win. */
 internal suspend fun resolvePlaybackAudio(
-    modern: suspend (visionFirst: Boolean) -> PlaybackAudio?,
+    modern: suspend () -> PlaybackAudio?,
     legacy: suspend () -> Triple<String, String?, Int?>,
     onSelected: (PlaybackAudio) -> Unit,
     ceilingKbps: Int,
@@ -69,7 +69,7 @@ internal suspend fun resolvePlaybackAudio(
     suspend fun resolveModern(): PlaybackAudio? {
         if (!client.usesInnerTubeX) return null
         val audio = try {
-            withTimeoutOrNull(2_400L) { modern(client.prefersVision) }
+            withTimeoutOrNull(2_400L) { modern() }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {

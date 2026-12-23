@@ -225,6 +225,7 @@ class YoutubeHelperFallbackTest {
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     @Test
     fun `unstable pinned Monochrome respects YouTube priority and bounds the retry`() = runTest {
+        every { prefsRepo.streamingAudioQualityMobileFlow } returns flowOf(StreamingAudioQuality.LOSSLESS)
         val song = testSong("aQw4w9WgXcQ")
         coEvery { LosslessStreamResolver.getUnifiedSongSourceOverride(any(), any()) } returns UnifiedSourceId.MONOCHROME
         every { LosslessStreamResolver.failedSources(song.youtubeId, any()) } returns setOf(UnifiedSourceId.MONOCHROME)
@@ -243,6 +244,8 @@ class YoutubeHelperFallbackTest {
 
     @Test
     fun `a timed out preload falls back without marking the song unavailable`() = runTest {
+        every { prefsRepo.streamingAudioQualityWifiFlow } returns flowOf(StreamingAudioQuality.LOSSLESS)
+        isMeteredFlow.value = false
         saavnEnabledFlow.value = false
         coEvery { LosslessStreamResolver.resolve(any(), any(), any(), any()) } coAnswers {
             kotlinx.coroutines.delay(15_000L)
@@ -255,7 +258,7 @@ class YoutubeHelperFallbackTest {
     }
 
     @Test
-    fun `wifi high and forced mobile lossless use FLAC while mobile medium stays capped`() = runTest {
+    fun `wifi high skips lossless while forced mobile lossless uses FLAC and mobile medium stays capped`() = runTest {
         every { prefsRepo.streamingAudioQualityWifiFlow } returns flowOf(StreamingAudioQuality.HIGH)
         every { prefsRepo.streamingAudioQualityMobileFlow } returns flowOf(StreamingAudioQuality.MEDIUM)
         saavnEnabledFlow.value = false
@@ -266,7 +269,8 @@ class YoutubeHelperFallbackTest {
             contentLength = 30_000_000L, label = "FLAC", source = AudioSourceType.MONOCHROME,
         )
         isMeteredFlow.value = false
-        assertEquals(losslessUrl, YoutubeHelper.getSongPlayerUrl(context, testSong()))
+        assertEquals(ytUrl, YoutubeHelper.getSongPlayerUrl(context, testSong()))
+        coVerify(exactly = 0) { LosslessStreamResolver.resolve(any(), any(), any(), any()) }
         isMeteredFlow.value = true
         assertEquals(ytUrl, YoutubeHelper.getSongPlayerUrl(context, testSong(), isNextInQueue = true))
         coVerify(exactly = 1) {
@@ -277,11 +281,12 @@ class YoutubeHelperFallbackTest {
         every { prefsRepo.streamingAudioQualityMobileFlow } returns flowOf(StreamingAudioQuality.LOSSLESS)
         every { prefsRepo.forceHighQualityOnMobileFlow } returns flowOf(true)
         assertEquals(losslessUrl, YoutubeHelper.getSongPlayerUrl(context, testSong("anotherSong"), isNextInQueue = true))
-        coVerify(exactly = 2) { LosslessStreamResolver.resolve(any(), any(), any(), any()) }
+        coVerify(exactly = 1) { LosslessStreamResolver.resolve(any(), any(), any(), any()) }
     }
 
     @Test
-    fun `auto mobile taps and queue advances wait for a slower preferred stream`() = runTest {
+    fun `lossless mobile taps and queue advances wait for a slower preferred stream`() = runTest {
+        every { prefsRepo.streamingAudioQualityMobileFlow } returns flowOf(StreamingAudioQuality.LOSSLESS)
         coEvery { LosslessStreamResolver.resolve(any(), any(), any(), any()) } coAnswers {
             kotlinx.coroutines.delay(7_000)
             LosslessStreamResolver.Result(
@@ -304,6 +309,7 @@ class YoutubeHelperFallbackTest {
 
     @Test
     fun `next song preload resolves lossless first when available`() = runTest {
+        every { prefsRepo.streamingAudioQualityMobileFlow } returns flowOf(StreamingAudioQuality.LOSSLESS)
         coEvery { LosslessStreamResolver.resolve(any(), any(), any(), any()) } returns LosslessStreamResolver.Result(
             mediaId = "dQw4w9WgXcQ",
             uri = losslessUrl,
@@ -332,6 +338,7 @@ class YoutubeHelperFallbackTest {
 
     @Test
     fun `next song preload falls back to JioSaavn when lossless unavailable and JioSaavn enabled`() = runTest {
+        every { prefsRepo.streamingAudioQualityMobileFlow } returns flowOf(StreamingAudioQuality.LOSSLESS)
         coEvery { LosslessStreamResolver.resolve(any(), any(), any(), any()) } returns null
         coEvery { SaavnService.resolveStream(any(), any(), any(), any(), any(), any(), any(), any()) } returns saavnResult()
 
@@ -351,6 +358,7 @@ class YoutubeHelperFallbackTest {
 
     @Test
     fun `next song preload skips JioSaavn and falls back to YouTube when JioSaavn disabled`() = runTest {
+        every { prefsRepo.streamingAudioQualityMobileFlow } returns flowOf(StreamingAudioQuality.LOSSLESS)
         saavnEnabledFlow.value = false
         coEvery { LosslessStreamResolver.resolve(any(), any(), any(), any()) } returns null
 
@@ -370,6 +378,7 @@ class YoutubeHelperFallbackTest {
 
     @Test
     fun `next song preload falls back to YouTube when both lossless and JioSaavn return null`() = runTest {
+        every { prefsRepo.streamingAudioQualityMobileFlow } returns flowOf(StreamingAudioQuality.LOSSLESS)
         saavnEnabledFlow.value = true
         coEvery { LosslessStreamResolver.resolve(any(), any(), any(), any()) } returns null
         coEvery { SaavnService.resolveStream(any(), any(), any(), any(), any(), any(), any(), any()) } returns null
@@ -390,6 +399,7 @@ class YoutubeHelperFallbackTest {
 
     @Test
     fun `lookahead non-lossless cache upgrades to lossless when track becomes next in queue`() = runTest {
+        every { prefsRepo.streamingAudioQualityWifiFlow } returns flowOf(StreamingAudioQuality.LOSSLESS)
         saavnEnabledFlow.value = false
         isMeteredFlow.value = false
 
@@ -434,6 +444,7 @@ class YoutubeHelperFallbackTest {
 
     @Test
     fun `lookahead fallback is reused without second YouTube call when next song lossless unavailable`() = runTest {
+        every { prefsRepo.streamingAudioQualityWifiFlow } returns flowOf(StreamingAudioQuality.LOSSLESS)
         saavnEnabledFlow.value = false
         isMeteredFlow.value = false
 

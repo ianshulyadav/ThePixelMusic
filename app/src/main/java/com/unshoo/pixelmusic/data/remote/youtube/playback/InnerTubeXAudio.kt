@@ -26,7 +26,7 @@ import unshoo.ianshulyadav.pixelmusic.innertube.PlaybackAuthState
 
 /**
  * Process-scoped InnerTubeX resolver with two isolated pipelines:
- * - Anonymous fast extractor (Vision-first, no cookies, no BotGuard) for free/guest/fallback playback.
+ * - Anonymous fast extractor (InnerTubeX Auto, no cookies, no BotGuard) for free/guest/fallback playback.
  * - Session-isolated authenticated extractor (withPremium(true), AudioQuality.HIGH, real BotGuard PoTokens)
  *   for signed-in High/Auto YouTube Music Premium resolution.
  *
@@ -137,22 +137,13 @@ internal class InnerTubeXAudio(
         videoId: String,
         lowQuality: Boolean,
         ceilingKbps: Int,
-        visionFirst: Boolean,
     ): PlaybackAudio? {
         val quality = when {
             lowQuality -> AudioQuality.LOW
             ceilingKbps in 1..128 -> AudioQuality.AUTO
             else -> AudioQuality.HIGH
         }
-        if (visionFirst) {
-            VisionClient.resolve(ceilingKbps) { profile ->
-                extract(extractor, videoId, quality, directAudio.copy(playbackClientOverrideId = profile))
-            }?.let { return it }
-        }
-        return extract(
-            extractor, videoId, quality, directAudio,
-            if (visionFirst) VisionClient.excludedOnFallback else emptySet(),
-        )
+        return extract(extractor, videoId, quality, directAudio)
     }
 
     suspend fun resolvePremium(
@@ -176,10 +167,9 @@ internal class InnerTubeXAudio(
         videoId: String,
         quality: AudioQuality,
         hints: ContentHints,
-        excluded: Set<String> = emptySet(),
     ): PlaybackAudio? {
         val stream = target.extract(
-            videoId = videoId, hints = hints, audioQuality = quality, excludedClients = excluded,
+            videoId = videoId, hints = hints, audioQuality = quality,
         ) ?: return null
         if (stream.videoId != videoId || stream.sabrBootstrap != null) return null
         return PlaybackAudio(

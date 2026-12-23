@@ -43,7 +43,7 @@ internal object YouTubePlaybackPolicy {
         auth: PlaybackAuthState,
     ): Mode = when {
         lowQuality || maxBitrateKbps > 0 || !auth.hasLoginCookie -> Mode.STANDARD
-        configured == StreamingAudioQuality.HIGH -> Mode.HIGH
+        configured == StreamingAudioQuality.HIGH || configured == StreamingAudioQuality.LOSSLESS -> Mode.HIGH
         configured == StreamingAudioQuality.AUTO -> Mode.AUTO
         else -> Mode.STANDARD
     }

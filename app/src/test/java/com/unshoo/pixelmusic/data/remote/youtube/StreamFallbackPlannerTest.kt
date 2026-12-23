@@ -31,8 +31,8 @@ class StreamFallbackPlannerTest {
         losslessEnabled: Boolean = true,
         saavnEnabled: Boolean = true,
         isNextInQueue: Boolean = true,
-        effectiveQuality: StreamingAudioQuality = StreamingAudioQuality.HIGH,
-        userConfiguredQuality: StreamingAudioQuality = StreamingAudioQuality.AUTO,
+        effectiveQuality: StreamingAudioQuality = StreamingAudioQuality.LOSSLESS,
+        userConfiguredQuality: StreamingAudioQuality = StreamingAudioQuality.LOSSLESS,
         preferLowFirst: Boolean = false,
         isOnline: Boolean = true,
         unifiedSongOverride: String? = null,
@@ -55,30 +55,36 @@ class StreamFallbackPlannerTest {
     )
 
     @Test
-    fun `AUTO on mobile respects the same source priority for taps and preloads`() {
-        for (next in listOf(false, true)) {
-            val plan = StreamFallbackPlanner.computePlan(baseInput(
-                isNextInQueue = next, effectiveQuality = StreamingAudioQuality.LOW,
-                userConfiguredQuality = StreamingAudioQuality.AUTO, preferLowFirst = true,
-            ))
-            assertTrue(plan.tryLossless)
-            assertTrue(plan.trySaavn)
+    fun `AUTO and HIGH skip lossless probing to stay fast unless overridden`() {
+        for (quality in listOf(StreamingAudioQuality.AUTO, StreamingAudioQuality.HIGH)) {
+            val plan = StreamFallbackPlanner.computePlan(
+                baseInput(effectiveQuality = quality, userConfiguredQuality = quality)
+            )
+            assertFalse(plan.tryLossless, "$quality should not probe lossless sources")
+            assertTrue(plan.trySaavn, "$quality should allow JioSaavn when enabled")
         }
+        val overridden = StreamFallbackPlanner.computePlan(
+            baseInput(
+                effectiveQuality = StreamingAudioQuality.HIGH,
+                userConfiguredQuality = StreamingAudioQuality.HIGH,
+                unifiedSongOverride = "builtin:MONOCHROME",
+            )
+        )
+        assertTrue(overridden.tryLossless)
     }
 
     @Test
-    fun `next-song preload under AUTO mobile still checks lossless then JioSaavn when enabled`() {
+    fun `LOSSLESS mode checks lossless then JioSaavn when enabled`() {
         val plan = StreamFallbackPlanner.computePlan(
             baseInput(
-                effectiveQuality = StreamingAudioQuality.LOW,
-                userConfiguredQuality = StreamingAudioQuality.AUTO,
-                preferLowFirst = true,
+                effectiveQuality = StreamingAudioQuality.LOSSLESS,
+                userConfiguredQuality = StreamingAudioQuality.LOSSLESS,
                 saavnEnabled = true,
                 isNextInQueue = true,
             )
         )
-        assertTrue(plan.tryLossless, "Next-song preload should check lossless availability under AUTO mobile")
-        assertTrue(plan.trySaavn, "Next-song preload should fall back to JioSaavn when enabled")
+        assertTrue(plan.tryLossless)
+        assertTrue(plan.trySaavn)
         assertFalse(plan.forceYoutubeOnly)
     }
 

@@ -41,7 +41,7 @@ class PlaybackPolicyTest {
         assertEquals(AUTO, preferences.streamingAudioQualityWifiFlow.first())
         assertEquals(AUTO, preferences.streamingAudioQualityMobileFlow.first())
         assertFalse(preferences.forceHighQualityOnMobileFlow.first())
-        assertEquals(PlayerStreamClient.INNERTUBE_X, preferences.playerStreamClientFlow.first())
+        assertEquals(PlayerStreamClient.INNERTUBE_X_AUTO, preferences.playerStreamClientFlow.first())
     }
 
     @Test
