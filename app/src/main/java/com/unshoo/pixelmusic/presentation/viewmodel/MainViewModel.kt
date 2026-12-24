@@ -46,17 +46,23 @@ class MainViewModel @Inject constructor(
                     if (isInitialValue && !session.hasLoginCookie) return@collect
                     lastKnownCookie = rawCookie
                     if (session.hasLoginCookie) {
-                        refreshProfile(rawCookie, delayForColdStart = isInitialValue)
+                        refreshProfile(session, rawCookie, delayForColdStart = isInitialValue)
                     } else {
                         profileRefreshJob?.cancel()
                         profileRefreshJob = null
+                        com.unshoo.pixelmusic.data.remote.youtube.YouTubePremiumStatus.clear()
                         datastoreRepository.saveYtProfile("", "", "")
+                        datastoreRepository.clearYtPremiumState()
                     }
                 }
         }
     }
 
-    private fun refreshProfile(cookie: String, delayForColdStart: Boolean) {
+    private fun refreshProfile(
+        session: unshoo.ianshulyadav.pixelmusic.innertube.PlaybackAuthState,
+        cookie: String,
+        delayForColdStart: Boolean,
+    ) {
         profileRefreshJob?.cancel()
         profileRefreshJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             com.unshoo.pixelmusic.utils.AppReadinessSignal.awaitReady()
@@ -70,6 +76,12 @@ class MainViewModel @Inject constructor(
                             handle = info.channelHandle ?: "",
                             avatarUrl = info.thumbnailUrl ?: ""
                         )
+                        info.isPremium?.let { isPremium ->
+                            com.unshoo.pixelmusic.data.remote.youtube.YouTubePremiumStatus.recordChecked(
+                                session,
+                                isPremium,
+                            )
+                        }
                     }
                     .onFailure { error ->
                         LogUtils.e(this@MainViewModel, error, "Failed to fetch YouTube account info")

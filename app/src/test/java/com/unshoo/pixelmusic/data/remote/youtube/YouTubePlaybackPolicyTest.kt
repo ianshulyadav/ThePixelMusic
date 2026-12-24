@@ -56,6 +56,15 @@ class YouTubePlaybackPolicyTest {
         assertEquals(Mode.HIGH, policy.mode(StreamingAudioQuality.HIGH, 0, false,
             PlaybackAuthState(cookie = "__Secure-3PAPISID=test")))
         assertEquals(Mode.STANDARD, policy.mode(null, 0, false, account))
+        // Inactive or expired Premium skips Music probing and falls straight to standard YT Music.
+        assertEquals(Mode.STANDARD, policy.mode(StreamingAudioQuality.HIGH, 0, false, account, usePremium = false))
+        assertEquals(Mode.STANDARD, policy.mode(StreamingAudioQuality.AUTO, 0, false, account, usePremium = false))
+        assertTrue(policy.isPremiumItag(YouTubePlaybackPolicy.OPUS_HIGH))
+        assertTrue(policy.isPremiumItag(YouTubePlaybackPolicy.AAC_HIGH))
+        assertFalse(policy.isPremiumItag(251))
+        assertTrue(policy.isPremiumUrl("https://rr1.googlevideo.com/videoplayback?itag=774&expire=123"))
+        assertTrue(policy.isPremiumUrl("https://rr1.googlevideo.com/videoplayback?itag=141&expire=123"))
+        assertFalse(policy.isPremiumUrl("https://rr1.googlevideo.com/videoplayback?itag=251&expire=123"))
     }
 
     @Test

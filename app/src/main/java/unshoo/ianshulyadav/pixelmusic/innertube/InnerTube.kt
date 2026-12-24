@@ -663,10 +663,11 @@ class InnerTube {
     suspend fun getSwJsData() = withRetry { httpClient.get("https://music.youtube.com/sw.js_data") }
 
 
-    suspend fun accountMenu(client: YouTubeClient) = withRetry {
+    suspend fun accountMenu(client: YouTubeClient, overrideHl: String? = null) = withRetry {
+        val requestLocale = if (overrideHl.isNullOrBlank()) locale else locale.copy(hl = overrideHl)
         httpClient.post("account/account_menu") {
             ytClient(client, setLogin = true)
-            setBody(AccountMenuBody(client.toContext(locale, visitorData, dataSyncId)))
+            setBody(AccountMenuBody(client.toContext(requestLocale, visitorData, dataSyncId)))
         }
     }
 

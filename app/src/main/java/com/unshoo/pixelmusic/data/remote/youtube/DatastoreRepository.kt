@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.unshoo.pixelmusic.data.model.youtube.Cookies
 import com.unshoo.pixelmusic.data.model.youtube.PixelMusicSettings
@@ -42,6 +43,9 @@ open class DatastoreRepository(private val context: Context) {
         val YT_USERNAME = stringPreferencesKey("yt_username")
         val YT_HANDLE = stringPreferencesKey("yt_handle")
         val YT_AVATAR_URL = stringPreferencesKey("yt_avatar_url")
+        val YT_PREMIUM_STATUS = stringPreferencesKey("yt_premium_status")
+        val YT_PREMIUM_ACCOUNT_KEY = stringPreferencesKey("yt_premium_account_key")
+        val YT_PREMIUM_CHECKED_AT_MS = longPreferencesKey("yt_premium_checked_at_ms")
         val SYNC_ENABLED = booleanPreferencesKey("sync_enabled")
         val CUSTOM_DOWNLOAD_PATH = stringPreferencesKey("custom_download_path")
     }
@@ -123,6 +127,30 @@ open class DatastoreRepository(private val context: Context) {
 
     val ytAvatarUrl = context.youtubeDataStore.data.map {
         it[PreferenceKeys.YT_AVATAR_URL] ?: ""
+    }
+
+    val ytPremiumState = context.youtubeDataStore.data.map {
+        Triple(
+            it[PreferenceKeys.YT_PREMIUM_ACCOUNT_KEY].orEmpty(),
+            it[PreferenceKeys.YT_PREMIUM_STATUS].orEmpty(),
+            it[PreferenceKeys.YT_PREMIUM_CHECKED_AT_MS] ?: 0L,
+        )
+    }
+
+    suspend fun saveYtPremiumState(accountKey: String, status: String, checkedAtMs: Long) {
+        context.youtubeDataStore.edit {
+            it[PreferenceKeys.YT_PREMIUM_ACCOUNT_KEY] = accountKey
+            it[PreferenceKeys.YT_PREMIUM_STATUS] = status
+            it[PreferenceKeys.YT_PREMIUM_CHECKED_AT_MS] = checkedAtMs
+        }
+    }
+
+    suspend fun clearYtPremiumState() {
+        context.youtubeDataStore.edit {
+            it.remove(PreferenceKeys.YT_PREMIUM_ACCOUNT_KEY)
+            it.remove(PreferenceKeys.YT_PREMIUM_STATUS)
+            it.remove(PreferenceKeys.YT_PREMIUM_CHECKED_AT_MS)
+        }
     }
 
     val syncEnabled = context.youtubeDataStore.data.map {

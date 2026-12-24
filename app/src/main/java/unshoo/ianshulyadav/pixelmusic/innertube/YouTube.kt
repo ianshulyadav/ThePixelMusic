@@ -1871,12 +1871,96 @@ object YouTube {
     }
 
     suspend fun accountInfo(): Result<AccountInfo> = runCatching {
-        val response = innerTube.accountMenu(WEB_REMIX).body<AccountMenuResponse>()
+        val rawBody = innerTube.accountMenu(WEB_REMIX, overrideHl = "en").bodyAsText()
+        val parser = Json { ignoreUnknownKeys = true; explicitNulls = false }
+        val response = parser.decodeFromString<AccountMenuResponse>(rawBody)
         val accountInfo = response.actions.firstOrNull()
             ?.openPopupAction?.popup?.multiPageMenuRenderer
             ?.header?.activeAccountHeaderRenderer
             ?.toAccountInfo()
-        accountInfo ?: throw IllegalStateException("Failed to get account info - user may not be logged in")
+            ?: throw IllegalStateException("Failed to get account info - user may not be logged in")
+        val premiumSignal = runCatching {
+            detectPremiumFromAccountMenu(parser.parseToJsonElement(rawBody) as? JsonObject)
+        }.getOrNull()
+        accountInfo.copy(isPremium = premiumSignal)
+    }
+
+    internal fun detectPremiumFromAccountMenu(root: JsonObject?): Boolean? {
+        val menu = root
+            ?.get("actions")?.jsonArray?.firstOrNull()
+            ?.let { it as? JsonObject }?.get("openPopupAction")
+            ?.let { it as? JsonObject }?.get("popup")
+            ?.let { it as? JsonObject }?.get("multiPageMenuRenderer")
+            ?.let { it as? JsonObject } ?: return null
+
+        val headerIcons = mutableListOf<String>()
+        fun collectIcons(element: kotlinx.serialization.json.JsonElement?) {
+            when (element) {
+                is JsonObject -> {
+                    element["iconType"]?.jsonPrimitive?.contentOrNull?.let(headerIcons::add)
+                    element.values.forEach(::collectIcons)
+                }
+                is kotlinx.serialization.json.JsonArray -> element.forEach(::collectIcons)
+                else -> Unit
+            }
+        }
+        collectIcons(menu["header"])
+
+        var sawUpsell = false
+        var sawActiveMembership = false
+        val sections = (menu["sections"] as? kotlinx.serialization.json.JsonArray).orEmpty()
+        for (section in sections) {
+            val items = ((section as? JsonObject)
+                ?.get("multiPageMenuSectionRenderer") as? JsonObject)
+                ?.get("items") as? kotlinx.serialization.json.JsonArray ?: continue
+            for (item in items) {
+                val link = (item as? JsonObject)?.get("compactLinkRenderer") as? JsonObject ?: continue
+                val iconType = (link["icon"] as? JsonObject)?.get("iconType")?.jsonPrimitive?.contentOrNull.orEmpty()
+                val browseId = (((link["navigationEndpoint"] as? JsonObject)
+                    ?.get("browseEndpoint") as? JsonObject)
+                    ?.get("browseId")?.jsonPrimitive?.contentOrNull).orEmpty()
+                val title = ((link["title"] as? JsonObject)
+                    ?.get("runs") as? kotlinx.serialization.json.JsonArray)
+                    ?.joinToString("") { run ->
+                        (run as? JsonObject)?.get("text")?.jsonPrimitive?.contentOrNull.orEmpty()
+                    }
+                    ?.trim()
+                    .orEmpty()
+                    .ifBlank {
+                        (link["title"] as? JsonObject)?.get("simpleText")?.jsonPrimitive?.contentOrNull.orEmpty()
+                    }
+                    .lowercase()
+
+                if (browseId == "SPunlimited" || title.contains("premium") || title.contains("membership")) {
+                    val isUpsellWord = title.contains("get ") || title.contains("try ") ||
+                        title.contains("renew") || title.contains("join ") || title.contains("subscribe")
+                    val isActiveWord = title.contains("paid membership") ||
+                        title.contains("manage membership") ||
+                        title.contains("your premium")
+                    when {
+                        isUpsellWord -> sawUpsell = true
+                        isActiveWord -> sawActiveMembership = true
+                    }
+                }
+                if (iconType.contains("MUSIC_PREMIUM", ignoreCase = true) ||
+                    iconType.contains("YOUTUBE_PREMIUM", ignoreCase = true)
+                ) {
+                    if (!sawUpsell) sawActiveMembership = true
+                }
+            }
+        }
+
+        val headerShowsPremium = headerIcons.any {
+            it.contains("MUSIC_PREMIUM", ignoreCase = true) ||
+                it.contains("YOUTUBE_PREMIUM", ignoreCase = true) ||
+                it.contains("PREMIUM_LOGO", ignoreCase = true)
+        }
+
+        return when {
+            sawUpsell -> false
+            headerShowsPremium || sawActiveMembership -> true
+            else -> null
+        }
     }
 
     suspend fun getMediaInfo(videoId: String): Result<MediaInfo> = runCatching {

@@ -195,11 +195,26 @@ class PixelMusicApplication : Application(), ImageLoaderFactory, Configuration.P
 
         // The playback service can start without an Activity (widget, headset, Android Auto).
         startupScope.launch {
-            DatastoreRepository(this@PixelMusicApplication).youtubeSession.distinctUntilChanged()
+            val ytDatastore = DatastoreRepository(this@PixelMusicApplication)
+            com.unshoo.pixelmusic.data.remote.youtube.YouTubePremiumStatus.setPersistenceListener { key, state, checkedAtMs ->
+                startupScope.launch {
+                    runCatching { ytDatastore.saveYtPremiumState(key, state.name, checkedAtMs) }
+                }
+            }
+            runCatching { ytDatastore.ytPremiumState.first() }.getOrNull()?.let { (key, status, checkedAt) ->
+                val parsed = com.unshoo.pixelmusic.data.remote.youtube.YouTubePremiumStatus.State.entries
+                    .find { it.name == status }
+                    ?: com.unshoo.pixelmusic.data.remote.youtube.YouTubePremiumStatus.State.UNKNOWN
+                com.unshoo.pixelmusic.data.remote.youtube.YouTubePremiumStatus.hydrate(key, parsed, checkedAt)
+            }
+            ytDatastore.youtubeSession.distinctUntilChanged()
                 .collect { (cookie, dataSyncId) ->
                     val previous = YouTube.currentPlaybackAuthState()
                     val session = previous.copy(cookie = cookie, dataSyncId = dataSyncId).normalized()
                     if (!previous.sameAccountAs(session)) {
+                        if (!session.hasLoginCookie) {
+                            com.unshoo.pixelmusic.data.remote.youtube.YouTubePremiumStatus.clear()
+                        }
                         YouTube.authState = session
                         YoutubeHelper.clearStreamCache()
                     }

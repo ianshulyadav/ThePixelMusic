@@ -17,6 +17,13 @@ internal object YouTubePlaybackPolicy {
     const val AAC_HIGH = 141
     const val AUTO_HIGH_MIN_KBPS = 3_500
 
+    fun isPremiumItag(itag: Int?): Boolean = itag == OPUS_HIGH || itag == AAC_HIGH
+
+    fun isPremiumUrl(url: String?): Boolean {
+        if (url.isNullOrBlank() || !url.contains(".googlevideo.com/")) return false
+        return isPremiumItag(url.substringAfter("itag=", "").substringBefore('&').toIntOrNull())
+    }
+
     // Permit the existing 1.25 s initial buffer only for a selected high Music stream
     // on a stable link. Media3 still applies the full rebuffer and refill thresholds.
     fun canStartEarly(url: String?, metered: Boolean, unstable: Boolean, downstreamKbps: Int): Boolean {
@@ -100,8 +107,9 @@ internal object YouTubePlaybackPolicy {
         maxBitrateKbps: Int,
         lowQuality: Boolean,
         auth: PlaybackAuthState,
+        usePremium: Boolean = true,
     ): Mode = when {
-        lowQuality || maxBitrateKbps > 0 || !auth.hasLoginCookie -> Mode.STANDARD
+        lowQuality || maxBitrateKbps > 0 || !auth.hasLoginCookie || !usePremium -> Mode.STANDARD
         configured == StreamingAudioQuality.HIGH || configured == StreamingAudioQuality.LOSSLESS -> Mode.HIGH
         configured == StreamingAudioQuality.AUTO -> Mode.AUTO
         else -> Mode.STANDARD
