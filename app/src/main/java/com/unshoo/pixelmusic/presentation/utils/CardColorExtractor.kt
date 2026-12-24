@@ -52,6 +52,7 @@ object CardColorExtractor {
     private const val DISK_CACHE_FILE = "card_color_lru.json"
     private const val MAX_DISK_ENTRIES = 500
     private const val MAX_MEMORY_ENTRIES = 500
+    private const val MAX_MEMORY_ENTRIES_CONSTRAINED = 150
     private const val DISK_SAVE_DEBOUNCE_MS = 2000L
 
     val colorCache = LruCache<String, Int>(MAX_MEMORY_ENTRIES)
@@ -77,6 +78,9 @@ object CardColorExtractor {
             if (isInitialized) return
             isInitialized = true
             appContext = context.applicationContext
+            if (com.unshoo.pixelmusic.utils.DevicePerformanceUtils.isConstrainedDevice(appContext)) {
+                colorCache.resize(MAX_MEMORY_ENTRIES_CONSTRAINED)
+            }
         }
         appScope.launch {
             loadDiskCacheInternal()
@@ -255,6 +259,17 @@ object CardColorExtractor {
         appScope.launch {
             diskMutex.withLock { diskMap.remove(imageUrl) }
             scheduleDiskSave()
+        }
+    }
+
+    /** Drops L1 extracted colors under memory pressure (re-hydrates from L2/extraction on demand). */
+    fun trimMemory(level: Int) {
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND ||
+            level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
+        ) {
+            colorCache.evictAll()
+        } else if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            colorCache.trimToSize(colorCache.maxSize() / 2)
         }
     }
 

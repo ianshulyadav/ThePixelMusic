@@ -227,6 +227,56 @@ object DevicePerformanceUtils {
     @Volatile
     private var cachedIsLowEnd: Boolean? = null
 
+    @Volatile
+    private var cachedIsLowRam: Boolean? = null
+
+    @Volatile
+    private var cachedIsConstrained: Boolean? = null
+
+    /** True only when Android explicitly flags the device as low-RAM (`ActivityManager.isLowRamDevice`). */
+    fun isLowRamDevice(context: Context?): Boolean {
+        if (context == null) return false
+        cachedIsLowRam?.let { return it }
+        val result = try {
+            val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            activityManager?.isLowRamDevice == true
+        } catch (_: Throwable) {
+            false
+        }
+        return result.also { cachedIsLowRam = it }
+    }
+
+    /**
+     * True for genuinely resource-constrained devices (low-RAM flag, <= ~3.2 GB RAM, or <= 4 CPU cores).
+     * Unlike [isLowEndDevice], this does NOT flag 60 Hz mid-range/flagship phones with ample RAM and cores.
+     */
+    fun isConstrainedDevice(context: Context?): Boolean {
+        if (context == null) return false
+        cachedIsConstrained?.let { return it }
+        val result = try {
+            val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            val memInfo = ActivityManager.MemoryInfo()
+            activityManager?.getMemoryInfo(memInfo)
+            computeIsConstrained(
+                isLowRam = activityManager?.isLowRamDevice == true,
+                totalMemBytes = memInfo.totalMem,
+                cpuCores = Runtime.getRuntime().availableProcessors()
+            )
+        } catch (e: Throwable) {
+            LogUtils.w(this, "Failed to evaluate constrained device tier: ${e.message}")
+            false
+        }
+        return result.also { cachedIsConstrained = it }
+    }
+
+    internal fun computeIsConstrained(
+        isLowRam: Boolean,
+        totalMemBytes: Long,
+        cpuCores: Int
+    ): Boolean = isLowRam ||
+        (totalMemBytes in 1 until 3_200_000_000L) ||
+        cpuCores <= 4
+
     private fun computeIsLowEndDevice(context: Context): Boolean {
         return try {
             val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager

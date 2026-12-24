@@ -265,21 +265,33 @@ object AppModule {
         @ApplicationContext context: Context,
         okHttpClient: OkHttpClient
     ): ImageLoader {
-        val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
-        val isLowRamDevice = activityManager?.isLowRamDevice == true
-        // Budget phones (<= 4 cores / ~2 GB RAM / 60 Hz) rarely set the OEM low_ram flag,
+        val isLowRamDevice = com.unshoo.pixelmusic.utils.DevicePerformanceUtils.isLowRamDevice(context)
+        val isConstrainedDevice = com.unshoo.pixelmusic.utils.DevicePerformanceUtils.isConstrainedDevice(context)
+        // Budget phones (<= 4 cores / ~2-3 GB RAM / 60 Hz) rarely set the OEM low_ram flag,
         // so isLowRamDevice alone left them on the flagship image settings.
-        val isLowEndDevice = isLowRamDevice ||
+        val isLowEndDevice = isConstrainedDevice ||
             com.unshoo.pixelmusic.utils.DevicePerformanceUtils.isLowEndDevice(context)
 
         // Multiplex HTTP/2 cover requests higher per CDN host while still keeping CPU
         // bitmap decode concurrency bounded below via Dispatchers.IO.limitedParallelism.
         val imageDispatcher = okhttp3.Dispatcher().apply {
-            maxRequests = if (isLowEndDevice) 10 else 16
-            maxRequestsPerHost = if (isLowEndDevice) 5 else 8
+            maxRequests = when {
+                isConstrainedDevice -> 8
+                isLowEndDevice -> 10
+                else -> 16
+            }
+            maxRequestsPerHost = when {
+                isConstrainedDevice -> 4
+                isLowEndDevice -> 5
+                else -> 8
+            }
         }
         val imageConnectionPool = okhttp3.ConnectionPool(
-            if (isLowEndDevice) 6 else 10,
+            when {
+                isConstrainedDevice -> 4
+                isLowEndDevice -> 6
+                else -> 10
+            },
             60,
             java.util.concurrent.TimeUnit.SECONDS
         )
@@ -303,13 +315,21 @@ object AppModule {
             }
             .build()
 
-        // Coil sizes the memory cache as a percentage of the app's memoryClass (often 256 MB
-        // even on 2 GB phones), so 15% is ~38 MB of decoded artwork. Low-end devices keep a
-        // much smaller cache to leave room for the rest of the system.
-        val cachePercent = when {
-            isLowRamDevice -> 0.06
-            isLowEndDevice -> 0.08
-            else -> 0.15
+        // android:largeHeap="true" often raises maxMemory() to 512 MB even on 1.5–2 GB phones,
+        // so pure percentages let Coil retain 40+ MB of artwork. Cap constrained devices explicitly.
+        val mib = 1024L * 1024L
+        val maxHeapBytes = Runtime.getRuntime().maxMemory().coerceAtLeast(64L * mib)
+        val memoryCacheBytes: Long? = when {
+            isLowRamDevice -> (maxHeapBytes * 0.06).toLong().coerceIn(8L * mib, 20L * mib)
+            isConstrainedDevice -> (maxHeapBytes * 0.08).toLong().coerceIn(12L * mib, 32L * mib)
+            else -> null
+        }
+        val cachePercent = if (isLowEndDevice) 0.10 else 0.15
+        val diskCacheBytes = when {
+            isLowRamDevice -> 48L * mib
+            isConstrainedDevice -> 80L * mib
+            isLowEndDevice -> 100L * mib
+            else -> 250L * mib
         }
 
         return ImageLoader.Builder(context)
@@ -333,13 +353,19 @@ object AppModule {
             )
             .memoryCache {
                 MemoryCache.Builder(context)
-                    .maxSizePercent(cachePercent)
+                    .apply {
+                        if (memoryCacheBytes != null) {
+                            maxSizeBytes(memoryCacheBytes.toInt())
+                        } else {
+                            maxSizePercent(cachePercent)
+                        }
+                    }
                     .build()
             }
             .diskCache {
                 DiskCache.Builder()
                     .directory(context.cacheDir.resolve("image_cache"))
-                    .maxSizeBytes(if (isLowEndDevice) 100L * 1024 * 1024 else 250L * 1024 * 1024)
+                    .maxSizeBytes(diskCacheBytes)
                     .build()
             }
             .respectCacheHeaders(false)

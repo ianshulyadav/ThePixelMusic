@@ -223,11 +223,16 @@ class PixelMusicApplication : Application(), ImageLoaderFactory, Configuration.P
         }
 
         // Lossless sources (ArchiveTune source-pool port): initialize token providers, cached accounts,
-        // and background instance health on startupScope immediately upon app launch, off the main thread.
-        try {
-            com.unshoo.pixelmusic.data.lossless.LosslessSources.start(this, startupScope)
-        } catch (e: Throwable) {
-            Timber.w(e, "Lossless sources start-up failed (non-fatal)")
+        // and background instance health off the first-frame startup burst.
+        val isConstrainedDevice =
+            com.unshoo.pixelmusic.utils.DevicePerformanceUtils.isConstrainedDevice(this)
+        startupScope.launch {
+            delay(if (isConstrainedDevice) 1200L else 300L)
+            try {
+                com.unshoo.pixelmusic.data.lossless.LosslessSources.start(this@PixelMusicApplication, startupScope)
+            } catch (e: Throwable) {
+                Timber.w(e, "Lossless sources start-up failed (non-fatal)")
+            }
         }
         // THERMAL OPTIMIZATION PIPELINE:
         // Consolidate background warm-up work into a staggered sequential pipeline
@@ -458,9 +463,18 @@ class PixelMusicApplication : Application(), ImageLoaderFactory, Configuration.P
             artistImageRepository.get().clearCache()
             telegramRepository.get().clearMemoryCache()
             MediaMetadataRetrieverPool.clear()
+            com.unshoo.pixelmusic.presentation.components.blur.ArtworkGaussianBlur.trimMemory()
+            com.unshoo.pixelmusic.presentation.utils.CardColorExtractor.trimMemory(level)
+            com.unshoo.pixelmusic.data.remote.youtube.YoutubeHelper.pruneExpiredCaches()
         }
 
-        if ((isUiHidden || isBackground) && !com.unshoo.pixelmusic.data.service.PlaybackActivityTracker.isPlaybackBusy) {
+        val shouldReleaseBotGuard =
+            ((isUiHidden || isBackground) && !com.unshoo.pixelmusic.data.service.PlaybackActivityTracker.isPlaybackBusy) ||
+                (isRunning && level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) ||
+                (isRunning && level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW &&
+                    com.unshoo.pixelmusic.utils.DevicePerformanceUtils.isConstrainedDevice(this) &&
+                    !com.unshoo.pixelmusic.data.service.PlaybackActivityTracker.isPlaybackBusy)
+        if (shouldReleaseBotGuard) {
             startupScope.launch { BotGuardTokenGenerator.onAppBackgrounded() }
         }
 
@@ -470,11 +484,14 @@ class PixelMusicApplication : Application(), ImageLoaderFactory, Configuration.P
         if ((isRunning && level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) || (isBackground && level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE)) {
             imageLoader.get().memoryCache?.clear()
             customImageLoaderInstance?.memoryCache?.clear()
+            com.unshoo.pixelmusic.presentation.components.blur.ArtworkGaussianBlur.trimMemory()
+            com.unshoo.pixelmusic.presentation.utils.CardColorExtractor.trimMemory(level)
         }
     }
 
     private val workManagerExecutor by lazy {
-        java.util.concurrent.Executors.newFixedThreadPool(2) { runnable ->
+        val threads = if (com.unshoo.pixelmusic.utils.DevicePerformanceUtils.isConstrainedDevice(this)) 1 else 2
+        java.util.concurrent.Executors.newFixedThreadPool(threads) { runnable ->
             Thread(runnable, "PixelMusic-Work").apply {
                 priority = Thread.NORM_PRIORITY - 1
             }

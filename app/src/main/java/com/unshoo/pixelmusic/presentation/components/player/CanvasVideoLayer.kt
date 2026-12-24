@@ -48,11 +48,14 @@ import com.unshoo.pixelmusic.presentation.viewmodel.CanvasViewModel
 internal fun rememberCanvasVideoUrl(song: Song): String? {
     val viewModel: CanvasViewModel = hiltViewModel()
     val enabled by viewModel.enabled.collectAsStateWithLifecycle()
+    val performanceMode = com.unshoo.pixelmusic.ui.theme.LocalPerformanceModeEnabled.current
     val context = LocalContext.current
     val order by viewModel.sourceOrder.collectAsStateWithLifecycle()
-    val url by produceState<String?>(initialValue = null, song.id, enabled, order) {
+    val url by produceState<String?>(initialValue = null, song.id, enabled, performanceMode, order) {
         value = null
-        if (enabled && CanvasDeviceProfile.canPlayVideo(context)) value = viewModel.canvasUrlFor(song, order)
+        if (enabled && !performanceMode && CanvasDeviceProfile.canPlayVideo(context)) {
+            value = viewModel.canvasUrlFor(song, order)
+        }
     }
     return url
 }
@@ -234,11 +237,11 @@ private object CanvasVideoCache {
 
 /** Decides how much video work this phone should do. */
 private object CanvasDeviceProfile {
-    /** No video on phones Android marks as low-memory, or while battery saver is on. */
+    /** No video on low-RAM/constrained devices (<= ~3.2 GB RAM or <= 4 cores), or while battery saver is on. */
     fun canPlayVideo(context: android.content.Context): Boolean {
-        val activityManager = context.getSystemService(android.app.ActivityManager::class.java)
         val powerManager = context.getSystemService(android.os.PowerManager::class.java)
-        return activityManager?.isLowRamDevice != true && powerManager?.isPowerSaveMode != true
+        return !com.unshoo.pixelmusic.utils.DevicePerformanceUtils.isConstrainedDevice(context) &&
+            powerManager?.isPowerSaveMode != true
     }
 
     /** Largest video side worth decoding: the screen width, and at most 720 px on modest phones. */

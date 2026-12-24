@@ -35,8 +35,20 @@ internal object PlaybackBuffer {
     private const val MIB = 1024 * 1024
 
     // A crossfade can temporarily have two independent players. Budget each separately.
-    fun budgetBytes(heapBytes: Long): Int =
-        (heapBytes / 12).coerceIn(8L * MIB, 32L * MIB).toInt()
+    // On low-RAM / constrained devices, android:largeHeap="true" still raises maxMemory() to
+    // ~512 MB, so cap explicitly instead of allowing up to 64 MB of combined audio buffers.
+    fun budgetBytes(
+        heapBytes: Long,
+        isLowRam: Boolean = false,
+        isConstrained: Boolean = false
+    ): Int {
+        val base = (heapBytes / 12).coerceIn(8L * MIB, 32L * MIB)
+        return when {
+            isLowRam -> minOf(base, 8L * MIB)
+            isConstrained -> minOf(base, 12L * MIB)
+            else -> base
+        }.toInt()
+    }
 
     fun canPreload(allocated: Int, budget: Int, activeLoading: Boolean, aheadUs: Long): Boolean =
         allocated < budget - MIB && (!activeLoading || aheadUs >= 30_000_000L)

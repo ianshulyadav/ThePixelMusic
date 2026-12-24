@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
@@ -132,11 +133,20 @@ fun HomeGradientTopBar(
             label = "pill_elevation_anim"
         )
 
+        val isCompactWidth = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 360
+        val barHorizontalPadding = if (isCompactWidth) 12.dp else 16.dp
+        val actionButtonSize = if (isCompactWidth) 38.dp else 44.dp
+        val actionButtonSpacing = if (isCompactWidth) 4.dp else 8.dp
+        val actionIconSize = if (isCompactWidth) 18.dp else 20.dp
+        val pillStartPadding = if (isCompactWidth) 12.dp else 16.dp
+        val pillEndPadding = if (isCompactWidth) 14.dp else 20.dp
+        val pillTitleSize = if (isCompactWidth) 15.sp else 17.sp
+
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .padding(horizontal = barHorizontalPadding, vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -144,31 +154,36 @@ fun HomeGradientTopBar(
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 contentColor = MaterialTheme.colorScheme.onSurface,
-                shadowElevation = pillElevation
+                shadowElevation = pillElevation,
+                modifier = Modifier.weight(1f, fill = false)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.padding(start = 16.dp, end = 20.dp, top = 9.dp, bottom = 9.dp)
+                    horizontalArrangement = Arrangement.spacedBy(if (isCompactWidth) 8.dp else 10.dp),
+                    modifier = Modifier.padding(start = pillStartPadding, end = pillEndPadding, top = 9.dp, bottom = 9.dp)
                 ) {
                     Icon(
                         painter = painterResource(R.drawable.pixelmusic_base_monochrome),
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(23.dp)
+                        modifier = Modifier.size(if (isCompactWidth) 20.dp else 23.dp)
                     )
                     Text(
                         text = stringResource(R.string.home_header_pill_title),
                         fontFamily = GoogleSansRounded,
                         fontWeight = FontWeight.Bold,
-                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp)
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.titleMedium.copy(fontSize = pillTitleSize)
                     )
                 }
             }
 
+            Spacer(modifier = Modifier.width(if (isCompactWidth) 8.dp else 12.dp))
+
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(actionButtonSpacing)
             ) {
                 Surface(
                     shape = CircleShape,
@@ -181,13 +196,13 @@ fun HomeGradientTopBar(
                             contentColor = MaterialTheme.colorScheme.onSurface
                         ),
                         onClick = onTelegramClick,
-                        modifier = Modifier.size(44.dp),
+                        modifier = Modifier.size(actionButtonSize),
                         shape = CircleShape
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Cloud,
                             contentDescription = stringResource(R.string.presentation_batch_g_topbar_cd_telegram),
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(actionIconSize)
                         )
                     }
                 }
@@ -203,10 +218,10 @@ fun HomeGradientTopBar(
                             contentColor = MaterialTheme.colorScheme.onSurface
                         ),
                         onClick = onAnnouncementsClick,
-                        modifier = Modifier.size(44.dp),
+                        modifier = Modifier.size(actionButtonSize),
                         shape = CircleShape
                     ) {
-                        AnnouncementsIcon(hasUnread = hasUnreadAnnouncements, size = 20.dp)
+                        AnnouncementsIcon(hasUnread = hasUnreadAnnouncements, size = actionIconSize)
                     }
                 }
 
@@ -221,13 +236,13 @@ fun HomeGradientTopBar(
                             contentColor = MaterialTheme.colorScheme.onSurface
                         ),
                         onClick = onNavigationIconClick,
-                        modifier = Modifier.size(44.dp),
+                        modifier = Modifier.size(actionButtonSize),
                         shape = CircleShape
                     ) {
                         Icon(
                             painter = painterResource(R.drawable.rounded_settings_24),
                             contentDescription = stringResource(R.string.settings_top_bar_title),
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(actionIconSize)
                         )
                     }
                 }

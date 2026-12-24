@@ -14,6 +14,20 @@ class DevicePerformanceUtilsTest {
     }
 
     @Test
+    fun isConstrainedDevice_withNullContext_returnsFalse() {
+        assertFalse(DevicePerformanceUtils.isLowRamDevice(null))
+        assertFalse(DevicePerformanceUtils.isConstrainedDevice(null))
+    }
+
+    @Test
+    fun computeIsConstrained_detectsLowRamSmallMemoryAndQuadCore() {
+        org.junit.Assert.assertTrue(DevicePerformanceUtils.computeIsConstrained(isLowRam = true, totalMemBytes = 8_000_000_000L, cpuCores = 8))
+        org.junit.Assert.assertTrue(DevicePerformanceUtils.computeIsConstrained(isLowRam = false, totalMemBytes = 2_800_000_000L, cpuCores = 8))
+        org.junit.Assert.assertTrue(DevicePerformanceUtils.computeIsConstrained(isLowRam = false, totalMemBytes = 4_000_000_000L, cpuCores = 4))
+        assertFalse(DevicePerformanceUtils.computeIsConstrained(isLowRam = false, totalMemBytes = 6_000_000_000L, cpuCores = 8))
+    }
+
+    @Test
     fun getMaxSupportedRefreshRate_withNullContextAndWindow_returnsFallback60Hz() {
         val rate = DevicePerformanceUtils.getMaxSupportedRefreshRate(null, null)
         assertEquals(60f, rate, 0.01f)

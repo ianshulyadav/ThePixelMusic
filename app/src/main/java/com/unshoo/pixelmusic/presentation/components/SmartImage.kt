@@ -163,7 +163,11 @@ fun SmartImage(
     if (!SmartImageCache.isInitialized) {
         val appContext = context.applicationContext
         val entryPoint = EntryPointAccessors.fromApplication(appContext, SmartImageEntryPoint::class.java)
-        SmartImageCache.initialize(entryPoint.connectivityStateHolder(), entryPoint.userPreferencesRepository())
+        SmartImageCache.initialize(
+            connectivityStateHolder = entryPoint.connectivityStateHolder(),
+            userPreferencesRepository = entryPoint.userPreferencesRepository(),
+            context = appContext
+        )
     }
 
     val isMeteredNetwork = SmartImageCache.isMeteredNetwork
@@ -171,13 +175,12 @@ fun SmartImage(
     val albumArtQualityMobile = SmartImageCache.albumArtQualityMobile
     val performanceModeEnabled = SmartImageCache.performanceModeEnabled
 
-    val effectiveQuality = if (performanceModeEnabled) {
-        AlbumArtQuality.LOW
-    } else if (isMeteredNetwork) {
-        albumArtQualityMobile
-    } else {
-        albumArtQualityWifi
-    }
+    val effectiveQuality = effectiveAlbumArtQuality(
+        preferred = if (isMeteredNetwork) albumArtQualityMobile else albumArtQualityWifi,
+        performanceModeEnabled = performanceModeEnabled,
+        isLowRamDevice = SmartImageCache.isLowRamDevice,
+        isConstrainedDevice = SmartImageCache.isConstrainedDevice
+    )
 
     val density = LocalDensity.current.density
     val clippedModifier = modifier.clip(shape)
@@ -437,13 +440,30 @@ internal fun smartImageMemoryCacheKey(model: Any?, requestTargetSize: Size, isTh
     }
 }
 
+internal fun effectiveAlbumArtQuality(
+    preferred: AlbumArtQuality,
+    performanceModeEnabled: Boolean,
+    isLowRamDevice: Boolean,
+    isConstrainedDevice: Boolean
+): AlbumArtQuality = when {
+    performanceModeEnabled || isLowRamDevice -> AlbumArtQuality.LOW
+    isConstrainedDevice && (preferred == AlbumArtQuality.HIGH || preferred == AlbumArtQuality.ORIGINAL) ->
+        AlbumArtQuality.MEDIUM
+    else -> preferred
+}
+
 /** Same size SmartImage settles on for a non-thumbnail request of [targetSize]. */
 internal fun smartImageRequestSize(targetSize: Size): Size {
-    val quality = when {
-        SmartImageCache.performanceModeEnabled -> AlbumArtQuality.LOW
-        SmartImageCache.isMeteredNetwork -> SmartImageCache.albumArtQualityMobile
-        else -> SmartImageCache.albumArtQualityWifi
-    }
+    val quality = effectiveAlbumArtQuality(
+        preferred = if (SmartImageCache.isMeteredNetwork) {
+            SmartImageCache.albumArtQualityMobile
+        } else {
+            SmartImageCache.albumArtQualityWifi
+        },
+        performanceModeEnabled = SmartImageCache.performanceModeEnabled,
+        isLowRamDevice = SmartImageCache.isLowRamDevice,
+        isConstrainedDevice = SmartImageCache.isConstrainedDevice
+    )
     val baseSize = safeAlbumArtTargetSize(targetSize)
     val limit = if (quality.maxSize > 0) quality.maxSize else MaxSafeAlbumArtDimensionPx
     val w = (baseSize.width as? coil.size.Dimension.Pixels)?.px?.coerceIn(1, limit) ?: limit
@@ -582,9 +602,17 @@ private fun Placeholder(
 object SmartImageCache {
     var telegramOnlineArt by androidx.compose.runtime.mutableStateOf(true)
     var isMeteredNetwork by androidx.compose.runtime.mutableStateOf(false)
-    var albumArtQualityWifi by androidx.compose.runtime.mutableStateOf(AlbumArtQuality.ORIGINAL)
-    var albumArtQualityMobile by androidx.compose.runtime.mutableStateOf(AlbumArtQuality.ORIGINAL)
+    // Default to MEDIUM (512 px) to match UserPreferencesRepository so cold start never fetches
+    // 1024 px covers before DataStore emits its first value.
+    var albumArtQualityWifi by androidx.compose.runtime.mutableStateOf(AlbumArtQuality.MEDIUM)
+    var albumArtQualityMobile by androidx.compose.runtime.mutableStateOf(AlbumArtQuality.MEDIUM)
     var performanceModeEnabled by androidx.compose.runtime.mutableStateOf(false)
+    @Volatile
+    var isLowRamDevice: Boolean = false
+        private set
+    @Volatile
+    var isConstrainedDevice: Boolean = false
+        private set
 
     @Volatile
     var isInitialized = false
@@ -595,12 +623,15 @@ object SmartImageCache {
 
     fun initialize(
         connectivityStateHolder: ConnectivityStateHolder,
-        userPreferencesRepository: UserPreferencesRepository
+        userPreferencesRepository: UserPreferencesRepository,
+        context: android.content.Context? = null
     ) {
         if (isInitialized) return
         synchronized(this) {
             if (isInitialized) return
             isInitialized = true
+            isLowRamDevice = com.unshoo.pixelmusic.utils.DevicePerformanceUtils.isLowRamDevice(context)
+            isConstrainedDevice = com.unshoo.pixelmusic.utils.DevicePerformanceUtils.isConstrainedDevice(context)
         }
 
         // Pre-warm with initial values from ConnectivityStateHolder

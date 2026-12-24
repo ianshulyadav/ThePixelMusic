@@ -2705,6 +2705,11 @@ class DualPlayerEngine @Inject constructor(
             .setMediaSourceFactory(createMediaSourceFactory())
             .setLoadControl(PlaybackLoadControl(
                 preloadAllowed = { preloadAllowed },
+                budget = PlaybackBuffer.budgetBytes(
+                    heapBytes = Runtime.getRuntime().maxMemory(),
+                    isLowRam = com.unshoo.pixelmusic.utils.DevicePerformanceUtils.isLowRamDevice(context),
+                    isConstrained = com.unshoo.pixelmusic.utils.DevicePerformanceUtils.isConstrainedDevice(context),
+                ),
                 canStartEarly = {
                     directMonochrome || LosslessStreamResolver.resultFor(readAheadId)?.source ==
                         com.unshoo.pixelmusic.data.lossless.constants.AudioSourceType.MONOCHROME ||

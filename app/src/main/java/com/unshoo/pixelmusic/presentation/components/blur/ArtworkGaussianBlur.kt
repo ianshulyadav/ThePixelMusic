@@ -54,6 +54,10 @@ object ArtworkGaussianBlur {
     fun cached(model: String?, sigma: Float = DEFAULT_SIGMA): ImageBitmap? =
         model?.let { cache.get(key(it, sigma)) }
 
+    fun trimMemory() {
+        cache.evictAll()
+    }
+
     /**
      * Decodes [model] small, blurs it and caches the result. Safe to call repeatedly (e.g. to
      * pre-warm the next track); returns the cached bitmap immediately on a hit.
