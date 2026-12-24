@@ -339,9 +339,15 @@ object AppModule {
             .dispatcher(Dispatchers.IO.limitedParallelism(if (isLowEndDevice) 2 else 4))
             .allowHardware(!isLowRamDevice)
             .allowRgb565(isLowRamDevice)
-            // Crossfade draws both the placeholder and the image for 200 ms per cell;
-            // skip it on low-end devices where list scrolling is fill-rate bound.
-            .crossfade(if (isLowEndDevice) 0 else 200)
+            // Use a brief crossfade on constrained devices (instead of removing it) so covers still
+            // transition nicely; SmartImage already disables crossfade on list thumbnails and hits.
+            .crossfade(
+                when {
+                    isLowRamDevice -> 0
+                    isConstrainedDevice -> 110
+                    else -> 180
+                }
+            )
             .bitmapConfig(
                 if (isLowRamDevice) {
                     android.graphics.Bitmap.Config.RGB_565

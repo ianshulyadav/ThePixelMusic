@@ -37,26 +37,33 @@ val LocalPixelMusicDarkTheme = staticCompositionLocalOf { false }
 val LocalPerformanceModeEnabled = staticCompositionLocalOf { false }
 
 /**
- * Critically-damped ultra-stiff SpringSpec motion scheme for Performance Mode.
- * Uses [SpringSpec] (never SnapSpec) because Material3 1.5 expressive components
- * such as FloatingActionButtonMenu cast motionScheme specs to SpringSpec.
+ * Critically-damped fast SpringSpec motion scheme for Performance Mode.
+ * Keeps M3 expressive transitions smooth and tactile while settling quickly with zero overshoot
+ * tail frames (and uses [SpringSpec] because Material3 1.5 components cast specs to SpringSpec).
  */
 @ExperimentalMaterial3ExpressiveApi
 private object PerformanceMotionScheme : MotionScheme {
-    private val settledSpring: SpringSpec<Any> = spring(
+    private val spatialSpring: SpringSpec<Any> = spring(
         dampingRatio = Spring.DampingRatioNoBouncy,
-        stiffness = 50_000f
+        stiffness = Spring.StiffnessHigh
+    )
+    private val effectsSpring: SpringSpec<Any> = spring(
+        dampingRatio = Spring.DampingRatioNoBouncy,
+        stiffness = Spring.StiffnessMedium
     )
 
     @Suppress("UNCHECKED_CAST")
-    private fun <T> settledSpec(): FiniteAnimationSpec<T> = settledSpring as FiniteAnimationSpec<T>
+    private fun <T> spatialSpec(): FiniteAnimationSpec<T> = spatialSpring as FiniteAnimationSpec<T>
 
-    override fun <T> defaultSpatialSpec(): FiniteAnimationSpec<T> = settledSpec()
-    override fun <T> fastSpatialSpec(): FiniteAnimationSpec<T> = settledSpec()
-    override fun <T> slowSpatialSpec(): FiniteAnimationSpec<T> = settledSpec()
-    override fun <T> defaultEffectsSpec(): FiniteAnimationSpec<T> = settledSpec()
-    override fun <T> fastEffectsSpec(): FiniteAnimationSpec<T> = settledSpec()
-    override fun <T> slowEffectsSpec(): FiniteAnimationSpec<T> = settledSpec()
+    @Suppress("UNCHECKED_CAST")
+    private fun <T> effectsSpec(): FiniteAnimationSpec<T> = effectsSpring as FiniteAnimationSpec<T>
+
+    override fun <T> defaultSpatialSpec(): FiniteAnimationSpec<T> = spatialSpec()
+    override fun <T> fastSpatialSpec(): FiniteAnimationSpec<T> = spatialSpec()
+    override fun <T> slowSpatialSpec(): FiniteAnimationSpec<T> = spatialSpec()
+    override fun <T> defaultEffectsSpec(): FiniteAnimationSpec<T> = effectsSpec()
+    override fun <T> fastEffectsSpec(): FiniteAnimationSpec<T> = effectsSpec()
+    override fun <T> slowEffectsSpec(): FiniteAnimationSpec<T> = effectsSpec()
 }
 
 internal tailrec fun Context.findActivity(): Activity? = when (this) {

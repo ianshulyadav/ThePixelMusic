@@ -82,6 +82,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.runtime.key
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.ui.graphics.RectangleShape
@@ -760,8 +761,7 @@ internal fun EqualizerAnimation(
     color: Color = MaterialTheme.colorScheme.primary,
     barCount: Int = 3
 ) {
-    val performanceModeEnabled = com.unshoo.pixelmusic.ui.theme.LocalPerformanceModeEnabled.current
-    if (!isPlaying || performanceModeEnabled) {
+    if (!isPlaying) {
         Row(
             modifier = modifier,
             horizontalArrangement = Arrangement.spacedBy(3.dp),
@@ -789,52 +789,39 @@ internal fun EqualizerAnimation(
         return
     }
 
+    // One shared phase animator drives all bars and is read only inside graphicsLayer so the
+    // equalizer stays fluid on every device with zero per-frame recomposition.
     val transition = rememberInfiniteTransition(label = "equalizer")
+    val phaseState = transition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2.0 * kotlin.math.PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1250, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "eq_phase"
+    )
     Row(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(3.dp),
         verticalAlignment = Alignment.Bottom
     ) {
         repeat(barCount) { index ->
-            EqualizerBar(
-                transition = transition,
-                index = index,
-                color = color,
+            val phaseOffset = index * 1.9f
+            Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
+                    .graphicsLayer {
+                        val wave = (kotlin.math.sin((phaseState.value + phaseOffset).toDouble()).toFloat() + 1f) * 0.5f
+                        scaleY = 0.22f + 0.78f * wave
+                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
+                    }
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(color)
             )
         }
     }
-}
-
-@Composable
-private fun EqualizerBar(
-    transition: androidx.compose.animation.core.InfiniteTransition,
-    index: Int,
-    color: Color,
-    modifier: Modifier = Modifier
-) {
-    val duration = EQUALIZER_DURATIONS.getOrElse(index) { 550 }
-    val delay = EQUALIZER_DELAYS.getOrElse(index) { index * 120 }
-    val animatedHeight by transition.animateFloat(
-        initialValue = 0.2f,
-        targetValue = 1.0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = duration, delayMillis = delay, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "bar_$index"
-    )
-    Box(
-        modifier = modifier
-            .graphicsLayer {
-                scaleY = animatedHeight
-                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
-            }
-            .clip(RoundedCornerShape(2.dp))
-            .background(color)
-    )
 }
 
 @Composable
@@ -1124,21 +1111,22 @@ private fun QuickPickPill(
     }
     val scheme = MaterialTheme.colorScheme
     val performanceModeEnabled = com.unshoo.pixelmusic.ui.theme.LocalPerformanceModeEnabled.current
+    val pillTransitionMs = if (performanceModeEnabled) 140 else 280
     val bgColor by animateColorAsState(
         targetValue = albumScheme?.primaryContainer
             ?: if (isPlaying) scheme.primaryContainer else scheme.surfaceContainer,
-        animationSpec = if (performanceModeEnabled) androidx.compose.animation.core.snap() else tween(durationMillis = 280),
+        animationSpec = tween(durationMillis = pillTransitionMs, easing = FastOutSlowInEasing),
         label = "QuickPickBg"
     )
     val fgColor by animateColorAsState(
         targetValue = albumScheme?.onPrimaryContainer
             ?: if (isPlaying) scheme.onPrimaryContainer else scheme.onSurface,
-        animationSpec = if (performanceModeEnabled) androidx.compose.animation.core.snap() else tween(durationMillis = 280),
+        animationSpec = tween(durationMillis = pillTransitionMs, easing = FastOutSlowInEasing),
         label = "QuickPickFg"
     )
     val corner by animateDpAsState(
         targetValue = if (isPlaying) 14.dp else QuickPicksPillHeight / 2,
-        animationSpec = if (performanceModeEnabled) androidx.compose.animation.core.snap() else tween(durationMillis = 280),
+        animationSpec = tween(durationMillis = pillTransitionMs, easing = FastOutSlowInEasing),
         label = "QuickPickCorner"
     )
     val shape = remember(corner) { RoundedCornerShape(corner) }
@@ -1265,36 +1253,51 @@ private fun QuickPickClassicCard(
     // the value. With ~10 cards on the home screen that's 10 parallel
     // animators ticking even when no card is playing — pure waste. We
     // now only create the transition when the card is actually playing.
-    val performanceModeEnabled = com.unshoo.pixelmusic.ui.theme.LocalPerformanceModeEnabled.current
-    val animatedBorderGlowAlpha = if (isPlaying && !performanceModeEnabled) {
+    val borderGlowAlphaState = if (isPlaying) {
         val infiniteTransition = rememberInfiniteTransition(label = "pulse")
         infiniteTransition.animateFloat(
             initialValue = 0.3f,
-            targetValue = 0.7f,
+            targetValue = 0.72f,
             animationSpec = infiniteRepeatable(
                 animation = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
                 repeatMode = RepeatMode.Reverse
             ),
             label = "borderGlow"
-        ).value
+        )
     } else {
-        1f
+        null
     }
-    val borderGlowAlpha = animatedBorderGlowAlpha
+    val glowPrimaryColor = MaterialTheme.colorScheme.primary
+    val idleBorder = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f))
 
     // M3 Expressive card: press-scale spring + corner morph instead of a static Card.
+    // The playing card's breathing glow border is drawn in drawWithContent so the pulse never
+    // recomposes the card on every vsync frame.
     ExpressiveCard(
         onClick = onClick,
         modifier = modifier
             .height(112.dp)
-            .padding(bottom = 6.dp),
+            .padding(bottom = 6.dp)
+            .then(
+                if (borderGlowAlphaState != null) {
+                    Modifier.drawWithContent {
+                        drawContent()
+                        val strokePx = 1.5.dp.toPx()
+                        val radiusPx = 24.dp.toPx()
+                        drawRoundRect(
+                            color = glowPrimaryColor,
+                            alpha = borderGlowAlphaState.value,
+                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(radiusPx, radiusPx),
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(width = strokePx)
+                        )
+                    }
+                } else {
+                    Modifier
+                }
+            ),
         cornerRadius = 24.dp,
         colors = CardDefaults.cardColors(containerColor = bgColor),
-        border = if (isPlaying) {
-            BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = borderGlowAlpha))
-        } else {
-            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f))
-        },
+        border = if (isPlaying) null else idleBorder,
         elevation = CardDefaults.cardElevation(defaultElevation = if (isPlaying) 6.dp else 2.dp)
     ) {
         Row(

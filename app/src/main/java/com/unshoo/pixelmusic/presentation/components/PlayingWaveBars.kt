@@ -1,11 +1,13 @@
 package com.unshoo.pixelmusic.presentation.components
 
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import kotlin.math.PI
+import kotlin.math.sin
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.defaultMinSize
@@ -32,44 +34,18 @@ fun PlayingWaveBars(
     containerColor: Color = MaterialTheme.colorScheme.primaryContainer,
     shape: Shape = CircleShape,
 ) {
-    val performanceModeEnabled = com.unshoo.pixelmusic.ui.theme.LocalPerformanceModeEnabled.current
-    val first: androidx.compose.runtime.State<Float>?
-    val second: androidx.compose.runtime.State<Float>?
-    val third: androidx.compose.runtime.State<Float>?
-    if (performanceModeEnabled) {
-        first = null
-        second = null
-        third = null
-    } else {
-        val transition = rememberInfiniteTransition(label = "waveBarsTransition")
-        first = transition.animateFloat(
-            initialValue = 0.25f,
-            targetValue = 0.95f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 480, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "waveFirst",
-        )
-        second = transition.animateFloat(
-            initialValue = 0.95f,
-            targetValue = 0.30f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 640, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "waveSecond",
-        )
-        third = transition.animateFloat(
-            initialValue = 0.35f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 530, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "waveThird",
-        )
-    }
+    // One shared linear phase animator drives all 3 bars (1/3 the animator overhead vs. 3 separate
+    // transitions) and is read solely inside Canvas draw so it never triggers recomposition.
+    val transition = rememberInfiniteTransition(label = "waveBarsTransition")
+    val phaseState = transition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2.0 * PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "wavePhase",
+    )
 
     val content: @Composable () -> Unit = {
         Box(
@@ -86,12 +62,14 @@ fun PlayingWaveBars(
                 val totalContentWidth = barCount * barWidth + (barCount - 1) * barGap
                 val startX = ((size.width - totalContentWidth) / 2f).coerceAtLeast(0f)
 
+                val phase = phaseState.value
                 repeat(barCount) { index ->
-                    val fraction = when (index) {
-                        0 -> first?.value ?: 0.45f
-                        1 -> second?.value ?: 0.85f
-                        else -> third?.value ?: 0.6f
+                    val offset = when (index) {
+                        0 -> 0f
+                        1 -> 2.1f
+                        else -> 4.2f
                     }
+                    val fraction = 0.28f + 0.68f * ((sin((phase + offset).toDouble()).toFloat() + 1f) * 0.5f)
                     val barHeight = (size.height * fraction).coerceIn(minOf(barWidth, size.height), size.height)
                     drawRoundRect(
                         color = waveColor,

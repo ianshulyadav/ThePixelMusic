@@ -84,8 +84,8 @@ fun AutoScrollingText(
     // devices scroll a couple of times and then settle so the UI can go idle.
     val context = LocalContext.current
     val performanceModeEnabled = com.unshoo.pixelmusic.ui.theme.LocalPerformanceModeEnabled.current
-    val marqueeIterations = remember {
-        if (com.unshoo.pixelmusic.utils.DevicePerformanceUtils.isLowEndDevice(context)) {
+    val marqueeIterations = remember(performanceModeEnabled) {
+        if (performanceModeEnabled || com.unshoo.pixelmusic.utils.DevicePerformanceUtils.isLowEndDevice(context)) {
             LOW_END_MARQUEE_ITERATIONS
         } else {
             // Was Int.MAX_VALUE: an endless marquee kept the app redrawing at 120 Hz forever
@@ -93,7 +93,7 @@ fun AutoScrollingText(
             HIGH_END_MARQUEE_ITERATIONS
         }
     }
-    val shouldScroll = canScroll && !performanceModeEnabled
+    val shouldScroll = canScroll
     var containerWidthPx by remember { mutableIntStateOf(0) }
     var textWidthPx by remember(text, style) { mutableIntStateOf(0) }
     val shouldFade = shouldScroll && containerWidthPx > 0 && textWidthPx > containerWidthPx

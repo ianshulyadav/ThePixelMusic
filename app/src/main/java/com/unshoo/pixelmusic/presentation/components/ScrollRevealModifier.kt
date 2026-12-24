@@ -1,8 +1,8 @@
 package com.unshoo.pixelmusic.presentation.components
 
-import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -33,8 +33,9 @@ fun Modifier.scrollReveal(
     key: Any? = null,
     enabled: Boolean = true
 ): Modifier = composed {
-    if (!enabled || LocalPerformanceModeEnabled.current) return@composed this
+    if (!enabled) return@composed this
 
+    val performanceModeEnabled = LocalPerformanceModeEnabled.current
     var hasAnimated by remember(key) { mutableStateOf(false) }
     if (hasAnimated) {
         return@composed this
@@ -53,13 +54,13 @@ fun Modifier.scrollReveal(
     }
     val safeScale = initialScale.coerceIn(0.98f, 1f)
 
-    // Keep as State<Float> and read inside graphicsLayer so the reveal animates purely in the
-    // RenderNode layer phase without recomposing the card on every scroll frame.
+    // Keep the subtle glide-in even in Performance Mode using a short deterministic tween
+    // (fewer settling frames than a spring) read solely inside graphicsLayer (0 recompositions).
     val progressState = animateFloatAsState(
         targetValue = if (isTriggered) 1f else 0f,
-        animationSpec = spring(
-            dampingRatio = 0.86f,
-            stiffness = Spring.StiffnessMediumLow
+        animationSpec = tween(
+            durationMillis = if (performanceModeEnabled) 140 else 190,
+            easing = FastOutSlowInEasing
         ),
         finishedListener = {
             hasAnimated = true

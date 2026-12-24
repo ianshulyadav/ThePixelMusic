@@ -389,9 +389,14 @@ class MainActivity : ComponentActivity() {
                 performanceMode = performanceModeEnabled
             ) {
                 var contentVisible by remember { mutableStateOf(false) }
-                val contentAlpha by animateFloatAsState(
+                // Keep as State<Float> and read strictly inside graphicsLayer so startup fade
+                // runs purely in the RenderNode phase without recomposing the entire app root.
+                val contentAlphaState = animateFloatAsState(
                     targetValue = if (contentVisible) 1f else 0f,
-                    animationSpec = if (performanceModeEnabled) snap() else tween(150, easing = LinearOutSlowInEasing),
+                    animationSpec = tween(
+                        durationMillis = if (performanceModeEnabled) 120 else 150,
+                        easing = LinearOutSlowInEasing
+                    ),
                     label = "AppContentAlpha"
                 )
 
@@ -414,7 +419,7 @@ class MainActivity : ComponentActivity() {
                 }
 
                 Surface(
-                    modifier = Modifier.fillMaxSize().graphicsLayer { alpha = contentAlpha }, 
+                    modifier = Modifier.fillMaxSize().graphicsLayer { alpha = contentAlphaState.value },
                     color = MaterialTheme.colorScheme.background
                 ) {
                     if (showSetupScreen == null) {
@@ -424,7 +429,7 @@ class MainActivity : ComponentActivity() {
                             targetState = showSetupScreen,
                             transitionSpec = {
                                 if (performanceModeEnabled) {
-                                    EnterTransition.None togetherWith ExitTransition.None
+                                    fadeIn(animationSpec = tween(180)) togetherWith fadeOut(animationSpec = tween(140))
                                 } else if (targetState) {
                                     // Transition to Setup
                                     fadeIn(animationSpec = tween(400)) togetherWith fadeOut(animationSpec = tween(400))
@@ -993,7 +998,7 @@ class MainActivity : ComponentActivity() {
         }
         val animatedBottomBarPadding by animateDpAsState(
             targetValue = targetBottomBarPadding,
-            animationSpec = if (performanceModeEnabled) snap() else tween(400),
+            animationSpec = tween(if (performanceModeEnabled) 220 else 400, easing = LinearOutSlowInEasing),
             label = "BottomBarPadding"
         )
         val bottomBarPadding = animatedBottomBarPadding
@@ -1017,7 +1022,7 @@ class MainActivity : ComponentActivity() {
         val navBarVisibilityProgressState = animateFloatAsState(
             targetValue = if (navBarTargetVisible) 1f else 0f,
             animationSpec = when {
-                performanceModeEnabled -> snap()
+                performanceModeEnabled -> tween(durationMillis = 160, easing = LinearOutSlowInEasing)
                 navBarTargetVisible -> spring(
                     dampingRatio = Spring.DampingRatioNoBouncy,
                     stiffness = Spring.StiffnessMediumLow

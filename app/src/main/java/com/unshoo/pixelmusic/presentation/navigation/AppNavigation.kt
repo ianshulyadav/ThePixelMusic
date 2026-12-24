@@ -94,26 +94,40 @@ fun AppNavigation(
     val isFloatingPill = navBarStyle == NavBarStyle.FLOATING_PILL
     val performanceModeEnabled = com.unshoo.pixelmusic.ui.theme.LocalPerformanceModeEnabled.current
 
+    // In Performance Mode keep smooth, lightweight GPU-only fade + small slide tweens (no hard
+    // cuts and no full-screen scale resampling or long oscillating springs).
     fun enterTransition(): EnterTransition = if (performanceModeEnabled) {
-        EnterTransition.None
+        slideInHorizontally(
+            animationSpec = tween(durationMillis = 170, easing = EmphasizedDecelerateEasing),
+            initialOffsetX = { (it * 0.05f).toInt() }
+        ) + fadeIn(animationSpec = tween(durationMillis = 160, easing = EmphasizedDecelerateEasing))
     } else {
         com.unshoo.pixelmusic.presentation.navigation.enterTransition()
     }
 
     fun exitTransition(): ExitTransition = if (performanceModeEnabled) {
-        ExitTransition.None
+        slideOutHorizontally(
+            animationSpec = tween(durationMillis = 140, easing = EmphasizedAccelerateEasing),
+            targetOffsetX = { -(it * 0.04f).toInt() }
+        ) + fadeOut(animationSpec = tween(durationMillis = 120, easing = EmphasizedAccelerateEasing))
     } else {
         com.unshoo.pixelmusic.presentation.navigation.exitTransition()
     }
 
     fun popEnterTransition(): EnterTransition = if (performanceModeEnabled) {
-        EnterTransition.None
+        slideInHorizontally(
+            animationSpec = tween(durationMillis = 170, easing = EmphasizedDecelerateEasing),
+            initialOffsetX = { -(it * 0.04f).toInt() }
+        ) + fadeIn(animationSpec = tween(durationMillis = 160, easing = EmphasizedDecelerateEasing))
     } else {
         com.unshoo.pixelmusic.presentation.navigation.popEnterTransition()
     }
 
     fun popExitTransition(): ExitTransition = if (performanceModeEnabled) {
-        ExitTransition.None
+        slideOutHorizontally(
+            animationSpec = tween(durationMillis = 140, easing = EmphasizedAccelerateEasing),
+            targetOffsetX = { (it * 0.05f).toInt() }
+        ) + fadeOut(animationSpec = tween(durationMillis = 120, easing = EmphasizedAccelerateEasing))
     } else {
         com.unshoo.pixelmusic.presentation.navigation.popExitTransition()
     }
@@ -1098,7 +1112,19 @@ private fun mainRootEnterTransition(
     isFloatingPill: Boolean = false,
     performanceModeEnabled: Boolean = false
 ): EnterTransition {
-    if (performanceModeEnabled) return EnterTransition.None
+    if (performanceModeEnabled) {
+        return when (mainRootDirection(fromRoute, toRoute, isFloatingPill)) {
+            MainRootDirection.FORWARD -> slideInHorizontally(
+                animationSpec = tween(durationMillis = 160, easing = EmphasizedDecelerateEasing),
+                initialOffsetX = { (it * 0.05f).toInt() }
+            ) + fadeIn(animationSpec = tween(durationMillis = 150, easing = EmphasizedDecelerateEasing))
+            MainRootDirection.BACKWARD -> slideInHorizontally(
+                animationSpec = tween(durationMillis = 160, easing = EmphasizedDecelerateEasing),
+                initialOffsetX = { -(it * 0.05f).toInt() }
+            ) + fadeIn(animationSpec = tween(durationMillis = 150, easing = EmphasizedDecelerateEasing))
+            null -> fallback
+        }
+    }
     return when (mainRootDirection(fromRoute, toRoute, isFloatingPill)) {
         MainRootDirection.FORWARD -> {
             slideInHorizontally(
@@ -1153,7 +1179,19 @@ private fun mainRootExitTransition(
     isFloatingPill: Boolean = false,
     performanceModeEnabled: Boolean = false
 ): ExitTransition {
-    if (performanceModeEnabled) return ExitTransition.None
+    if (performanceModeEnabled) {
+        return when (mainRootDirection(fromRoute, toRoute, isFloatingPill)) {
+            MainRootDirection.FORWARD -> slideOutHorizontally(
+                animationSpec = tween(durationMillis = 130, easing = EmphasizedAccelerateEasing),
+                targetOffsetX = { -(it * 0.04f).toInt() }
+            ) + fadeOut(animationSpec = tween(durationMillis = 110, easing = EmphasizedAccelerateEasing))
+            MainRootDirection.BACKWARD -> slideOutHorizontally(
+                animationSpec = tween(durationMillis = 130, easing = EmphasizedAccelerateEasing),
+                targetOffsetX = { (it * 0.04f).toInt() }
+            ) + fadeOut(animationSpec = tween(durationMillis = 110, easing = EmphasizedAccelerateEasing))
+            null -> fallback
+        }
+    }
     return when (mainRootDirection(fromRoute, toRoute, isFloatingPill)) {
         MainRootDirection.FORWARD -> {
             slideOutHorizontally(
