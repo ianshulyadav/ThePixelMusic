@@ -18,6 +18,7 @@ import com.unshoo.pixelmusic.data.model.LyricsSourcePreference
 import com.unshoo.pixelmusic.data.model.Song
 import com.unshoo.pixelmusic.data.network.lyrics.LrcLibApiService
 import com.unshoo.pixelmusic.data.network.lyrics.LrcLibResponse
+import com.unshoo.pixelmusic.data.network.lyrics.LrcRedClient
 import com.unshoo.pixelmusic.utils.LyricsImportSecurity
 import com.unshoo.pixelmusic.utils.LyricsImportValidationResult
 import com.unshoo.pixelmusic.utils.LogUtils
@@ -91,7 +92,7 @@ class LyricsRepositoryImpl @Inject constructor(
     private val lrcLibApiService: LrcLibApiService,
     private val lyricsDao: com.unshoo.pixelmusic.data.database.LyricsDao,
     private val okHttpClient: OkHttpClient,
-    private val lastwaveFirst: Flow<Boolean> = flowOf(false)
+    private val lrcRedFirst: Flow<Boolean> = flowOf(false)
 ) : LyricsRepository {
 
 
@@ -101,7 +102,7 @@ class LyricsRepositoryImpl @Inject constructor(
         // Cache sizes (matching Rhythm)
         private const val MAX_LYRICS_CACHE_SIZE = 150
         
-        private const val LASTWAVE = "Lastwave Lyrics"
+        private const val LRC_RED = LrcRedClient.PROVIDER_NAME
         private const val AMLLDB_NCM_LYRICS_BASE_URL = "https://amlldb.bikonoo.com/lyrics/ncm-lyrics/"
         private const val BETTER_LYRICS_URL = "https://lyrics-api.boidu.dev/getLyrics"
         private const val KUGOU_BASE_URL = "https://krcs.kugou.com"
@@ -110,6 +111,8 @@ class LyricsRepositoryImpl @Inject constructor(
         private const val EXTRA_PROVIDER_TIMEOUT_MS = 8_000L
         private const val REMOTE_SOURCE_PREFIX = "remote:"
         private const val KEY_PROVIDER_ARTIST_PURGE = "provider_artist_purge_v1"
+        private const val KEY_LASTWAVE_REMOVAL_PURGE = "lastwave_removal_purge_v1"
+        private const val LEGACY_LASTWAVE_PROVIDER = "Lastwave Lyrics"
         private const val PROVIDER_LRCLIB = "LRCLIB"
         private const val PROVIDER_LOCAL_FILE = "Local file"
         private const val PROVIDER_SONG_FILE = "Song file"
@@ -197,7 +200,7 @@ class LyricsRepositoryImpl @Inject constructor(
     }
 
     private val lrclibGate = LyricsRequestGate()
-    private val lastwaveGate = LyricsRequestGate()
+    private val lrcRedGate = LyricsRequestGate()
 
     private suspend fun runStrategies(strategies: List<RemoteSearchStrategy>): List<LrcLibResponse> {
         for (strategy in strategies) {
@@ -210,20 +213,31 @@ class LyricsRepositoryImpl @Inject constructor(
         return emptyList()
     }
 
-    private suspend fun lastwave(title: String, artist: String?, song: Song? = null): LyricsSearchResult? {
-        if (artist.isNullOrBlank() || title.isBlank()) return null
+    private suspend fun lrcRed(title: String, artist: String?, song: Song? = null): LyricsSearchResult? {
+        if (title.isBlank()) return null
+        val query = listOfNotNull(
+            title.trim().takeIf { it.isNotBlank() },
+            artist?.trim()?.takeIf { it.isNotBlank() },
+        ).joinToString(" ")
         try {
-            val seconds = song?.duration?.div(1000)?.toInt()?.takeIf { it > 0 }
-            val record = lastwaveGate.request { lrcLibApiService.getLastwaveLyrics(title, artist, seconds) }
+            val fetched = lrcRedGate.request {
+                LrcRedClient.fetch(
+                    client = okHttpClient,
+                    query = query,
+                    title = title,
+                    artist = artist,
+                    durationMs = song?.duration ?: 0L,
+                )
+            } ?: return null
+            val raw = fetched.lyrics.syncedLrc?.takeIf { it.isNotBlank() }
+                ?: fetched.lyrics.plainText?.takeIf { it.isNotBlank() }
                 ?: return null
-            if (song != null && rankRemoteLyricsMatches(song, listOf(record), RemoteLyricsMatchMode.AUTOMATIC).isEmpty()) return null
-            val raw = record.syncedLyrics?.takeIf { it.isNotBlank() } ?: record.plainLyrics ?: return null
-            val parsed = parsedProviderLyrics(raw, LASTWAVE) ?: return null
-            return LyricsSearchResult(record, parsed.lyrics.copy(provider = LASTWAVE), raw)
+            val parsed = parsedProviderLyrics(raw, LRC_RED) ?: return null
+            return LyricsSearchResult(fetched.toRecord(), parsed.lyrics.copy(provider = LRC_RED), raw)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.d(TAG, "Lastwave unavailable, falling back", e)
+            Log.d(TAG, "lrc.red unavailable, falling back", e)
             return null
         }
     }
@@ -299,7 +313,7 @@ class LyricsRepositoryImpl @Inject constructor(
         }
 
         val fetchFromAPI: suspend () -> Lyrics? = {
-            fetchLyricsFromAPI(song)
+            fetchLyricsFromAPI(song, forceRefresh)
         }
 
         // Try sources in order based on preference, with fallback (matching Rhythm)
@@ -373,7 +387,7 @@ class LyricsRepositoryImpl @Inject constructor(
     /**
      * Fetches lyrics from LRCLIB API with rate limiting (matching Rhythm)
      */
-    private suspend fun fetchLyricsFromAPI(song: Song): Lyrics? = withContext(Dispatchers.IO) {
+    private suspend fun fetchLyricsFromAPI(song: Song, forceRefresh: Boolean = false): Lyrics? = withContext(Dispatchers.IO) {
         val isNetease = isNeteaseSong(song)
 
         if (isNetease) {
@@ -385,13 +399,15 @@ class LyricsRepositoryImpl @Inject constructor(
             Log.d(TAG, "AMLLDB unavailable for Netease song, falling back to cache/LRCLIB")
         }
 
-        // Check JSON disk cache first (matching Rhythm)
-        val cachedJson = loadLocalLyricsJson(song)
-        if (cachedJson != null) {
-            Log.d(TAG, "===== LOADED LYRICS FROM JSON DISK CACHE =====")
-            return@withContext cachedJson.copy(
-                provider = cachedJson.provider ?: readLyricsJsonCache(song)?.provider ?: PROVIDER_LRCLIB
-            )
+        // Check JSON disk cache first unless force refresh is requested (matching Rhythm)
+        if (!forceRefresh) {
+            val cachedJson = loadLocalLyricsJson(song)
+            if (cachedJson != null) {
+                Log.d(TAG, "===== LOADED LYRICS FROM JSON DISK CACHE =====")
+                return@withContext cachedJson.copy(
+                    provider = cachedJson.provider ?: readLyricsJsonCache(song)?.provider ?: PROVIDER_LRCLIB
+                )
+            }
         }
 
         return@withContext fetchFromRemoteProviders(song)
@@ -429,20 +445,25 @@ class LyricsRepositoryImpl @Inject constructor(
                 runCatching { block() }.getOrNull()
             }
         }
+        val preferLrcRed = lrcRedFirst.first()
         val betterLyrics = extra { fetchFromBetterLyrics(song) }
-        val lrcLib = async {
-            val preferLastwave = lastwaveFirst.first()
-            suspend fun fromLastwave() = lastwave(providerTitle(song), providerArtist(song), song)?.let {
-                ProviderLyrics(it.rawLyrics, it.lyrics, LASTWAVE)
+        val lrcRedJob = extra {
+            lrcRed(providerTitle(song), providerArtist(song), song)?.let {
+                ProviderLyrics(it.rawLyrics, it.lyrics, LRC_RED)
             }
-            suspend fun fromLrcLib() = fetchFromLrcLib(song)?.let {
+        }
+        val lrcLib = async {
+            fetchFromLrcLib(song)?.let {
                 ProviderLyrics(raw = "", lyrics = it, providerName = PROVIDER_LRCLIB, alreadySaved = true)
             }
-            firstOnlineMatch(preferLastwave, ::fromLrcLib, ::fromLastwave)
         }
         val netease = extra { fetchFromNetease(song) }
         val kugou = extra { fetchFromKugou(song) }
-        val ranked = listOf(betterLyrics, lrcLib, netease, kugou)
+        val ranked = if (preferLrcRed) {
+            listOf(lrcRedJob, betterLyrics, lrcLib, netease, kugou)
+        } else {
+            listOf(betterLyrics, lrcLib, lrcRedJob, netease, kugou)
+        }
 
         var best: ProviderLyrics? = null
         for (candidate in ranked) {
@@ -713,8 +734,11 @@ class LyricsRepositoryImpl @Inject constructor(
             val cleanTitle = song.title.trim().replace(Regex("\\(.*?\\)"), "").trim()
             val simplifiedArtist = cleanArtist.split(" feat.", " ft.", " featuring").first().trim()
             val simplifiedTitle = cleanTitle.split(" feat.", " ft.", " featuring").first().trim()
+            val primaryArtist = providerArtist(song)
             val useSimplifiedStrategy =
                 simplifiedArtist != cleanArtist || simplifiedTitle != cleanTitle
+            val usePrimaryArtistStrategy =
+                primaryArtist.isNotBlank() && primaryArtist != cleanArtist && primaryArtist != simplifiedArtist
 
             val searchStrategies = buildList {
                 add(
@@ -731,6 +755,18 @@ class LyricsRepositoryImpl @Inject constructor(
                     add(
                         RemoteSearchStrategy("simplified_track+artist") {
                             lrcLibApiService.searchLyrics(trackName = simplifiedTitle, artistName = simplifiedArtist)
+                        }
+                    )
+                }
+                if (usePrimaryArtistStrategy) {
+                    add(
+                        RemoteSearchStrategy("primary_track+artist") {
+                            lrcLibApiService.searchLyrics(trackName = simplifiedTitle, artistName = primaryArtist)
+                        }
+                    )
+                    add(
+                        RemoteSearchStrategy("primary_combined_query") {
+                            lrcLibApiService.searchLyrics(query = "$simplifiedTitle $primaryArtist")
                         }
                     )
                 }
@@ -779,18 +815,19 @@ class LyricsRepositoryImpl @Inject constructor(
             ).firstOrNull()?.response
 
             if (bestMatch != null) {
-                val rawLyrics = bestMatch.syncedLyrics ?: bestMatch.plainLyrics
+                val useSynced = hasSyncedLyrics(bestMatch)
+                val rawLyrics = if (useSynced) bestMatch.syncedLyrics else bestMatch.plainLyrics ?: bestMatch.syncedLyrics
                 if (!rawLyrics.isNullOrBlank()) {
                     val parsedLyrics = LyricsUtils.parseLyrics(rawLyrics).copy(areFromRemote = true)
                     if (parsedLyrics.isValid()) {
-                        Log.d(TAG, "LRCLIB lyrics found - Synced: ${!bestMatch.syncedLyrics.isNullOrBlank()}, Plain: ${!bestMatch.plainLyrics.isNullOrBlank()}")
+                        Log.d(TAG, "LRCLIB lyrics found - Synced: $useSynced, Plain: ${!bestMatch.plainLyrics.isNullOrBlank()}")
                         
                         // Save to database
                         lyricsDao.insert(
                             com.unshoo.pixelmusic.data.database.LyricsEntity(
                                 songId = com.unshoo.pixelmusic.utils.YouTubeIdUtils.safeSongIdToLong(song.id),
                                 content = rawLyrics,
-                                isSynced = !bestMatch.syncedLyrics.isNullOrBlank(),
+                                isSynced = useSynced,
                                 source = "$REMOTE_SOURCE_PREFIX$PROVIDER_LRCLIB"
                             )
                         )
@@ -810,8 +847,18 @@ class LyricsRepositoryImpl @Inject constructor(
     private fun hasLyrics(response: LrcLibResponse): Boolean =
         !response.plainLyrics.isNullOrBlank() || !response.syncedLyrics.isNullOrBlank()
 
-    private fun hasSyncedLyrics(response: LrcLibResponse): Boolean =
-        !response.syncedLyrics.isNullOrBlank()
+    private fun hasSyncedLyrics(response: LrcLibResponse): Boolean {
+        val synced = response.syncedLyrics?.trim().orEmpty()
+        if (synced.isBlank()) return false
+        val timestamps = Regex("""\[(\d{1,2}:\d{2}(?:[.:]\d{1,3})?)]""")
+            .findAll(synced)
+            .map { it.groupValues[1] }
+            .toList()
+        if (timestamps.size >= 2 && timestamps.all { it == "00:00.00" || it == "00:00.000" || it == "00:00" }) {
+            return false
+        }
+        return true
+    }
 
     private fun rankRemoteLyricsMatches(
         song: Song,
@@ -832,8 +879,8 @@ class LyricsRepositoryImpl @Inject constructor(
                 RemoteLyricsMatch(response, score)
             }
             .sortedWith(
-                compareByDescending<RemoteLyricsMatch> { it.score }
-                    .thenByDescending { hasSyncedLyrics(it.response) }
+                compareByDescending<RemoteLyricsMatch> { hasSyncedLyrics(it.response) }
+                    .thenByDescending { it.score }
                     .thenBy { abs(it.response.duration - songDurationSeconds) }
             )
     }
@@ -1575,10 +1622,10 @@ class LyricsRepositoryImpl @Inject constructor(
     ): Result<Pair<String, List<LyricsSearchResult>>> {
         var failure: Throwable? = null
         val match = firstOnlineMatch(
-            lastwaveFirst = lastwaveFirst.first(),
+            lrcRedFirst = lrcRedFirst.first(),
             lrclib = { searchLrcLib().onFailure { failure = it }.getOrNull() },
-            lastwave = {
-                lastwave(title, artist, song)?.let {
+            lrcRed = {
+                lrcRed(title, artist, song)?.let {
                     listOfNotNull(title, artist).joinToString(" ") to listOf(it)
                 }
             }
@@ -1604,6 +1651,12 @@ class LyricsRepositoryImpl @Inject constructor(
                 add(RemoteSearchStrategy("track+artist") {
                     lrcLibApiService.searchLyrics(trackName = cleanTitle, artistName = cleanArtist)
                 })
+                val primaryArtist = providerArtist(song)
+                if (primaryArtist.isNotBlank() && primaryArtist != cleanArtist) {
+                    add(RemoteSearchStrategy("primary_track+artist") {
+                        lrcLibApiService.searchLyrics(trackName = cleanTitle, artistName = primaryArtist)
+                    })
+                }
                 
                 // Smart title cleanup strategy
                 val smartTitle = cleanTitleSmart(cleanTitle)
@@ -1743,20 +1796,29 @@ class LyricsRepositoryImpl @Inject constructor(
         LogUtils.d(this@LyricsRepositoryImpl, "Updated and cached lyrics for songId: $songId")
     }
 
-    override suspend fun resetLyrics(songId: Long): Unit = withContext(Dispatchers.IO) {
+    override suspend fun resetLyrics(songId: Long): Unit = resetLyrics(songId.toString())
+
+    override suspend fun resetLyrics(songId: String): Unit = withContext(Dispatchers.IO) {
+        if (songId.isBlank()) return@withContext
         LogUtils.d(this, "Resetting lyrics for songId: $songId")
-        val cacheKey = generateCacheKey(songId.toString())
+        val cacheKey = generateCacheKey(songId)
         lyricsCache.remove(cacheKey)
+        val dbSongId = com.unshoo.pixelmusic.utils.YouTubeIdUtils.safeSongIdToLong(songId)
         try {
-            lyricsDao.deleteLyrics(songId)
+            lyricsDao.deleteLyrics(dbSongId)
         } catch (e: Exception) {
-            Log.w(TAG, "Error removing lyrics from DB for ID: $songId", e)
+            Log.w(TAG, "Error removing lyrics from DB for ID: $songId (dbId=$dbSongId)", e)
         }
-        
-        // Also remove JSON cache
+
+        // Remove both the raw song ID JSON cache (e.g. youtube_<videoId>.json) and any legacy numeric file.
         try {
-            val file = File(context.filesDir, "lyrics/${songId}.json")
-            if (file.exists()) file.delete()
+            val safeFileName = songId.takeUnless { it.contains('/') || it.contains('\\') || it.contains("..") }
+            if (safeFileName != null) {
+                File(context.filesDir, "lyrics/$safeFileName.json").takeIf { it.exists() }?.delete()
+            }
+            if (dbSongId.toString() != safeFileName) {
+                File(context.filesDir, "lyrics/$dbSongId.json").takeIf { it.exists() }?.delete()
+            }
         } catch (e: Exception) {
             Log.w(TAG, "Error deleting JSON cache: ${e.message}")
         }
@@ -1894,18 +1956,31 @@ class LyricsRepositoryImpl @Inject constructor(
         if (providerPurgeChecked) return
         providerPurgeChecked = true
         val prefs = context.getSharedPreferences("lyrics_maintenance", Context.MODE_PRIVATE)
-        if (prefs.getBoolean(KEY_PROVIDER_ARTIST_PURGE, false)) return
-        runCatching {
-            val sources = listOf("${REMOTE_SOURCE_PREFIX}NetEase", "${REMOTE_SOURCE_PREFIX}KuGou")
-            lyricsDao.deleteBySource(sources)
-            File(context.filesDir, "lyrics").listFiles()?.forEach { file ->
-                val provider = runCatching { org.json.JSONObject(file.readText()).optString("provider") }.getOrNull()
-                if (provider == "NetEase" || provider == "KuGou") file.delete()
-            }
-            lyricsCache.evictAll()
-            prefs.edit().putBoolean(KEY_PROVIDER_ARTIST_PURGE, true).apply()
-            Log.d(TAG, "Dropped saved NetEase/KuGou lyrics matched without an artist check")
-        }.onFailure { Log.w(TAG, "Lyrics provider purge failed: ${it.message}") }
+        if (!prefs.getBoolean(KEY_PROVIDER_ARTIST_PURGE, false)) {
+            runCatching {
+                val sources = listOf("${REMOTE_SOURCE_PREFIX}NetEase", "${REMOTE_SOURCE_PREFIX}KuGou")
+                lyricsDao.deleteBySource(sources)
+                File(context.filesDir, "lyrics").listFiles()?.forEach { file ->
+                    val provider = runCatching { org.json.JSONObject(file.readText()).optString("provider") }.getOrNull()
+                    if (provider == "NetEase" || provider == "KuGou") file.delete()
+                }
+                lyricsCache.evictAll()
+                prefs.edit().putBoolean(KEY_PROVIDER_ARTIST_PURGE, true).apply()
+                Log.d(TAG, "Dropped saved NetEase/KuGou lyrics matched without an artist check")
+            }.onFailure { Log.w(TAG, "Lyrics provider purge failed: ${it.message}") }
+        }
+        if (!prefs.getBoolean(KEY_LASTWAVE_REMOVAL_PURGE, false)) {
+            runCatching {
+                lyricsDao.deleteBySource(listOf("${REMOTE_SOURCE_PREFIX}$LEGACY_LASTWAVE_PROVIDER"))
+                File(context.filesDir, "lyrics").listFiles()?.forEach { file ->
+                    val provider = runCatching { org.json.JSONObject(file.readText()).optString("provider") }.getOrNull()
+                    if (provider == LEGACY_LASTWAVE_PROVIDER) file.delete()
+                }
+                lyricsCache.evictAll()
+                prefs.edit().putBoolean(KEY_LASTWAVE_REMOVAL_PURGE, true).apply()
+                Log.d(TAG, "Dropped saved Lastwave Lyrics cache entries after switching to lrc.red")
+            }.onFailure { Log.w(TAG, "Lastwave lyrics purge failed: ${it.message}") }
+        }
     }
 
     override fun clearCache() {

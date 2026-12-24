@@ -382,6 +382,10 @@ interface MusicRepository {
 
     suspend fun resetLyrics(songId: Long)
 
+    suspend fun resetLyrics(songId: String) {
+        songId.toLongOrNull()?.let { resetLyrics(it) }
+    }
+
     suspend fun resetAllLyrics()
 
     fun getMusicFolders(

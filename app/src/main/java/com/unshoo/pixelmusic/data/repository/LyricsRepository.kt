@@ -48,6 +48,13 @@ interface LyricsRepository {
      * Reset lyrics for a song (remove from database and cache).
      */
     suspend fun resetLyrics(songId: Long)
+
+    /**
+     * Reset lyrics for any song ID, including non-numeric cloud IDs (e.g. `youtube_<videoId>`).
+     */
+    suspend fun resetLyrics(songId: String) {
+        songId.toLongOrNull()?.let { resetLyrics(it) }
+    }
     
     /**
      * Reset all lyrics (clear database and cache).

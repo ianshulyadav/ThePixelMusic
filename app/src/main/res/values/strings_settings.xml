@@ -594,7 +594,7 @@
     <string name="listened_albums">%1$d Albums</string>
     <string name="listened_count_duration">%1$s · %2$d min</string>
     <string name="online_lyrics_order">Online lyrics order</string>
-    <string name="online_lyrics_order_desc">Try the second provider when the first has no match. Lastwave Lyrics uses the title and artist on clashgram.org.</string>
+    <string name="online_lyrics_order_desc">Try the second provider when the first has no match. lrc.red provides TTML word-synced, line-synced, and plain lyrics.</string>
     <string name="lrclib_busy">LRCLIB is limiting requests. Try again later.</string>
     <string name="lrclib_denied">LRCLIB declined this request (402).</string>
 </resources>

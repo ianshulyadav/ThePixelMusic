@@ -792,11 +792,11 @@ fun SettingsCategoryScreen(
                                         label = stringResource(R.string.online_lyrics_order),
                                         description = stringResource(R.string.online_lyrics_order_desc),
                                         options = mapOf(
-                                            "lrclib" to "LRCLIB → Lastwave Lyrics",
-                                            "lastwave" to "Lastwave Lyrics → LRCLIB"
+                                            "lrclib" to "LRCLIB → lrc.red",
+                                            "lrc_red" to "lrc.red → LRCLIB"
                                         ),
-                                        selectedKey = if (uiState.lastwaveFirst) "lastwave" else "lrclib",
-                                        onSelectionChanged = { settingsViewModel.setLastwaveFirst(it == "lastwave") },
+                                        selectedKey = if (uiState.lrcRedFirst) "lrc_red" else "lrclib",
+                                        onSelectionChanged = { settingsViewModel.setLrcRedFirst(it == "lrc_red") },
                                         leadingIcon = { Icon(painterResource(R.drawable.rounded_lyrics_24), null, tint = MaterialTheme.colorScheme.secondary) }
                                     )
                                 }

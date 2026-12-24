@@ -8204,7 +8204,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun resetLyricsForCurrentSong() {
-        val songId = stablePlayerState.value.currentSong?.id?.toLongOrNull() ?: return
+        val songId = stablePlayerState.value.currentSong?.id?.takeIf { it.isNotBlank() } ?: return
         lyricsStateHolder.resetLyrics(songId)
         playbackStateHolder.updateStablePlayerState { state -> state.copy(lyrics = null) }
     }

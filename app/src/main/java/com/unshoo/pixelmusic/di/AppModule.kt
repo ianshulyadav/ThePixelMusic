@@ -358,7 +358,7 @@ object AppModule {
         return LyricsRepositoryImpl(
             context = context,
             lrcLibApiService = lrcLibApiService,
-            lastwaveFirst = preferences.lastwaveFirstFlow,
+            lrcRedFirst = preferences.lrcRedFirstFlow,
             lyricsDao = lyricsDao,
             okHttpClient = okHttpClient
         )

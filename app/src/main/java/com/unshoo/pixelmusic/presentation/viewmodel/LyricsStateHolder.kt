@@ -343,10 +343,15 @@ class LyricsStateHolder @Inject constructor(
     }
 
     fun resetLyrics(songId: Long) {
+        resetLyrics(songId.toString())
+    }
+
+    fun resetLyrics(songId: String) {
+        if (songId.isBlank()) return
         resetSearchState()
         scope?.launch {
             musicRepository.resetLyrics(songId)
-            _songUpdates.emit(Song.emptySong().copy(id = songId.toString()) to null)
+            _songUpdates.emit(Song.emptySong().copy(id = songId) to null)
         }
     }
 
