@@ -316,7 +316,10 @@ class MusicService : MediaLibraryService() {
 
     private val playerSwapListener: (Player) -> Unit = { newPlayer ->
         bindSessionPlayer(newPlayer, "Swapped MediaSession player to new instance.")
-        prepareReplayGainForTransitionPlayer(newPlayer)
+        // An in-place source swap keeps the same song and volume envelope; skip ReplayGain reset.
+        if (!engine.isSourceSwapInProgress()) {
+            prepareReplayGainForTransitionPlayer(newPlayer)
+        }
     }
 
     private val nextPlayerPreparedListener: (Player) -> Unit = { preparedPlayer ->
@@ -1880,7 +1883,7 @@ class MusicService : MediaLibraryService() {
 
         override fun onVolumeChanged(volume: Float) {
             // Fade frames are output levels, not changes to the user's volume.
-            if (engine.isTransitionRunning() || engine.isSkipFadeActive() || engine.isVolumeDucked()) return
+            if (engine.isTransitionRunning() || engine.isSkipFadeActive() || engine.isVolumeDucked() || engine.isSourceSwapInProgress()) return
             val expectedVolume = expectedReplayGainVolume
             if (expectedVolume != null && abs(expectedVolume - volume) < 0.001f) {
                 expectedReplayGainVolume = null
@@ -1927,6 +1930,7 @@ class MusicService : MediaLibraryService() {
             // After a pause, ExoPlayer may reset the audio track volume internally,
             // causing a brief full-volume spike before the IO coroutine finishes.
             if (isPlaying && replayGainEnabled && !engine.isTransitionRunning() &&
+                !engine.isSourceSwapInProgress() &&
                 player.currentMediaItem?.mediaId == lastReplayGainMediaId
             ) {
                 lastAppliedReplayGainVolume?.let { setPlayerVolume(engine.masterPlayer, it) }
@@ -2023,7 +2027,7 @@ class MusicService : MediaLibraryService() {
                     // Same track (e.g. repeat, seek) â€” no IO needed, apply last known RG volume
                     // immediately to avoid a spike while the coroutine reads tags again.
                     lastAppliedReplayGainVolume?.let {
-                        if (!engine.isTransitionRunning()) setPlayerVolume(engine.masterPlayer, it)
+                        if (!engine.isTransitionRunning() && !engine.isSourceSwapInProgress()) setPlayerVolume(engine.masterPlayer, it)
                     }
                 } else {
                     // Different track â€” full recompute needed
@@ -2051,7 +2055,7 @@ class MusicService : MediaLibraryService() {
                 applyReplayGain(mediaSession?.player?.currentMediaItem)
             } else if (currentMediaId != null) {
                 lastAppliedReplayGainVolume?.let {
-                    if (!engine.isTransitionRunning()) setPlayerVolume(engine.masterPlayer, it)
+                    if (!engine.isTransitionRunning() && !engine.isSourceSwapInProgress()) setPlayerVolume(engine.masterPlayer, it)
                 }
             }
         }
@@ -2434,7 +2438,7 @@ class MusicService : MediaLibraryService() {
             pendingReplayGainVolume = null
             lastAppliedReplayGainVolume = null
             lastReplayGainMediaId = null
-            if (!engine.isTransitionRunning()) {
+            if (!engine.isTransitionRunning() && !engine.isSourceSwapInProgress()) {
                 setPlayerVolume(engine.masterPlayer, userSelectedVolume)
             }
             return
@@ -2446,7 +2450,7 @@ class MusicService : MediaLibraryService() {
 
         if (filePath.isNullOrBlank()) {
             Timber.tag(TAG).d("ReplayGain: No file path for track, keeping user-selected volume")
-            if (!engine.isTransitionRunning()) {
+            if (!engine.isTransitionRunning() && !engine.isSourceSwapInProgress()) {
                 setPlayerVolume(engine.masterPlayer, userSelectedVolume)
             }
             return
@@ -2456,7 +2460,7 @@ class MusicService : MediaLibraryService() {
 
         // Apply the last known RG volume immediately so there is no full-volume spike
         // while the IO coroutine reads the tags for the new track.
-        if (!engine.isTransitionRunning()) {
+        if (!engine.isTransitionRunning() && !engine.isSourceSwapInProgress()) {
             lastAppliedReplayGainVolume?.let { setPlayerVolume(engine.masterPlayer, it) }
         }
 
@@ -2481,6 +2485,9 @@ class MusicService : MediaLibraryService() {
                 useAlbumGain = useAlbumGain
             )
 
+            if (engine.isSourceSwapInProgress()) {
+                return@launch
+            }
             if (engine.isTransitionRunning()) {
                 // Store for application after transition completes.
                 // Also pass to engine so the crossfade loop ends at the correct RG

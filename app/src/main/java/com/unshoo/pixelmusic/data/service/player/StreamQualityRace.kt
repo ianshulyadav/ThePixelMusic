@@ -1,0 +1,105 @@
+package com.unshoo.pixelmusic.data.service.player
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.selects.select
+
+internal sealed interface StreamRaceResult {
+    /** The higher-quality stream won before playback started (no swap needed). */
+    data class Preferred(val url: String) : StreamRaceResult
+
+    /** The fastest fallback stream is ready first; keep awaiting [upgrade] to swap in place. */
+    data class FastWithPendingUpgrade(
+        val fastUrl: String,
+        val upgrade: Deferred<String?>,
+    ) : StreamRaceResult
+
+    /** No pending upgrade remains; use [url] directly (or null if both failed). */
+    data class FastOnly(val url: String?) : StreamRaceResult
+}
+
+/**
+ * Races [fast] against [preferred] without making playback wait for the slower lookup:
+ * - If [preferred] returns a non-blank URL first, cancel [fast] and start on [preferred].
+ * - If [fast] returns a non-blank URL first, return it immediately and keep [preferred] running
+ *   so the caller can seamlessly upgrade in place if it succeeds.
+ * - If either finishes with null/blank/exception, wait for the other.
+ */
+internal suspend fun raceFastAndPreferred(
+    fast: Deferred<String?>,
+    preferred: Deferred<String?>,
+): StreamRaceResult {
+    return select {
+        preferred.onAwait { preferredUrl ->
+            if (!preferredUrl.isNullOrBlank()) {
+                fast.cancel()
+                StreamRaceResult.Preferred(preferredUrl)
+            } else {
+                StreamRaceResult.FastOnly(fast.awaitOrNull()?.takeIf { it.isNotBlank() })
+            }
+        }
+        fast.onAwait { fastUrl ->
+            if (!fastUrl.isNullOrBlank()) {
+                if (preferred.isCompleted) {
+                    val readyPreferred = preferred.awaitOrNull()?.takeIf { it.isNotBlank() }
+                    if (readyPreferred != null) {
+                        StreamRaceResult.Preferred(readyPreferred)
+                    } else {
+                        StreamRaceResult.FastOnly(fastUrl)
+                    }
+                } else {
+                    StreamRaceResult.FastWithPendingUpgrade(fastUrl = fastUrl, upgrade = preferred)
+                }
+            } else {
+                val fallbackPreferred = preferred.awaitOrNull()?.takeIf { it.isNotBlank() }
+                if (fallbackPreferred != null) {
+                    StreamRaceResult.Preferred(fallbackPreferred)
+                } else {
+                    StreamRaceResult.FastOnly(null)
+                }
+            }
+        }
+    }
+}
+
+private suspend fun Deferred<String?>.awaitOrNull(): String? = try {
+    await()
+} catch (cancelled: CancellationException) {
+    throw cancelled
+} catch (_: Exception) {
+    null
+}
+
+internal const val SEAMLESS_SWAP_DURATION_TOLERANCE_MS = 2_000L
+internal const val SEAMLESS_SWAP_ALIGNED_DRIFT_MS = 40L
+internal const val SEAMLESS_SWAP_ALIGNED_FADE_MS = 120L
+internal const val SEAMLESS_SWAP_UNALIGNED_FADE_MS = 48L
+
+/**
+ * Linear crossfade gains for two renditions of the same song.
+ * Unlike equal-power (cos/sin), which sums to +3 dB when aligned audio is phase-coherent,
+ * linear gains sum to 1.0 (0 dB) so the switch produces no audible loudness swell.
+ */
+internal fun sourceSwapFadeGains(progress: Float, restVolume: Float): Pair<Float, Float> {
+    val p = progress.coerceIn(0f, 1f)
+    val rest = restVolume.coerceIn(0f, 1f)
+    return (rest * (1f - p)).coerceIn(0f, 1f) to (rest * p).coerceIn(0f, 1f)
+}
+
+/** Shortens the fade when residual drift exceeds [SEAMLESS_SWAP_ALIGNED_DRIFT_MS] to avoid echo. */
+internal fun sourceSwapFadeDurationMs(driftMs: Long): Long =
+    if (kotlin.math.abs(driftMs) <= SEAMLESS_SWAP_ALIGNED_DRIFT_MS) {
+        SEAMLESS_SWAP_ALIGNED_FADE_MS
+    } else {
+        SEAMLESS_SWAP_UNALIGNED_FADE_MS
+    }
+
+/** True when both durations are known and differ enough to indicate different edits/masters. */
+internal fun shouldAbortAutoSwapForDurationMismatch(
+    outgoingDurationMs: Long,
+    incomingDurationMs: Long,
+    maxDiffMs: Long = SEAMLESS_SWAP_DURATION_TOLERANCE_MS,
+): Boolean {
+    if (outgoingDurationMs <= 0L || incomingDurationMs <= 0L) return false
+    return kotlin.math.abs(outgoingDurationMs - incomingDurationMs) > maxDiffMs
+}

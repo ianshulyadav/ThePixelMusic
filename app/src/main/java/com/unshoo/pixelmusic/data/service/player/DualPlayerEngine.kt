@@ -118,6 +118,10 @@ class DualPlayerEngine @Inject constructor(
 ) {
     private companion object {
         private const val LOSSLESS_STALL_FALLBACK_TIMEOUT_MS = 8_000L
+        private const val SEAMLESS_SWAP_READY_TIMEOUT_MS = 10_000L
+        private const val SEAMLESS_SWAP_BUFFER_CUSHION_MS = 600L
+        private const val SEAMLESS_SWAP_FADE_STEP_MS = 16L
+        private const val SEAMLESS_SWAP_DRIFT_RESYNC_MS = 25L
         /** Retain the existing mid-track policy for other providers. */
         private const val MID_SONG_THRESHOLD_MS = 3_000L
         private const val DUCK_FACTOR = 0.2f
@@ -401,7 +405,9 @@ class DualPlayerEngine @Inject constructor(
 
     private fun clearDucking() {
         if (!isDucked) return
-        if (!skipFadeActive && !transitionRunning) {
+        if (activeSourceSwapInProgress) {
+            sourceSwapRestVolume = preDuckVolumeA
+        } else if (!skipFadeActive && !transitionRunning) {
             playerA.volume = preDuckVolumeA
         }
         isDucked = false
@@ -533,6 +539,10 @@ class DualPlayerEngine @Inject constructor(
             // video-IDs are no longer the active item.
             monoStalls.reset()
             cancelLosslessStallFallback()
+            val incomingId = mediaItem?.let(::youtubeIdOf)
+            if (!isInPlaceSourceSwap(mediaItem?.mediaId)) {
+                cancelQualityUpgradesExcept(incomingId)
+            }
             val incomingUri = mediaItem?.localConfiguration?.uri
             activePlaybackResolvedUris.keys
                 .filter { it != incomingUri?.toString() && activePlaybackResolvedUris[it] != incomingUri }
@@ -739,11 +749,19 @@ class DualPlayerEngine @Inject constructor(
     /** True while a manual-skip fade is driving the master volume. */
     fun isSkipFadeActive(): Boolean = skipFadeActive
 
+    /** True while an in-place same-track source swap is fading between two players. */
+    fun isSourceSwapInProgress(): Boolean = activeSourceSwapInProgress
+
     fun isVolumeDucked(): Boolean = isDucked
 
     /** Apply the intended listening level with the current focus or skip-fade attenuation. */
     fun setMasterRestVolume(volume: Float) {
         if (isDucked) preDuckVolumeA = volume
+        if (activeSourceSwapInProgress) {
+            sourceSwapRestVolume = volume.coerceIn(0f, 1f)
+            if (skipFadeActive) skipFadeRestVolume = volume
+            return
+        }
         if (skipFadeActive) {
             skipFadeRestVolume = volume
         } else {
@@ -1078,6 +1096,9 @@ class DualPlayerEngine @Inject constructor(
     private val activePlaybackResolvedUris = java.util.concurrent.ConcurrentHashMap<String, Uri>()
     private val localFilePathCache = LruCache<String, String>(200)
     private val activeResolutions = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Deferred<Uri>>()
+    private val pendingQualityUpgradeJobs = java.util.concurrent.ConcurrentHashMap<String, Job>()
+    @Volatile private var activeSourceSwapInProgress = false
+    @Volatile private var sourceSwapRestVolume = 1f
     private val failedLocalYoutubeSources = LruCache<String, Boolean>(128)
 
     /** Fire-and-forget stream resolve used by the non-blocking ResolvingDataSource path. */
@@ -1264,6 +1285,7 @@ class DualPlayerEngine @Inject constructor(
         resolvedUriCache.evictAll()
         activeResolutions.values.forEach { it.cancel() }
         activeResolutions.clear()
+        cancelQualityUpgradesExcept(null)
         if (!::playerA.isInitialized || playerA.mediaItemCount == 0) {
             activePlaybackResolvedUris.clear()
             return
@@ -1704,6 +1726,7 @@ class DualPlayerEngine @Inject constructor(
         )
         invalidateResolvedUri("youtube://$videoId")
         invalidateResolvedUri(rawUri)
+        pendingQualityUpgradeJobs.remove(videoId)?.cancel()
         com.unshoo.pixelmusic.data.remote.youtube.YoutubeHelper.invalidateStreamCache(videoId)
 
         scope.launch(Dispatchers.IO) {
@@ -1735,25 +1758,7 @@ class DualPlayerEngine @Inject constructor(
                     return@launch
                 }
 
-                val fallbackUri = if (ytUrl.startsWith("http") || ytUrl.contains("://")) {
-                    Uri.parse(ytUrl)
-                } else {
-                    Uri.fromFile(java.io.File(ytUrl))
-                }
-                val isStillLossless = LosslessStreamResolver.isLosslessUri(ytUrl)
-                val resolved = LosslessStreamResolver.resultFor(videoId)?.takeIf { it.uri == ytUrl }
-                val containerMime = resolved?.containerMimeType
-                    ?: com.unshoo.pixelmusic.data.addons.AddonStreamRegistry.metaFor(ytUrl)
-                        ?.let { com.unshoo.pixelmusic.data.addons.AddonStreamRegistry.containerMimeOf(it.transport) }
-                val apple = resolved?.source == com.unshoo.pixelmusic.data.lossless.constants.AudioSourceType.APPLE
-                val replacement = mediaItem.buildUpon()
-                    .setUri(fallbackUri)
-                    .setMimeType(containerMime)
-                    .setCustomCacheKey(if (!isStillLossless) streamCacheKey(videoId, ytUrl) else null)
-                    .setDrmConfiguration(if (apple && AppleMusicDrm.infoFor(videoId) != null) {
-                        MediaItem.DrmConfiguration.Builder(C.WIDEVINE_UUID).setMultiSession(true).build()
-                    } else null)
-                    .build()
+                val (replacement, fallbackUri) = buildStreamReplacementItem(mediaItem, videoId, ytUrl)
 
                 withContext(Dispatchers.Main.immediate) {
                     if (requireStall && !stillStalled()) return@withContext
@@ -1802,6 +1807,341 @@ class DualPlayerEngine @Inject constructor(
                 }
             }
         }
+    }
+
+    private fun buildStreamReplacementItem(
+        mediaItem: MediaItem,
+        videoId: String,
+        streamUrl: String,
+    ): Pair<MediaItem, Uri> {
+        val uri = if (streamUrl.startsWith("http") || streamUrl.contains("://")) {
+            Uri.parse(streamUrl)
+        } else {
+            Uri.fromFile(java.io.File(streamUrl))
+        }
+        val isLossless = LosslessStreamResolver.isLosslessUri(streamUrl)
+        val resolved = LosslessStreamResolver.resultFor(videoId)?.takeIf { it.uri == streamUrl }
+        val containerMime = resolved?.containerMimeType
+            ?: com.unshoo.pixelmusic.data.addons.AddonStreamRegistry.metaFor(streamUrl)
+                ?.let { com.unshoo.pixelmusic.data.addons.AddonStreamRegistry.containerMimeOf(it.transport) }
+        val apple = resolved?.source == com.unshoo.pixelmusic.data.lossless.constants.AudioSourceType.APPLE
+        val replacement = mediaItem.buildUpon()
+            .setUri(uri)
+            .setMimeType(containerMime)
+            .setCustomCacheKey(if (!isLossless) streamCacheKey(videoId, streamUrl) else null)
+            .setDrmConfiguration(
+                if (apple && AppleMusicDrm.infoFor(videoId) != null) {
+                    MediaItem.DrmConfiguration.Builder(C.WIDEVINE_UUID).setMultiSession(true).build()
+                } else null
+            )
+            .build()
+        return replacement to uri
+    }
+
+    private fun cancelQualityUpgradesExcept(keepYoutubeId: String?) {
+        pendingQualityUpgradeJobs.keys.toList().forEach { key ->
+            if (key != keepYoutubeId) {
+                pendingQualityUpgradeJobs.remove(key)?.cancel()
+            }
+        }
+    }
+
+    private fun attachQualityUpgrade(
+        youtubeId: String,
+        fastUrl: String,
+        losslessDeferred: kotlinx.coroutines.Deferred<String?>,
+    ) {
+        pendingQualityUpgradeJobs.remove(youtubeId)?.cancel()
+        lateinit var job: Job
+        job = scope.launch(Dispatchers.IO) {
+            try {
+                val upgradedUrl = try {
+                    losslessDeferred.await()
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
+                if (upgradedUrl.isNullOrBlank() || upgradedUrl == fastUrl || isReleased) return@launch
+                if (!LosslessStreamResolver.isEnabled(context)) return@launch
+                if (LosslessStreamResolver.isFailedForTrack(youtubeId)) return@launch
+                val override = runCatching { LosslessStreamResolver.playbackOverride(context, youtubeId) }.getOrNull()
+                if (override == "builtin:YOUTUBE" || override == "builtin:JIOSAAVN") return@launch
+                if (!LosslessStreamResolver.isLosslessUri(upgradedUrl)) return@launch
+                if (upgradedUrl.contains("monochrome.st/track/")) {
+                    LosslessStreamResolver.markUriFresh(upgradedUrl, LosslessStreamResolver.MONOCHROME_LINK_TTL_MS)
+                }
+                if (!LosslessStreamResolver.isFreshUri(upgradedUrl)) return@launch
+
+                val target = withContext(Dispatchers.Main.immediate) {
+                    if (isReleased || !::playerA.isInitialized || transitionRunning) return@withContext null
+                    val currentIdx = playerA.currentMediaItemIndex
+                    val currentItem = if (currentIdx != C.INDEX_UNSET && currentIdx < playerA.mediaItemCount) {
+                        playerA.getMediaItemAt(currentIdx)
+                    } else null
+                    val targetIdx = when {
+                        currentItem != null && youtubeIdOf(currentItem) == youtubeId -> currentIdx
+                        else -> (0 until playerA.mediaItemCount).firstOrNull {
+                            youtubeIdOf(playerA.getMediaItemAt(it)) == youtubeId
+                        }
+                    } ?: return@withContext null
+                    val targetItem = playerA.getMediaItemAt(targetIdx)
+                    val (replacement, upgradedUri) = buildStreamReplacementItem(targetItem, youtubeId, upgradedUrl)
+                    if (targetIdx != currentIdx) {
+                        resolvedUriCache.put("youtube://$youtubeId", upgradedUri)
+                        return@withContext null
+                    }
+                    val currentUriStr = targetItem.localConfiguration?.uri?.toString().orEmpty()
+                    if (currentUriStr.startsWith("file:") ||
+                        currentUriStr.startsWith("content:") ||
+                        LosslessStreamResolver.isLosslessUri(currentUriStr)
+                    ) {
+                        return@withContext null
+                    }
+                    Triple(targetItem.mediaId, replacement, upgradedUri)
+                } ?: return@launch
+
+                swapActiveSourceSeamlessly(
+                    mediaId = target.first,
+                    videoId = youtubeId,
+                    replacement = target.second,
+                    upgradedUri = target.third,
+                    reason = "background lossless upgrade",
+                    cancelPendingUpgrades = false,
+                    abortOnDurationMismatch = true,
+                )
+            } finally {
+                losslessDeferred.cancel()
+                pendingQualityUpgradeJobs.remove(youtubeId, job)
+            }
+        }
+        pendingQualityUpgradeJobs[youtubeId] = job
+    }
+
+    /**
+     * Pre-buffers [replacement] on a silent secondary ExoPlayer, aligns it with the active track's
+     * live position, runs a short linear crossfade, and swaps it in as `playerA` so the user
+     * never hears a pause, volume drop, or loudness swell during a source upgrade or manual switch.
+     *
+     * Leaves `playerB` (the pre-buffered next track) untouched. Returns `true` if the swap succeeded.
+     */
+    suspend fun swapActiveSourceSeamlessly(
+        mediaId: String,
+        videoId: String,
+        replacement: MediaItem,
+        upgradedUri: Uri? = replacement.localConfiguration?.uri,
+        reason: String = "source swap",
+        cancelPendingUpgrades: Boolean = true,
+        abortOnDurationMismatch: Boolean = false,
+    ): Boolean = withContext(Dispatchers.Main.immediate) {
+        if (cancelPendingUpgrades) cancelQualityUpgradesExcept(null)
+        if (isReleased || !::playerA.isInitialized || transitionRunning || activeSourceSwapInProgress || skipFadeActive) {
+            return@withContext false
+        }
+        val outgoingPlayer = playerA
+        val initialItem = outgoingPlayer.currentMediaItem ?: return@withContext false
+        if (initialItem.mediaId != mediaId) return@withContext false
+
+        activeSourceSwapInProgress = true
+        sourceSwapRestVolume = (if (isDucked) preDuckVolumeA else outgoingPlayer.volume).coerceIn(0f, 1f)
+        fun currentTargetVolume(): Float =
+            (if (isDucked) sourceSwapRestVolume * DUCK_FACTOR else sourceSwapRestVolume).coerceIn(0f, 1f)
+        val incomingPlayer = buildPlayer()
+        var swapped = false
+        var finalDriftMs = 0L
+        var fadeMs = SEAMLESS_SWAP_ALIGNED_FADE_MS
+        var outDurationMs = C.TIME_UNSET
+        var inDurationMs = C.TIME_UNSET
+        try {
+            fun stillValid(): Boolean = !isReleased &&
+                !transitionRunning &&
+                playerA === outgoingPlayer &&
+                outgoingPlayer.currentMediaItem?.mediaId == mediaId
+
+            incomingPlayer.volume = 0f
+            incomingPlayer.repeatMode = outgoingPlayer.repeatMode
+            incomingPlayer.shuffleModeEnabled = outgoingPlayer.shuffleModeEnabled
+            incomingPlayer.playbackParameters = outgoingPlayer.playbackParameters
+            incomingPlayer.setMediaItem(replacement, outgoingPlayer.currentPosition.coerceAtLeast(0L))
+            incomingPlayer.prepare()
+
+            val ready = awaitPlayerReady(incomingPlayer, SEAMLESS_SWAP_READY_TIMEOUT_MS)
+            if (!ready || incomingPlayer.playerError != null || !stillValid()) {
+                Timber.tag("DualPlayerEngine").d("Seamless %s aborted before ready (ready=%b)", reason, ready)
+                return@withContext false
+            }
+
+            outDurationMs = outgoingPlayer.duration
+            inDurationMs = incomingPlayer.duration
+            if (abortOnDurationMismatch && shouldAbortAutoSwapForDurationMismatch(outDurationMs, inDurationMs)) {
+                Timber.tag("DualPlayerEngine").i(
+                    "Seamless %s aborted for %s: duration mismatch (out=%dms, in=%dms)",
+                    reason,
+                    videoId,
+                    outDurationMs,
+                    inDurationMs,
+                )
+                return@withContext false
+            }
+
+            if (outgoingPlayer.isPlaying) {
+                val cushionDeadline = SystemClock.elapsedRealtime() + 3_000L
+                while (stillValid() &&
+                    outgoingPlayer.isPlaying &&
+                    incomingPlayer.playerError == null &&
+                    (incomingPlayer.bufferedPosition - incomingPlayer.currentPosition) < SEAMLESS_SWAP_BUFFER_CUSHION_MS &&
+                    SystemClock.elapsedRealtime() < cushionDeadline
+                ) {
+                    delay(50L)
+                }
+                if (!stillValid() || incomingPlayer.playerError != null) return@withContext false
+            }
+
+            val preFadeTargetPos = outgoingPlayer.currentPosition.coerceAtLeast(0L)
+            if (kotlin.math.abs(incomingPlayer.currentPosition - preFadeTargetPos) > 40L) {
+                incomingPlayer.seekTo(preFadeTargetPos)
+                if (!awaitPlayerReady(incomingPlayer, 2_000L) || incomingPlayer.playerError != null || !stillValid()) {
+                    return@withContext false
+                }
+            }
+
+            if (outgoingPlayer.isPlaying) {
+                incomingPlayer.playbackParameters = outgoingPlayer.playbackParameters
+                incomingPlayer.volume = 0f
+                incomingPlayer.playWhenReady = true
+                incomingPlayer.play()
+                val playing = awaitPlayerPlaying(incomingPlayer, 1_500L)
+                if (!playing || incomingPlayer.playerError != null || !stillValid()) {
+                    return@withContext false
+                }
+                val driftMs = outgoingPlayer.currentPosition - incomingPlayer.currentPosition
+                if (kotlin.math.abs(driftMs) > SEAMLESS_SWAP_DRIFT_RESYNC_MS) {
+                    incomingPlayer.seekTo(outgoingPlayer.currentPosition.coerceAtLeast(0L))
+                    if (!awaitPlayerReady(incomingPlayer, 800L) || !awaitPlayerPlaying(incomingPlayer, 800L) || !stillValid()) {
+                        return@withContext false
+                    }
+                }
+                finalDriftMs = outgoingPlayer.currentPosition - incomingPlayer.currentPosition
+                fadeMs = sourceSwapFadeDurationMs(finalDriftMs)
+
+                val steps = (fadeMs / SEAMLESS_SWAP_FADE_STEP_MS).toInt().coerceAtLeast(1)
+                for (step in 1..steps) {
+                    if (!stillValid()) return@withContext false
+                    if (!outgoingPlayer.isPlaying) break
+                    val (outGain, inGain) = sourceSwapFadeGains(step.toFloat() / steps, currentTargetVolume())
+                    outgoingPlayer.volume = outGain
+                    incomingPlayer.volume = inGain
+                    delay(SEAMLESS_SWAP_FADE_STEP_MS)
+                }
+            } else {
+                incomingPlayer.playWhenReady = outgoingPlayer.playWhenReady
+            }
+
+            if (!stillValid()) return@withContext false
+
+            val finalTarget = currentTargetVolume()
+            outgoingPlayer.volume = 0f
+            incomingPlayer.volume = finalTarget
+
+            // Preserve the live queue around the swapped item without interrupting playback.
+            val currentIdx = outgoingPlayer.currentMediaItemIndex
+            val count = outgoingPlayer.mediaItemCount
+            val before = if (currentIdx > 0) (0 until currentIdx).map { outgoingPlayer.getMediaItemAt(it) } else emptyList()
+            val after = if (currentIdx != C.INDEX_UNSET && currentIdx + 1 < count) {
+                ((currentIdx + 1) until count).map { outgoingPlayer.getMediaItemAt(it) }
+            } else emptyList()
+            if (after.isNotEmpty()) incomingPlayer.addMediaItems(after)
+            if (before.isNotEmpty()) incomingPlayer.addMediaItems(0, before)
+            incomingPlayer.repeatMode = outgoingPlayer.repeatMode
+            incomingPlayer.shuffleModeEnabled = outgoingPlayer.shuffleModeEnabled
+
+            if (upgradedUri != null && upgradedUri.scheme != "file" && upgradedUri.scheme != "content") {
+                resolvedUriCache.put("youtube://$videoId", upgradedUri)
+                activePlaybackResolvedUris["youtube://$videoId"] = upgradedUri
+            }
+
+            outgoingPlayer.removeListener(masterPlayerListener)
+            outgoingPlayer.removeAnalyticsListener(masterPlayerListener)
+            noteInPlaceSourceSwap(mediaId)
+            playerA = incomingPlayer
+            swapped = true
+            cancelLosslessStallFallback()
+            monoStalls.reset()
+            updateReadAhead(incomingPlayer)
+            refreshQueueSnapshotFromMaster()
+            _isPlaybackBufferingState.value = playerA.playbackState == Player.STATE_BUFFERING
+
+            playerA.pauseAtEndOfMediaItems = false
+            playerA.addListener(masterPlayerListener)
+            playerA.addAnalyticsListener(masterPlayerListener)
+            if (playerA.playWhenReady) requestAudioFocus()
+
+            onPlayerSwappedListeners.forEach { it(playerA) }
+            _activeAudioSessionId.value = currentAudioSessionId()
+
+            val swapPos = incomingPlayer.currentPosition.coerceAtLeast(0L)
+            runCatching {
+                outgoingPlayer.pause()
+                outgoingPlayer.stop()
+                outgoingPlayer.clearMediaItems()
+                outgoingPlayer.release()
+            }
+            Timber.tag("DualPlayerEngine").i(
+                "Seamless %s COMPLETE: %s at %dms (vol=%.2f, drift=%dms, fade=%dms, dur=%d->%dms)",
+                reason,
+                videoId,
+                swapPos,
+                finalTarget,
+                finalDriftMs,
+                fadeMs,
+                outDurationMs,
+                inDurationMs,
+            )
+            true
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (e: Exception) {
+            Timber.tag("DualPlayerEngine").w(e, "Seamless %s failed for %s", reason, videoId)
+            false
+        } finally {
+            activeSourceSwapInProgress = false
+            if (!swapped) {
+                if (!isReleased && ::playerA.isInitialized && playerA === outgoingPlayer && !skipFadeActive) {
+                    outgoingPlayer.volume = currentTargetVolume()
+                }
+                runCatching {
+                    incomingPlayer.stop()
+                    incomingPlayer.clearMediaItems()
+                    incomingPlayer.release()
+                }
+            }
+        }
+    }
+
+    private fun toResolvedPlaybackUri(youtubeId: String, uriString: String, resolvedPath: String): Uri = when {
+        LosslessStreamResolver.isLosslessUri(resolvedPath) ||
+            resolvedPath.startsWith("data:") ||
+            resolvedPath.contains("monochrome.st/track/") ||
+            LosslessSchemeRoutingDataSource.isCustomLosslessScheme(resolvedPath) ||
+            resolvedPath.startsWith("file:") ||
+            resolvedPath.startsWith("apple-pending:") -> {
+            if (resolvedPath.contains("monochrome.st/track/")) {
+                LosslessStreamResolver.markUriFresh(resolvedPath, LosslessStreamResolver.MONOCHROME_LINK_TTL_MS)
+            }
+            Uri.parse(resolvedPath)
+        }
+        resolvedPath.startsWith("content://") -> {
+            // Download saved in the custom (SAF) folder: was wrapped as a bogus file:// URI.
+            localFilePathCache.put(uriString, resolvedPath)
+            Uri.parse(resolvedPath)
+        }
+        !resolvedPath.startsWith("http") -> {
+            com.unshoo.pixelmusic.data.remote.youtube.YoutubeHelper
+                .registerLocalFilePath(youtubeId, resolvedPath)
+            localFilePathCache.put(uriString, resolvedPath)
+            Uri.fromFile(java.io.File(resolvedPath))
+        }
+        else -> Uri.parse(resolvedPath)
     }
 
     /**
@@ -2984,7 +3324,75 @@ class DualPlayerEngine @Inject constructor(
             }
             // A failed emergency lookup must never restart the same lookup from the catch block.
             val fallbackBudgetMs = 3_000L
-            val primary = if (skipLocalAudio) null else try {
+            val shouldRace = !isNextInQueue &&
+                !skipLocalAudio &&
+                YoutubeHelper.shouldRaceLosslessUpgrade(context, youtubeId)
+            val primary = if (skipLocalAudio) null else if (shouldRace) {
+                YoutubeHelper.resolveCachedOfflineOrFreshLossless(context, youtubeSong)?.takeIf { it.isNotBlank() }
+                    ?: if (pendingQualityUpgradeJobs[youtubeId]?.isActive == true) {
+                        withTimeoutOrNull(timeoutMs - fallbackBudgetMs) {
+                            YoutubeHelper.getSongPlayerUrl(context, youtubeSong, allowLossless = false, isNextInQueue = false)
+                        }
+                    } else {
+                        val losslessDeferred = scope.async(Dispatchers.IO) {
+                            YoutubeHelper.resolveLosslessUpgradeUrl(context, youtubeSong)
+                        }
+                        var handedOffUpgrade = false
+                        try {
+                            val outcome = kotlinx.coroutines.coroutineScope {
+                                val fastDeferred = async(Dispatchers.IO) {
+                                    try {
+                                        YoutubeHelper.getSongPlayerUrl(
+                                            context,
+                                            youtubeSong,
+                                            allowLossless = false,
+                                            isNextInQueue = false,
+                                        )
+                                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                        throw cancelled
+                                    } catch (failure: Exception) {
+                                        Timber.tag("DualPlayerEngine").w("Fast audio unavailable (%s)", failure.javaClass.simpleName)
+                                        null
+                                    }
+                                }
+                                withTimeoutOrNull(timeoutMs - fallbackBudgetMs) {
+                                    raceFastAndPreferred(fastDeferred, losslessDeferred)
+                                } ?: run {
+                                    fastDeferred.cancel()
+                                    null
+                                }
+                            }
+                            when (outcome) {
+                                is StreamRaceResult.Preferred -> {
+                                    losslessDeferred.cancel()
+                                    outcome.url
+                                }
+                                is StreamRaceResult.FastWithPendingUpgrade -> {
+                                    handedOffUpgrade = true
+                                    attachQualityUpgrade(youtubeId, outcome.fastUrl, outcome.upgrade)
+                                    outcome.fastUrl
+                                }
+                                is StreamRaceResult.FastOnly -> {
+                                    losslessDeferred.cancel()
+                                    outcome.url
+                                }
+                                null -> {
+                                    losslessDeferred.cancel()
+                                    resolveLocalDiskFile(uriString)?.let { return@withContext it }
+                                    null
+                                }
+                            }
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                            if (!handedOffUpgrade) losslessDeferred.cancel()
+                            throw cancelled
+                        } catch (failure: Exception) {
+                            if (!handedOffUpgrade) losslessDeferred.cancel()
+                            Timber.tag("DualPlayerEngine").w("Primary audio unavailable (%s)", failure.javaClass.simpleName)
+                            resolveLocalDiskFile(uriString)?.let { return@withContext it }
+                            null
+                        }
+                    }
+            } else try {
                 withTimeoutOrNull(timeoutMs - fallbackBudgetMs) {
                     YoutubeHelper.getSongPlayerUrl(context, youtubeSong, isNextInQueue = isNextInQueue)
                 }
@@ -3000,31 +3408,7 @@ class DualPlayerEngine @Inject constructor(
                     YoutubeHelper.getLowestQualityStreamUrl(context, youtubeSong, skipLocalAudio = skipLocalAudio)
                 }?.takeIf { it.isNotBlank() }
                 ?: return@withContext null
-            when {
-                LosslessStreamResolver.isLosslessUri(resolvedPath) ||
-                    resolvedPath.startsWith("data:") ||
-                    resolvedPath.contains("monochrome.st/track/") ||
-                    LosslessSchemeRoutingDataSource.isCustomLosslessScheme(resolvedPath) ||
-                    resolvedPath.startsWith("file:") ||
-                    resolvedPath.startsWith("apple-pending:") -> {
-                    if (resolvedPath.contains("monochrome.st/track/")) {
-                        LosslessStreamResolver.markUriFresh(resolvedPath, LosslessStreamResolver.MONOCHROME_LINK_TTL_MS)
-                    }
-                    Uri.parse(resolvedPath)
-                }
-                resolvedPath.startsWith("content://") -> {
-                    // Download saved in the custom (SAF) folder: was wrapped as a bogus file:// URI.
-                    localFilePathCache.put(uriString, resolvedPath)
-                    Uri.parse(resolvedPath)
-                }
-                !resolvedPath.startsWith("http") -> {
-                    com.unshoo.pixelmusic.data.remote.youtube.YoutubeHelper
-                        .registerLocalFilePath(youtubeId, resolvedPath)
-                    localFilePathCache.put(uriString, resolvedPath)
-                    Uri.fromFile(java.io.File(resolvedPath))
-                }
-                else -> Uri.parse(resolvedPath)
-            }
+            toResolvedPlaybackUri(youtubeId, uriString, resolvedPath)
         } catch (cancel: kotlinx.coroutines.CancellationException) {
             throw cancel
         } catch (e: Exception) {
@@ -3215,7 +3599,7 @@ class DualPlayerEngine @Inject constructor(
             } catch (e: Exception) { /* Ignore */ }
         }
         if (::playerA.isInitialized) {
-            if (!skipFadeActive) {
+            if (!skipFadeActive && !activeSourceSwapInProgress) {
                 playerA.volume = if (isDucked) preDuckVolumeA * DUCK_FACTOR else 1f
             }
             if (shouldPublishMasterPlayer) {
@@ -3237,7 +3621,7 @@ class DualPlayerEngine @Inject constructor(
             } catch (e: Exception) {
                 if (e !is kotlinx.coroutines.CancellationException) {
                     Timber.tag("TransitionDebug").e(e, "Error performing transition")
-                    if (::playerA.isInitialized && !skipFadeActive) {
+                    if (::playerA.isInitialized && !skipFadeActive && !activeSourceSwapInProgress) {
                         playerA.volume = if (isDucked) preDuckVolumeA * DUCK_FACTOR else 1f
                     }
                     setPauseAtEndOfMediaItems(false)
@@ -3258,7 +3642,7 @@ class DualPlayerEngine @Inject constructor(
     private suspend fun performOverlapTransition(settings: TransitionSettings) {
         val auxiliaryPlayer = playerB
         if (auxiliaryPlayer == null || auxiliaryPlayer.mediaItemCount == 0) {
-            if (::playerA.isInitialized && !skipFadeActive) {
+            if (::playerA.isInitialized && !skipFadeActive && !activeSourceSwapInProgress) {
                 playerA.volume = if (isDucked) preDuckVolumeA * DUCK_FACTOR else 1f
             }
             setPauseAtEndOfMediaItems(false)
@@ -3305,7 +3689,7 @@ class DualPlayerEngine @Inject constructor(
             }
             if (!isReady) {
                 Timber.tag("TransitionDebug").w("playerB not ready for transition (state=%d). Aborting and falling back to playerA.", auxiliaryPlayer.playbackState)
-                if (!skipFadeActive) {
+                if (!skipFadeActive && !activeSourceSwapInProgress) {
                     playerA.volume = if (isDucked) preDuckVolumeA * DUCK_FACTOR else 1f
                 }
                 setPauseAtEndOfMediaItems(false)
@@ -3577,6 +3961,7 @@ class DualPlayerEngine @Inject constructor(
         activePlaybackResolvedUris.clear()
         localFilePathCache.evictAll()
         activeResolutions.clear()
+        cancelQualityUpgradesExcept(null)
         isReleased = true
     }
 }

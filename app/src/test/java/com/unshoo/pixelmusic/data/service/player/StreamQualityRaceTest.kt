@@ -1,0 +1,147 @@
+package com.unshoo.pixelmusic.data.service.player
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertInstanceOf
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class StreamQualityRaceTest {
+
+    @Test
+    fun `fast stream returns immediately without waiting for slow preferred stream`() = runTest {
+        val fast = async {
+            delay(200L)
+            "https://fast.example/audio.mp4"
+        }
+        val preferred = async {
+            delay(6_000L)
+            "https://lossless.example/audio.flac"
+        }
+
+        val outcome = raceFastAndPreferred(fast, preferred)
+        assertEquals(200L, testScheduler.currentTime)
+        val withUpgrade = assertInstanceOf(StreamRaceResult.FastWithPendingUpgrade::class.java, outcome)
+        assertEquals("https://fast.example/audio.mp4", withUpgrade.fastUrl)
+        assertEquals(false, withUpgrade.upgrade.isCompleted)
+
+        advanceTimeBy(6_000L)
+        runCurrent()
+        assertEquals("https://lossless.example/audio.flac", withUpgrade.upgrade.await())
+    }
+
+    @Test
+    fun `preferred stream winning first cancels fast lookup`() = runTest {
+        var fastCancelled = false
+        val fast = async {
+            try {
+                delay(2_000L)
+                "https://fast.example/audio.mp4"
+            } catch (e: CancellationException) {
+                fastCancelled = true
+                throw e
+            }
+        }
+        val preferred = async {
+            delay(300L)
+            "https://lossless.example/audio.flac"
+        }
+
+        val outcome = raceFastAndPreferred(fast, preferred)
+        runCurrent()
+        assertEquals(300L, testScheduler.currentTime)
+        val pref = assertInstanceOf(StreamRaceResult.Preferred::class.java, outcome)
+        assertEquals("https://lossless.example/audio.flac", pref.url)
+        assertTrue(fastCancelled)
+    }
+
+    @Test
+    fun `preferred returning null first waits for fast stream`() = runTest {
+        val fast = async {
+            delay(500L)
+            "https://fast.example/audio.mp4"
+        }
+        val preferred = async {
+            delay(100L)
+            null
+        }
+
+        val outcome = raceFastAndPreferred(fast, preferred)
+        assertEquals(500L, testScheduler.currentTime)
+        val fastOnly = assertInstanceOf(StreamRaceResult.FastOnly::class.java, outcome)
+        assertEquals("https://fast.example/audio.mp4", fastOnly.url)
+    }
+
+    @Test
+    fun `fast returning null waits for slower preferred stream`() = runTest {
+        val fast = async<String?> {
+            delay(100L)
+            null
+        }
+        val preferred = async {
+            delay(1_200L)
+            "https://lossless.example/audio.flac"
+        }
+
+        val outcome = raceFastAndPreferred(fast, preferred)
+        assertEquals(1_200L, testScheduler.currentTime)
+        val pref = assertInstanceOf(StreamRaceResult.Preferred::class.java, outcome)
+        assertEquals("https://lossless.example/audio.flac", pref.url)
+    }
+
+    @Test
+    fun `linear source swap fade sums to rest volume without +3dB swell`() {
+        val (outStart, inStart) = sourceSwapFadeGains(0f, 0.8f)
+        assertEquals(0.8f, outStart, 1e-5f)
+        assertEquals(0f, inStart, 1e-5f)
+
+        val (outMid, inMid) = sourceSwapFadeGains(0.5f, 0.8f)
+        assertEquals(0.4f, outMid, 1e-5f)
+        assertEquals(0.4f, inMid, 1e-5f)
+        assertEquals(0.8f, outMid + inMid, 1e-5f)
+
+        val (outEnd, inEnd) = sourceSwapFadeGains(1f, 0.8f)
+        assertEquals(0f, outEnd, 1e-5f)
+        assertEquals(0.8f, inEnd, 1e-5f)
+    }
+
+    @Test
+    fun `source swap fade shortens when drift exceeds alignment threshold`() {
+        assertEquals(SEAMLESS_SWAP_ALIGNED_FADE_MS, sourceSwapFadeDurationMs(0L))
+        assertEquals(SEAMLESS_SWAP_ALIGNED_FADE_MS, sourceSwapFadeDurationMs(-40L))
+        assertEquals(SEAMLESS_SWAP_UNALIGNED_FADE_MS, sourceSwapFadeDurationMs(41L))
+        assertEquals(SEAMLESS_SWAP_UNALIGNED_FADE_MS, sourceSwapFadeDurationMs(-120L))
+    }
+
+    @Test
+    fun `auto swap aborts on meaningful duration mismatch and allows unknown durations`() {
+        assertEquals(false, shouldAbortAutoSwapForDurationMismatch(-1L, 180_000L))
+        assertEquals(false, shouldAbortAutoSwapForDurationMismatch(180_000L, 0L))
+        assertEquals(false, shouldAbortAutoSwapForDurationMismatch(180_000L, 181_500L))
+        assertTrue(shouldAbortAutoSwapForDurationMismatch(180_000L, 185_000L))
+    }
+
+    @Test
+    fun `both failing yields FastOnly null`() = runTest {
+        val fast = async<String?> {
+            delay(100L)
+            null
+        }
+        val preferred = async<String?> {
+            delay(200L)
+            null
+        }
+
+        val outcome = raceFastAndPreferred(fast, preferred)
+        val fastOnly = assertInstanceOf(StreamRaceResult.FastOnly::class.java, outcome)
+        assertNull(fastOnly.url)
+    }
+}

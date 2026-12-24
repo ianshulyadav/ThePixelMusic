@@ -933,6 +933,106 @@ object YoutubeHelper {
     }
 
     /**
+     * Checks local offline audio and any already-fresh lossless result without performing network work.
+     */
+    internal suspend fun resolveCachedOfflineOrFreshLossless(context: Context, song: Song): String? {
+        val videoId = song.youtubeId
+        com.unshoo.pixelmusic.utils.OfflineAudioResolver.readableAudioPath(context, song.audioFilePath)
+            ?.let { return it }
+        com.unshoo.pixelmusic.utils.OfflineAudioResolver.readableAudioPath(context, localFilePathCache.get(videoId))
+            ?.let { return it }
+        val savedSong = getSavedSong(context, videoId)
+        resolveOfflineFirst(context, song, savedSong)?.let { return it }
+        if (videoId.isBlank() || !LosslessStreamResolver.isEnabled(context)) return null
+        val plan = resolveStreamQualityPlan(context)
+        if (!plan.isOnline || !plan.configuredQuality.prefersLossless) return null
+        val unifiedOverride = runCatching { LosslessStreamResolver.playbackOverride(context, videoId) }.getOrNull()
+        val previous = LosslessStreamResolver.resultFor(videoId) ?: return null
+        if (previous.sourceId !in LosslessStreamResolver.failedSources(videoId) &&
+            LosslessStreamResolver.isFreshUri(previous.uri) &&
+            (unifiedOverride == null || previous.sourceId == unifiedOverride)
+        ) {
+            return previous.uri
+        }
+        return null
+    }
+
+    /**
+     * True when an active tap should race fast playback against a background lossless lookup instead
+     * of blocking startup for up to [LOSSLESS_INLINE_BUDGET_MS].
+     */
+    internal suspend fun shouldRaceLosslessUpgrade(context: Context, videoId: String): Boolean {
+        if (videoId.isBlank()) return false
+        val plan = resolveStreamQualityPlan(context)
+        if (!plan.isOnline) return false
+        val losslessMasterEnabled = LosslessStreamResolver.isEnabled(context)
+        if (!losslessMasterEnabled) return false
+        val failures = LosslessStreamResolver.failedSources(videoId)
+        if (UnifiedSourceId.JIOSAAVN in failures) return false
+        val unifiedSongOverride = runCatching {
+            LosslessStreamResolver.playbackOverride(context, videoId)
+        }.getOrNull()
+        if (unifiedSongOverride != null) return false
+        val unifiedOrder = runCatching {
+            com.unshoo.pixelmusic.data.addons.AddonManager.readUnifiedOrder(context)
+        }.getOrDefault(emptyList())
+        val saavnEnabled = EntryPointAccessors.fromApplication(
+            context.applicationContext,
+            YoutubeHelperEntryPoint::class.java,
+        ).userPreferencesRepository().enableSaavnStreamingFlow.first()
+        val fallbackPlan = StreamFallbackPlanner.computePlan(
+            StreamFallbackPlanner.FallbackInput(
+                allowLossless = true,
+                losslessEnabled = true,
+                saavnEnabled = saavnEnabled,
+                isNextInQueue = false,
+                effectiveQuality = plan.quality,
+                userConfiguredQuality = plan.configuredQuality,
+                preferLowFirst = plan.preferLowFirst,
+                isOnline = true,
+                unifiedSongOverride = null,
+                unifiedOrder = unifiedOrder,
+                losslessFailedForTrack = LosslessStreamResolver.isFailedForTrack(videoId),
+                losslessCheckedUnavailable = StreamFallbackPlanner.isLosslessUnavailable(videoId),
+            )
+        )
+        return fallbackPlan.tryLossless
+    }
+
+    /**
+     * Resolves lossless in parallel with fast playback without acquiring [playerUrlMutexes], so the
+     * fast JioSaavn/YouTube fallback is never blocked waiting on lossless providers.
+     */
+    internal suspend fun resolveLosslessUpgradeUrl(context: Context, song: Song): String? {
+        val videoId = song.youtubeId
+        if (videoId.isBlank()) return null
+        val plan = resolveStreamQualityPlan(context)
+        val targetCacheKey = if (plan.maxBitrateKbps > 0) "${videoId}_q${plan.maxBitrateKbps}" else "${videoId}_high"
+        val savedSong = getSavedSong(context, videoId)
+        var unavailable = false
+        val preferred = withTimeoutOrNull(LOSSLESS_INLINE_BUDGET_MS) {
+            resolveLosslessStreamUrl(
+                context = context,
+                song = song,
+                savedSong = savedSong,
+                cacheKeys = listOf(targetCacheKey),
+                lowDataMode = false,
+                fastTimeoutMs = LOSSLESS_INLINE_BUDGET_MS,
+                onUnavailable = { unavailable = true },
+            )
+        }
+        if (!preferred.isNullOrBlank()) {
+            StreamFallbackPlanner.recordCacheTier(
+                listOf(targetCacheKey),
+                StreamFallbackPlanner.ResolutionTier.LOSSLESS_CHECKED,
+            )
+            return preferred
+        }
+        if (unavailable) StreamFallbackPlanner.markLosslessUnavailable(videoId)
+        return null
+    }
+
+    /**
      * Returns true if a cached URI for [videoId] (e.g. from lookahead or fast inline play)
      * should be re-evaluated so Lossless / JioSaavn can upgrade it for [isNextInQueue].
      */
@@ -1178,7 +1278,7 @@ object YoutubeHelper {
                 var effectiveDuration = parseDurationToSeconds(durationStr)
 
                 if (effectiveTitle.isBlank() && videoId.isNotBlank()) {
-                    val fetched = withTimeoutOrNull(1500L) { fetchSongMetadata(videoId) }
+                    val fetched = withTimeoutOrNull(1_000L) { fetchSongMetadata(videoId) }
                     if (fetched != null) {
                         effectiveTitle = fetched.title
                         effectiveArtist = fetched.artist
@@ -1192,7 +1292,7 @@ object YoutubeHelper {
                         .map { it.trim() }
                         .filter { it.isNotBlank() }
 
-                    val saavnBudgetMs = if (isNextInQueue) 3_000L else 1_800L
+                    val saavnBudgetMs = if (isNextInQueue) 2_500L else 1_200L
                     val saavnResult = withTimeoutOrNull(saavnBudgetMs) {
                         SaavnService.resolveStream(
                             title = effectiveTitle,
@@ -1210,6 +1310,7 @@ object YoutubeHelper {
                         val saavnBitrate = saavnResult.bitrateKbps * 1000
                         val mimeType = "audio/mp4"
 
+                        kotlinx.coroutines.currentCoroutineContext().ensureActive()
                         LosslessStreamResolver.markUriFresh(saavnUrl, 2 * 60 * 60 * 1000L)
                         streamUrlLruCache.put(targetCacheKey, saavnUrl)
                         streamMimeTypeLruCache.put(targetCacheKey, mimeType)
@@ -1300,6 +1401,7 @@ object YoutubeHelper {
             recordedKeys += "${videoId}_high"
         }
         val uniqueKeys = recordedKeys.distinct()
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
         uniqueKeys.forEach { key ->
             streamUrlLruCache.put(key, newUri)
             mimeType?.let { streamMimeTypeLruCache.put(key, it) }
@@ -1740,7 +1842,7 @@ object YoutubeHelper {
                 var effectiveDuration = parseDurationToSeconds(durationStr)
 
                 if (effectiveTitle.isBlank() && videoId.isNotBlank()) {
-                    val fetched = withTimeoutOrNull(1500L) { fetchSongMetadata(videoId) }
+                    val fetched = withTimeoutOrNull(1_000L) { fetchSongMetadata(videoId) }
                     if (fetched != null) {
                         effectiveTitle = fetched.title
                         effectiveArtist = fetched.artist
@@ -1792,7 +1894,8 @@ object YoutubeHelper {
                         val mimeType = "audio/mp4"
 
                         if (!forDownload && isSaavnEnabled) {
-                            LosslessStreamResolver.markUriFresh(saavnUrl, 2 * 60 * 60 * 1000L)
+                            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                        LosslessStreamResolver.markUriFresh(saavnUrl, 2 * 60 * 60 * 1000L)
                             streamUrlLruCache.put(cacheKey, saavnUrl)
                             streamMimeTypeLruCache.put(cacheKey, mimeType)
                             streamBitrateLruCache.put(cacheKey, saavnBitrate)
