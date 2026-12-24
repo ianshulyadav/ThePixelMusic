@@ -5087,12 +5087,22 @@ class PlayerViewModel @Inject constructor(
 
             // Read these after verification so playback does not rewind or undo a pause.
             if (!stillActive()) return@launch
-            val position = master.currentPosition.coerceAtLeast(0L)
-            val playWhenReady = master.playWhenReady
-            master.replaceMediaItem(activeIdx, replacement)
-            master.seekTo(activeIdx, position)
-            master.prepare()
-            master.playWhenReady = playWhenReady
+            val swapped = dualPlayerEngine.swapActiveSourceSeamlessly(
+                mediaId = item.mediaId,
+                videoId = videoId,
+                replacement = replacement,
+                upgradedUri = replacement.localConfiguration?.uri,
+                reason = "manual source switch",
+            )
+            if (!swapped && stillActive()) {
+                val position = master.currentPosition.coerceAtLeast(0L)
+                val playWhenReady = master.playWhenReady
+                dualPlayerEngine.noteInPlaceSourceSwap(item.mediaId)
+                master.replaceMediaItem(activeIdx, replacement)
+                master.seekTo(activeIdx, position)
+                master.prepare()
+                master.playWhenReady = playWhenReady
+            }
             refreshPlaybackAudioMetadata(controller)
         }
     }
@@ -5163,11 +5173,8 @@ class PlayerViewModel @Inject constructor(
 
             val playingUri = resolvePlayingUri(player, mediaId)
             val playingUriString = playingUri?.toString().orEmpty()
-            if (playingUriString.contains("monochrome.st/track/") || playingUriString.startsWith("monochrome://") || mediaId.startsWith("monochrome_") || offered?.source == com.unshoo.pixelmusic.data.lossless.constants.AudioSourceType.MONOCHROME) {
-                _playbackAudioMetadata.value = monochromeMetadata(mediaId, offered?.bitrate, offered?.sampleRate, offered?.bitDepth)
-                return@runCatching
-            }
-            if (playingUriString.contains("saavncdn.com") || playingUriString.contains("jiosaavn.com")) {
+            val isSaavnUri = playingUriString.contains("saavncdn.com") || playingUriString.contains("jiosaavn.com")
+            if (isSaavnUri) {
                 _playbackAudioMetadata.value = PlaybackAudioMetadata(
                     mediaId = mediaId,
                     mimeType = "audio/mp4; codecs=\"mp4a.40.2\"",
@@ -5176,6 +5183,16 @@ class PlayerViewModel @Inject constructor(
                     sourceName = "JioSaavn",
                     isConfirmed = true
                 )
+                return@runCatching
+            }
+            val isMonochromeUri = playingUriString.contains("monochrome.st/track/") ||
+                playingUriString.startsWith("monochrome://") ||
+                mediaId.startsWith("monochrome_") ||
+                (offered?.source == com.unshoo.pixelmusic.data.lossless.constants.AudioSourceType.MONOCHROME &&
+                    (playingUriString.isBlank() || offered.uri == playingUriString ||
+                        com.unshoo.pixelmusic.data.lossless.LosslessStreamResolver.isLosslessUri(playingUriString)))
+            if (isMonochromeUri) {
+                _playbackAudioMetadata.value = monochromeMetadata(mediaId, offered?.bitrate, offered?.sampleRate, offered?.bitDepth)
                 return@runCatching
             }
 

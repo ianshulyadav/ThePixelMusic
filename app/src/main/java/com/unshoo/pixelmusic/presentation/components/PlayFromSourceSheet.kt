@@ -111,6 +111,34 @@ fun PlayFromSourceSheet(
             UnifiedSourceId.buildUnifiedOrder(null, null, installedAddons)
         }
 
+        val matchedByActiveName: String? = activeSourceName?.trim()?.takeIf { it.isNotEmpty() }?.let { name ->
+            orderIds.firstOrNull { id ->
+                if (UnifiedSourceId.isAddon(id)) {
+                    val addonId = UnifiedSourceId.addonIdOrNull(id) ?: return@firstOrNull false
+                    val addon = addonMap[addonId] ?: return@firstOrNull false
+                    val masterEnabled = s?.addonsMasterEnabled ?: true
+                    masterEnabled && addon.enabled && name.equals(addon.name, ignoreCase = true)
+                } else {
+                    val builtIn = UnifiedSourceId.builtInTypeOrNull(id) ?: return@firstOrNull false
+                    val isEnabled = when (builtIn) {
+                        AudioSourceType.YOUTUBE -> true
+                        AudioSourceType.MONOCHROME -> (s?.losslessMasterEnabled ?: true) && (s?.monochromeEnabled ?: true)
+                        AudioSourceType.APPLE -> (s?.losslessMasterEnabled ?: true) && (s?.appleEnabled ?: true)
+                        AudioSourceType.TIDAL -> (s?.losslessMasterEnabled ?: true) && (s?.tidalEnabled ?: false) && AudioSourceType.TIDAL in configuredPooled
+                        AudioSourceType.QOBUZ -> (s?.losslessMasterEnabled ?: true) && (s?.qobuzEnabled ?: false) && AudioSourceType.QOBUZ in configuredPooled
+                        AudioSourceType.DEEZER -> (s?.losslessMasterEnabled ?: true) && (s?.deezerEnabled ?: false) && AudioSourceType.DEEZER in configuredPooled
+                        AudioSourceType.JIOSAAVN -> s?.saavnEnabled ?: false
+                        else -> false
+                    }
+                    isEnabled && (
+                        name.equals(UnifiedSourceId.builtInTitle(builtIn), ignoreCase = true) ||
+                            name.equals(builtIn.name, ignoreCase = true)
+                        )
+                }
+            }
+        }
+        val activeSourceId: String? = matchedByActiveName ?: activeLossless?.sourceId
+
         buildList {
             // 1. Automatic Fallback Chain (Always at top, numbered 'A')
             add(
@@ -133,16 +161,16 @@ fun PlayFromSourceSheet(
                     val masterEnabled = s?.addonsMasterEnabled ?: true
                     if (!masterEnabled || !addon.enabled) return@forEach
 
-                    val active = activeLossless?.sourceId == id ||
-                        activeSourceName?.equals(addon.name, ignoreCase = true) == true
+                    val active = activeSourceId == id
+                    val ownLossless = activeLossless?.takeIf { it.sourceId == id }
                     add(
                         SwitcherOptionUi(
                             sourceId = id,
                             title = addon.name,
                             subtitle = buildString {
                                 append(addon.protocol.displayLabel)
-                                if (active && activeLossless != null) {
-                                    append(" · ${activeLossless.label.removePrefix("${addon.name} · ")}")
+                                if (active && ownLossless != null) {
+                                    append(" · ${ownLossless.label.removePrefix("${addon.name} · ")}")
                                 }
                             },
                             isAddon = true,
@@ -168,15 +196,14 @@ fun PlayFromSourceSheet(
                     if (!isEnabled) return@forEach
 
                     val title = UnifiedSourceId.builtInTitle(builtIn)
-                    val active = activeLossless?.sourceId == id ||
-                        activeSourceName?.equals(title, ignoreCase = true) == true ||
-                        activeSourceName?.equals(builtIn.name, ignoreCase = true) == true
+                    val active = activeSourceId == id
+                    val ownLossless = activeLossless?.takeIf { it.sourceId == id }
                     add(
                         SwitcherOptionUi(
                             sourceId = id,
                             title = title,
-                            subtitle = if (active && activeLossless != null) {
-                                activeLossless.label
+                            subtitle = if (active && ownLossless != null) {
+                                ownLossless.label
                             } else {
                                 UnifiedSourceId.builtInSubtitle(builtIn)
                             },
