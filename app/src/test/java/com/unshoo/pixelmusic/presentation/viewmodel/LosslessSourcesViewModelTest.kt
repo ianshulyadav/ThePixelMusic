@@ -87,6 +87,10 @@ class LosslessSourcesViewModelTest {
                 dataStore.data.first { it[LosslessStreamingEnabledKey] == true }
             }
             assertEquals(true, afterEnable[MonochromeEnabledKey])
+            assertEquals(
+                com.unshoo.pixelmusic.data.preferences.StreamingAudioQuality.LOSSLESS.name,
+                afterEnable[androidx.datastore.preferences.core.stringPreferencesKey("streaming_audio_quality_wifi")],
+            )
 
             // 2. Turning main Lossless switch OFF turns off every source and all installed addons.
             viewModel.setLosslessEnabled(false)

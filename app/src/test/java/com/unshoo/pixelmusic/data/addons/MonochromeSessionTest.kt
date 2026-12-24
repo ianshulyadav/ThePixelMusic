@@ -130,4 +130,30 @@ class MonochromeSessionTest {
             player.newCall(track.newBuilder().url(url).build()).execute().close()
         }
     }
+
+    @Test
+    fun onSessionReadyFiresOnlyAfterSuccessfulExchange() {
+        var readyCount = 0
+        val failingSessions = MonochromeSessionManager(
+            check = { null },
+            client = OkHttpClient(),
+            onSessionReady = { readyCount++ },
+        )
+        val failingClient = OkHttpClient.Builder().addInterceptor(failingSessions.interceptor()).build()
+        assertThrows(MonochromeCheckPending::class.java) { failingClient.newCall(track).execute().close() }
+        assertEquals(0, readyCount)
+
+        val api = OkHttpClient.Builder().addInterceptor { it.reply("""{"session":"ok","expires":4102444800}""") }.build()
+        val okSessions = MonochromeSessionManager(
+            check = { "token" },
+            client = api,
+            onSessionReady = { readyCount++ },
+        )
+        val okClient = OkHttpClient.Builder()
+            .addInterceptor(okSessions.interceptor())
+            .addInterceptor { it.reply("fLaC", 206) }
+            .build()
+        okClient.newCall(track).execute().use { assertEquals(206, it.code) }
+        assertEquals(1, readyCount)
+    }
 }

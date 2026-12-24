@@ -152,6 +152,10 @@ object StreamFallbackPlanner {
         return false
     }
 
+    fun invalidateUnavailableMarks() {
+        losslessUnavailableUntilMs.clear()
+    }
+
     fun invalidateTrack(videoId: String) {
         val clean = normalizeVideoId(videoId)
         if (clean.isBlank()) return

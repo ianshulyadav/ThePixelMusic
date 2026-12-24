@@ -257,6 +257,11 @@ class LosslessSourcesViewModel @Inject constructor(
                 prefs[LosslessStreamingEnabledKey] = enabled
                 if (enabled) {
                     prefs[MonochromeEnabledKey] = true
+                    val wifiQualityKey = androidx.datastore.preferences.core.stringPreferencesKey("streaming_audio_quality_wifi")
+                    val currentWifi = prefs[wifiQualityKey]
+                    if (currentWifi.isNullOrBlank() || currentWifi == com.unshoo.pixelmusic.data.preferences.StreamingAudioQuality.AUTO.name) {
+                        prefs[wifiQualityKey] = com.unshoo.pixelmusic.data.preferences.StreamingAudioQuality.LOSSLESS.name
+                    }
                 } else {
                     prefs[MonochromeEnabledKey] = false
                     prefs[TidalEnabledKey] = false

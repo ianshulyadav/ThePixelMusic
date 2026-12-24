@@ -333,6 +333,20 @@ object LosslessStreamResolver {
         monochromeDownUntilMs = 0L
     }
 
+    /** Clears stale Monochrome/lossless cooldowns as soon as a fresh verification session is saved. */
+    internal fun onMonochromeSessionReady() {
+        markMonochromeUp()
+        MonochromeInstancePool.resetRecoveryProbe()
+        failedMediaIds.clear()
+        failedSourceIdsByTrack.keys.toList().forEach { id ->
+            failedSourceIdsByTrack.computeIfPresent(id) { _, existing ->
+                val updated = existing - UnifiedSourceId.MONOCHROME
+                updated.ifEmpty { null }
+            }
+        }
+        com.unshoo.pixelmusic.data.remote.youtube.StreamFallbackPlanner.invalidateUnavailableMarks()
+    }
+
     fun hasAnyActiveLosslessSource(p: androidx.datastore.preferences.core.Preferences): Boolean {
         if (p[LosslessStreamingEnabledKey] == false) return false
         if ((p[AddonsEnabledKey] ?: true) && AddonManager.installedAddons.value.any { it.enabled }) {

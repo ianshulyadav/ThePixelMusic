@@ -43,6 +43,7 @@ internal object MonochromeSessions {
             client = client,
             load = { storage?.getString("session", null) },
             save = { storage?.edit()?.putString("session", it)?.apply() },
+            onSessionReady = { com.unshoo.pixelmusic.data.lossless.LosslessStreamResolver.onMonochromeSessionReady() },
         )
     }
 }
@@ -59,6 +60,7 @@ internal class MonochromeSessionManager(
     private val client: OkHttpClient,
     private val load: () -> String? = { null },
     private val save: (String?) -> Unit = {},
+    private val onSessionReady: () -> Unit = {},
 ) {
     private class Session(val value: String, val expires: Long)
     private var restored = false
@@ -148,6 +150,9 @@ internal class MonochromeSessionManager(
                     }
                     retryAt = System.currentTimeMillis() + delay
                 }
+            }
+            if (fresh != null) {
+                runCatching { onSessionReady() }
             }
             pending.complete(fresh)
         }
