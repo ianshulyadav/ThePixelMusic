@@ -127,7 +127,12 @@ fun Modifier.backdropSource(source: BackdropSource?, enabled: Boolean = true): M
 fun Modifier.fullBackdropSource(source: BackdropSource?): Modifier {
     if (source == null || !FrostedBlurSupported) return this
     return this
-        .onGloballyPositioned { source.positionInRoot = it.positionInRoot() }
+        .onGloballyPositioned {
+            val pos = it.positionInRoot()
+            if (source.positionInRoot != pos) {
+                source.positionInRoot = pos
+            }
+        }
         .drawWithContent {
             source.layer.record { this@drawWithContent.drawContent() }
             drawLayer(source.layer)
@@ -152,21 +157,30 @@ fun Modifier.frostedBackdrop(
     enabled: Boolean = true
 ): Modifier {
     if (!enabled) return this
+    if (!FrostedBlurSupported || source == null) {
+        return this.drawBehind {
+            drawRect(tint.copy(alpha = maxOf(tint.alpha, 0.94f)))
+        }
+    }
     val blurLayer = rememberGraphicsLayer()
     val holder = remember { CoordinatesHolder() }
     return this
-        .onGloballyPositioned { holder.positionInRoot = it.positionInRoot() }
+        .onGloballyPositioned {
+            val pos = it.positionInRoot()
+            if (holder.positionInRoot != pos) {
+                holder.positionInRoot = pos
+            }
+        }
         .drawBehind {
-            val src = source
             // Both reads are snapshot state: any move/re-attach of either side redraws the glass.
-            val srcPos = src?.positionInRoot
+            val srcPos = source.positionInRoot
             val ownPos = holder.positionInRoot
-            if (FrostedBlurSupported && src != null && srcPos != null && ownPos != null) {
+            if (srcPos != null && ownPos != null) {
                 // Where this node sits inside the recorded source content.
                 val offset: Offset = ownPos - srcPos
-                // Blur a quarter-resolution copy and scale it back up: a heavy frosted blur looks
-                // identical, but the GPU blurs 1/16 of the pixels (full-res blur cost frames).
-                val down = 4f
+                // Blur a 1/6-resolution copy and scale it back up: under the milky frosted tint
+                // it looks identical while blurring 1/36 of the pixels (vs 1/16 at 1/4 scale).
+                val down = 6f
                 val radiusPx = blurRadius.toPx() / down
                 if (holder.radiusPx != radiusPx || holder.effect == null) {
                     holder.radiusPx = radiusPx
@@ -195,7 +209,7 @@ fun Modifier.frostedBackdrop(
                 blurLayer.record(size = smallSize) {
                     scale(1f / down, 1f / down, pivot = Offset.Zero) {
                         translate(-offset.x, -offset.y) {
-                            drawLayer(src.layer)
+                            drawLayer(source.layer)
                         }
                     }
                 }

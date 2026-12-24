@@ -32,34 +32,44 @@ fun PlayingWaveBars(
     containerColor: Color = MaterialTheme.colorScheme.primaryContainer,
     shape: Shape = CircleShape,
 ) {
-    val transition = rememberInfiniteTransition(label = "waveBarsTransition")
-    val first = transition.animateFloat(
-        initialValue = 0.25f,
-        targetValue = 0.95f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 480, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "waveFirst",
-    )
-    val second = transition.animateFloat(
-        initialValue = 0.95f,
-        targetValue = 0.30f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 640, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "waveSecond",
-    )
-    val third = transition.animateFloat(
-        initialValue = 0.35f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 530, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "waveThird",
-    )
+    val performanceModeEnabled = com.unshoo.pixelmusic.ui.theme.LocalPerformanceModeEnabled.current
+    val first: androidx.compose.runtime.State<Float>?
+    val second: androidx.compose.runtime.State<Float>?
+    val third: androidx.compose.runtime.State<Float>?
+    if (performanceModeEnabled) {
+        first = null
+        second = null
+        third = null
+    } else {
+        val transition = rememberInfiniteTransition(label = "waveBarsTransition")
+        first = transition.animateFloat(
+            initialValue = 0.25f,
+            targetValue = 0.95f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 480, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "waveFirst",
+        )
+        second = transition.animateFloat(
+            initialValue = 0.95f,
+            targetValue = 0.30f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 640, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "waveSecond",
+        )
+        third = transition.animateFloat(
+            initialValue = 0.35f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 530, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "waveThird",
+        )
+    }
 
     val content: @Composable () -> Unit = {
         Box(
@@ -78,9 +88,9 @@ fun PlayingWaveBars(
 
                 repeat(barCount) { index ->
                     val fraction = when (index) {
-                        0 -> first.value
-                        1 -> second.value
-                        else -> third.value
+                        0 -> first?.value ?: 0.45f
+                        1 -> second?.value ?: 0.85f
+                        else -> third?.value ?: 0.6f
                     }
                     val barHeight = (size.height * fraction).coerceIn(minOf(barWidth, size.height), size.height)
                     drawRoundRect(

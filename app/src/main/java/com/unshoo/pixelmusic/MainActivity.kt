@@ -950,7 +950,7 @@ class MainActivity : ComponentActivity() {
         val hapticsEnabled by playerViewModel.hapticsEnabled.collectAsStateWithLifecycle()
         val performanceModeEnabled = com.unshoo.pixelmusic.ui.theme.LocalPerformanceModeEnabled.current
         val useBlurEffects by playerViewModel.useBlurEffects.collectAsStateWithLifecycle()
-        val playerExpansionBlurEnabled by playerViewModel.playerExpansionBlurEnabled.collectAsStateWithLifecycle(initialValue = true)
+        val playerExpansionBlurEnabled by playerViewModel.playerExpansionBlurEnabled.collectAsStateWithLifecycle(initialValue = false)
         val isPlayerExpansionBlurActive = !performanceModeEnabled && useBlurEffects && playerExpansionBlurEnabled
         val rootView = LocalView.current
         // Jank diagnostics: JankStats (wired up in onResume, below) already flags dropped
@@ -1014,7 +1014,7 @@ class MainActivity : ComponentActivity() {
             isNavBarMounted = true
         }
         val navBarTargetVisible = isNavBarMounted && !shouldHideNavigationBar
-        val navBarVisibilityProgress by animateFloatAsState(
+        val navBarVisibilityProgressState = animateFloatAsState(
             targetValue = if (navBarTargetVisible) 1f else 0f,
             animationSpec = when {
                 performanceModeEnabled -> snap()
@@ -1026,29 +1026,25 @@ class MainActivity : ComponentActivity() {
             },
             label = "NavBarVisibilityProgress"
         )
-        val visibleNavBarOccupiedHeight by remember(navBarOccupiedHeight, navBarVisibilityProgress) {
-            derivedStateOf { navBarOccupiedHeight * navBarVisibilityProgress }
-        }
-        val miniPlayerBottomMargin by remember(systemNavBarInset, visibleNavBarOccupiedHeight, useNavigationRail) {
+        val miniPlayerBottomMargin by remember(systemNavBarInset, navBarOccupiedHeight, navBarVisibilityProgressState, useNavigationRail) {
             derivedStateOf {
                 if (useNavigationRail) {
                     // The rail lives on the side, so the mini player only clears the system bar.
                     systemNavBarInset
-                } else if (visibleNavBarOccupiedHeight > systemNavBarInset) {
-                    visibleNavBarOccupiedHeight
                 } else {
-                    systemNavBarInset
+                    val occupied = navBarOccupiedHeight * navBarVisibilityProgressState.value
+                    if (occupied > systemNavBarInset) occupied else systemNavBarInset
                 }
             }
         }
-        val shouldRenderNavigationBar by remember(shouldHideNavigationBar, navBarVisibilityProgress) {
+        val shouldRenderNavigationBar by remember(shouldHideNavigationBar, navBarVisibilityProgressState) {
             derivedStateOf {
-                !shouldHideNavigationBar || navBarVisibilityProgress > 0.01f
+                !shouldHideNavigationBar || navBarVisibilityProgressState.value > 0.01f
             }
         }
-        val isNavBarEffectivelyHidden by remember(shouldHideNavigationBar, navBarVisibilityProgress) {
+        val isNavBarEffectivelyHidden by remember(shouldHideNavigationBar, navBarVisibilityProgressState) {
             derivedStateOf {
-                shouldHideNavigationBar && navBarVisibilityProgress <= 0.01f
+                shouldHideNavigationBar && navBarVisibilityProgressState.value <= 0.01f
             }
         }
 
@@ -1186,26 +1182,6 @@ class MainActivity : ComponentActivity() {
                         val showPlayerContentArea = (currentSongId != null || isPreparing) && !isUndoBarVisibleForNavBar
                         val navBarElevation = 3.dp
 
-                        // BUGFIX (recompose storm — every state change re-evaluated
-                        // the bottom-bar shape): `playerContentExpansionFraction`
-                        // is a StateFlow, and reading `.value` inside a `remember`
-                        // block / a `graphicsLayer` doesn't tell Compose that the
-                        // block depends on it. Every `PlayerViewModel` StateFlow
-                        // emission would force the entire bottomBar lambda to
-                        // re-evaluate, including the `DynamicSmoothCornerShape`
-                        // construction and the `graphicsLayer` modifier — neither
-                        // of which actually changes for a fraction change. We now
-                        // subscribe to the fraction as State, and use it as a key
-                        // for the `remember` so the shape is only rebuilt when the
-                        // fraction changes by a meaningful amount.
-                        val expansionFraction by remember(playerViewModel) {
-                            androidx.compose.runtime.snapshotFlow { playerViewModel.playerContentExpansionFraction.value }
-                        }.collectAsStateWithLifecycle(initialValue = 0f)
-                        val quantizedFraction = remember(expansionFraction) {
-                            (expansionFraction.coerceIn(0f, 1f) * 100f).toInt() / 100f
-                        }
-
-
                         val animatedNavBarCornerRadius by animateDpAsState(
                             targetValue = navBarCornerRadius.dp,
                             animationSpec = tween(400),
@@ -1218,6 +1194,9 @@ class MainActivity : ComponentActivity() {
                             label = "NavBarDefaultTopCornerRadius"
                         )
 
+                        // Read playerContentExpansionFraction directly inside the shape outline
+                        // and graphicsLayer phases so dragging the player sheet never recomposes
+                        // the bottom bar or its navigation items.
                         val actualShape = remember(
                             navBarStyle,
                             showPlayerContentArea,
@@ -1225,26 +1204,25 @@ class MainActivity : ComponentActivity() {
                             navBarCornerRadius,
                             animatedNavBarCornerRadius,
                             animatedDefaultTopCornerRadius,
-                            quantizedFraction
+                            playerViewModel
                         ) {
                             DynamicSmoothCornerShape(
                                 topRadiusProvider = {
-                                    // BUGFIX: previously read the StateFlow's .value
-                                    // here, which was not tracked by Compose. We now
-                                    // capture the quantized value from the outer
-                                    // collectAsStateWithLifecycle subscription above.
-                                    if (navBarStyle == NavBarStyle.DEFAULT) {
-                                        animatedDefaultTopCornerRadius
-                                    } else if (navBarStyle == NavBarStyle.FULL_WIDTH) {
-                                        lerp(navBarCornerRadius.dp, 26.dp, quantizedFraction)
-                                    } else if (showPlayerContentArea) {
-                                        if (quantizedFraction < 0.2f) {
-                                            lerp(navBarCornerRadius.dp, 26.dp, (quantizedFraction / 0.2f).coerceIn(0f, 1f))
-                                        } else {
-                                            26.dp
+                                    when {
+                                        navBarStyle == NavBarStyle.DEFAULT -> animatedDefaultTopCornerRadius
+                                        navBarStyle == NavBarStyle.FULL_WIDTH -> {
+                                            val frac = (playerViewModel.playerContentExpansionFraction.value.coerceIn(0f, 1f) * 100f).toInt() / 100f
+                                            lerp(navBarCornerRadius.dp, 26.dp, frac)
                                         }
-                                    } else {
-                                        navBarCornerRadius.dp
+                                        showPlayerContentArea -> {
+                                            val frac = (playerViewModel.playerContentExpansionFraction.value.coerceIn(0f, 1f) * 100f).toInt() / 100f
+                                            if (frac < 0.2f) {
+                                                lerp(navBarCornerRadius.dp, 26.dp, (frac / 0.2f).coerceIn(0f, 1f))
+                                            } else {
+                                                26.dp
+                                            }
+                                        }
+                                        else -> navBarCornerRadius.dp
                                     }
                                 },
                                 bottomRadiusProvider = {
@@ -1265,7 +1243,10 @@ class MainActivity : ComponentActivity() {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(visibleNavBarOccupiedHeight)
+                                // Keep a constant slot height while the bar slides in/out via
+                                // graphicsLayer translationY so Scaffold + AppNavigation do not
+                                // re-measure and relayout on every animation frame.
+                                .height(navBarOccupiedHeight)
                                 .clipToBounds()
                         ) {
                             val onSearchIconDoubleTap = remember(playerViewModel) {
@@ -1278,11 +1259,13 @@ class MainActivity : ComponentActivity() {
                                 .padding(bottom = bottomBarPadding)
                                 .onSizeChanged { componentHeightPx = it.height }
                                 .graphicsLayer {
-                                    val hideFraction = if (showPlayerContentArea) {
-                                        quantizedFraction
+                                    val expansionHideFraction = if (showPlayerContentArea) {
+                                        playerViewModel.playerContentExpansionFraction.value.coerceIn(0f, 1f)
                                     } else {
                                         0f
                                     }
+                                    val visibilityHideFraction = (1f - navBarVisibilityProgressState.value).coerceIn(0f, 1f)
+                                    val hideFraction = maxOf(expansionHideFraction, visibilityHideFraction)
                                     translationY = (componentHeightPx + shadowOverflowPx + bottomBarPaddingPx) * hideFraction
                                     alpha = 1f
                                 }
@@ -1404,10 +1387,16 @@ class MainActivity : ComponentActivity() {
                                         isPlayerExpansionBlurActive
                                     ) {
                                         val frac = playerViewModel.playerContentExpansionFraction.value
-                                        val radiusPx = (frac * 24.dp.toPx()).coerceAtLeast(0f)
-                                        expansionBlurCache?.effectFor(radiusPx)
+                                        if (frac <= 0.01f) {
+                                            null
+                                        } else {
+                                            val radiusPx = (frac * 24.dp.toPx()).coerceAtLeast(0f)
+                                            expansionBlurCache?.effectFor(radiusPx)
+                                        }
                                     } else {
-                                        expansionBlurCache?.effectFor(0f)
+                                        if (expansionBlurCache != null && expansionBlurCache.radiusPx != -1f) {
+                                            expansionBlurCache.effectFor(0f)
+                                        }
                                         null
                                     }
                                 }
@@ -1453,9 +1442,10 @@ class MainActivity : ComponentActivity() {
                                             WindowInsets.systemBars.only(WindowInsetsSides.Vertical)
                                         )
                                         .graphicsLayer {
-                                            val hidden = 1f - navBarVisibilityProgress
+                                            val progress = navBarVisibilityProgressState.value
+                                            val hidden = 1f - progress
                                             translationX = -size.width * hidden
-                                            alpha = navBarVisibilityProgress
+                                            alpha = progress
                                         }
                                 )
                             }
@@ -1473,7 +1463,7 @@ class MainActivity : ComponentActivity() {
                                         .fillMaxWidth()
                                         .height(smokeHeight)
                                         .graphicsLayer {
-                                            alpha = navBarVisibilityProgress
+                                            alpha = navBarVisibilityProgressState.value
                                         }
                                         .bottomNavigationSmokeBackground(brush = smokeBrush)
                                 )
@@ -1671,6 +1661,10 @@ private class DynamicSmoothCornerShape(
     private val topRadiusProvider: () -> androidx.compose.ui.unit.Dp,
     private val bottomRadiusProvider: () -> androidx.compose.ui.unit.Dp
 ) : androidx.compose.ui.graphics.Shape {
+    private var cachedTopRadius: androidx.compose.ui.unit.Dp = androidx.compose.ui.unit.Dp.Unspecified
+    private var cachedBottomRadius: androidx.compose.ui.unit.Dp = androidx.compose.ui.unit.Dp.Unspecified
+    private var cachedDelegate: AbsoluteSmoothCornerShape? = null
+
     override fun createOutline(
         size: androidx.compose.ui.geometry.Size,
         layoutDirection: androidx.compose.ui.unit.LayoutDirection,
@@ -1678,7 +1672,9 @@ private class DynamicSmoothCornerShape(
     ): androidx.compose.ui.graphics.Outline {
         val topRadius = topRadiusProvider()
         val bottomRadius = bottomRadiusProvider()
-        val delegate = AbsoluteSmoothCornerShape(
+        val delegate = cachedDelegate?.takeIf {
+            cachedTopRadius == topRadius && cachedBottomRadius == bottomRadius
+        } ?: AbsoluteSmoothCornerShape(
             cornerRadiusTL = topRadius,
             smoothnessAsPercentTL = 60,
             cornerRadiusTR = topRadius,
@@ -1687,7 +1683,11 @@ private class DynamicSmoothCornerShape(
             smoothnessAsPercentBL = 60,
             cornerRadiusBR = bottomRadius,
             smoothnessAsPercentBR = 60
-        )
+        ).also {
+            cachedTopRadius = topRadius
+            cachedBottomRadius = bottomRadius
+            cachedDelegate = it
+        }
         return delegate.createOutline(size, layoutDirection, density)
     }
 }

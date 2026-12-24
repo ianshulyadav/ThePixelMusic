@@ -152,6 +152,13 @@ import androidx.compose.ui.res.stringResource
 
 
 // Modern HomeScreen with collapsible top bar and staggered grid layout
+@androidx.compose.runtime.Immutable
+private data class HomeCollageConfig(
+    val enabled: Boolean = true,
+    val pattern: CollagePattern = CollagePattern.default,
+    val autoRotate: Boolean = false
+)
+
 @androidx.annotation.OptIn(UnstableApi::class)
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -192,14 +199,26 @@ fun HomeScreen(
     val isOnline by playerViewModel.isOnline.collectAsStateWithLifecycle()
     val isLocalMode by playerViewModel.localModeEnabled.collectAsStateWithLifecycle()
     val isEffectivelyOnline = isOnline && !isLocalMode
-    val settingsUiState by settingsViewModel.uiState.collectAsStateWithLifecycle()
-    val accountsUiState by accountsViewModel.uiState.collectAsStateWithLifecycle()
-    val exploreUiState by exploreViewModel.uiState.collectAsStateWithLifecycle()
-    val discoverYoutubeSongs = remember(exploreUiState.preparedDiscoverSongs, isEffectivelyOnline) {
+    val collageConfig by remember(settingsViewModel) {
+        settingsViewModel.uiState
+            .map { HomeCollageConfig(it.collageEnabled, it.collagePattern, it.collageAutoRotate) }
+            .distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = HomeCollageConfig())
+    val rawAccountUserName by remember(accountsViewModel) {
+        accountsViewModel.uiState
+            .map { it.userName }
+            .distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = null)
+    val preparedDiscoverSongs by remember(exploreViewModel) {
+        exploreViewModel.uiState
+            .map { it.preparedDiscoverSongs }
+            .distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val discoverYoutubeSongs = remember(preparedDiscoverSongs, isEffectivelyOnline) {
         if (!isEffectivelyOnline) {
             emptyList()
         } else {
-            exploreUiState.preparedDiscoverSongs
+            preparedDiscoverSongs
         }
     }
     val dailyMixSongsRaw by playerViewModel.dailyMixSongs.collectAsStateWithLifecycle()
@@ -223,8 +242,8 @@ fun HomeScreen(
             (dailyMixSongs + discoverYoutubeSongs).distinctBy { it.id }.toImmutableList()
         }
     }
-    val userName = remember(accountsUiState.userName) {
-        val rawName = accountsUiState.userName
+    val userName = remember(rawAccountUserName) {
+        val rawName = rawAccountUserName
         if (!rawName.isNullOrBlank()) {
             val cleanName = if (rawName.startsWith("@")) rawName.substring(1) else rawName
             val baseName = if (!cleanName.contains("@")) {
@@ -524,7 +543,6 @@ fun HomeScreen(
                 }
             ) {
                 val isInitialFetchFinished by com.unshoo.pixelmusic.utils.AppReadinessSignal.isInitialFetchFinished.collectAsStateWithLifecycle()
-                val isQuickPicksLoading by quickPicksViewModel.isLoading.collectAsStateWithLifecycle()
 
                 LaunchedEffect(isEffectivelyOnline, isQuickPicksLoading, isDailyMixUpdating) {
                     if (!isEffectivelyOnline) {
@@ -682,13 +700,13 @@ fun HomeScreen(
                                                 item(key = "your_mix_carousel", contentType = "your_mix_carousel") {
                                                     YourMixCarousel(yourMixSongs, onSongClick)
                                                 }
-                                            } else if (style == YourMixStyle.CLASSIC && settingsUiState.collageEnabled) {
+                                            } else if (style == YourMixStyle.CLASSIC && collageConfig.enabled) {
                                                 item(
                                                     key = "album_art_collage",
                                                     contentType = "album_art_collage"
                                                 ) {
-                                                    val basePattern = settingsUiState.collagePattern
-                                                    val isAutoRotate = settingsUiState.collageAutoRotate
+                                                    val basePattern = collageConfig.pattern
+                                                    val isAutoRotate = collageConfig.autoRotate
                                                     val patterns = remember { CollagePattern.entries }
 
                                                     val activePattern = if (isAutoRotate) {

@@ -1016,12 +1016,8 @@ fun LibraryScreen(
                     .background(color = headerContainerColor)
                     .fillMaxSize()
             ) {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 0.dp, vertical = 0.dp), // Removed horizontal padding for more space
-                    color = MaterialTheme.colorScheme.surface,
-                    shape = AbsoluteSmoothCornerShape(
+                val librarySheetShape = remember {
+                    AbsoluteSmoothCornerShape(
                         cornerRadiusTL = 34.dp,
                         smoothnessAsPercentBL = 60,
                         cornerRadiusBL = 0.dp,
@@ -1031,6 +1027,13 @@ fun LibraryScreen(
                         cornerRadiusTR = 34.dp,
                         smoothnessAsPercentTL = 60
                     )
+                }
+                Surface(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 0.dp, vertical = 0.dp), // Removed horizontal padding for more space
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = librarySheetShape
                 ) {
                     Column(Modifier.fillMaxSize()) {
                         LaunchedEffect(currentTabId) {

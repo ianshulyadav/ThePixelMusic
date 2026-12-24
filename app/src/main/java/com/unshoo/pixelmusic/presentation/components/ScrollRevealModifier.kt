@@ -7,7 +7,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -15,6 +14,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.unshoo.pixelmusic.ui.theme.LocalPerformanceModeEnabled
 
 /**
  * Material 3 Expressive Minimal In-View Card Revealing Modifier.
@@ -33,9 +33,9 @@ fun Modifier.scrollReveal(
     key: Any? = null,
     enabled: Boolean = true
 ): Modifier = composed {
-    if (!enabled) return@composed this
+    if (!enabled || LocalPerformanceModeEnabled.current) return@composed this
 
-    var hasAnimated by rememberSaveable(key) { mutableStateOf(false) }
+    var hasAnimated by remember(key) { mutableStateOf(false) }
     if (hasAnimated) {
         return@composed this
     }
@@ -53,7 +53,9 @@ fun Modifier.scrollReveal(
     }
     val safeScale = initialScale.coerceIn(0.98f, 1f)
 
-    val progress by animateFloatAsState(
+    // Keep as State<Float> and read inside graphicsLayer so the reveal animates purely in the
+    // RenderNode layer phase without recomposing the card on every scroll frame.
+    val progressState = animateFloatAsState(
         targetValue = if (isTriggered) 1f else 0f,
         animationSpec = spring(
             dampingRatio = 0.86f,
@@ -66,6 +68,7 @@ fun Modifier.scrollReveal(
     )
 
     this.graphicsLayer {
+        val progress = progressState.value
         if (progress >= 0.999f) {
             this.alpha = 1f
             this.translationY = 0f

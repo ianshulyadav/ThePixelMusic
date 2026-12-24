@@ -476,7 +476,8 @@ fun ExploreVinylMixCard(item: ExploreCardItem, modifier: Modifier = Modifier, on
 /** A grooved record with a label in the card's colour; turns while its mix is playing. */
 @Composable
 private fun VinylDisc(labelColor: Color, spinning: Boolean, modifier: Modifier = Modifier) {
-    val spin = if (spinning) {
+    val shouldSpin = spinning && !com.unshoo.pixelmusic.ui.theme.LocalPerformanceModeEnabled.current
+    val spin = if (shouldSpin) {
         rememberInfiniteTransition(label = "vinyl").animateFloat(
             initialValue = 0f,
             targetValue = 360f,

@@ -760,7 +760,8 @@ internal fun EqualizerAnimation(
     color: Color = MaterialTheme.colorScheme.primary,
     barCount: Int = 3
 ) {
-    if (!isPlaying) {
+    val performanceModeEnabled = com.unshoo.pixelmusic.ui.theme.LocalPerformanceModeEnabled.current
+    if (!isPlaying || performanceModeEnabled) {
         Row(
             modifier = modifier,
             horizontalArrangement = Arrangement.spacedBy(3.dp),
@@ -1122,24 +1123,25 @@ private fun QuickPickPill(
         albumSchemeState?.let { if (isDark) it.dark else it.light }
     }
     val scheme = MaterialTheme.colorScheme
+    val performanceModeEnabled = com.unshoo.pixelmusic.ui.theme.LocalPerformanceModeEnabled.current
     val bgColor by animateColorAsState(
         targetValue = albumScheme?.primaryContainer
             ?: if (isPlaying) scheme.primaryContainer else scheme.surfaceContainer,
-        animationSpec = tween(durationMillis = 280),
+        animationSpec = if (performanceModeEnabled) androidx.compose.animation.core.snap() else tween(durationMillis = 280),
         label = "QuickPickBg"
     )
     val fgColor by animateColorAsState(
         targetValue = albumScheme?.onPrimaryContainer
             ?: if (isPlaying) scheme.onPrimaryContainer else scheme.onSurface,
-        animationSpec = tween(durationMillis = 280),
+        animationSpec = if (performanceModeEnabled) androidx.compose.animation.core.snap() else tween(durationMillis = 280),
         label = "QuickPickFg"
     )
     val corner by animateDpAsState(
         targetValue = if (isPlaying) 14.dp else QuickPicksPillHeight / 2,
-        animationSpec = tween(durationMillis = 280),
+        animationSpec = if (performanceModeEnabled) androidx.compose.animation.core.snap() else tween(durationMillis = 280),
         label = "QuickPickCorner"
     )
-    val shape = RoundedCornerShape(corner)
+    val shape = remember(corner) { RoundedCornerShape(corner) }
     Card(
         modifier = Modifier
             .width(width)
@@ -1263,7 +1265,8 @@ private fun QuickPickClassicCard(
     // the value. With ~10 cards on the home screen that's 10 parallel
     // animators ticking even when no card is playing — pure waste. We
     // now only create the transition when the card is actually playing.
-    val animatedBorderGlowAlpha = if (isPlaying) {
+    val performanceModeEnabled = com.unshoo.pixelmusic.ui.theme.LocalPerformanceModeEnabled.current
+    val animatedBorderGlowAlpha = if (isPlaying && !performanceModeEnabled) {
         val infiniteTransition = rememberInfiniteTransition(label = "pulse")
         infiniteTransition.animateFloat(
             initialValue = 0.3f,

@@ -12,17 +12,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.text.TextLayoutResult
@@ -91,23 +93,37 @@ fun AutoScrollingText(
             HIGH_END_MARQUEE_ITERATIONS
         }
     }
+    val shouldScroll = canScroll && !performanceModeEnabled
+    var containerWidthPx by remember { mutableIntStateOf(0) }
+    var textWidthPx by remember(text, style) { mutableIntStateOf(0) }
+    val shouldFade = shouldScroll && containerWidthPx > 0 && textWidthPx > containerWidthPx
     Box(
         modifier = modifier
             .clipToBounds()
-            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-            .drawWithContent {
-                drawContent()
-                val gradientWidthPx = gradientWidth.toPx()
-                // Right fade-out: Always visible for overflow
-                drawRect(
-                    brush = Brush.horizontalGradient(
-                        colors = listOf(gradientEdgeColor, Color.Transparent),
-                        startX = size.width - gradientWidthPx,
-                        endX = size.width
-                    ),
-                    blendMode = BlendMode.DstIn
-                )
-            }
+            .onSizeChanged { containerWidthPx = it.width }
+            .then(
+                if (shouldFade) {
+                    Modifier
+                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                        .drawWithCache {
+                            val gradientWidthPx = gradientWidth.toPx()
+                            val brush = Brush.horizontalGradient(
+                                colors = listOf(gradientEdgeColor, Color.Transparent),
+                                startX = size.width - gradientWidthPx,
+                                endX = size.width
+                            )
+                            onDrawWithContent {
+                                drawContent()
+                                drawRect(
+                                    brush = brush,
+                                    blendMode = BlendMode.DstIn
+                                )
+                            }
+                        }
+                } else {
+                    Modifier
+                }
+            )
     ) {
       // Keyed on the text so each new song title scrolls again from the start.
       androidx.compose.runtime.key(text) {
@@ -117,10 +133,15 @@ fun AutoScrollingText(
             textAlign = textAlign,
             maxLines = 1,
             softWrap = false,
+            onTextLayout = { result ->
+                if (textWidthPx != result.size.width) {
+                    textWidthPx = result.size.width
+                }
+            },
             modifier = Modifier
                 .fillMaxWidth()
                 .then(
-                    if (canScroll && !performanceModeEnabled) {
+                    if (shouldScroll) {
                         Modifier.basicMarquee(
                             iterations = marqueeIterations,
                             spacing = MarqueeSpacing(gradientWidth + 6.dp),

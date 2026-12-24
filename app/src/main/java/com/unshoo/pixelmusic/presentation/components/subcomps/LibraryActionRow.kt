@@ -64,7 +64,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -467,40 +467,45 @@ fun Breadcrumbs(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .weight(1f)
-                // 1. Forzamos que el contenido se dibuje en una capa separada.
-                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                .drawWithContent {
-                    // 2. Dibujamos el contenido original (el LazyRow).
-                    drawContent()
-
-                    // 3. Dibujamos los gradientes que actúan como "máscaras de borrado".
-                    val gradientWidth = 24.dp.toPx()
-
-                    // Máscara para el borde IZQUIERDO
-                    if (showStartFade) {
-                        drawRect(
-                            brush = Brush.horizontalGradient(
-                                // Gradiente de transparente a opaco (negro)
-                                colors = listOf(Color.Transparent, Color.Black),
-                                endX = gradientWidth
-                            ),
-                            // DstIn mantiene el contenido del LazyRow solo donde esta capa es opaca.
-                            blendMode = BlendMode.DstIn
-                        )
+                .then(
+                    if (showStartFade || showEndFade) {
+                        Modifier
+                            // Separate layer only when at least one edge fade mask is visible.
+                            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                            .drawWithCache {
+                                val gradientWidth = 24.dp.toPx()
+                                val startBrush = if (showStartFade) {
+                                    Brush.horizontalGradient(
+                                        colors = listOf(Color.Transparent, Color.Black),
+                                        endX = gradientWidth
+                                    )
+                                } else null
+                                val endBrush = if (showEndFade) {
+                                    Brush.horizontalGradient(
+                                        colors = listOf(Color.Black, Color.Transparent),
+                                        startX = this.size.width - gradientWidth
+                                    )
+                                } else null
+                                onDrawWithContent {
+                                    drawContent()
+                                    if (startBrush != null) {
+                                        drawRect(
+                                            brush = startBrush,
+                                            blendMode = BlendMode.DstIn
+                                        )
+                                    }
+                                    if (endBrush != null) {
+                                        drawRect(
+                                            brush = endBrush,
+                                            blendMode = BlendMode.DstIn
+                                        )
+                                    }
+                                }
+                            }
+                    } else {
+                        Modifier
                     }
-
-                    // Máscara para el borde DERECHO
-                    if (showEndFade) {
-                        drawRect(
-                            brush = Brush.horizontalGradient(
-                                // Gradiente de opaco (negro) a transparente
-                                colors = listOf(Color.Black, Color.Transparent),
-                                startX = this.size.width - gradientWidth
-                            ),
-                            blendMode = BlendMode.DstIn
-                        )
-                    }
-                }
+                )
         ) {
             item { Spacer(modifier = Modifier.width(12.dp)) }
 

@@ -75,6 +75,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -398,8 +400,12 @@ fun PlaylistItem(
     onPlaylistSelectionToggle: () -> Unit = {}
 ) {
     val playlistViewModel: PlaylistViewModel = hiltViewModel()
-    val syncProgressMap by playlistViewModel.playlistSyncProgress.collectAsStateWithLifecycle()
-    val syncProgress = syncProgressMap[playlist.id]
+    val syncProgressState by remember(playlistViewModel, playlist.id) {
+        playlistViewModel.playlistSyncProgress
+            .map { it[playlist.id] }
+            .distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = null)
+    val syncProgress = syncProgressState
     var playlistSongs by remember(playlist.id) {
         mutableStateOf(emptyList<Song>())
     }
@@ -413,7 +419,7 @@ fun PlaylistItem(
         playlistSongs, maxOf(playlist.songIds.size, playlist.displaySongCount ?: 0)
     )
 
-    val selectionScale by animateFloatAsState(
+    val selectionScaleState = animateFloatAsState(
         targetValue = if (isSelected) 0.98f else 1f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
@@ -448,8 +454,9 @@ fun PlaylistItem(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .scrollReveal(initialOffsetY = 8.dp, initialScale = 0.985f)
+            .scrollReveal(initialOffsetY = 8.dp, initialScale = 0.985f, key = playlist.id)
             .graphicsLayer {
+                val selectionScale = selectionScaleState.value
                 if (selectionScale != 1f) {
                     scaleX = selectionScale
                     scaleY = selectionScale
