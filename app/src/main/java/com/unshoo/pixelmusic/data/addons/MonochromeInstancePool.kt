@@ -59,9 +59,16 @@ object MonochromeInstancePool {
 
     /** Search/track-metadata probes must fail fast; dead mirrors must not burn the lossless budget. */
     private fun probeClient(base: OkHttpClient, sessions: MonochromeSessionManager, testing: Boolean, forDownload: Boolean): OkHttpClient = base.newBuilder()
-        .connectTimeout(3, java.util.concurrent.TimeUnit.SECONDS)
-        .readTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
-        .callTimeout(if (testing) 70L else 16L, java.util.concurrent.TimeUnit.SECONDS)
+        .connectTimeout(if (testing || forDownload) 3_000L else 2_500L, java.util.concurrent.TimeUnit.MILLISECONDS)
+        .readTimeout(if (testing || forDownload) 5_000L else 3_000L, java.util.concurrent.TimeUnit.MILLISECONDS)
+        .callTimeout(
+            when {
+                testing -> 70L
+                forDownload -> 16L
+                else -> 8L
+            },
+            java.util.concurrent.TimeUnit.SECONDS,
+        )
         .apply { interceptors().add(0, sessions.interceptor(testing, forDownload)) }
         .retryOnConnectionFailure(false)
         .build()
@@ -249,7 +256,7 @@ object MonochromeInstancePool {
             // the latency of every dead or non-matching host.
             when {
                 MonochromeSessionManager.gated(base.toHttpUrl()) ->
-                    tryStreamerProtocol(client, base, encoded, title, artists, album, durationMs, isrc, strictMatch, activeCalls, attempt, report)
+                    tryStreamerProtocol(client, base, encoded, title, artists, album, durationMs, isrc, strictMatch, activeCalls, attempt, report, maxConductorTries = if (client.callTimeoutMillis >= 16_000) 3 else 2)
                 base.contains("relay", ignoreCase = true) ->
                     tryRelayProtocol(client, base, encoded, title, artists, album, durationMs, isrc, strictMatch, activeCalls, attempt)
                 else ->
@@ -436,6 +443,7 @@ object MonochromeInstancePool {
         activeCalls: CopyOnWriteArrayList<Call>,
         attempt: ProbeAttempt,
         report: (String) -> Unit,
+        maxConductorTries: Int = 2,
     ): DirectStream? {
         val catalog = if (base == CONDUCTOR) "$base/catalog" else base
         val body = getCatalogJson(httpClient, "$catalog/search/tracks?q=$encodedQuery&limit=8", "mono:$base", activeCalls)
@@ -482,7 +490,7 @@ object MonochromeInstancePool {
             return null
         }
 
-        return openRecording(httpClient, base, winner, activeCalls, report)
+        return openRecording(httpClient, base, winner, activeCalls, report, maxConductorTries)
     }
 
     private fun openRecording(
@@ -491,8 +499,9 @@ object MonochromeInstancePool {
         winner: AddonTrackCandidate,
         activeCalls: CopyOnWriteArrayList<Call>,
         report: (String) -> Unit,
+        maxConductorTries: Int = 2,
     ): DirectStream? {
-        if (base == CONDUCTOR) return openConductor(httpClient, winner, activeCalls, report)
+        if (base == CONDUCTOR) return openConductor(httpClient, winner, activeCalls, report, maxConductorTries)
         val url = base.toHttpUrl().newBuilder().addPathSegment("track").addPathSegment(winner.id).build()
         return probeFlac(httpClient, url.toString(), winner, activeCalls)
     }
@@ -502,7 +511,7 @@ object MonochromeInstancePool {
         val candidate = AddonTrackCandidate(id = id, title = id, artists = emptyList())
         val probes = probeClient(client, MonochromeSessions.shared, false, false)
         return race(probeCandidates(null, forced = false)) { base, calls ->
-            val stream = openRecording(probes, base, candidate, calls) {}
+            val stream = openRecording(probes, base, candidate, calls, report = {})
             if (stream == null) ProbeOutcome.Failed else ProbeOutcome.Hit(stream)
         }?.uri ?: throw IOException("Monochrome track unavailable")
     }
@@ -512,9 +521,10 @@ object MonochromeInstancePool {
         winner: AddonTrackCandidate,
         calls: CopyOnWriteArrayList<Call>,
         report: (String) -> Unit,
+        maxTries: Int = 2,
     ): DirectStream? {
         var failed: String? = null
-        repeat(3) {
+        repeat(maxTries) {
             if (Thread.currentThread().isInterrupted) return null
             val url = CONDUCTOR.toHttpUrl().newBuilder().addPathSegments("v2/play")
                 .addEncodedPathSegment(URLEncoder.encode(winner.id, "UTF-8").replace("+", "%20"))

@@ -46,14 +46,26 @@ object SaavnService {
 
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            .connectionPool(okhttp3.ConnectionPool(4, 30, TimeUnit.SECONDS))
-            .connectTimeout(5, TimeUnit.SECONDS)
-            .readTimeout(5, TimeUnit.SECONDS)
-            .writeTimeout(5, TimeUnit.SECONDS)
-            .callTimeout(6, TimeUnit.SECONDS)
+            .connectionPool(okhttp3.ConnectionPool(8, 5, TimeUnit.MINUTES))
+            .dispatcher(okhttp3.Dispatcher().apply {
+                maxRequests = 32
+                maxRequestsPerHost = 12
+            })
+            .connectTimeout(3, TimeUnit.SECONDS)
+            .readTimeout(3_500, TimeUnit.MILLISECONDS)
+            .writeTimeout(3_500, TimeUnit.MILLISECONDS)
+            .callTimeout(4_500, TimeUnit.MILLISECONDS)
             .followRedirects(true)
             .retryOnConnectionFailure(true)
             .build()
+    }
+
+    private data class CachedSearch(val results: List<SaavnSong>, val expiresAtMs: Long)
+    private const val SEARCH_CACHE_TTL_MS = 10 * 60 * 1000L
+    private const val SEARCH_CACHE_MAX_ENTRIES = 64
+    private val searchCache = object : LinkedHashMap<String, CachedSearch>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedSearch>?): Boolean =
+            size > SEARCH_CACHE_MAX_ENTRIES
     }
 
     private val commonHeaders: Headers by lazy {
@@ -171,18 +183,28 @@ object SaavnService {
      * Search for songs on JioSaavn directly by a query string.
      */
     suspend fun searchSongs(query: String, limit: Int = 10): Result<List<SaavnSong>> = withContext(Dispatchers.IO) {
-        if (query.isBlank()) return@withContext Result.success(emptyList())
+        val normalizedQuery = query.trim()
+        if (normalizedQuery.isBlank()) return@withContext Result.success(emptyList())
+        val effectiveLimit = limit.coerceIn(1, 50)
+        val cacheKey = "${normalizedQuery.lowercase()}|$effectiveLimit"
+        val now = System.currentTimeMillis()
+        synchronized(searchCache) {
+            searchCache[cacheKey]?.let { entry ->
+                if (entry.expiresAtMs > now) return@withContext Result.success(entry.results)
+                searchCache.remove(cacheKey)
+            }
+        }
         runCatching {
-            Timber.tag(TAG).d("searchSongs: query=\"$query\"")
+            Timber.tag(TAG).d("searchSongs: query=\"$normalizedQuery\"")
             val httpUrl = BASE_URL.toHttpUrl().newBuilder()
                 .addQueryParameter("__call", "search.getResults")
                 .addQueryParameter("_format", "json")
                 .addQueryParameter("_marker", "0")
                 .addQueryParameter("api_version", "4")
                 .addQueryParameter("ctx", "android")
-                .addQueryParameter("q", query.trim())
+                .addQueryParameter("q", normalizedQuery)
                 .addQueryParameter("p", "1")
-                .addQueryParameter("n", limit.coerceIn(1, 50).toString())
+                .addQueryParameter("n", effectiveLimit.toString())
                 .build()
 
             var lastException: Exception? = null
@@ -212,6 +234,11 @@ object SaavnService {
             if (text.isBlank()) return@runCatching emptyList()
             val body = json.decodeFromString<RawSearchResponse>(text)
             val results = body.results.map { mapRawToSaavnSong(it) }
+            if (results.isNotEmpty()) {
+                synchronized(searchCache) {
+                    searchCache[cacheKey] = CachedSearch(results, System.currentTimeMillis() + SEARCH_CACHE_TTL_MS)
+                }
+            }
             Timber.tag(TAG).d("searchSongs: results.size=${results.size}")
             results
         }.onFailure {
@@ -343,20 +370,27 @@ object SaavnService {
         if (title.isBlank()) return@withContext null
 
         val cleanedTitle = cleanTitle(title)
+        val primaryArtist = artists.firstOrNull { it.isNotBlank() }?.trim().orEmpty()
         val artistStr = artists.filter { it.isNotBlank() }.joinToString(" ")
         // YouTube sometimes hands over its subtitle ("456M plays", "1.2B views") as the album:
         // that is not an album and only pollutes the search.
         val albumStr = album?.trim().orEmpty()
-            .takeUnless { PLAY_COUNT_TEXT.matches(it) }
+            .takeUnless {
+                PLAY_COUNT_TEXT.matches(it) ||
+                    it.equals(cleanedTitle, ignoreCase = true) ||
+                    cleanedTitle.contains(it, ignoreCase = true)
+            }
             .orEmpty()
 
-        val primaryQuery = if (albumStr.isNotBlank()) {
-            "$albumStr $cleanedTitle $artistStr"
+        // Query title + primary artist first (matches singles and soundtracks cleanly without
+        // wasting a round-trip on "(Original Motion Picture Soundtrack)" album prefixes).
+        val primaryQuery = "$cleanedTitle ${primaryArtist.ifBlank { artistStr }}"
+            .replace(Regex("\\s+"), " ").trim()
+        val fallbackQuery = if (albumStr.isNotBlank()) {
+            "$cleanedTitle $albumStr $primaryArtist"
         } else {
             "$cleanedTitle $artistStr"
         }.replace(Regex("\\s+"), " ").trim()
-
-        val fallbackQuery = "$cleanedTitle $artistStr".replace(Regex("\\s+"), " ").trim()
 
         suspend fun findMatch(searchQuery: String): SaavnSong? {
             if (searchQuery.isBlank()) return null

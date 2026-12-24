@@ -234,8 +234,13 @@ object LosslessStreamResolver {
     val httpClient: OkHttpClient by lazy {
         OkHttpClient
             .Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
+            .connectionPool(okhttp3.ConnectionPool(16, 5, TimeUnit.MINUTES))
+            .dispatcher(okhttp3.Dispatcher().apply {
+                maxRequests = 32
+                maxRequestsPerHost = 12
+            })
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
             .callTimeout(90, TimeUnit.SECONDS)
             .followRedirects(true)
             .build()
@@ -889,9 +894,14 @@ object LosslessStreamResolver {
             val mutex = inFlight.getOrPut(mediaId) { Mutex() }
             try {
                 mutex.withLock {
-                    runCatching { resolveLocked(appContext, request, lowDataMode, forDownload, manualSource) }
-                        .onFailure { Timber.tag(TAG).w(it, "Unified stream resolve crashed for %s", mediaId) }
-                        .getOrNull()
+                    try {
+                        resolveLocked(appContext, request, lowDataMode, forDownload, manualSource)
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (err: Throwable) {
+                        Timber.tag(TAG).w(err, "Unified stream resolve crashed for %s", mediaId)
+                        null
+                    }
                 }
             } finally {
                 inFlight.remove(mediaId, mutex)
