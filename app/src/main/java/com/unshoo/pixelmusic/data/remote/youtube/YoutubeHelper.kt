@@ -772,6 +772,8 @@ object YoutubeHelper {
         val configuredQuality: StreamingAudioQuality = quality,
         /** Whether connectivity was online when this plan was computed. */
         val isOnline: Boolean = true,
+        /** True on metered mobile data when Force High Quality on Mobile is enabled. */
+        val isForcedMobileHigh: Boolean = false,
     )
 
     private val playerUrlMutexes = ConcurrentHashMap<String, Mutex>()
@@ -821,6 +823,7 @@ object YoutubeHelper {
                 },
                 preferLowFirst = effective == StreamingAudioQuality.LOW,
                 configuredQuality = target,
+                isForcedMobileHigh = isMetered && forceHigh,
             )
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
@@ -957,46 +960,77 @@ object YoutubeHelper {
         return null
     }
 
+    internal fun isPremiumYoutubeUrl(url: String?): Boolean = YouTubePlaybackPolicy.isPremiumUrl(url)
+
     /**
-     * True when an active tap should race fast playback against a background lossless lookup instead
-     * of blocking startup for up to [LOSSLESS_INLINE_BUDGET_MS].
+     * True when an active tap should race fast playback against a background upgrade (Lossless if
+     * ON, or YouTube Music Premium 774/141 when active) instead of blocking startup.
+     *
+     * On metered mobile data with Force High Quality enabled, returns false so the strict forced
+     * quality check runs in order (Lossless -> JioSaavn -> YT Premium -> YT High).
      */
     internal suspend fun shouldRaceLosslessUpgrade(context: Context, videoId: String): Boolean {
         if (videoId.isBlank()) return false
         val plan = resolveStreamQualityPlan(context)
-        if (!plan.isOnline) return false
-        val losslessMasterEnabled = LosslessStreamResolver.isEnabled(context)
-        if (!losslessMasterEnabled) return false
+        if (!plan.isOnline || plan.isForcedMobileHigh) return false
         val failures = LosslessStreamResolver.failedSources(videoId)
         if (UnifiedSourceId.JIOSAAVN in failures) return false
-        val unifiedSongOverride = runCatching {
-            LosslessStreamResolver.playbackOverride(context, videoId)
-        }.getOrNull()
+        val losslessMasterEnabled = LosslessStreamResolver.isEnabled(context)
+        val unifiedSongOverride = if (losslessMasterEnabled) {
+            runCatching { LosslessStreamResolver.playbackOverride(context, videoId) }.getOrNull()
+        } else null
         if (unifiedSongOverride != null) return false
-        val unifiedOrder = runCatching {
-            com.unshoo.pixelmusic.data.addons.AddonManager.readUnifiedOrder(context)
-        }.getOrDefault(emptyList())
-        val saavnEnabled = EntryPointAccessors.fromApplication(
-            context.applicationContext,
-            YoutubeHelperEntryPoint::class.java,
-        ).userPreferencesRepository().enableSaavnStreamingFlow.first()
-        val fallbackPlan = StreamFallbackPlanner.computePlan(
-            StreamFallbackPlanner.FallbackInput(
-                allowLossless = true,
-                losslessEnabled = true,
-                saavnEnabled = saavnEnabled,
-                isNextInQueue = false,
-                effectiveQuality = plan.quality,
-                userConfiguredQuality = plan.configuredQuality,
-                preferLowFirst = plan.preferLowFirst,
-                isOnline = true,
-                unifiedSongOverride = null,
-                unifiedOrder = unifiedOrder,
-                losslessFailedForTrack = LosslessStreamResolver.isFailedForTrack(videoId),
-                losslessCheckedUnavailable = StreamFallbackPlanner.isLosslessUnavailable(videoId),
+        if (losslessMasterEnabled) {
+            val unifiedOrder = runCatching {
+                com.unshoo.pixelmusic.data.addons.AddonManager.readUnifiedOrder(context)
+            }.getOrDefault(emptyList())
+            val saavnEnabled = EntryPointAccessors.fromApplication(
+                context.applicationContext,
+                YoutubeHelperEntryPoint::class.java,
+            ).userPreferencesRepository().enableSaavnStreamingFlow.first()
+            val fallbackPlan = StreamFallbackPlanner.computePlan(
+                StreamFallbackPlanner.FallbackInput(
+                    allowLossless = true,
+                    losslessEnabled = true,
+                    saavnEnabled = saavnEnabled,
+                    isNextInQueue = false,
+                    effectiveQuality = plan.quality,
+                    userConfiguredQuality = plan.configuredQuality,
+                    preferLowFirst = plan.preferLowFirst,
+                    isOnline = true,
+                    unifiedSongOverride = null,
+                    unifiedOrder = unifiedOrder,
+                    losslessFailedForTrack = LosslessStreamResolver.isFailedForTrack(videoId),
+                    losslessCheckedUnavailable = StreamFallbackPlanner.isLosslessUnavailable(videoId),
+                )
             )
-        )
-        return fallbackPlan.tryLossless
+            if (fallbackPlan.tryLossless) return true
+        }
+        return canUpgradeToYoutubePremium(videoId, plan)
+    }
+
+    internal suspend fun shouldUpgradeToYoutubePremium(
+        context: Context,
+        videoId: String,
+    ): Boolean {
+        if (videoId.isBlank() || YouTube.proxy != null) return false
+        val plan = resolveStreamQualityPlan(context)
+        return canUpgradeToYoutubePremium(videoId, plan)
+    }
+
+    private fun canUpgradeToYoutubePremium(
+        videoId: String,
+        plan: StreamQualityPlan,
+    ): Boolean {
+        if (videoId.isBlank() || YouTube.proxy != null) return false
+        val auth = YouTube.currentPlaybackAuthState()
+        if (!YouTubePremiumStatus.shouldUsePremium(auth)) return false
+        if (isMusicStreamRefused(videoId) || !musicHealth.shouldPreferMusic()) return false
+        if (!plan.isOnline || plan.isForcedMobileHigh) return false
+        if (plan.quality == StreamingAudioQuality.LOW || plan.maxBitrateKbps > 0) return false
+        return plan.configuredQuality == StreamingAudioQuality.AUTO ||
+            plan.configuredQuality == StreamingAudioQuality.HIGH ||
+            plan.configuredQuality == StreamingAudioQuality.LOSSLESS
     }
 
     /**
@@ -1005,8 +1039,12 @@ object YoutubeHelper {
      */
     internal suspend fun resolveLosslessUpgradeUrl(context: Context, song: Song): String? {
         val videoId = song.youtubeId
-        if (videoId.isBlank()) return null
+        if (videoId.isBlank() || !LosslessStreamResolver.isEnabled(context)) return null
         val plan = resolveStreamQualityPlan(context)
+        if (!plan.isOnline || plan.isForcedMobileHigh || !plan.configuredQuality.prefersLossless) return null
+        if (LosslessStreamResolver.isFailedForTrack(videoId) || StreamFallbackPlanner.isLosslessUnavailable(videoId)) {
+            return null
+        }
         val targetCacheKey = if (plan.maxBitrateKbps > 0) "${videoId}_q${plan.maxBitrateKbps}" else "${videoId}_high"
         val savedSong = getSavedSong(context, videoId)
         var unavailable = false
@@ -1030,6 +1068,43 @@ object YoutubeHelper {
         }
         if (unavailable) StreamFallbackPlanner.markLosslessUnavailable(videoId)
         return null
+    }
+
+    /**
+     * Resolves YouTube Music Premium (itag 774 Opus / 141 M4A) in the background after a fast
+     * standard YouTube start. Returns null when the account is not Premium, expired, or no
+     * Premium format is available for this track.
+     */
+    internal suspend fun resolvePremiumUpgradeUrl(context: Context, song: Song): String? {
+        val videoId = song.youtubeId
+        if (!shouldUpgradeToYoutubePremium(context, videoId)) return null
+        val auth = YouTube.currentPlaybackAuthState()
+        val prefs = EntryPointAccessors.fromApplication(
+            context.applicationContext,
+            YoutubeHelperEntryPoint::class.java,
+        ).userPreferencesRepository()
+        val client = try {
+            prefs.playerStreamClientFlow.first()
+        } catch (_: java.io.IOException) {
+            PlayerStreamClient.ANDROID_VR
+        }
+        val stream = withTimeoutOrNull(YouTubePlaybackPolicy.MUSIC_TIMEOUT_MS) {
+            resolveSignedInMusic(videoId, auth, client, legacyOnly = false)
+        }?.also { musicHealth.recordSuccess() } ?: run {
+            musicHealth.recordFailure()
+            return null
+        }
+        currentCoroutineContext().ensureActive()
+        if (!auth.sameAccountAs(YouTube.currentPlaybackAuthState())) return null
+        if (!YouTubePlaybackPolicy.isPremiumUrl(stream.url)) return null
+        if (!stream.usable(System.currentTimeMillis(), ceilingKbps = 0)) return null
+        mediaHeaders.remember(stream)
+        stream.playbackUrl?.let { playbackTrackingCache[videoId] = it }
+        stream.watchtimeUrl?.let { watchtimeTrackingCache[videoId] = it }
+        streamUrlLruCache.put("${videoId}_high", stream.url)
+        stream.mimeType?.let { streamMimeTypeLruCache.put("${videoId}_high", it) }
+        stream.bitrate?.let { streamBitrateLruCache.put("${videoId}_high", it) }
+        return stream.url
     }
 
     /**
@@ -2177,8 +2252,9 @@ object YoutubeHelper {
         }
         val auth = YouTube.currentPlaybackAuthState()
         val musicRefused = isMusicStreamRefused(videoId) || !musicHealth.shouldPreferMusic()
+        val usePremium = YouTubePremiumStatus.shouldUsePremium(auth)
         val mode = YouTubePlaybackPolicy.mode(
-            configuredQuality.takeUnless { musicRefused }, maxBitrateKbps, lowQuality, auth
+            configuredQuality.takeUnless { musicRefused }, maxBitrateKbps, lowQuality, auth, usePremium
         )
         val throttled = isVideoThrottled(videoId) && !musicRefused
         val locale = YouTube.locale
@@ -2295,7 +2371,11 @@ object YoutubeHelper {
             }
             currentCoroutineContext().ensureActive()
             val usable = modernPremium?.takeIf { it.usable(System.currentTimeMillis(), ceilingKbps = 0) }
-            if (usable != null) return usable
+            if (usable != null) {
+                val itag = usable.url.substringAfter("itag=", "").substringBefore('&').toIntOrNull()
+                YouTubePremiumStatus.recordPlaybackResult(auth, itag, fromAuthenticatedMusic = true)
+                return usable
+            }
         }
         return resolveSignedInMusicLegacy(videoId, auth)
     }
@@ -2314,15 +2394,29 @@ object YoutubeHelper {
             response.videoDetails?.videoId?.let { it != videoId } == true
         ) return null
         val formats = response.streamingData?.adaptiveFormats ?: return null
-        for (format in YouTubePlaybackPolicy.musicCandidates(formats)) {
+        val candidates = YouTubePlaybackPolicy.musicCandidates(formats)
+        val hasAnyPremiumFormat = candidates.any { YouTubePlaybackPolicy.isPremiumItag(it.itag) }
+        for (format in candidates) {
             currentCoroutineContext().ensureActive()
             if (shouldSkipCipheredWebCandidate(WEB_REMIX, format, result.session)) continue
             val url = awaitExtraction {
                 NewPipeUtils.getStreamUrl(format, videoId, WEB_REMIX, result.session).getOrNull()
             } ?: continue
             if (url.isBlank()) continue
+            YouTubePremiumStatus.recordPlaybackResult(
+                auth = auth,
+                itag = if (hasAnyPremiumFormat && !YouTubePlaybackPolicy.isPremiumItag(format.itag)) null else format.itag,
+                fromAuthenticatedMusic = true,
+            )
             return playerAudio(
                 StreamClientUtils.patchClientVersion(url, WEB_REMIX.clientVersion), format, response.playbackTracking
+            )
+        }
+        if (candidates.isNotEmpty() && !hasAnyPremiumFormat) {
+            YouTubePremiumStatus.recordPlaybackResult(
+                auth = auth,
+                itag = candidates.first().itag,
+                fromAuthenticatedMusic = true,
             )
         }
         return null

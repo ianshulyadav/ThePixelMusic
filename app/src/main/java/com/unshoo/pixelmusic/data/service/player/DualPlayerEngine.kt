@@ -1850,28 +1850,56 @@ class DualPlayerEngine @Inject constructor(
         youtubeId: String,
         fastUrl: String,
         losslessDeferred: kotlinx.coroutines.Deferred<String?>,
+        youtubeSong: com.unshoo.pixelmusic.data.model.youtube.Song,
     ) {
         pendingQualityUpgradeJobs.remove(youtubeId)?.cancel()
         lateinit var job: Job
         job = scope.launch(Dispatchers.IO) {
             try {
-                val upgradedUrl = try {
+                val losslessUrl = try {
                     losslessDeferred.await()
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
                     null
                 }
-                if (upgradedUrl.isNullOrBlank() || upgradedUrl == fastUrl || isReleased) return@launch
-                if (!LosslessStreamResolver.isEnabled(context)) return@launch
-                if (LosslessStreamResolver.isFailedForTrack(youtubeId)) return@launch
+                if (isReleased) return@launch
                 val override = runCatching { LosslessStreamResolver.playbackOverride(context, youtubeId) }.getOrNull()
-                if (override == "builtin:YOUTUBE" || override == "builtin:JIOSAAVN") return@launch
-                if (!LosslessStreamResolver.isLosslessUri(upgradedUrl)) return@launch
-                if (upgradedUrl.contains("monochrome.st/track/")) {
-                    LosslessStreamResolver.markUriFresh(upgradedUrl, LosslessStreamResolver.MONOCHROME_LINK_TTL_MS)
+                val validLossless = losslessUrl
+                    ?.takeIf { it.isNotBlank() && it != fastUrl }
+                    ?.takeIf { LosslessStreamResolver.isEnabled(context) }
+                    ?.takeIf { !LosslessStreamResolver.isFailedForTrack(youtubeId) }
+                    ?.takeIf { override != "builtin:YOUTUBE" && override != "builtin:JIOSAAVN" }
+                    ?.takeIf { LosslessStreamResolver.isLosslessUri(it) }
+                    ?.also {
+                        if (it.contains("monochrome.st/track/")) {
+                            LosslessStreamResolver.markUriFresh(it, LosslessStreamResolver.MONOCHROME_LINK_TTL_MS)
+                        }
+                    }
+                    ?.takeIf { LosslessStreamResolver.isFreshUri(it) }
+
+                val isPremiumUpgrade: Boolean
+                val upgradedUrl: String = if (validLossless != null) {
+                    isPremiumUpgrade = false
+                    validLossless
+                } else {
+                    val fastIsLowerYoutube = !fastUrl.startsWith("file:") &&
+                        !fastUrl.startsWith("content:") &&
+                        !LosslessStreamResolver.isLosslessUri(fastUrl) &&
+                        !YoutubeHelper.isSaavnUrl(fastUrl) &&
+                        !YoutubeHelper.isPremiumYoutubeUrl(fastUrl)
+                    if (!fastIsLowerYoutube || override == "builtin:JIOSAAVN") return@launch
+                    val premiumUrl = try {
+                        YoutubeHelper.resolvePremiumUpgradeUrl(context, youtubeSong)
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        null
+                    } ?: return@launch
+                    if (premiumUrl == fastUrl || !YoutubeHelper.isPremiumYoutubeUrl(premiumUrl)) return@launch
+                    isPremiumUpgrade = true
+                    premiumUrl
                 }
-                if (!LosslessStreamResolver.isFreshUri(upgradedUrl)) return@launch
 
                 val target = withContext(Dispatchers.Main.immediate) {
                     if (isReleased || !::playerA.isInitialized || transitionRunning) return@withContext null
@@ -1892,12 +1920,14 @@ class DualPlayerEngine @Inject constructor(
                         return@withContext null
                     }
                     val currentUriStr = targetItem.localConfiguration?.uri?.toString().orEmpty()
-                    if (currentUriStr.startsWith("file:") ||
+                    val alreadyAtOrAbove = currentUriStr.startsWith("file:") ||
                         currentUriStr.startsWith("content:") ||
-                        LosslessStreamResolver.isLosslessUri(currentUriStr)
-                    ) {
-                        return@withContext null
-                    }
+                        LosslessStreamResolver.isLosslessUri(currentUriStr) ||
+                        (isPremiumUpgrade && (
+                            YoutubeHelper.isSaavnUrl(currentUriStr) ||
+                                YoutubeHelper.isPremiumYoutubeUrl(currentUriStr)
+                            ))
+                    if (alreadyAtOrAbove) return@withContext null
                     Triple(targetItem.mediaId, replacement, upgradedUri)
                 } ?: return@launch
 
@@ -1906,7 +1936,7 @@ class DualPlayerEngine @Inject constructor(
                     videoId = youtubeId,
                     replacement = target.second,
                     upgradedUri = target.third,
-                    reason = "background lossless upgrade",
+                    reason = if (isPremiumUpgrade) "background YouTube Premium upgrade" else "background lossless upgrade",
                     cancelPendingUpgrades = false,
                     abortOnDurationMismatch = true,
                 )
@@ -3369,12 +3399,26 @@ class DualPlayerEngine @Inject constructor(
                                 }
                                 is StreamRaceResult.FastWithPendingUpgrade -> {
                                     handedOffUpgrade = true
-                                    attachQualityUpgrade(youtubeId, outcome.fastUrl, outcome.upgrade)
+                                    attachQualityUpgrade(youtubeId, outcome.fastUrl, outcome.upgrade, youtubeSong)
                                     outcome.fastUrl
                                 }
                                 is StreamRaceResult.FastOnly -> {
                                     losslessDeferred.cancel()
-                                    outcome.url
+                                    val fastUrl = outcome.url
+                                    if (!fastUrl.isNullOrBlank() &&
+                                        !LosslessStreamResolver.isLosslessUri(fastUrl) &&
+                                        !YoutubeHelper.isSaavnUrl(fastUrl) &&
+                                        !YoutubeHelper.isPremiumYoutubeUrl(fastUrl) &&
+                                        YoutubeHelper.shouldUpgradeToYoutubePremium(context, youtubeId)
+                                    ) {
+                                        attachQualityUpgrade(
+                                            youtubeId,
+                                            fastUrl,
+                                            kotlinx.coroutines.CompletableDeferred<String?>(null),
+                                            youtubeSong,
+                                        )
+                                    }
+                                    fastUrl
                                 }
                                 null -> {
                                     losslessDeferred.cancel()

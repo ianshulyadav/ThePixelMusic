@@ -55,14 +55,19 @@ class StreamFallbackPlannerTest {
     )
 
     @Test
-    fun `AUTO and HIGH skip lossless probing to stay fast unless overridden`() {
-        for (quality in listOf(StreamingAudioQuality.AUTO, StreamingAudioQuality.HIGH)) {
-            val plan = StreamFallbackPlanner.computePlan(
-                baseInput(effectiveQuality = quality, userConfiguredQuality = quality)
-            )
-            assertFalse(plan.tryLossless, "$quality should not probe lossless sources")
-            assertTrue(plan.trySaavn, "$quality should allow JioSaavn when enabled")
-        }
+    fun `AUTO enables lossless upgrades while HIGH skips lossless probing unless overridden`() {
+        val autoPlan = StreamFallbackPlanner.computePlan(
+            baseInput(effectiveQuality = StreamingAudioQuality.AUTO, userConfiguredQuality = StreamingAudioQuality.AUTO)
+        )
+        assertTrue(autoPlan.tryLossless, "AUTO should allow lossless upgrade probing when Lossless is enabled")
+        assertTrue(autoPlan.trySaavn, "AUTO should allow JioSaavn when enabled")
+
+        val highPlan = StreamFallbackPlanner.computePlan(
+            baseInput(effectiveQuality = StreamingAudioQuality.HIGH, userConfiguredQuality = StreamingAudioQuality.HIGH)
+        )
+        assertFalse(highPlan.tryLossless, "HIGH should not probe lossless sources")
+        assertTrue(highPlan.trySaavn, "HIGH should allow JioSaavn when enabled")
+
         val overridden = StreamFallbackPlanner.computePlan(
             baseInput(
                 effectiveQuality = StreamingAudioQuality.HIGH,

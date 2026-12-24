@@ -8,8 +8,8 @@ enum class StreamingAudioQuality(val maxBitrateKbps: Int, val label: String) {
     HIGH(256, "High"),
     LOSSLESS(0, "Lossless");
 
-    /** Only explicit Lossless probes lossless sources first; High and Auto stay fast. */
-    val prefersLossless: Boolean get() = this == LOSSLESS
+    /** Auto and explicit Lossless enable lossless upgrade probing; Low, Medium, and High stay non-lossless. */
+    val prefersLossless: Boolean get() = this == LOSSLESS || this == AUTO
 
     companion object {
         /**
