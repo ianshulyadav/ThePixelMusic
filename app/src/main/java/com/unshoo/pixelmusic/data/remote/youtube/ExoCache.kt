@@ -15,7 +15,12 @@ class ExoCache(
     private val context: Context,
     private val userPreferencesRepository: com.unshoo.pixelmusic.data.preferences.UserPreferencesRepository? = null
 ) {
-    private val cacheDir = File(context.cacheDir, Constants.ExoPlayer.Cache.NAME)
+    private val cacheDir: File by lazy {
+        val target = cacheDirectory(context)
+        migrateLegacyCacheDir(legacyCacheDirectory(context), target)
+        target
+    }
+
     val cache: SimpleCache by lazy {
         val configuredSize = try {
             userPreferencesRepository?.let { repo ->
@@ -38,6 +43,7 @@ class ExoCache(
 
     fun clear() {
         SimpleCache.delete(cacheDir, databaseProvider)
+        runCatching { legacyCacheDirectory(context).deleteRecursively() }
     }
 
     fun release() {
@@ -45,4 +51,31 @@ class ExoCache(
     }
 
     private val databaseProvider by lazy { StandaloneDatabaseProvider(context) }
+
+    companion object {
+        fun cacheDirectory(context: Context): File =
+            File(context.noBackupFilesDir, Constants.ExoPlayer.Cache.NAME)
+
+        fun legacyCacheDirectory(context: Context): File =
+            File(context.cacheDir, Constants.ExoPlayer.Cache.NAME)
+
+        /** Moves the legacy `cacheDir` ExoCache into `noBackupFilesDir` without orphaning cached audio. */
+        internal fun migrateLegacyCacheDir(legacyDir: File, targetDir: File): Boolean = runCatching {
+            if (!legacyDir.exists()) return@runCatching false
+            if (legacyDir.canonicalPath == targetDir.canonicalPath) return@runCatching false
+            val targetHasData = targetDir.exists() && !targetDir.list().isNullOrEmpty()
+            if (targetHasData) {
+                legacyDir.deleteRecursively()
+                return@runCatching false
+            }
+            targetDir.parentFile?.mkdirs()
+            if (targetDir.exists()) targetDir.deleteRecursively()
+            if (legacyDir.renameTo(targetDir)) return@runCatching true
+            val copied = legacyDir.copyRecursively(targetDir, overwrite = true)
+            if (copied) {
+                legacyDir.deleteRecursively()
+            }
+            copied
+        }.getOrDefault(false)
+    }
 }

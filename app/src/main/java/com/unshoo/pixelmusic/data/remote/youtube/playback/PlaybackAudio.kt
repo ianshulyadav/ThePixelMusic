@@ -65,11 +65,12 @@ internal suspend fun resolvePlaybackAudio(
     mode: YouTubePlaybackPolicy.Mode = YouTubePlaybackPolicy.Mode.STANDARD,
     music: suspend () -> PlaybackAudio? = { null },
     directFallback: suspend () -> PlaybackAudio? = { null },
+    modernTimeoutMs: Long = 2_400L,
 ): Triple<String, String?, Int?> {
     suspend fun resolveModern(): PlaybackAudio? {
         if (!client.usesInnerTubeX) return null
         val audio = try {
-            withTimeoutOrNull(2_400L) { modern() }
+            withTimeoutOrNull(modernTimeoutMs) { modern() }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {

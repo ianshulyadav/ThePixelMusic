@@ -47,6 +47,7 @@ import androidx.media3.extractor.mp3.Mp3Extractor
 import androidx.media3.extractor.mp4.Mp4Extractor
 import unshoo.ianshulyadav.pixelmusic.innertube.utils.StreamClientUtils
 import com.unshoo.pixelmusic.data.remote.youtube.YoutubeHelper
+import com.unshoo.pixelmusic.data.remote.youtube.playback.YouTubeAddressFamily
 import com.unshoo.pixelmusic.data.model.TransitionSettings
 import com.unshoo.pixelmusic.data.preferences.UserPreferencesRepository
 import com.unshoo.pixelmusic.data.remote.youtube.Constants
@@ -156,6 +157,8 @@ class DualPlayerEngine @Inject constructor(
         /** Shared streaming client: no call timeout (a track streams for minutes), pooled connections. */
         private val playbackHttpClient: okhttp3.OkHttpClient by lazy {
             okhttp3.OkHttpClient.Builder()
+                .dns(YouTubeAddressFamily.wrapDns(okhttp3.Dns.SYSTEM))
+                .addInterceptor(YouTubeAddressFamily.connectGuard)
                 .connectTimeout(HTTP_CONNECT_TIMEOUT_MS.toLong(), java.util.concurrent.TimeUnit.MILLISECONDS)
                 .readTimeout(HTTP_READ_TIMEOUT_MS.toLong(), java.util.concurrent.TimeUnit.MILLISECONDS)
                 .connectionPool(okhttp3.ConnectionPool(8, 5, java.util.concurrent.TimeUnit.MINUTES))
@@ -177,7 +180,9 @@ class DualPlayerEngine @Inject constructor(
                             .build()
                     }
                 }
-                .build()
+                .build().also { client ->
+                    YouTubeAddressFamily.registerConnectionPool(client.connectionPool)
+                }
         }
         private val REMOTE_MEDIA_SCHEMES = setOf("http", "https", "telegram", "gdrive", "youtube", "monochrome")
     }
@@ -453,6 +458,20 @@ class DualPlayerEngine @Inject constructor(
             if (isPlaying) {
                 lastPausedAtMs = 0L
                 cancelAudioOffloadFallback()
+                pendingIpv4Trial?.let { trial ->
+                    val currentKey = YouTubeAddressFamily.networkKey()
+                    if (trial.key != currentKey) {
+                        pendingIpv4Trial = null
+                        YouTubeAddressFamily.endTrial(trial.key, succeeded = false)
+                    } else {
+                        val activeUri = playerA.currentMediaItem?.localConfiguration?.uri?.toString().orEmpty()
+                        val resolvedUri = activePlaybackResolvedUris[activeUri]?.toString() ?: activeUri
+                        if (resolvedUri.contains("googlevideo.com", ignoreCase = true)) {
+                            pendingIpv4Trial = null
+                            YouTubeAddressFamily.endTrial(trial.key, succeeded = true)
+                        }
+                    }
+                }
             }
         }
 
@@ -640,11 +659,7 @@ class DualPlayerEngine @Inject constructor(
         // After a long pause (>20 min) or cold start, remote CDN tokens (JioSaavn, YouTube, etc.)
         // are almost certainly expired. Force a proactive re-resolve instead of waiting for
         // the player to buffer-timeout.
-        val pausedForMs = when {
-            lastPausedAtMs > 0L -> SystemClock.elapsedRealtime() - lastPausedAtMs
-            currentUri.scheme == "http" || currentUri.scheme == "https" || isAppleHlsStream -> Long.MAX_VALUE
-            else -> 0L
-        }
+        val pausedForMs = if (lastPausedAtMs > 0L) SystemClock.elapsedRealtime() - lastPausedAtMs else 0L
         val isLongPause = pausedForMs > 20 * 60 * 1000L
         if (isLongPause) {
             Timber.tag("DualPlayerEngine").i("Long pause (%ds) detected, forcing re-resolve for %s", pausedForMs / 1000, currentItem.mediaId)
@@ -876,8 +891,10 @@ class DualPlayerEngine @Inject constructor(
      * revoked tokens, rate-limited endpoints, IP changes, or throttled sessions. Treated as stale
      * so no cache layer hands them out again.
      */
+    private data class Ipv4Trial(val key: String)
     private val deadStreamUrls = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private val lastForcedRefreshAtMs = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    @Volatile private var pendingIpv4Trial: Ipv4Trial? = null
 
     private fun markStreamUrlDead(url: String) {
         if (url.isBlank()) return
@@ -939,7 +956,6 @@ class DualPlayerEngine @Inject constructor(
         }
         var stepDown: Boolean? = null
         if (!videoId.isNullOrBlank()) {
-            com.unshoo.pixelmusic.data.remote.youtube.YoutubeHelper.noteRefusedMusicStream(videoId, failingUrl)
             val isLosslessOrMono = isMonoUrl || LosslessStreamResolver.isLosslessUri(failingUrl)
             if (isLosslessOrMono) {
                 stepDown = LosslessStreamResolver.markCurrentSourceFailedForTrack(
@@ -948,10 +964,24 @@ class DualPlayerEngine @Inject constructor(
                     failingUri = failingUrl.takeIf { it.isNotBlank() },
                 )
             }
-            if (YoutubeHelper.mediaHeaders[failingUrl] != null) {
-                YoutubeHelper.markStreamStalledOrThrottled(videoId)
+            // Exclude only the refused InnerTubeX profile instead of disabling InnerTubeX for 10 min.
+            YoutubeHelper.noteRefusedStreamUrl(videoId, failingUrl)
+            if (responseCode == 403 && failingUrl.contains("googlevideo.com", ignoreCase = true)) {
+                val currentKey = YouTubeAddressFamily.networkKey()
+                val activeTrial = pendingIpv4Trial
+                if (activeTrial != null && activeTrial.key == currentKey) {
+                    pendingIpv4Trial = null
+                    YouTubeAddressFamily.endTrial(activeTrial.key, succeeded = false)
+                } else {
+                    if (activeTrial != null) {
+                        YouTubeAddressFamily.endTrial(activeTrial.key, succeeded = false)
+                    }
+                    pendingIpv4Trial = YouTubeAddressFamily.beginTrial()?.let(::Ipv4Trial)
+                }
             }
             invalidateResolvedUri("youtube://$videoId")
+        } else if (failingUrl.isNotBlank()) {
+            YoutubeHelper.noteRefusedStreamUrl(null, failingUrl)
         }
         if (failingUrl.isNotBlank()) invalidateResolvedUri(failingUrl)
         return stepDown
@@ -1264,11 +1294,13 @@ class DualPlayerEngine @Inject constructor(
 
         // Media3 may have a prepared period even when the queue still holds youtube://.
         // Recreate that source as well so a network change cannot reuse its old samples.
+        var replacedNextIndex = C.INDEX_UNSET
         val next = playerA.nextMediaItemIndex
         if (!transitionRunning && next != C.INDEX_UNSET && next != currentIndex) {
             val upcoming = playerA.getMediaItemAt(next)
             if (upcoming.localConfiguration?.uri?.scheme == "youtube") {
                 playerA.replaceMediaItem(next, upcoming)
+                replacedNextIndex = next
             }
         }
         val count = playerA.mediaItemCount
@@ -1277,7 +1309,8 @@ class DualPlayerEngine @Inject constructor(
             var changed = false
             val items = (from until to).map { idx ->
                 val original = playerA.getMediaItemAt(idx)
-                resetIfPreResolved(original)?.also { changed = true } ?: original
+                if (idx == replacedNextIndex) original
+                else resetIfPreResolved(original)?.also { changed = true } ?: original
             }
             if (changed) playerA.replaceMediaItems(from, to, items)
         }
@@ -1982,24 +2015,37 @@ class DualPlayerEngine @Inject constructor(
                 // 2. Instant Start: Only return early without resolving URI/headers if the ENTIRE remaining stream is cached in ExoCache.
                 // If only the pre-cached header chunk is cached, CacheDataSource still needs the resolved HTTP upstream URI to continue smoothly past it.
                 if (cleanId != null) {
-                    val isFullyCached = runCatching {
+                    fun isKeyFullyCached(key: String): Boolean = runCatching {
                         val totalLen = androidx.media3.datasource.cache.ContentMetadata.getContentLength(
-                            exoCache.cache.getContentMetadata(rawKey ?: cleanId)
+                            exoCache.cache.getContentMetadata(key)
                         )
                         val remainingLen = when {
                             dataSpec.length > 0 -> dataSpec.length
                             totalLen > dataSpec.position -> totalLen - dataSpec.position
                             else -> -1L
                         }
-                        remainingLen > 0L && exoCache.cache.isCached(rawKey ?: cleanId, dataSpec.position, remainingLen)
+                        remainingLen > 0L && exoCache.cache.isCached(key, dataSpec.position, remainingLen)
                     }.getOrDefault(false)
 
-                    val isCloudScheme = scheme == "youtube" || uriString.startsWith("youtube://") ||
-                        scheme == "telegram" || uriString.startsWith("telegram:") ||
+                    val isYoutubeScheme = scheme == "youtube" || uriString.startsWith("youtube://")
+                    val isOtherCloudScheme = scheme == "telegram" || uriString.startsWith("telegram:") ||
                         scheme == "gdrive" || uriString.startsWith("gdrive:")
+                    val primaryKey = rawKey ?: cleanId
 
-                    if (isFullyCached && !isCloudScheme) {
-                        return dataSpec.buildUpon().setKey(rawKey ?: cleanId).build()
+                    if (!isYoutubeScheme && !isOtherCloudScheme && isKeyFullyCached(primaryKey)) {
+                        return dataSpec.buildUpon().setKey(primaryKey).build()
+                    }
+                    // When offline, serve any fully cached sibling rendition (e.g. id#251) without attempting resolution.
+                    if (isYoutubeScheme && !connectivityStateHolder.isOnline.value) {
+                        val offlineKey = if (isKeyFullyCached(primaryKey)) {
+                            primaryKey
+                        } else {
+                            StreamCacheKeys.matchingKeys(cleanId, exoCache.cache.keys)
+                                .firstOrNull { it != primaryKey && isKeyFullyCached(it) }
+                        }
+                        if (offlineKey != null) {
+                            return dataSpec.buildUpon().setKey(offlineKey).build()
+                        }
                     }
                 }
 
@@ -2114,10 +2160,13 @@ class DualPlayerEngine @Inject constructor(
                     (isDeadStreamUrl(uriString) || !isResolvedUriFresh(uriString, uri))
                 ) {
                     refreshStreamOnLoadThread(cleanId)?.let { fresh ->
+                        val freshStr = fresh.toString()
+                        val freshHeaders = headersForStream(freshStr)
+                        StreamChoice.remember(cleanId, freshStr, freshHeaders)
                         return dataSpec.buildUpon()
                             .setUri(fresh)
-                            .setKey(streamCacheKey(cleanId, fresh.toString()))
-                            .setHttpRequestHeaders(headersForStream(fresh.toString()))
+                            .setKey(streamCacheKey(cleanId, freshStr))
+                            .setHttpRequestHeaders(freshHeaders)
                             .build()
                     }
                 }
@@ -2697,7 +2746,8 @@ class DualPlayerEngine @Inject constructor(
         // Return active playback locked URI to prevent ExoPlayer from stuttering or re-loading due to mid-stream URL changes.
         // YouTube googlevideo URLs expire; after a long pause using a stale locked URL causes endless buffering.
         activePlaybackResolvedUris[uriString]?.let { lockedUri ->
-            if (isResolvedUriFresh(uriString, lockedUri) && !needsSourceUpgrade(uri, lockedUri, isNextInQueue)) return@withContext lockedUri
+            // Keep range reads on the same encoding until the playback lock is released.
+            if (isResolvedUriFresh(uriString, lockedUri)) return@withContext lockedUri
             activePlaybackResolvedUris.remove(uriString)
             resolvedUriCache.remove(uriString)
         }
@@ -2713,8 +2763,10 @@ class DualPlayerEngine @Inject constructor(
             }
         }
 
+        // Reuse an in-flight immediate-next preload resolution if playback advances to it early.
         val resolutionKey = if (isNextInQueue) "$uriString|next" else uriString
-        val deferred = activeResolutions.computeIfAbsent(resolutionKey) {
+        val reusablePreload = if (!isNextInQueue) activeResolutions["$uriString|next"] else null
+        val deferred = reusablePreload ?: activeResolutions.computeIfAbsent(resolutionKey) {
             scope.async(Dispatchers.IO, start = kotlinx.coroutines.CoroutineStart.LAZY) {
                 val losslessExtraMs = if (uri.scheme == "youtube") LOSSLESS_RESOLVE_EXTRA_MS else 3_500L
                 val timeoutMs = losslessExtraMs + if (connectivityStateHolder.isMeteredNetwork.value) {
@@ -2751,7 +2803,6 @@ class DualPlayerEngine @Inject constructor(
                 if (resolved != null) {
                     if (resolved.scheme != "file" && resolved.scheme != "content") {
                         resolvedUriCache.put(uriString, resolved)
-                        if (lockForActivePlayback) activePlaybackResolvedUris[uriString] = resolved
                     }
                     resolved
                 } else {
@@ -2765,10 +2816,18 @@ class DualPlayerEngine @Inject constructor(
                 }
             }
         }
-        deferred.invokeOnCompletion { activeResolutions.remove(resolutionKey, deferred) }
+        if (reusablePreload == null) {
+            deferred.invokeOnCompletion { activeResolutions.remove(resolutionKey, deferred) }
+        }
 
         try {
-            deferred.await()
+            // Pin per live waiter so a cancelled preload/skip never locks a stale result.
+            deferred.await().also { result ->
+                currentCoroutineContext().ensureActive()
+                if (lockForActivePlayback && result != uri && result.scheme !in LOCAL_MEDIA_SCHEMES) {
+                    activePlaybackResolvedUris[uriString] = result
+                }
+            }
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive()
             Timber.tag("DualPlayerEngine").e(e, "Error awaiting resolution for %s", uriString)
@@ -3214,11 +3273,13 @@ class DualPlayerEngine @Inject constructor(
                 if (!isResolvedUriFresh(origUriStr, bUri)) {
                     Timber.tag("TransitionDebug").i("playerB stream URL stale before crossfade for %s, re-resolving...", origUriStr)
                     invalidateResolvedUri(origUriStr)
-                    val sourceUri = Uri.parse(origUriStr)
-                    if (sourceUri.scheme in REMOTE_MEDIA_SCHEMES) {
+                    val sourceUri = Uri.parse(origUriStr).takeIf {
+                        it.scheme in REMOTE_MEDIA_SCHEMES && it.scheme !in setOf("http", "https")
+                    } ?: youtubeIdOf(bItem)?.let { Uri.parse("youtube://$it") }
+                    if (sourceUri != null && sourceUri.scheme in REMOTE_MEDIA_SCHEMES) {
                         try {
                             val freshItem = withContext(Dispatchers.IO) {
-                                resolveMediaItem(bItem.buildUpon().setUri(sourceUri).build())
+                                resolveMediaItem(bItem.buildUpon().setUri(sourceUri).setCustomCacheKey(null).setMimeType(null).build())
                             }
                             val bIdx = auxiliaryPlayer.currentMediaItemIndex
                             val bPos = auxiliaryPlayer.currentPosition

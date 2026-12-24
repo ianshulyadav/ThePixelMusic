@@ -165,9 +165,15 @@ class YouTubeTelemetryManager {
 
         Log.d(TAG, "Song changed -> $videoId | cpn=$cpn | duration=${durationMs}ms")
 
-        // Fetch signed playback/watchtime tracking URLs from InnerTube /player response
+        // Reuse tracking URLs already returned by the playback /player call when available.
         fetchJob = coroutineScope.launch(Dispatchers.IO) {
-            val urls = fetchTrackingUrls(videoId)
+            val cachedPlayback = YoutubeHelper.playbackTrackingCache[videoId]
+            val cachedWatchtime = YoutubeHelper.watchtimeTrackingCache[videoId]
+            val urls = if (cachedPlayback != null || cachedWatchtime != null) {
+                cachedPlayback to cachedWatchtime
+            } else {
+                fetchTrackingUrls(videoId)
+            }
             if (currentVideoId != videoId) return@launch
 
             activePlaybackUrl = urls?.first

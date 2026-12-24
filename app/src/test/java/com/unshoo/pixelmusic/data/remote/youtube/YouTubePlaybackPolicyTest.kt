@@ -122,7 +122,79 @@ class YouTubePlaybackPolicyTest {
             direct = { delay(100); 251 },
         )
         assertEquals(251, winner)
-        assertEquals(YouTubePlaybackPolicy.MUSIC_TIMEOUT_MS, testScheduler.currentTime)
+        assertEquals(
+            YouTubePlaybackPolicy.HIGH_HEAD_START_MS + 100L + YouTubePlaybackPolicy.READY_FALLBACK_GRACE_MS,
+            testScheduler.currentTime,
+        )
+    }
+
+    @Test
+    fun failedGuestDoesNotCutOffSlowMusic() = runTest {
+        val winner = policy.resolve(Mode.HIGH,
+            music = { delay(3_000L); 774 },
+            direct = { delay(50L); null },
+        )
+        assertEquals(774, winner)
+        assertEquals(3_000L, testScheduler.currentTime)
+    }
+
+    @Test
+    fun emergencyAudioNeverFillsHigherQualitySlots() {
+        assertEquals(listOf("vid_low", "vid_low"), policy.cacheKeys("vid", "vid_low", low = true, fallback = false))
+        assertEquals(listOf("vid_low"), policy.cacheKeys("vid", "vid_high", low = false, fallback = true))
+        assertEquals(listOf("vid_low"), policy.cacheKeys("vid", "vid_q128", low = false, fallback = true))
+        assertEquals(listOf("vid_high"), policy.cacheKeys("vid", "vid_high", low = false, fallback = false))
+        assertEquals(listOf("vid_q128"), policy.cacheKeys("vid", "vid_q128", low = false, fallback = false))
+    }
+
+    @Test
+    fun fallbackUsesNominalKbpsAcrossCodecsAndIgnoresUnknownRates() {
+        data class Stream(val id: String, val kbps: Int)
+        val streams = listOf(
+            Stream("opus_unknown", 0),
+            Stream("opus_134", 134), // within 5% VBR tolerance of 128 kbps (134 <= 134)
+            Stream("m4a_128", 128),
+            Stream("opus_160", 160),
+            Stream("m4a_64", 64),
+        )
+        assertEquals("m4a_64", policy.selectFallback(streams, low = true, ceilingKbps = 0) { it.kbps }?.id)
+        assertEquals("opus_160", policy.selectFallback(streams, low = false, ceilingKbps = 0) { it.kbps }?.id)
+        assertEquals("opus_134", policy.selectFallback(streams, low = false, ceilingKbps = 128) { it.kbps }?.id)
+        assertEquals("m4a_64", policy.selectFallback(streams, low = false, ceilingKbps = 48) { it.kbps }?.id)
+        assertEquals(
+            "first_unknown",
+            policy.selectFallback(listOf(Stream("first_unknown", 0), Stream("second_unknown", -1)), low = false, ceilingKbps = 128) { it.kbps }?.id,
+        )
+    }
+
+    @Test
+    fun musicHealthPausesAfterConsecutiveFailuresAndRecovers() {
+        var now = 1_000L
+        val health = YouTubePlaybackPolicy.MusicHealth(
+            failureThreshold = 3,
+            pauseDurationMs = 20_000L,
+            nowMs = { now },
+        )
+        assertTrue(health.shouldPreferMusic())
+        health.recordFailure()
+        health.recordFailure()
+        assertTrue(health.shouldPreferMusic())
+        health.recordSuccess()
+        health.recordFailure()
+        health.recordFailure()
+        assertTrue(health.shouldPreferMusic())
+        health.recordFailure()
+        assertFalse(health.shouldPreferMusic())
+        now += 19_999L
+        assertFalse(health.shouldPreferMusic())
+        now += 1L
+        assertTrue(health.shouldPreferMusic())
+        health.recordFailure()
+        health.recordFailure()
+        health.recordFailure()
+        assertFalse(health.shouldPreferMusic())
+        health.reset()
+        assertTrue(health.shouldPreferMusic())
     }
 
     @Test

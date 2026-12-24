@@ -110,6 +110,25 @@ object YoutubeHelper {
         val newClient = builder.build()
         client = newClient
 
+        val proxyChanged = currentProxy != proxy ||
+            currentProxyUsername != username ||
+            currentProxyPassword != password
+        currentProxy = proxy
+        currentProxyUsername = username
+        currentProxyPassword = password
+        if (proxyChanged) {
+            val previous = directAudioLock.let { lock ->
+                synchronized(lock) {
+                    directAudioInstance.also { directAudioInstance = null }
+                }
+            }
+            if (previous != null) {
+                backgroundScope.launch {
+                    previous.close()
+                }
+            }
+        }
+
         // Update NewPipe downloader instance with the new client
         try {
             org.schabi.newpipe.extractor.NewPipe.init(
@@ -152,9 +171,7 @@ object YoutubeHelper {
     /** Clear all resolved stream URL and format caches (e.g. when quality or Saavn toggle changes or app updates). */
     fun clearStreamCache() {
         mediaHeaders.clear()
-        if (directAudioDelegate.isInitialized()) {
-            directAudio.clearPremiumSession()
-        }
+        directAudioInstance?.clearAllSessions()
         streamUrlLruCache.evictAll()
         streamMimeTypeLruCache.evictAll()
         streamBitrateLruCache.evictAll()
@@ -164,7 +181,9 @@ object YoutubeHelper {
         watchtimeTrackingCache.clear()
         throttledVideoIds.clear()
         refusedMusicStreams.evictAll()
+        unplayableVideos.clear()
         quarantinedClients.clear()
+        musicHealth.reset()
         com.unshoo.pixelmusic.data.service.player.StreamChoice.clear()
     }
 
@@ -184,6 +203,64 @@ object YoutubeHelper {
 
     private val throttledVideoIds = ConcurrentHashMap<String, Long>()
     private val refusedMusicStreams = LruCache<String, Long>(64)
+    private val unplayableVideos = ConcurrentHashMap<String, Pair<String, Long>>()
+    private val musicHealth = YouTubePlaybackPolicy.MusicHealth()
+    private const val UNPLAYABLE_TTL_MS = 10 * 60 * 1000L
+
+    private fun unplayableReason(videoId: String): String? {
+        val entry = unplayableVideos[videoId] ?: return null
+        if (System.currentTimeMillis() < entry.second) return entry.first
+        unplayableVideos.remove(videoId, entry)
+        return null
+    }
+
+    private fun rememberUnplayable(videoId: String, reason: String) {
+        if (unplayableVideos.size > 128) unplayableVideos.clear()
+        unplayableVideos[videoId] = reason to (System.currentTimeMillis() + UNPLAYABLE_TTL_MS)
+    }
+
+    private fun permanentUnplayableReason(error: Throwable): String? = when (error) {
+        is org.schabi.newpipe.extractor.exceptions.AgeRestrictedContentException -> "Age-restricted track"
+        is org.schabi.newpipe.extractor.exceptions.GeographicRestrictionException,
+        is org.schabi.newpipe.extractor.exceptions.UnsupportedContentInCountryException -> "Unavailable in this region"
+        is org.schabi.newpipe.extractor.exceptions.PaidContentException -> "Paid content"
+        is org.schabi.newpipe.extractor.exceptions.YoutubeMusicPremiumContentException -> "Requires YouTube Music Premium"
+        is org.schabi.newpipe.extractor.exceptions.PrivateContentException -> "Private video"
+        is org.schabi.newpipe.extractor.exceptions.AccountTerminatedException -> "Channel terminated"
+        else -> error.cause?.takeIf { it !== error }?.let(::permanentUnplayableReason)
+    }
+
+    /**
+     * Records a refused stream URL from playback. Excludes only the offending InnerTubeX client
+     * profile for that video rather than disabling InnerTubeX entirely.
+     *
+     * @return true if InnerTubeX owned [url] and excluded its profile.
+     */
+    internal fun noteRefusedStreamUrl(videoId: String?, url: String): Boolean {
+        if (url.isNotBlank()) {
+            val matchedVideo = directAudioInstance?.onRefused(url)
+            if (matchedVideo != null) {
+                if (!videoId.isNullOrBlank()) noteRefusedMusicStream(videoId, url)
+                return true
+            }
+        }
+        if (!videoId.isNullOrBlank()) noteRefusedMusicStream(videoId, url)
+        return false
+    }
+
+    internal fun configureInnerTubeX(
+        filesDir: File,
+        configRepository: com.metrolist.innertubex.cipher.PlayerConfigRepository,
+    ) {
+        configuredFilesDir = filesDir
+        configuredConfigRepo = configRepository
+        directAudio.configurePersistence(filesDir, configRepository)
+    }
+
+    internal suspend fun prewarmInnerTubeX() {
+        val locale = YouTube.locale
+        directAudio.prewarm(YouTube.visitorData, locale.gl, locale.hl)
+    }
 
     // If the CDN rejects a signed Music link, let the next resolve use the direct client.
     // Retrying the same player profile can return an equally unusable link for this track.
@@ -906,6 +983,11 @@ object YoutubeHelper {
         )
         val targetCacheKey = if (plan.maxBitrateKbps > 0) "${videoId}_q${plan.maxBitrateKbps}" else "${videoId}_high"
         if (isCachedLossless && !fallbackPlan.tryLossless) return true
+        // Re-evaluate an emergency low-quality queue rendition before starting a higher-quality track.
+        if (!isCachedLossless && !isCachedSaavn && plan.quality != StreamingAudioQuality.LOW &&
+            streamUrlLruCache.get("${videoId}_low") == cachedUrl &&
+            streamUrlLruCache.get(targetCacheKey) != cachedUrl
+        ) return true
         val cachedTier = StreamFallbackPlanner.tierForCacheKey(targetCacheKey)
 
         return StreamFallbackPlanner.needsCacheUpgrade(
@@ -1170,6 +1252,7 @@ object YoutubeHelper {
 
         // ── Resolve at the selected quality FIRST (no forced low on HIGH) ──────
         val useLowQuality = plan.quality == StreamingAudioQuality.LOW
+        var usedLowFallback = false
         val result = try {
             getSongUrlFromYoutube(
                 context = context,
@@ -1184,8 +1267,9 @@ object YoutubeHelper {
         } catch (primary: Exception) {
             PixelMusicHelper.printe(
                 "$videoId : ${plan.quality} stream resolve failed (${primary.message}); " +
-                    "retrying with fallback quality"
+                    "retrying with low quality"
             )
+            usedLowFallback = true
             try {
                 getSongUrlFromYoutube(
                     context = context,
@@ -1206,23 +1290,22 @@ object YoutubeHelper {
         val mimeType = result.second
         val bitrate = result.third
 
-        streamUrlLruCache.put(targetCacheKey, newUri)
-        mimeType?.let { streamMimeTypeLruCache.put(targetCacheKey, it) }
-        bitrate?.let { streamBitrateLruCache.put(targetCacheKey, it) }
-
-        val recordedKeys = mutableListOf(targetCacheKey)
-        if (useLowQuality) {
-            streamUrlLruCache.put("${videoId}_low", newUri)
-            mimeType?.let { streamMimeTypeLruCache.put("${videoId}_low", it) }
-            bitrate?.let { streamBitrateLruCache.put("${videoId}_low", it) }
-            recordedKeys += "${videoId}_low"
-        } else if (maxBitrate == 0 || maxBitrate >= StreamingAudioQuality.HIGH.maxBitrateKbps) {
-            streamUrlLruCache.put("${videoId}_high", newUri)
-            mimeType?.let { streamMimeTypeLruCache.put("${videoId}_high", it) }
-            bitrate?.let { streamBitrateLruCache.put("${videoId}_high", it) }
+        val recordedKeys = YouTubePlaybackPolicy.cacheKeys(
+            videoId = videoId,
+            target = targetCacheKey,
+            low = useLowQuality,
+            fallback = usedLowFallback,
+        ).toMutableList()
+        if (!useLowQuality && !usedLowFallback && (maxBitrate == 0 || maxBitrate >= StreamingAudioQuality.HIGH.maxBitrateKbps)) {
             recordedKeys += "${videoId}_high"
         }
-        StreamFallbackPlanner.recordCacheTier(recordedKeys, tierWhenLosslessUnavailable)
+        val uniqueKeys = recordedKeys.distinct()
+        uniqueKeys.forEach { key ->
+            streamUrlLruCache.put(key, newUri)
+            mimeType?.let { streamMimeTypeLruCache.put(key, it) }
+            bitrate?.let { streamBitrateLruCache.put(key, it) }
+        }
+        StreamFallbackPlanner.recordCacheTier(uniqueKeys, tierWhenLosslessUnavailable)
 
         PixelMusicHelper.printd(
             "$videoId : INSTANT ${plan.quality} stream ready " +
@@ -1928,8 +2011,30 @@ object YoutubeHelper {
     }
 
     internal val mediaHeaders = MediaHeaders()
-    private val directAudioDelegate = lazy { InnerTubeXAudio(okhttp3.Dns { host -> YouTube.dns.lookup(host) }) }
-    private val directAudio: InnerTubeXAudio by directAudioDelegate
+    private val directAudioLock = Any()
+    @Volatile private var directAudioInstance: InnerTubeXAudio? = null
+    @Volatile private var currentProxy: java.net.Proxy? = null
+    @Volatile private var currentProxyUsername: String? = null
+    @Volatile private var currentProxyPassword: String? = null
+    @Volatile private var configuredFilesDir: File? = null
+    @Volatile private var configuredConfigRepo: com.metrolist.innertubex.cipher.PlayerConfigRepository? = null
+
+    private val directAudio: InnerTubeXAudio
+        get() = directAudioInstance ?: synchronized(directAudioLock) {
+            directAudioInstance ?: InnerTubeXAudio(
+                dns = okhttp3.Dns { host -> YouTube.dns.lookup(host) },
+                proxy = currentProxy,
+                proxyUsername = currentProxyUsername,
+                proxyPassword = currentProxyPassword,
+            ).also { created ->
+                val filesDir = configuredFilesDir
+                val configRepo = configuredConfigRepo
+                if (filesDir != null && configRepo != null) {
+                    created.configurePersistence(filesDir, configRepo)
+                }
+                directAudioInstance = created
+            }
+        }
 
     private fun playerAudio(
         url: String,
@@ -1956,6 +2061,9 @@ object YoutubeHelper {
         legacyOnly: Boolean = false,
     ): Triple<String, String?, Int?> {
         val videoId = song.youtubeId
+        unplayableReason(videoId)?.let { reason ->
+            throw IllegalStateException("Track unavailable: $reason")
+        }
         val prefs = EntryPointAccessors.fromApplication(
             context.applicationContext, YoutubeHelperEntryPoint::class.java
         ).userPreferencesRepository()
@@ -1965,29 +2073,35 @@ object YoutubeHelper {
             PlayerStreamClient.ANDROID_VR
         }
         val auth = YouTube.currentPlaybackAuthState()
-        val musicRefused = isMusicStreamRefused(videoId)
+        val musicRefused = isMusicStreamRefused(videoId) || !musicHealth.shouldPreferMusic()
         val mode = YouTubePlaybackPolicy.mode(
             configuredQuality.takeUnless { musicRefused }, maxBitrateKbps, lowQuality, auth
         )
         val throttled = isVideoThrottled(videoId) && !musicRefused
+        val locale = YouTube.locale
         return resolvePlaybackAudio(
             client = client,
             ceilingKbps = maxBitrateKbps,
             mode = mode,
-            music = { resolveSignedInMusic(videoId, auth, client, legacyOnly) },
+            modernTimeoutMs = 3_500L,
+            music = {
+                resolveSignedInMusic(videoId, auth, client, legacyOnly).also { picked ->
+                    if (picked != null) musicHealth.recordSuccess() else musicHealth.recordFailure()
+                }
+            },
             modern = {
                 // Only legacy clients handle custom proxies.
                 if (legacyOnly || throttled || YouTube.proxy != null) null
-                else directAudio.resolve(videoId, lowQuality, maxBitrateKbps)
+                else directAudio.resolve(videoId, lowQuality, maxBitrateKbps, auth.visitorData, locale.gl, locale.hl)
             },
             directFallback = {
                 if (client == PlayerStreamClient.WEB_REMIX || throttled || isClientQuarantined("ANDROID_VR")) {
                     null
                 } else {
-                    val direct = resolveAndroidVrStreamUrl(videoId, lowQuality, maxBitrateKbps, retries)
-                    currentCoroutineContext().ensureActive()
-                    if (direct == null) quarantineClient("ANDROID_VR") else clearClientQuarantine("ANDROID_VR")
-                    direct
+                    resolveAndroidVrStreamUrl(videoId, lowQuality, maxBitrateKbps, retries).also {
+                        currentCoroutineContext().ensureActive()
+                        if (it != null) clearClientQuarantine("ANDROID_VR")
+                    }
                 }
             },
             legacy = {
@@ -2035,6 +2149,10 @@ object YoutubeHelper {
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (e: Exception) {
+                permanentUnplayableReason(e)?.let { reason ->
+                    rememberUnplayable(videoId, reason)
+                    throw Exception("Track unavailable: $reason", e)
+                }
                 lastError = e
                 if (attempt < retries - 1) delay(Constants.YoutubeApi.RETRY_DELAY * (attempt + 1))
             }
@@ -2063,8 +2181,9 @@ object YoutubeHelper {
         legacyOnly: Boolean,
     ): PlaybackAudio? {
         if (!legacyOnly && YouTube.proxy == null && client.usesInnerTubeX) {
+            val locale = YouTube.locale
             val modernPremium = try {
-                directAudio.resolvePremium(videoId, auth)
+                directAudio.resolvePremium(videoId, auth, locale.gl, locale.hl)
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (e: Exception) {
@@ -2128,10 +2247,16 @@ object YoutubeHelper {
                     authState = YouTube.currentPlaybackAuthState()
                         .copy(webClientPoTokenEnabled = false),
                 ).getOrNull()
-            } catch (e: Exception) {
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
                 null
             } ?: run {
                 PixelMusicHelper.printe("$videoId : ANDROID_VR player request failed (attempt ${attempt + 1}/$retries)")
+                if (attempt < retries - 1) {
+                    delay(Constants.YoutubeApi.RETRY_DELAY)
+                    return@repeat
+                }
                 return@withContext null
             }
 
@@ -2208,12 +2333,13 @@ object YoutubeHelper {
         return when {
             lowQuality -> directAudio.sortedWith(preferLower).firstOrNull()
             maxBitrateKbps > 0 -> {
-                val bpsCeiling = maxBitrateKbps * 1000
+                // Allow 5% VBR overhead matching PlaybackAudio.usable().
+                val bpsCeiling = maxBitrateKbps * 1050
                 val withinCeiling = directAudio.filter { it.bitrate <= bpsCeiling }
                 if (withinCeiling.isNotEmpty()) {
                     withinCeiling.sortedWith(preferOpusHigher).firstOrNull()
                 } else {
-                    directAudio.sortedWith(preferOpusHigher).firstOrNull()
+                    directAudio.sortedWith(preferLower).firstOrNull()
                 }
             }
             else -> directAudio.sortedWith(preferOpusHigher).firstOrNull()
@@ -2228,10 +2354,10 @@ object YoutubeHelper {
         song: Song,
         lowQuality: Boolean,
         maxBitrateKbps: Int
-    ): Triple<String, String?, Int?> = withContext(Dispatchers.IO) {
+    ): Triple<String, String?, Int?> = awaitExtraction {
         val service = ServiceList.YouTube
         val extractor = service.getStreamExtractor(song.youtubeUrl)
-        runInterruptible { extractor.fetchPage() }
+        extractor.fetchPage()
 
         val streams = extractor.audioStreams.filter { stream ->
             val suffix = stream.format?.suffix?.lowercase().orEmpty()
@@ -2241,63 +2367,35 @@ object YoutubeHelper {
                 !name.contains("mp3") && !name.contains("mpeg") && !name.contains("mpga")
         }
 
-        val opusStreams = streams.filter { stream ->
+        fun codecOrder(stream: org.schabi.newpipe.extractor.stream.AudioStream): Int {
             val suffix = stream.format?.suffix?.lowercase().orEmpty()
             val name = stream.format?.name?.lowercase().orEmpty()
-            suffix.contains("opus") || name.contains("opus")
-        }
-        val m4aStreams = streams.filter { stream ->
-            val suffix = stream.format?.suffix?.lowercase().orEmpty()
-            val name = stream.format?.name?.lowercase().orEmpty()
-            (suffix.contains("m4a") || name.contains("m4a") || suffix.contains("mp4") || name.contains("mp4")) &&
-                !(suffix.contains("opus") || name.contains("opus"))
-        }
-        val webmStreams = streams.filter { stream ->
-            val suffix = stream.format?.suffix?.lowercase().orEmpty()
-            val name = stream.format?.name?.lowercase().orEmpty()
-            (suffix.contains("webm") || name.contains("webm")) &&
-                !(suffix.contains("opus") || name.contains("opus"))
-        }
-        val otherStreams = streams.filter { stream ->
-            val suffix = stream.format?.suffix?.lowercase().orEmpty()
-            val name = stream.format?.name?.lowercase().orEmpty()
-            !(suffix.contains("opus") || name.contains("opus")) &&
-                !(suffix.contains("m4a") || name.contains("m4a") || suffix.contains("mp4") || name.contains("mp4")) &&
-                !(suffix.contains("webm") || name.contains("webm"))
-        }
-
-        fun sortNewPipeGroup(group: List<org.schabi.newpipe.extractor.stream.AudioStream>): List<org.schabi.newpipe.extractor.stream.AudioStream> {
-            if (group.isEmpty()) return emptyList()
             return when {
-                lowQuality -> group.sortedBy { it.averageBitrate }
-                maxBitrateKbps > 0 -> {
-                    val bpsCeiling = maxBitrateKbps * 1000
-                    val withinCeiling = group.filter { it.averageBitrate <= bpsCeiling }
-                    if (withinCeiling.isNotEmpty()) {
-                        withinCeiling.sortedByDescending { it.averageBitrate }
-                    } else {
-                        group.sortedBy { it.averageBitrate }
-                    }
-                }
-                else -> group.sortedByDescending { it.averageBitrate }
+                suffix.contains("opus") || name.contains("opus") -> 0
+                suffix.contains("m4a") || name.contains("m4a") || suffix.contains("mp4") || name.contains("mp4") -> 1
+                suffix.contains("webm") || name.contains("webm") -> 2
+                else -> 3
             }
         }
 
-        val orderedStreams = sortNewPipeGroup(opusStreams) + sortNewPipeGroup(m4aStreams) +
-            sortNewPipeGroup(webmStreams) + sortNewPipeGroup(otherStreams)
-        val selectedStream = orderedStreams.firstOrNull()
-            ?: streams.firstOrNull()
-            ?: throw Exception("No valid audio streams found")
+        // NewPipe reports averageBitrate in kbps, not bps. Sort by codec first so ties favor Opus > M4A > WebM.
+        val orderedByCodec = streams.sortedBy(::codecOrder)
+        val selectedStream = YouTubePlaybackPolicy.selectFallback(
+            streams = orderedByCodec,
+            low = lowQuality,
+            ceilingKbps = maxBitrateKbps,
+            kbps = { it.averageBitrate },
+        ) ?: throw Exception("No valid audio streams found")
 
         val suffix = selectedStream.format?.suffix?.lowercase().orEmpty()
         val name = selectedStream.format?.name?.lowercase().orEmpty()
         val mime = when {
             suffix.contains("opus") || name.contains("opus") -> "audio/opus"
-            suffix.contains("m4a") || name.contains("m4a") -> "audio/mp4"
+            suffix.contains("m4a") || name.contains("m4a") || suffix.contains("mp4") || name.contains("mp4") -> "audio/mp4"
             suffix.contains("webm") || name.contains("webm") -> "audio/webm"
             else -> null
         }
-        Triple(selectedStream.content, mime, selectedStream.averageBitrate.toInt())
+        Triple(selectedStream.content, mime, selectedStream.averageBitrate.takeIf { it > 0 }?.times(1000))
     }
 
     // ════════════════════════════════════════════════════════════════════════════════════
@@ -2334,9 +2432,9 @@ object YoutubeHelper {
             if (!forClient.useSignatureTimestamp) return null
             if (!sigTimestampLoaded) {
                 sigTimestampLoaded = true
-                cachedSigTimestamp = runCatching {
+                cachedSigTimestamp = awaitExtraction {
                     NewPipeUtils.getSignatureTimestamp(videoId).getOrNull()
-                }.getOrNull()
+                }
             }
             return cachedSigTimestamp
         }
@@ -2419,7 +2517,9 @@ object YoutubeHelper {
                 } else {
                     // ArchiveTune findUrl: direct URL → client-version patch; ciphered → NewPipe
                     // deobfuscation; n-parameter only when the URL actually carries one.
-                    NewPipeUtils.getStreamUrl(candidate, videoId, client, authState).getOrNull()
+                    awaitExtraction {
+                        NewPipeUtils.getStreamUrl(candidate, videoId, client, authState).getOrNull()
+                    }
                         ?.let { StreamClientUtils.patchClientVersion(it, client.clientVersion) }
                         ?.also { resolvedCandidateUrlCache[cacheKey] = it to expiryFromStreamUrl(it) }
                 }
@@ -2450,9 +2550,6 @@ object YoutubeHelper {
                     "$videoId : stream via ArchiveTune fallback client ${client.clientName} (bitrate=${resolved.third})"
                 )
                 return@withContext resolved
-            } else {
-                val clientKey = StreamClientUtils.buildClientKey(client)
-                quarantineClient(clientKey)
             }
         }
 

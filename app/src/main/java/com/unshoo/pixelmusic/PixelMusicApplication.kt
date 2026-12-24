@@ -263,9 +263,39 @@ class PixelMusicApplication : Application(), ImageLoaderFactory, Configuration.P
                 Timber.w(e, "DNS pre-warming failed (non-fatal)")
             }
 
-            // Stage 2 (Immediate): Initialize NewPipe YouTube Extractor and CardColorExtractor
+            // Stage 2 (Immediate): Initialize NewPipe YouTube Extractor, InnerTubeX persistence, and CardColorExtractor
             try {
                 com.unshoo.pixelmusic.presentation.utils.CardColorExtractor.init(this@PixelMusicApplication)
+                val networkPrefs = getSharedPreferences("youtube_network", android.content.Context.MODE_PRIVATE)
+                com.unshoo.pixelmusic.data.remote.youtube.playback.YouTubeAddressFamily.install(
+                    object : com.unshoo.pixelmusic.data.remote.youtube.playback.YouTubeAddressFamily.Store {
+                        override fun read(): String? = networkPrefs.getString("ipv4_networks", null)
+                        override fun write(value: String) = networkPrefs.edit().putString("ipv4_networks", value).apply()
+                    }
+                )
+                val itxPrefs = getSharedPreferences("innertubex_player_config", android.content.Context.MODE_PRIVATE)
+                val itxConfigUrl =
+                    "https://raw.githubusercontent.com/ZemerTeam/zemer-cipher/master/library/src/main/assets/player_configs.json"
+                com.unshoo.pixelmusic.data.remote.youtube.YoutubeHelper.configureInnerTubeX(
+                    filesDir = filesDir,
+                    configRepository = object : com.metrolist.innertubex.cipher.PlayerConfigRepository {
+                        override val enabled: Boolean = true
+                        override val sourceUrl: String = itxConfigUrl
+                        override val defaultSourceUrl: String = itxConfigUrl
+                        override var cachedJson: String
+                            get() = itxPrefs.getString("json", null).orEmpty()
+                            set(value) { itxPrefs.edit().putString("json", value).apply() }
+                        override var cachedAtMs: Long
+                            get() = itxPrefs.getLong("cached_at_ms", 0L)
+                            set(value) { itxPrefs.edit().putLong("cached_at_ms", value).apply() }
+                        override var cachedSourceUrl: String
+                            get() = itxPrefs.getString("source_url", null).orEmpty()
+                            set(value) { itxPrefs.edit().putString("source_url", value).apply() }
+                        override var cachedEtag: String
+                            get() = itxPrefs.getString("etag", null).orEmpty()
+                            set(value) { itxPrefs.edit().putString("etag", value).apply() }
+                    },
+                )
                 org.schabi.newpipe.extractor.NewPipe.init(
                     com.unshoo.pixelmusic.data.remote.youtube.YoutubeExtractor(
                         com.unshoo.pixelmusic.data.remote.youtube.YoutubeHelper.client
@@ -291,8 +321,16 @@ class PixelMusicApplication : Application(), ImageLoaderFactory, Configuration.P
                 }
             }
 
-            // Stage 4 (T+5000ms): Legacy cache migration and BotGuard warmup
+            // Stage 4 (T+5000ms): InnerTubeX prewarm, legacy cache migration and BotGuard warmup
             kotlinx.coroutines.delay(2000L)
+
+            if (!com.unshoo.pixelmusic.utils.DevicePerformanceUtils.isLowEndDevice(this@PixelMusicApplication)) {
+                try {
+                    com.unshoo.pixelmusic.data.remote.youtube.YoutubeHelper.prewarmInnerTubeX()
+                } catch (e: Throwable) {
+                    Timber.w(e, "InnerTubeX prewarm failed (non-fatal)")
+                }
+            }
 
             // The BotGuard engine is a hidden WebView (~50 MB plus a Chromium GPU/IO thread
             // set). On low-end devices don't pay for it at launch: mintToken() creates the

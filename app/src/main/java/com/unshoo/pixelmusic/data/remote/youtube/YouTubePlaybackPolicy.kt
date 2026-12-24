@@ -34,6 +34,65 @@ internal object YouTubePlaybackPolicy {
         else -> null
     }
 
+    // Emergency low-bitrate retries must never overwrite higher-quality cache slots.
+    fun cacheKeys(videoId: String, target: String, low: Boolean, fallback: Boolean): List<String> = when {
+        low -> listOf(target, "${videoId}_low")
+        fallback -> listOf("${videoId}_low")
+        else -> listOf(target)
+    }
+
+    // Compare nominal kbps across codecs (5% VBR tolerance); input order breaks ties by codec rank.
+    fun <T> selectFallback(
+        streams: List<T>,
+        low: Boolean,
+        ceilingKbps: Int,
+        kbps: (T) -> Int,
+    ): T? {
+        val known = streams.filter { kbps(it) > 0 }
+        if (known.isEmpty()) return streams.firstOrNull()
+        if (low) return known.minByOrNull(kbps)
+        if (ceilingKbps <= 0) return known.maxByOrNull(kbps)
+        val toleratedCeiling = (ceilingKbps * 105) / 100
+        return known.filter { kbps(it) <= toleratedCeiling }.maxByOrNull(kbps)
+            ?: known.minByOrNull(kbps)
+    }
+
+    /**
+     * Tracks repeated failures/timeouts of signed-in WEB_REMIX requests (common on free accounts
+     * without Premium audio or when WEB_REMIX is throttled) so High/Auto stops paying a 1.5-4.5s
+     * penalty on every track. Resets on success or session change.
+     */
+    internal class MusicHealth(
+        private val failureThreshold: Int = 3,
+        private val pauseDurationMs: Long = 20 * 60 * 1000L,
+        private val nowMs: () -> Long = System::currentTimeMillis,
+    ) {
+        @Volatile private var consecutiveFailures = 0
+        @Volatile private var pausedUntilMs = 0L
+
+        fun shouldPreferMusic(): Boolean = nowMs() >= pausedUntilMs
+
+        @Synchronized
+        fun recordSuccess() {
+            consecutiveFailures = 0
+            pausedUntilMs = 0L
+        }
+
+        @Synchronized
+        fun recordFailure() {
+            if (++consecutiveFailures >= failureThreshold) {
+                consecutiveFailures = 0
+                pausedUntilMs = nowMs() + pauseDurationMs
+            }
+        }
+
+        @Synchronized
+        fun reset() {
+            consecutiveFailures = 0
+            pausedUntilMs = 0L
+        }
+    }
+
     enum class Mode { STANDARD, HIGH, AUTO }
 
     fun mode(
@@ -67,12 +126,14 @@ internal object YouTubePlaybackPolicy {
         )
 
     internal const val HIGH_HEAD_START_MS = 1_500L
+    internal const val READY_FALLBACK_GRACE_MS = 500L
     internal const val MUSIC_TIMEOUT_MS = 4_500L
 
     /**
      * Race player responses only. The caller publishes the winner and opens a single media URL.
-     * High gives Music a head start, then warms the fallback while waiting for Music's deadline.
-     * Auto takes the first successful result. A failure never beats a pending success.
+     * High gives Music a head start, then warms the fallback and gives Music a short grace period
+     * once a usable fallback is ready. Auto takes the first successful result. A failure never
+     * beats a pending success or cuts off Music's deadline.
      */
     suspend fun <T : Any> resolve(
         mode: Mode,
@@ -91,7 +152,13 @@ internal object YouTubePlaybackPolicy {
             }
             try {
                 if (mode == Mode.HIGH) {
-                    account.await() ?: guest.await()
+                    select<T?> {
+                        account.onAwait { it ?: guest.await() }
+                        guest.onAwait { ready ->
+                            if (ready == null) account.await()
+                            else withTimeoutOrNull(READY_FALLBACK_GRACE_MS) { account.await() } ?: ready
+                        }
+                    }
                 } else {
                     select {
                         account.onAwait { it ?: guest.await() }

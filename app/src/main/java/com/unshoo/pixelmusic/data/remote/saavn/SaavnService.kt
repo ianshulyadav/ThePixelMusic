@@ -46,9 +46,11 @@ object SaavnService {
 
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            .connectTimeout(8, TimeUnit.SECONDS)
-            .readTimeout(8, TimeUnit.SECONDS)
-            .writeTimeout(8, TimeUnit.SECONDS)
+            .connectionPool(okhttp3.ConnectionPool(4, 30, TimeUnit.SECONDS))
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(5, TimeUnit.SECONDS)
+            .writeTimeout(5, TimeUnit.SECONDS)
+            .callTimeout(6, TimeUnit.SECONDS)
             .followRedirects(true)
             .retryOnConnectionFailure(true)
             .build()
@@ -266,14 +268,15 @@ object SaavnService {
                 .get()
                 .build()
 
-            val response = client.newCall(request).execute()
-            if (!response.isSuccessful) return@runCatching null
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return@runCatching null
 
-            val responseText = response.body?.string().orEmpty()
-            val decodedMap = json.decodeFromString<Map<String, RawSongItem>>(responseText)
-            val rawSong = decodedMap.values.firstOrNull { it.id == saavnSongId && !it.moreInfo.rights.isProOnly } ?: return@runCatching null
-            val saavnSong = mapRawToSaavnSong(rawSong)
-            selectBestUrl(saavnSong.downloadUrl, quality)
+                val responseText = response.body?.string().orEmpty()
+                val decodedMap = json.decodeFromString<Map<String, RawSongItem>>(responseText)
+                val rawSong = decodedMap.values.firstOrNull { it.id == saavnSongId && !it.moreInfo.rights.isProOnly } ?: return@runCatching null
+                val saavnSong = mapRawToSaavnSong(rawSong)
+                selectBestUrl(saavnSong.downloadUrl, quality)
+            }
         }.onFailure {
             Timber.tag(TAG).e(it, "getBestStreamUrl failed for saavnSongId=$saavnSongId")
         }.getOrNull()

@@ -1470,6 +1470,15 @@ object YouTube {
     // detect "history sync has been silently failing for a while" and react. Existing callers
     // that ignore the return value keep compiling and behaving exactly as before; this is purely
     // additive for the callers that now want it (YouTubeTelemetryManager).
+    private val telemetryHttpClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
+            .callTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+            .build()
+    }
+
     fun sendTelemetryPing(url: String): Boolean {
         try {
             if (url.isBlank()) return false
@@ -1508,14 +1517,7 @@ object YouTube {
                 builder.header("Authorization", "SAPISIDHASH ${currentTime}_$sapisidHash")
             }
 
-            val client = okhttp3.OkHttpClient.Builder()
-                .connectTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
-                .readTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
-                .callTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
-                .retryOnConnectionFailure(true)
-                .build()
-
-            client.newCall(builder.build()).execute().use { response ->
+            telemetryHttpClient.newCall(builder.build()).execute().use { response ->
                 return if (!response.isSuccessful) {
                     android.util.Log.w(
                         "YouTubeTelemetry",

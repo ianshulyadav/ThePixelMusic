@@ -20,6 +20,7 @@ import android.net.NetworkCapabilities
 import android.net.wifi.WifiManager
 import android.os.Build
 import androidx.core.content.ContextCompat
+import com.unshoo.pixelmusic.data.remote.youtube.playback.YouTubeAddressFamily
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -175,6 +176,7 @@ class ConnectivityStateHolder @Inject constructor(
         // Initial state check
         val activeNetwork = connectivityManager.activeNetwork
         val capabilities = connectivityManager.getNetworkCapabilities(activeNetwork)
+        updateNetworkKey(activeNetwork, capabilities)
         updateWifiRadioState()
         _isWifiEnabled.value = capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
         if (_isWifiEnabled.value) {
@@ -202,6 +204,7 @@ class ConnectivityStateHolder @Inject constructor(
             override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
                 if (current != network) reportStablePlayback()
                 current = network
+                updateNetworkKey(network, networkCapabilities)
                 _isMeteredNetwork.value = !networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
                 _linkDownstreamBandwidthKbps.value = networkCapabilities.linkDownstreamBandwidthKbps
                     .takeIf { it > 0 } ?: DEFAULT_BANDWIDTH_KBPS
@@ -214,6 +217,7 @@ class ConnectivityStateHolder @Inject constructor(
             override fun onLost(network: Network) {
                 if (network != current) return
                 current = null
+                updateNetworkKey(null, null)
                 _isOnline.value = false
                 _isWifiEnabled.value = false
                 _wifiName.value = null
@@ -285,6 +289,37 @@ class ConnectivityStateHolder @Inject constructor(
         }
         audioManager.registerAudioDeviceCallback(audioDeviceCallback, null)
         updateAudioDevices()
+    }
+
+    @Volatile
+    private var currentNetworkKey: String = YouTubeAddressFamily.UNKNOWN_NETWORK
+
+    private fun updateNetworkKey(network: Network?, capabilities: NetworkCapabilities?) {
+        currentNetworkKey = if (network == null || capabilities == null) {
+            YouTubeAddressFamily.UNKNOWN_NETWORK
+        } else {
+            val transport = when {
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "cell"
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "eth"
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN) -> "vpn"
+                else -> "other"
+            }
+            val linkProps = runCatching { connectivityManager.getLinkProperties(network) }.getOrNull()
+            val dnsList = linkProps?.dnsServers
+                ?.mapNotNull { it.hostAddress?.takeIf(String::isNotBlank) }
+                ?.sorted()
+                .orEmpty()
+            if (dnsList.isEmpty()) {
+                // DNS info is not populated yet; avoid colliding or persisting a transient networkHandle.
+                YouTubeAddressFamily.UNKNOWN_NETWORK
+            } else {
+                val iface = linkProps?.interfaceName.orEmpty()
+                val signature = "$transport:$iface|${dnsList.joinToString(",")}"
+                signature.hashCode().toUInt().toString(16)
+            }
+        }
+        YouTubeAddressFamily.networkKey = { currentNetworkKey }
     }
 
     private fun updateWifiRadioState() {

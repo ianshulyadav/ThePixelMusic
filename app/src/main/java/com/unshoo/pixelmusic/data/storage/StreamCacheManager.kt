@@ -25,7 +25,10 @@ class StreamCacheManager @Inject constructor(
 ) {
 
     private val streamCacheDir: File
-        get() = File(context.cacheDir, Constants.ExoPlayer.Cache.NAME)
+        get() = ExoCache.cacheDirectory(context)
+
+    private val legacyStreamCacheDir: File
+        get() = ExoCache.legacyCacheDirectory(context)
 
     private val automaticCacheDir: File
         get() = AutoSongCache.directory(context)
@@ -218,6 +221,7 @@ class StreamCacheManager @Inject constructor(
             val root = context.cacheDir
             if (!root.exists()) return@runCatching 0L
             val streamDir = streamCacheDir.canonicalPath
+            val legacyStreamDir = legacyStreamCacheDir.canonicalPath
             val autoDir = automaticCacheDir.canonicalPath
             val imageDir = imageCacheDir.canonicalPath
 
@@ -225,6 +229,7 @@ class StreamCacheManager @Inject constructor(
                 .filter { file ->
                     file.isFile &&
                         !file.canonicalPath.startsWith(streamDir) &&
+                        !file.canonicalPath.startsWith(legacyStreamDir) &&
                         !file.canonicalPath.startsWith(autoDir) &&
                         !file.canonicalPath.startsWith(imageDir)
                 }
@@ -241,12 +246,17 @@ class StreamCacheManager @Inject constructor(
             val root = context.cacheDir
             if (root.exists()) {
                 val streamDir = streamCacheDir.canonicalPath
+                val legacyStreamDir = legacyStreamCacheDir.canonicalPath
                 val autoDir = automaticCacheDir.canonicalPath
                 val imageDir = imageCacheDir.canonicalPath
 
                 root.listFiles()?.forEach { child ->
                     val path = child.canonicalPath
-                    if (!path.startsWith(streamDir) && !path.startsWith(autoDir) && !path.startsWith(imageDir)) {
+                    if (!path.startsWith(streamDir) &&
+                        !path.startsWith(legacyStreamDir) &&
+                        !path.startsWith(autoDir) &&
+                        !path.startsWith(imageDir)
+                    ) {
                         child.deleteRecursively()
                     }
                 }

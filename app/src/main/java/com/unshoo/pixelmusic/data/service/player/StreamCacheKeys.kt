@@ -9,6 +9,14 @@ package com.unshoo.pixelmusic.data.service.player
  */
 object StreamCacheKeys {
     private val ITAG = Regex("""[?&]itag=(\d+)""")
+    private val FORMAT_RANK = mapOf(
+        "774" to 0,
+        "141" to 1,
+        "251" to 2,
+        "140" to 3,
+        "250" to 4,
+        "249" to 5,
+    )
 
     fun forStream(videoId: String, url: String?): String {
         if (url.isNullOrBlank() || !url.startsWith("http")) return videoId
@@ -21,5 +29,16 @@ object StreamCacheKeys {
             else -> ITAG.find(url)?.groupValues?.get(1)
         }
         return if (tag.isNullOrBlank()) videoId else "$videoId#$tag"
+    }
+
+    /** Returns cached sibling keys belonging to [videoId], highest-quality known format first. */
+    fun matchingKeys(videoId: String, allKeys: Collection<String>): List<String> {
+        val prefix = "$videoId#"
+        return allKeys
+            .filter { it == videoId || it.startsWith(prefix) }
+            .sortedBy { key ->
+                val tag = key.substringAfter('#', missingDelimiterValue = "")
+                FORMAT_RANK[tag] ?: Int.MAX_VALUE
+            }
     }
 }

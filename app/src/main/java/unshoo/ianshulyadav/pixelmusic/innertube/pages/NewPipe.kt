@@ -16,6 +16,9 @@ import unshoo.ianshulyadav.pixelmusic.innertube.models.YouTubeClient
 import unshoo.ianshulyadav.pixelmusic.innertube.models.response.PlayerResponse
 import io.ktor.http.URLBuilder
 import io.ktor.http.parseQueryString
+import com.unshoo.pixelmusic.data.remote.youtube.playback.YouTubeAddressFamily
+import okhttp3.ConnectionPool
+import okhttp3.Dns
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -33,19 +36,31 @@ import java.util.concurrent.TimeUnit
 
 private class NewPipeDownloaderImpl(proxy: Proxy?) : Downloader() {
 
+    private val connectionPool = ConnectionPool(4, 30, TimeUnit.SECONDS).also {
+        YouTubeAddressFamily.registerConnectionPool(it)
+    }
+
     private val client = OkHttpClient.Builder()
         .proxy(proxy)
+        .dns(YouTubeAddressFamily.wrapDns(Dns.SYSTEM))
+        .addInterceptor(YouTubeAddressFamily.connectGuard)
+        .connectionPool(connectionPool)
+        .pingInterval(5, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
-        .writeTimeout(30, TimeUnit.SECONDS)
-        .callTimeout(45, TimeUnit.SECONDS)
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .readTimeout(5, TimeUnit.SECONDS)
+        .writeTimeout(5, TimeUnit.SECONDS)
+        .callTimeout(6, TimeUnit.SECONDS)
         .build()
 
     @Throws(IOException::class, ReCaptchaException::class)
     override fun execute(request: Request): Response {
-        val httpMethod = request.httpMethod()
         val url = request.url()
+        // NewPipe calls /next inside fetchPage() for related videos we discard; short-circuit it.
+        if (NEXT_ENDPOINT in url) {
+            return Response(200, "OK", emptyMap(), EMPTY_NEXT_RESPONSE, url)
+        }
+        val httpMethod = request.httpMethod()
         val headers = request.headers()
         val dataToSend = request.dataToSend()
 
@@ -73,29 +88,52 @@ private class NewPipeDownloaderImpl(proxy: Proxy?) : Downloader() {
         }
 
         val response = client.newCall(requestBuilder.build()).execute()
-
-        if (response.code == 429) {
-            response.close()
-
-            throw ReCaptchaException("reCaptcha Challenge requested", url)
+        response.use {
+            if (it.code == 429) {
+                throw ReCaptchaException("reCaptcha Challenge requested", url)
+            }
+            val responseBodyToReturn = it.body.string()
+            val latestUrl = it.request.url.toString()
+            return Response(it.code, it.message, it.headers.toMultimap(), responseBodyToReturn, latestUrl)
         }
-
-        val responseBodyToReturn = response.body.string()
-
-        val latestUrl = response.request.url.toString()
-        return Response(response.code, response.message, response.headers.toMultimap(), responseBodyToReturn, latestUrl)
     }
 
+    private companion object {
+        const val NEXT_ENDPOINT = "/youtubei/v1/next"
+        const val EMPTY_NEXT_RESPONSE =
+            """{"responseContext":{},"contents":{},"currentVideoEndpoint":{},"trackingParams":""}"""
+    }
 }
 
 object NewPipeUtils {
 
+    private val jsPlayerLock = Any()
+    @Volatile private var cachedSignatureTimestamp: Int? = null
+    @Volatile private var cachedSignatureTimestampAtMs: Long = 0L
+    private const val SIGNATURE_TIMESTAMP_TTL_MS = 6 * 60 * 60 * 1000L
+
     init {
-        NewPipe.init(NewPipeDownloaderImpl(YouTube.proxy))
+        if (runCatching { NewPipe.getDownloader() }.getOrNull() == null) {
+            NewPipe.init(NewPipeDownloaderImpl(YouTube.proxy))
+        }
     }
 
     fun getSignatureTimestamp(videoId: String): Result<Int> = runCatching {
-        YoutubeJavaScriptPlayerManager.getSignatureTimestamp(videoId)
+        val now = System.currentTimeMillis()
+        val cached = cachedSignatureTimestamp
+        if (cached != null && now - cachedSignatureTimestampAtMs < SIGNATURE_TIMESTAMP_TTL_MS) {
+            return@runCatching cached
+        }
+        synchronized(jsPlayerLock) {
+            val rechecked = cachedSignatureTimestamp
+            if (rechecked != null && now - cachedSignatureTimestampAtMs < SIGNATURE_TIMESTAMP_TTL_MS) {
+                return@synchronized rechecked
+            }
+            YoutubeJavaScriptPlayerManager.getSignatureTimestamp(videoId).also {
+                cachedSignatureTimestamp = it
+                cachedSignatureTimestampAtMs = System.currentTimeMillis()
+            }
+        }
     }
 
     fun getStreamUrl(
@@ -111,11 +149,13 @@ object NewPipeUtils {
                     if (directUrl.toHttpUrlOrNull()?.queryParameter("n")?.isNotBlank() == true) {
                         runCatching {
                             retryWithBackoff(
-                                maxAttempts = 3,
-                                initialDelayMs = 250L,
-                                maxDelayMs = 2_000L
+                                maxAttempts = 2,
+                                initialDelayMs = 200L,
+                                maxDelayMs = 800L
                             ) {
-                                YoutubeJavaScriptPlayerManager.getUrlWithThrottlingParameterDeobfuscated(videoId, directUrl)
+                                synchronized(jsPlayerLock) {
+                                    YoutubeJavaScriptPlayerManager.getUrlWithThrottlingParameterDeobfuscated(videoId, directUrl)
+                                }
                             }
                         }.getOrElse { directUrl }
                     } else {
@@ -140,21 +180,24 @@ object NewPipeUtils {
                     ?: throw ParsingException("Could not parse cipher signature parameter")
                 val url = params["url"]?.let { URLBuilder(it) }
                     ?: throw ParsingException("Could not parse cipher url")
-                url.parameters[signatureParam] =
+                url.parameters[signatureParam] = synchronized(jsPlayerLock) {
                     YoutubeJavaScriptPlayerManager.deobfuscateSignature(
                         videoId,
                         obfuscatedSignature
                     )
+                }
                 url.toString()
             }
 
             val resolvedUrl = runCatching {
                 retryWithBackoff(
-                    maxAttempts = 3,
-                    initialDelayMs = 250L,
-                    maxDelayMs = 2_000L
+                    maxAttempts = 2,
+                    initialDelayMs = 200L,
+                    maxDelayMs = 800L
                 ) {
-                    YoutubeJavaScriptPlayerManager.getUrlWithThrottlingParameterDeobfuscated(videoId, url)
+                    synchronized(jsPlayerLock) {
+                        YoutubeJavaScriptPlayerManager.getUrlWithThrottlingParameterDeobfuscated(videoId, url)
+                    }
                 }
             }.getOrElse { url }
 

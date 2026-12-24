@@ -32,4 +32,29 @@ class StreamCacheKeysTest {
         assertEquals("abc", StreamCacheKeys.forStream("abc", "file:///x.m4a"))
         assertEquals("abc", StreamCacheKeys.forStream("abc", null))
     }
+
+    @Test
+    fun `matchingKeys finds sibling renditions ranked highest quality first and isolates prefixes`() {
+        val keys = listOf(
+            "abc12345678#249",
+            "abc12345678#saavn_xyz",
+            "abc12345678#140",
+            "abc12345678#774",
+            "abc12345678#251",
+            "abc12345678",
+            "abc123456789#774",
+            "other#251",
+        )
+        assertEquals(
+            listOf(
+                "abc12345678#774",
+                "abc12345678#251",
+                "abc12345678#140",
+                "abc12345678#249",
+                "abc12345678#saavn_xyz",
+                "abc12345678",
+            ),
+            StreamCacheKeys.matchingKeys("abc12345678", keys),
+        )
+    }
 }

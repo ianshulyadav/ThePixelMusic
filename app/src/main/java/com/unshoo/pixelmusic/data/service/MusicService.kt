@@ -2265,9 +2265,10 @@ class MusicService : MediaLibraryService() {
                         val rawNeedsSourceReset = rawUriString.contains("googlevideo.com") || rawIsLossless || rawIsSaavn
                         val ytVideoId = engine.youtubeIdOf(rawItem)
 
-                        if (!ytVideoId.isNullOrBlank() && !isLosslessStream && !rawIsSaavn) {
-                            com.unshoo.pixelmusic.data.remote.youtube.YoutubeHelper.noteRefusedMusicStream(ytVideoId, failedUriForSource)
-                            com.unshoo.pixelmusic.data.remote.youtube.YoutubeHelper.markStreamStalledOrThrottled(ytVideoId)
+                        if (!ytVideoId.isNullOrBlank() && !isLosslessStream && !rawIsSaavn &&
+                            httpError != null && engine.isRefusedHttpCode(httpError.responseCode)
+                        ) {
+                            com.unshoo.pixelmusic.data.remote.youtube.YoutubeHelper.noteRefusedStreamUrl(ytVideoId, failedUriForSource)
                         }
 
                         val isMonochrome = isMonochromeUri(rawUriString) ||

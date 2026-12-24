@@ -12,6 +12,7 @@
 package unshoo.ianshulyadav.pixelmusic.innertube
 
 import com.unshoo.pixelmusic.data.preferences.YtLocaleTags
+import com.unshoo.pixelmusic.data.remote.youtube.playback.YouTubeAddressFamily
 import unshoo.ianshulyadav.pixelmusic.innertube.models.Context
 import unshoo.ianshulyadav.pixelmusic.innertube.models.MediaInfo
 import unshoo.ianshulyadav.pixelmusic.innertube.models.ReturnYouTubeDislikeResponse
@@ -113,8 +114,18 @@ class InnerTube {
         }
     }
 
+    private val dohBootstrapClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(2_500, java.util.concurrent.TimeUnit.MILLISECONDS)
+            .readTimeout(2_500, java.util.concurrent.TimeUnit.MILLISECONDS)
+            .callTimeout(3_000, java.util.concurrent.TimeUnit.MILLISECONDS)
+            .build()
+    }
+
+    @Volatile
+    private var dohUnavailableUntilMs: Long = 0L
+
     private val cloudflareDns by lazy {
-        val bootstrapClient = OkHttpClient.Builder().build()
         val dnsIps = listOfNotNull(
             safelyGetInetAddress("1.1.1.1"),
             safelyGetInetAddress("1.0.0.1"),
@@ -122,14 +133,13 @@ class InnerTube {
             safelyGetInetAddress("2606:4700:4700::1001")
         )
         DnsOverHttps.Builder()
-            .client(bootstrapClient)
+            .client(dohBootstrapClient)
             .url("https://cloudflare-dns.com/dns-query".toHttpUrl())
             .bootstrapDnsHosts(dnsIps)
             .build()
     }
 
     private val googleDns by lazy {
-        val bootstrapClient = OkHttpClient.Builder().build()
         val dnsIps = listOfNotNull(
             safelyGetInetAddress("8.8.8.8"),
             safelyGetInetAddress("8.8.4.4"),
@@ -137,22 +147,27 @@ class InnerTube {
             safelyGetInetAddress("2001:4860:4860::8844")
         )
         DnsOverHttps.Builder()
-            .client(bootstrapClient)
+            .client(dohBootstrapClient)
             .url("https://dns.google/dns-query".toHttpUrl())
             .bootstrapDnsHosts(dnsIps)
             .build()
     }
 
     var dns: Dns = Dns { hostname ->
+        // Short-circuit blocked DoH networks to system DNS so requests don't stall on timeouts.
+        if (System.currentTimeMillis() < dohUnavailableUntilMs) {
+            return@Dns Dns.SYSTEM.lookup(hostname)
+        }
         try {
             cloudflareDns.lookup(hostname)
         } catch (e: Exception) {
             try {
                 googleDns.lookup(hostname)
             } catch (ex: Exception) {
+                dohUnavailableUntilMs = System.currentTimeMillis() + 60_000L
                 try {
                     Dns.SYSTEM.lookup(hostname)
-                } catch (ey: Exception) {
+                } catch (_: Exception) {
                     throw ex
                 }
             }
@@ -198,7 +213,11 @@ class InnerTube {
 
         engine {
             config {
-                dns(this@InnerTube.dns)
+                val pool = okhttp3.ConnectionPool(8, 5, java.util.concurrent.TimeUnit.MINUTES)
+                YouTubeAddressFamily.registerConnectionPool(pool)
+                connectionPool(pool)
+                dns(YouTubeAddressFamily.wrapDns(this@InnerTube.dns))
+                addInterceptor(YouTubeAddressFamily.connectGuard)
                 if (com.unshoo.pixelmusic.BuildConfig.DEBUG) {
                     addInterceptor(com.unshoo.pixelmusic.utils.perf.PerfNetworkInterceptor())
                 }
