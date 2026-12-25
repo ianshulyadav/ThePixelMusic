@@ -103,14 +103,15 @@ class GDriveApiService @Inject constructor(
                 .post(body)
                 .build()
 
-            val response = okHttpClient.newCall(request).execute()
-            val responseBody = response.body.string()
-            Timber.d("GDriveApi createFolder: code=${response.code}, body=${responseBody.take(200)}")
+            okHttpClient.newCall(request).execute().use { response ->
+                val responseBody = response.body.string()
+                Timber.d("GDriveApi createFolder: code=${response.code}, body=${responseBody.take(200)}")
 
-            if (!response.isSuccessful) {
-                throw Exception("Drive API error ${response.code}: $responseBody")
+                if (!response.isSuccessful) {
+                    throw Exception("Drive API error ${response.code}: $responseBody")
+                }
+                responseBody
             }
-            responseBody
         }
     }
 
@@ -136,14 +137,15 @@ class GDriveApiService @Inject constructor(
                 .post(formBody)
                 .build()
 
-            val response = okHttpClient.newCall(request).execute()
-            val responseBody = response.body.string()
-            Timber.d("GDriveApi exchangeAuthCode: code=${response.code}")
+            okHttpClient.newCall(request).execute().use { response ->
+                val responseBody = response.body.string()
+                Timber.d("GDriveApi exchangeAuthCode: code=${response.code}")
 
-            if (!response.isSuccessful) {
-                throw Exception("Token exchange failed ${response.code}: $responseBody")
+                if (!response.isSuccessful) {
+                    throw Exception("Token exchange failed ${response.code}: $responseBody")
+                }
+                responseBody
             }
-            responseBody
         }
     }
 
@@ -168,14 +170,15 @@ class GDriveApiService @Inject constructor(
                 .post(formBody)
                 .build()
 
-            val response = okHttpClient.newCall(request).execute()
-            val responseBody = response.body.string()
-            Timber.d("GDriveApi refreshToken: code=${response.code}")
+            okHttpClient.newCall(request).execute().use { response ->
+                val responseBody = response.body.string()
+                Timber.d("GDriveApi refreshToken: code=${response.code}")
 
-            if (!response.isSuccessful) {
-                throw Exception("Token refresh failed ${response.code}: $responseBody")
+                if (!response.isSuccessful) {
+                    throw Exception("Token refresh failed ${response.code}: $responseBody")
+                }
+                responseBody
             }
-            responseBody
         }
     }
 
@@ -194,14 +197,15 @@ class GDriveApiService @Inject constructor(
                 .get()
                 .build()
 
-            val response = okHttpClient.newCall(request).execute()
-            val responseBody = response.body.string()
-            Timber.d("GDriveApi GET ${url.take(80)}: code=${response.code}")
+            okHttpClient.newCall(request).execute().use { response ->
+                val responseBody = response.body.string()
+                Timber.d("GDriveApi GET ${url.take(80)}: code=${response.code}")
 
-            if (!response.isSuccessful) {
-                throw Exception("Drive API error ${response.code}: $responseBody")
+                if (!response.isSuccessful) {
+                    throw Exception("Drive API error ${response.code}: $responseBody")
+                }
+                responseBody
             }
-            responseBody
         }
     }
 }
