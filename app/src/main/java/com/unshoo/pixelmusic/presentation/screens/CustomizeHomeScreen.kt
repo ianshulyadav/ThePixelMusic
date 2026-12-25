@@ -61,7 +61,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -131,12 +131,12 @@ fun CustomizeHomeScreen(
     settingsViewModel: com.unshoo.pixelmusic.presentation.viewmodel.SettingsViewModel =
         androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()
 ) {
-    val settingsState by settingsViewModel.uiState.collectAsState()
+    val settingsState by settingsViewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
     val stored by remember(context) { HomeLayoutPreferences.configFlow(context) }
-        .collectAsState(initial = null)
+        .collectAsStateWithLifecycle(initialValue = null)
 
     // Local editable copy; persisted on Done (and on every add/remove so nothing is lost).
     var sections by remember { mutableStateOf<List<HomeSectionId>?>(null) }
