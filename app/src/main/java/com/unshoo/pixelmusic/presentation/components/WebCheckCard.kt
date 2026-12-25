@@ -18,7 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
@@ -45,7 +45,7 @@ internal fun WebCheckCardHost() {
         WebCheckRunner.screenShowing(true)
         onStopOrDispose { WebCheckRunner.screenShowing(false) }
     }
-    val running by WebCheckRunner.running.collectAsState()
+    val running by WebCheckRunner.running.collectAsStateWithLifecycle()
     val check = running ?: return
     val title = stringResource(R.string.web_check_title)
     val top = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()
