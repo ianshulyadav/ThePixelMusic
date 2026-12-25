@@ -6,17 +6,17 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.unshoo.pixelmusic.BuildConfig
 import com.unshoo.pixelmusic.data.remote.youtube.Constants
 import com.unshoo.pixelmusic.data.model.youtube.PlaylistInfo
 import com.unshoo.pixelmusic.data.model.youtube.PlaylistSongCrossRef
 import com.unshoo.pixelmusic.data.model.youtube.Song
 import com.unshoo.pixelmusic.data.model.youtube.Version
-import java.util.concurrent.Executors
 
 @Database(
     entities = [Song::class, PlaylistInfo::class, PlaylistSongCrossRef::class, Version::class],
     version = Constants.Database.VERSION,
-    exportSchema = false
+    exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun songRepository(): LocalSongDataSource
@@ -52,12 +52,11 @@ abstract class AppDatabase : RoomDatabase() {
                 AppDatabase::class.java, Constants.Database.NAME
             )
                 .addMigrations(MIGRATION_9_10)
-                .fallbackToDestructiveMigration(dropAllTables = true)
+                .apply {
+                    if (BuildConfig.DEBUG) {
+                        fallbackToDestructiveMigration(dropAllTables = true)
+                    }
+                }
                 .build()
-
-        private val IO_EXECUTOR = Executors.newSingleThreadExecutor()
-        fun ioThread(f: () -> Unit) {
-            IO_EXECUTOR.execute(f)
-        }
     }
 }
