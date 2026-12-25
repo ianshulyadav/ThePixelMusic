@@ -923,20 +923,6 @@ fun HomeScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun YourMixLoadingPlaceholder() {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(200.dp)
-            .padding(16.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        ContainedLoadingIndicator()
-    }
-}
-
 @Composable
 private fun YourMixEmptyPlaceholder(
     onRefresh: () -> Unit
