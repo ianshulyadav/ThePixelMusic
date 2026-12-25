@@ -1090,10 +1090,6 @@ private enum class MainRootDirection {
     BACKWARD
 }
 
-private const val BOTTOM_NAV_TRANSITION_DURATION = 240
-private const val BOTTOM_NAV_FADE_OUT_DURATION = 150
-private const val BOTTOM_NAV_FADE_IN_DURATION = 180
-
 private fun mainRootDirection(
     fromRoute: String?,
     toRoute: String?,
