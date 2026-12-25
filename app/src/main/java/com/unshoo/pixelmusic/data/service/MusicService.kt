@@ -211,8 +211,6 @@ class MusicService : MediaLibraryService() {
     private var keepPlayingInBackground = true
     private var isManualShuffleEnabled = false
     private var persistentShuffleEnabled = false
-    // Holds the previous main-thread UncaughtExceptionHandler so we can restore it in onDestroy.
-    private var previousMainThreadExceptionHandler: Thread.UncaughtExceptionHandler? = null
     // --- Counted Play State ---
     private var countedPlayActive = false
     private var countedPlayTarget = 0
@@ -457,33 +455,14 @@ class MusicService : MediaLibraryService() {
             Timber.tag(TAG).w(e, "Failed to self-start service")
         }
 
-        // Media3's Cast SDK callback path (MediaSessionImpl$$ExternalSyntheticLambda â†’
-        // Util.postOrRun â†’ MediaNotificationManager.updateNotificationInternal) calls
-        // Service.startForeground() directly, bypassing onUpdateNotification() entirely.
-        // Since startForeground() is final we cannot override it. Instead we intercept
-        // ForegroundServiceStartNotAllowedException on the main thread before it reaches
-        // ActivityThread and crashes the process.
-        val existingHandler = Thread.currentThread().uncaughtExceptionHandler
-        previousMainThreadExceptionHandler = existingHandler
-        Thread.currentThread().setUncaughtExceptionHandler { thread, throwable ->
-            fun isStartForegroundIssue(t: Throwable?): Boolean {
-                if (t == null) return false
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                    (t is ForegroundServiceStartNotAllowedException || t is BackgroundServiceStartNotAllowedException)
-                ) return true
-                if (Build.VERSION.SDK_INT >= 34 && t.javaClass.name == "android.app.MissingForegroundServiceTypeException") return true
-                if (t is IllegalStateException) {
-                    val msg = t.message.orEmpty()
-                    val hasStartForegroundFrame = t.stackTrace.any { it.methodName == "startForeground" }
-                    if (hasStartForegroundFrame || msg.contains("startForeground", ignoreCase = true)) {
-                        return true
-                    }
-                }
-                return isStartForegroundIssue(t.cause)
-            }
-
-            if (isStartForegroundIssue(throwable)) {
-                Timber.tag(TAG).w(throwable, "Foreground promotion rejected by Android runtime; gracefully detaching foreground state")
+        // Use Media3's official foreground-service restriction callback instead of overriding
+        // the main thread's UncaughtExceptionHandler (swallowing an uncaught exception on the
+        // main thread unwinds Looper.loop() and permanently freezes the app).
+        setListener(object : androidx.media3.session.MediaSessionService.Listener {
+            override fun onForegroundServiceStartNotAllowedException(
+                eventTimeMs: Long
+            ) {
+                Timber.tag(TAG).w("Foreground promotion rejected by Android runtime; detaching foreground state")
                 try {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                         stopForeground(STOP_FOREGROUND_DETACH)
@@ -491,13 +470,11 @@ class MusicService : MediaLibraryService() {
                         @Suppress("DEPRECATION")
                         stopForeground(false)
                     }
-                } catch (detachErr: Throwable) {
+                } catch (detachErr: Exception) {
                     Timber.tag(TAG).w(detachErr, "Failed to detach foreground state after startForeground restriction")
                 }
-            } else {
-                existingHandler?.uncaughtException(thread, throwable)
             }
-        }
+        })
 
         // A MEDIA_BUTTON broadcast starts the 5-second foreground-service timeout
         // BEFORE MusicService is created. Promote to foreground before super.onCreate()
@@ -2779,8 +2756,7 @@ class MusicService : MediaLibraryService() {
         engine.release()
         controller.release()
         serviceScope.cancel()
-        Thread.currentThread().setUncaughtExceptionHandler(previousMainThreadExceptionHandler)
-        previousMainThreadExceptionHandler = null
+        clearListener()
         super.onDestroy()
     }
 
