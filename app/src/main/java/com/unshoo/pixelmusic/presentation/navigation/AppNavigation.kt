@@ -1,6 +1,6 @@
 package com.unshoo.pixelmusic.presentation.navigation
 
-import DelimiterConfigScreen
+import com.unshoo.pixelmusic.presentation.screens.DelimiterConfigScreen
 import com.unshoo.pixelmusic.presentation.screens.WordDelimiterConfigScreen
 import com.unshoo.pixelmusic.presentation.screens.FilterKeywordsConfigScreen
 import android.annotation.SuppressLint
