@@ -34,8 +34,11 @@ import javax.inject.Singleton
 class TelegramStreamProxy @Inject constructor(
     private val telegramRepository: TelegramRepository
 ) {
+    private val lifecycleLock = Any()
+    @Volatile
     private var server: EmbeddedServer<CIOApplicationEngine, CIOApplicationEngine.Configuration>? = null
     private val proxyScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @Volatile
     private var startJob: Job? = null
 
     private fun createServer(port: Int): EmbeddedServer<CIOApplicationEngine, CIOApplicationEngine.Configuration> {
@@ -249,14 +252,15 @@ class TelegramStreamProxy @Inject constructor(
                                     delay(50)
                                 }
                             }
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (e: Exception) {
                             // Check for common specific errors to avoid noise
                             val msg = e.toString()
                             if (msg.contains("ChannelWriteException") || 
                                 msg.contains("ClosedChannelException") || 
                                 msg.contains("Broken pipe") ||
-                                msg.contains("WriteTimeoutException") ||
-                                msg.contains("JobCancellationException")) {
+                                msg.contains("WriteTimeoutException")) {
                                  // Client disconnected, normal behavior
                             } else {
                                  LogUtils.e("StreamProxy", e, "Streaming error")
@@ -272,44 +276,74 @@ class TelegramStreamProxy @Inject constructor(
 
     private fun connector(builder: EngineConnectorBuilder.() -> Unit) {}
 
+    @Volatile
     private var actualPort: Int = 0
 
     fun startIfNeeded() {
-        if (isReady() || startJob?.isActive == true) return
-        start()
-    }
-
-    fun start() {
-        startJob?.cancel()
-        startJob = proxyScope.launch {
-            try {
-                // Pre-resolve a free port since CIO doesn't support port 0 with resolvedConnectors()
-                val freePort = ServerSocket(0).use { it.localPort }
-                val createdServer = createServer(freePort)
-                createdServer.start(wait = false)
-                server = createdServer
-                actualPort = freePort
-                LogUtils.d("StreamProxy", "Started on port $actualPort")
-            } catch (e: CancellationException) {
-                LogUtils.d("StreamProxy", "Start cancelled")
-            } catch (e: Exception) {
-                LogUtils.e("StreamProxy", e, "Failed to start server")
-            }
+        synchronized(lifecycleLock) {
+            if (isReady() || startJob?.isActive == true) return
+            startLocked()
         }
     }
 
-    fun stop() {
+    fun start() {
+        synchronized(lifecycleLock) {
+            startLocked()
+        }
+    }
+
+    private fun startLocked() {
         startJob?.cancel()
-        startJob = null
-        proxyScope.coroutineContext.cancelChildren()
-        server?.stop(1000, 2000)
-        server = null
-        actualPort = 0
+        val job = proxyScope.launch {
+            var createdServer: EmbeddedServer<CIOApplicationEngine, CIOApplicationEngine.Configuration>? = null
+            try {
+                // Pre-resolve a free port since CIO doesn't support port 0 with resolvedConnectors()
+                val freePort = ServerSocket(0).use { it.localPort }
+                createdServer = createServer(freePort)
+                createdServer.start(wait = false)
+                val installed = synchronized(lifecycleLock) {
+                    if (coroutineContext[Job]?.isCancelled == true || startJob !== coroutineContext[Job]) {
+                        false
+                    } else {
+                        server?.stop(1000, 2000)
+                        server = createdServer
+                        actualPort = freePort
+                        true
+                    }
+                }
+                if (installed) {
+                    LogUtils.d("StreamProxy", "Started on port $freePort")
+                } else {
+                    createdServer.stop(0, 500)
+                }
+            } catch (e: CancellationException) {
+                createdServer?.stop(0, 500)
+                LogUtils.d("StreamProxy", "Start cancelled")
+            } catch (e: Exception) {
+                createdServer?.stop(0, 500)
+                LogUtils.e("StreamProxy", e, "Failed to start server")
+            }
+        }
+        startJob = job
+    }
+
+    fun stop() {
+        val oldServer: EmbeddedServer<CIOApplicationEngine, CIOApplicationEngine.Configuration>?
+        synchronized(lifecycleLock) {
+            startJob?.cancel()
+            startJob = null
+            proxyScope.coroutineContext.cancelChildren()
+            oldServer = server
+            server = null
+            actualPort = 0
+        }
+        oldServer?.stop(1000, 2000)
         LogUtils.d("StreamProxy", "Stopped")
     }
     
     fun getProxyUrl(fileId: Int, knownSize: Long = 0): String {
-        if (actualPort == 0) {
+        val port = actualPort
+        if (port == 0) {
             LogUtils.w("StreamProxy", "getProxyUrl called but actualPort is 0")
             return ""
         }
@@ -318,7 +352,7 @@ class TelegramStreamProxy @Inject constructor(
             return ""
         }
         val safeKnownSize = knownSize.takeIf { it in 0..CloudStreamSecurity.MAX_STREAM_CONTENT_LENGTH_BYTES } ?: 0L
-        val url = "http://127.0.0.1:$actualPort/stream/$fileId?size=$safeKnownSize"
+        val url = "http://127.0.0.1:$port/stream/$fileId?size=$safeKnownSize"
         LogUtils.d("StreamProxy", "Generated Proxy URL: $url")
         return url
     }
