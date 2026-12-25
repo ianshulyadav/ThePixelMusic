@@ -1824,60 +1824,6 @@ private fun ShareActionChip(
 }
 
 // ────────────────────────────────────────────────────────────────────────────
-// Share List Item Composable
-// ────────────────────────────────────────────────────────────────────────────
-@Composable
-private fun ShareListItem(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    title: String,
-    subtitle: String,
-    onClick: () -> Unit
-) {
-    ListItem(
-        modifier = Modifier
-            .padding(horizontal = 20.dp, vertical = 4.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick),
-        colors = ListItemDefaults.colors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f)
-        ),
-        headlineContent = {
-            Text(
-                text = title,
-                fontFamily = GoogleSansRounded,
-                fontWeight = FontWeight.Medium,
-                style = MaterialTheme.typography.bodyLarge
-            )
-        },
-        supportingContent = {
-            Text(
-                text = subtitle,
-                fontFamily = GoogleSansRounded,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        },
-        leadingContent = {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-    )
-}
-
-// ────────────────────────────────────────────────────────────────────────────
 // Platform Helpers
 // ────────────────────────────────────────────────────────────────────────────
 private fun isPackageInstalled(context: Context, packageName: String): Boolean {
@@ -1900,20 +1846,6 @@ private fun shareToSnapchat(context: Context, imageFile: File, attachmentUrl: St
         snapCreative.send(snapPhotoContent)
     } catch (e: Exception) {
         Toast.makeText(context, "Snapchat sharing failed: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
-    }
-}
-
-private fun shareVideoToSnapchat(context: Context, videoFile: File, attachmentUrl: String = GITHUB_LINK) {
-    try {
-        val snapCreative = SnapCreative.getApi(context)
-        val mediaFactory = SnapCreative.getMediaFactory(context)
-        val snapVideoFile = mediaFactory.getSnapVideoFromFile(videoFile)
-        val snapVideoContent = SnapVideoContent(snapVideoFile).apply {
-            this.attachmentUrl = attachmentUrl
-        }
-        snapCreative.send(snapVideoContent)
-    } catch (e: Exception) {
-        Toast.makeText(context, "Snapchat video sharing failed: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
     }
 }
 
