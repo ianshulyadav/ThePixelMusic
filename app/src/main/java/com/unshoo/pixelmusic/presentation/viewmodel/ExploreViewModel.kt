@@ -143,26 +143,14 @@ class ExploreViewModel @Inject constructor(
         listeningStatsTracker,
         datastoreRepository,
         connectivityStateHolder,
-        FeedInnerTubeApi(
+        feedInnerTube = FeedInnerTubeApi(
             okhttp3.OkHttpClient(),
             com.unshoo.pixelmusic.data.feed.FeedYtAuthBridge(datastoreRepository)
         ),
-        FeedRepository(
-            FeedInnerTubeApi(okhttp3.OkHttpClient(), com.unshoo.pixelmusic.data.feed.FeedYtAuthBridge(datastoreRepository)),
-            com.unshoo.pixelmusic.data.feed.FeedTasteProfileProvider(
-                userPreferencesRepository,
-                FeedInnerTubeApi(okhttp3.OkHttpClient(), com.unshoo.pixelmusic.data.feed.FeedYtAuthBridge(datastoreRepository)),
-                datastoreRepository,
-                playbackStatsRepository
-            ),
-            datastoreRepository,
-            userPreferencesRepository
-        ),
-        context
-    ) {
-        this.ioDispatcher = ioDispatcher
-        this.defaultDispatcher = defaultDispatcher
-    }
+        context = context,
+        ioDispatcher = ioDispatcher,
+        defaultDispatcher = defaultDispatcher
+    )
 
     constructor(
         playbackStatsRepository: PlaybackStatsRepository,
