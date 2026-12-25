@@ -331,7 +331,7 @@ class PlaylistViewModel @Inject constructor(
                     }
                 } else {
                     if (playlistId == "mixed_for_you_all") {
-                        val cacheFile = File(context.cacheDir, "explore_cache.json")
+                        val cacheFile = File(context.cacheDir, ExploreViewModel.EXPLORE_CACHE_FILE)
                         val songsList = mutableListOf<Song>()
                         var playlistName = "Mixed For You"
                         var coverUri: String? = null

@@ -390,6 +390,7 @@ class ExploreViewModel @Inject constructor(
     private var initialHomeContinuation: String? = null
 
     companion object {
+        internal const val EXPLORE_CACHE_FILE = "explore_cache_v3.json"
         private const val FRESH_IN_MEMORY_TTL_MS = 5 * 60 * 1000L      // 5 min: In-memory fresh window to prevent network requests on frequent visits
         private const val CACHE_TIER_FRESH_MS = 30 * 60 * 1000L        // 0–30 min: Fresh
         private const val CACHE_TIER_STALE_MS = 4 * 60 * 60 * 1000L    // 30 min–4 hours: Stale
@@ -406,7 +407,7 @@ class ExploreViewModel @Inject constructor(
         // Older caches may contain mismatched account data or obfuscated Gson field names.
         runCatching { java.io.File(context.cacheDir, "explore_cache.json").delete() }
         runCatching { java.io.File(context.cacheDir, "explore_cache_v2.json").delete() }
-        java.io.File(context.cacheDir, "explore_cache_v3.json")
+        java.io.File(context.cacheDir, EXPLORE_CACHE_FILE)
     }
 
     init {
