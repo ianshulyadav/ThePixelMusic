@@ -5,8 +5,11 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -27,6 +30,11 @@ data class SpotifyParsedPlaylist(
 
 object SpotifyPlaylistParser {
     private const val EMBED_TRACK_CAP = 100
+    private const val PATHFINDER_PAGE_LIMIT = 100
+    private const val PATHFINDER_URL = "https://api-partner.spotify.com/pathfinder/v2/query"
+    private const val PATHFINDER_PLAYLIST_HASH =
+        "b39f62e9b566aa849b1780927de1450f47e02c54abf1e66e513f96e849591e41"
+    private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
     private const val MAX_SOURCE_POSITIONS = 10_000
     private const val USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
     private val httpClient by lazy {
@@ -54,15 +62,28 @@ object SpotifyPlaylistParser {
         val html = fetch("https://open.spotify.com/embed/playlist/$playlistId")
         var token: String? = null
         var endpoint = "tracks"
+        var usePathfinder = true
         parseEmbed(playlistId, html) { offset, embedToken ->
             if (token == null) {
                 token = embedToken ?: JSONObject(
                     fetch("https://open.spotify.com/get_access_token?reason=transport&productType=embed")
                 ).text("accessToken").ifBlank { throw IOException("Spotify did not authorize further pages. Try again later.") }
             }
+            val activeToken = token
+            if (usePathfinder && activeToken != null) {
+                try {
+                    return@parseEmbed fetchPathfinderPage(playlistId, offset, activeToken)
+                } catch (e: SpotifyHttpError) {
+                    if (e.status == 429) throw e
+                    usePathfinder = false
+                } catch (_: IOException) {
+                    // Fall back to the REST API if Spotify changes or rejects the persisted query.
+                    usePathfinder = false
+                }
+            }
             suspend fun page(): JSONObject {
                 val url = "https://api.spotify.com/v1/playlists/$playlistId/$endpoint?offset=$offset&limit=50"
-                return JSONObject(fetch(url, token))
+                return JSONObject(fetch(url, activeToken))
             }
             try {
                 page()
@@ -74,6 +95,105 @@ object SpotifyPlaylistParser {
         }
     }
 
+    private suspend fun fetchPathfinderPage(playlistId: String, offset: Int, token: String): JSONObject {
+        val payload = JSONObject()
+            .put("operationName", "fetchPlaylist")
+            .put(
+                "variables",
+                JSONObject()
+                    .put("uri", "spotify:playlist:$playlistId")
+                    .put("offset", offset)
+                    .put("limit", PATHFINDER_PAGE_LIMIT)
+                    .put("enableWatchFeedEntrypoint", false)
+            )
+            .put(
+                "extensions",
+                JSONObject().put(
+                    "persistedQuery",
+                    JSONObject()
+                        .put("version", 1)
+                        .put("sha256Hash", PATHFINDER_PLAYLIST_HASH)
+                )
+            )
+        val request = Request.Builder()
+            .url(PATHFINDER_URL)
+            .header("User-Agent", USER_AGENT)
+            .header("Authorization", "Bearer $token")
+            .header("Accept", "application/json")
+            .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+        return normalizePathfinderPage(JSONObject(executeWithRetry(request)), offset)
+    }
+
+    /**
+     * Converts a Spotify Pathfinder `fetchPlaylist` response into the canonical
+     * `{offset, total, next, items}` page structure consumed by [parseEmbed].
+     */
+    internal fun normalizePathfinderPage(root: JSONObject, requestedOffset: Int): JSONObject {
+        val errors = root.optJSONArray("errors")
+        if (errors != null && errors.length() > 0) {
+            val message = errors.optJSONObject(0)?.text("message").orEmpty().ifBlank { "query failed" }
+            throw IOException("Spotify playlist query failed: $message")
+        }
+        val content = root.optJSONObject("data")
+            ?.optJSONObject("playlistV2")
+            ?.optJSONObject("content")
+            ?: throw IOException("Spotify returned incomplete playlist page.")
+        val rawItems = content.optJSONArray("items")
+            ?: throw IOException("Spotify returned incomplete playlist page.")
+        val totalCount = content.optInt("totalCount", -1)
+        val pagingOffset = content.optJSONObject("pagingInfo")?.optInt("offset", requestedOffset) ?: requestedOffset
+
+        val normalizedItems = JSONArray()
+        for (i in 0 until rawItems.length()) {
+            val data = rawItems.optJSONObject(i)
+                ?.optJSONObject("itemV2")
+                ?.optJSONObject("data")
+            val typeName = data?.text("__typename").orEmpty()
+            val uri = data?.text("uri").orEmpty()
+            val isPlayableTrack = data != null &&
+                (typeName == "Track" || uri.startsWith("spotify:track:")) &&
+                !typeName.equals("LocalTrack", ignoreCase = true) &&
+                !uri.startsWith("spotify:local:")
+            if (!isPlayableTrack) {
+                // Keep a placeholder so source position offsets stay aligned across local/episode/removed items.
+                normalizedItems.put(JSONObject())
+                continue
+            }
+            val artistsJson = JSONArray()
+            val artistItems = data.optJSONObject("artists")?.optJSONArray("items")
+            if (artistItems != null) {
+                for (j in 0 until artistItems.length()) {
+                    val artistName = artistItems.optJSONObject(j)
+                        ?.optJSONObject("profile")
+                        ?.text("name")
+                        .orEmpty()
+                    if (artistName.isNotBlank()) {
+                        artistsJson.put(JSONObject().put("name", artistName))
+                    }
+                }
+            }
+            val durationMs = data.optJSONObject("trackDuration")?.optLong("totalMilliseconds", 0L) ?: 0L
+            normalizedItems.put(
+                JSONObject().put(
+                    "track",
+                    JSONObject()
+                        .put("type", "track")
+                        .put("name", data.text("name"))
+                        .put("duration_ms", durationMs)
+                        .put("artists", artistsJson)
+                )
+            )
+        }
+
+        val hasNext = totalCount >= 0 && pagingOffset + rawItems.length() < totalCount
+        return JSONObject()
+            .put("offset", pagingOffset)
+            .put("total", totalCount)
+            .put("next", if (hasNext) "more" else JSONObject.NULL)
+            .put("items", normalizedItems)
+    }
+
     private class SpotifyHttpError(val status: Int) :
         IOException("Spotify returned HTTP $status. Check that the playlist is public or retry later.")
 
@@ -81,6 +201,10 @@ object SpotifyPlaylistParser {
         val request = Request.Builder().url(url).header("User-Agent", USER_AGENT)
             .apply { if (token != null) header("Authorization", "Bearer $token") }
             .build()
+        return executeWithRetry(request)
+    }
+
+    private suspend fun executeWithRetry(request: Request): String {
         var retries = 0
         while (true) {
             currentCoroutineContext().ensureActive()
