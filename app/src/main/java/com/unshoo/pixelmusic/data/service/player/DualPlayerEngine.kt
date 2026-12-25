@@ -1455,11 +1455,20 @@ class DualPlayerEngine @Inject constructor(
                 .build()
         }
         val schedulingEnabled = enabled && !transitionRunning
-        listOf("experimentalSetOffloadSchedulingEnabled", "setOffloadSchedulingEnabled", "setOffloadEnabled")
-            .firstNotNullOfOrNull { name ->
-                runCatching { player.javaClass.getMethod(name, Boolean::class.javaPrimitiveType) }.getOrNull()
-            }
+        resolveOffloadSchedulingMethod(player.javaClass)
             ?.let { method -> runCatching { method.invoke(player, schedulingEnabled) } }
+    }
+
+    private val offloadMethodCache = java.util.concurrent.ConcurrentHashMap<Class<*>, java.util.Optional<java.lang.reflect.Method>>()
+
+    private fun resolveOffloadSchedulingMethod(playerClass: Class<*>): java.lang.reflect.Method? {
+        return offloadMethodCache.getOrPut(playerClass) {
+            val found = listOf("experimentalSetOffloadSchedulingEnabled", "setOffloadSchedulingEnabled", "setOffloadEnabled")
+                .firstNotNullOfOrNull { name ->
+                    runCatching { playerClass.getMethod(name, Boolean::class.javaPrimitiveType) }.getOrNull()
+                }
+            java.util.Optional.ofNullable(found)
+        }.orElse(null)
     }
 
     private fun startPreferenceCollectors() {
