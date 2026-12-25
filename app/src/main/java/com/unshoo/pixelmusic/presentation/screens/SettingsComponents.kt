@@ -371,7 +371,11 @@ fun ThemeSelectorItem(
                         .padding(horizontal = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(options.entries.toList()) { (key, optionLabel) ->
+                    items(
+                        items = options.entries.toList(),
+                        key = { it.key },
+                        contentType = { "option" }
+                    ) { (key, optionLabel) ->
                         val isSelected = key == selectedKey
                         val containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer
                         val contentColor = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
@@ -1231,7 +1235,11 @@ fun AppIconStyleItem(
                     modifier = Modifier.padding(horizontal = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(AppLauncherIcon.entries) { icon ->
+                    items(
+                        items = AppLauncherIcon.entries,
+                        key = { it.name },
+                        contentType = { "launcher_icon" }
+                    ) { icon ->
                         AppLauncherIconItem(
                             icon = icon,
                             isSelected = icon == selectedIcon,
@@ -1479,7 +1487,11 @@ fun ThemePresetSelectorItem(
                     modifier = Modifier.padding(horizontal = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(ThemePreset.ALL) { preset ->
+                    items(
+                        items = ThemePreset.ALL,
+                        key = { it.key },
+                        contentType = { "theme_preset" }
+                    ) { preset ->
                         ThemePresetItem(
                             preset = preset,
                             isSelected = preset.key.equals(selectedKey, ignoreCase = true),
