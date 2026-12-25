@@ -42,6 +42,7 @@ class SongInfoBottomSheetViewModel @Inject constructor(
     private val offlineTrackDao: com.unshoo.pixelmusic.data.database.OfflineTrackDao,
     private val syncManager: com.unshoo.pixelmusic.data.worker.SyncManager,
     private val genreResolver: com.unshoo.pixelmusic.data.stats.WrappedGenreResolver,
+    private val okHttpClient: okhttp3.OkHttpClient,
 ) : ViewModel() {
 
     /** The song's real genre: its own tag when it is one, else looked up (streamed songs only carry "YouTube"). */
@@ -484,7 +485,7 @@ class SongInfoBottomSheetViewModel @Inject constructor(
         runCatching {
             val artUrl = song.albumArtUriString?.takeIf { it.startsWith("http") }
             val artBytes = artUrl?.let { url ->
-                okhttp3.OkHttpClient().newCall(okhttp3.Request.Builder().url(url).build()).execute()
+                okHttpClient.newCall(okhttp3.Request.Builder().url(url).build()).execute()
                     .use { r -> if (r.isSuccessful) r.body.bytes() else null }
             }
             resolver.openFileDescriptor(itemUri, "rw")?.use { fd ->
