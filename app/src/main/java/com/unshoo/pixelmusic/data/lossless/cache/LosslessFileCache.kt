@@ -108,10 +108,15 @@ object LosslessFileCache {
         }
     }
 
+    private val trimScope = CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+    private val trimMutex = kotlinx.coroutines.sync.Mutex()
+
     private fun trimCacheAsync(context: Context) {
-        CoroutineScope(Dispatchers.IO).launch {
+        val appContext = context.applicationContext
+        trimScope.launch {
+            if (!trimMutex.tryLock()) return@launch
             try {
-                val dir = getCacheDir(context)
+                val dir = getCacheDir(appContext)
                 val files = dir.listFiles { f -> f.isFile && f.name.endsWith(".flac") } ?: return@launch
                 var totalBytes = files.sumOf { it.length() }
                 if (totalBytes > MAX_CACHE_BYTES) {
@@ -124,8 +129,12 @@ object LosslessFileCache {
                         }
                     }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Timber.tag(TAG).w(e, "trimCacheAsync failed")
+            } finally {
+                trimMutex.unlock()
             }
         }
     }
