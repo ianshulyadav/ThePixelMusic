@@ -228,7 +228,7 @@ object LosslessStreamResolver {
 
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    private val tidalTokenRefreshLock = Any()
+    private val tidalTokenRefreshMutex = Mutex()
 
     /** Shared client for Apple playlist/fMP4 downloads and HEAD length back-fill. */
     val httpClient: OkHttpClient by lazy {
@@ -1205,25 +1205,23 @@ object LosslessStreamResolver {
 
     // ── Tidal ─────────────────────────────────────────────────────────────────────────────────
 
-    private fun markTidalNeedsRelogin(context: Context) {
-        runCatching { runBlocking { context.dataStore.edit { prefs -> prefs[TidalNeedsReloginKey] = true } } }
+    private suspend fun markTidalNeedsRelogin(context: Context) {
+        runCatching { context.dataStore.edit { prefs -> prefs[TidalNeedsReloginKey] = true } }
     }
 
-    private fun persistRefreshedTidalToken(context: Context, refreshed: TidalAccountManager.TokenResult) {
-        runBlocking {
-            context.dataStore.edit { prefs ->
-                prefs[TidalAccessTokenKey] = refreshed.accessToken
-                prefs[TidalTokenExpiryKey] = refreshed.expiresAtMillis
-                refreshed.refreshToken?.let { prefs[TidalRefreshTokenKey] = it }
-                refreshed.userId?.let { prefs[TidalUserIdKey] = it }
-                refreshed.countryCode?.let { prefs[TidalCountryCodeKey] = it }
-                prefs[TidalNeedsReloginKey] = false
-            }
+    private suspend fun persistRefreshedTidalToken(context: Context, refreshed: TidalAccountManager.TokenResult) {
+        context.dataStore.edit { prefs ->
+            prefs[TidalAccessTokenKey] = refreshed.accessToken
+            prefs[TidalTokenExpiryKey] = refreshed.expiresAtMillis
+            refreshed.refreshToken?.let { prefs[TidalRefreshTokenKey] = it }
+            refreshed.userId?.let { prefs[TidalUserIdKey] = it }
+            refreshed.countryCode?.let { prefs[TidalCountryCodeKey] = it }
+            prefs[TidalNeedsReloginKey] = false
         }
     }
 
-    private fun readTidalTokenState(context: Context): Triple<String, Long, Pair<String, String>> {
-        val p = runBlocking { prefs(context) }
+    private suspend fun readTidalTokenState(context: Context): Triple<String, Long, Pair<String, String>> {
+        val p = prefs(context)
         return Triple(
             p[TidalAccessTokenKey].orEmpty(),
             p[TidalTokenExpiryKey] ?: 0L,
@@ -1232,7 +1230,7 @@ object LosslessStreamResolver {
     }
 
     /** Port of `ensureValidTidalToken`: returns a usable personal token or null (public-instance fallback). */
-    private fun ensureValidTidalToken(context: Context): String? {
+    private suspend fun ensureValidTidalToken(context: Context): String? {
         val (token, expiry, refreshAndFlow) = readTidalTokenState(context)
         val (refresh, flow) = refreshAndFlow
         if (token.isNotBlank() && expiry > System.currentTimeMillis() + 60_000L) return token
@@ -1244,21 +1242,26 @@ object LosslessStreamResolver {
             Timber.tag(TAG).d("Tidal token expired/absent and no refresh token; account path unavailable")
             return token.ifBlank { null }
         }
-        return synchronized(tidalTokenRefreshLock) {
+        return tidalTokenRefreshMutex.withLock {
             val (currentToken, currentExpiry, _) = readTidalTokenState(context)
             if (currentToken.isNotBlank() && currentExpiry > System.currentTimeMillis() + 60_000L) {
-                Timber.tag(TAG).d("Tidal token already refreshed by another thread; reusing")
-                return@synchronized currentToken
+                Timber.tag(TAG).d("Tidal token already refreshed by another coroutine; reusing")
+                return@withLock currentToken
             }
             Timber.tag(TAG).d("Tidal access token expired; refreshing via stored refresh token (flow=%s)", flow)
             val refreshed =
-                runCatching { runBlocking(Dispatchers.IO) { TidalAccountManager.refreshAccessToken(refresh, flow) } }
-                    .onFailure { Timber.tag(TAG).w(it, "Tidal token refresh threw") }
-                    .getOrNull()
+                try {
+                    kotlinx.coroutines.withContext(Dispatchers.IO) { TidalAccountManager.refreshAccessToken(refresh, flow) }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    Timber.tag(TAG).w(e, "Tidal token refresh threw")
+                    null
+                }
             if (refreshed == null) {
                 Timber.tag(TAG).w("Tidal token refresh failed; flagging re-login and falling back to public instances")
                 markTidalNeedsRelogin(context)
-                return@synchronized null
+                return@withLock null
             }
             persistRefreshedTidalToken(context, refreshed)
             Timber.tag(TAG).i("Tidal token refreshed; valid for ~%ds", (refreshed.expiresAtMillis - System.currentTimeMillis()) / 1000)
@@ -1267,28 +1270,33 @@ object LosslessStreamResolver {
     }
 
     /** Port of `refreshTidalToken` (force refresh after a 401). */
-    private fun refreshTidalToken(context: Context, rejectedToken: String?): String? =
-        synchronized(tidalTokenRefreshLock) {
+    private suspend fun refreshTidalToken(context: Context, rejectedToken: String?): String? =
+        tidalTokenRefreshMutex.withLock {
             val (current, _, refreshAndFlow) = readTidalTokenState(context)
             val (refresh, flow) = refreshAndFlow
             if (current.isNotBlank() && current != rejectedToken) {
-                Timber.tag(TAG).d("Tidal token already refreshed by another thread; reusing")
-                return@synchronized current
+                Timber.tag(TAG).d("Tidal token already refreshed by another coroutine; reusing")
+                return@withLock current
             }
             if (refresh.isBlank()) {
                 Timber.tag(TAG).w("401 from Tidal but no refresh token; account needs re-login")
                 markTidalNeedsRelogin(context)
-                return@synchronized null
+                return@withLock null
             }
             Timber.tag(TAG).d("Force-refreshing Tidal token after 401 (flow=%s)", flow)
             val refreshed =
-                runCatching { runBlocking(Dispatchers.IO) { TidalAccountManager.refreshAccessToken(refresh, flow) } }
-                    .onFailure { Timber.tag(TAG).w(it, "Force refresh threw") }
-                    .getOrNull()
+                try {
+                    kotlinx.coroutines.withContext(Dispatchers.IO) { TidalAccountManager.refreshAccessToken(refresh, flow) }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    Timber.tag(TAG).w(e, "Force refresh threw")
+                    null
+                }
             if (refreshed == null) {
                 Timber.tag(TAG).w("Force refresh failed; account needs re-login")
                 markTidalNeedsRelogin(context)
-                return@synchronized null
+                return@withLock null
             }
             persistRefreshedTidalToken(context, refreshed)
             Timber.tag(TAG).i("Tidal token force-refreshed after 401")
