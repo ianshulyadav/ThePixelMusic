@@ -51,16 +51,22 @@ class GDriveStreamProxy @Inject constructor(
         )
     }
 
+    private val lifecycleLock = Any()
+    @Volatile
     private var server: EmbeddedServer<CIOApplicationEngine, CIOApplicationEngine.Configuration>? = null
+    @Volatile
     private var actualPort: Int = 0
     private val proxyScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @Volatile
     private var startJob: Job? = null
 
     fun isReady(): Boolean = actualPort > 0
 
     fun startIfNeeded() {
-        if (isReady() || startJob?.isActive == true) return
-        start()
+        synchronized(lifecycleLock) {
+            if (isReady() || startJob?.isActive == true) return
+            startLocked()
+        }
     }
 
     suspend fun awaitReady(timeoutMs: Long = 10_000L): Boolean {
@@ -81,7 +87,8 @@ class GDriveStreamProxy @Inject constructor(
     }
 
     fun getProxyUrl(fileId: String): String {
-        if (actualPort == 0) {
+        val port = actualPort
+        if (port == 0) {
             Timber.w("GDriveStreamProxy: getProxyUrl called but actualPort is 0")
             return ""
         }
@@ -89,7 +96,7 @@ class GDriveStreamProxy @Inject constructor(
             Timber.w("GDriveStreamProxy: getProxyUrl rejected invalid fileId")
             return ""
         }
-        return "http://127.0.0.1:$actualPort/gdrive/$fileId"
+        return "http://127.0.0.1:$port/gdrive/$fileId"
     }
 
     /**
@@ -105,30 +112,56 @@ class GDriveStreamProxy @Inject constructor(
     }
 
     fun start() {
-        startJob?.cancel()
-        startJob = proxyScope.launch {
-            try {
-                val freePort = ServerSocket(0).use { it.localPort }
-                val createdServer = createServer(freePort)
-                createdServer.start(wait = false)
-                server = createdServer
-                actualPort = freePort
-                Timber.d("GDriveStreamProxy started on port $actualPort")
-            } catch (e: CancellationException) {
-                Timber.d("GDriveStreamProxy start cancelled")
-            } catch (e: Exception) {
-                Timber.e(e, "Failed to start GDriveStreamProxy")
-            }
+        synchronized(lifecycleLock) {
+            startLocked()
         }
     }
 
-    fun stop() {
+    private fun startLocked() {
         startJob?.cancel()
-        startJob = null
-        proxyScope.coroutineContext.cancelChildren()
-        server?.stop(1000, 2000)
-        server = null
-        actualPort = 0
+        val job = proxyScope.launch {
+            var createdServer: EmbeddedServer<CIOApplicationEngine, CIOApplicationEngine.Configuration>? = null
+            try {
+                val freePort = ServerSocket(0).use { it.localPort }
+                createdServer = createServer(freePort)
+                createdServer.start(wait = false)
+                val installed = synchronized(lifecycleLock) {
+                    if (coroutineContext[Job]?.isCancelled == true || startJob !== coroutineContext[Job]) {
+                        false
+                    } else {
+                        server?.stop(1000, 2000)
+                        server = createdServer
+                        actualPort = freePort
+                        true
+                    }
+                }
+                if (installed) {
+                    Timber.d("GDriveStreamProxy started on port $freePort")
+                } else {
+                    createdServer.stop(0, 500)
+                }
+            } catch (e: CancellationException) {
+                createdServer?.stop(0, 500)
+                Timber.d("GDriveStreamProxy start cancelled")
+            } catch (e: Exception) {
+                createdServer?.stop(0, 500)
+                Timber.e(e, "Failed to start GDriveStreamProxy")
+            }
+        }
+        startJob = job
+    }
+
+    fun stop() {
+        val oldServer: EmbeddedServer<CIOApplicationEngine, CIOApplicationEngine.Configuration>?
+        synchronized(lifecycleLock) {
+            startJob?.cancel()
+            startJob = null
+            proxyScope.coroutineContext.cancelChildren()
+            oldServer = server
+            server = null
+            actualPort = 0
+        }
+        oldServer?.stop(1000, 2000)
         Timber.d("GDriveStreamProxy stopped")
     }
 
