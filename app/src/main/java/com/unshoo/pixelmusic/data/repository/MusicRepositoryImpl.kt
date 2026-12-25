@@ -723,46 +723,6 @@ class MusicRepositoryImpl @Inject constructor(
 
     // --- Métodos de Búsqueda ---
 
-    private fun getYoutubeSearchFlow(query: String): Flow<List<Song>> = flow {
-        if (query.isBlank()) {
-            emit(emptyList())
-            return@flow
-        }
-        try {
-            val youtubeSongRepository = YoutubeSongRepository()
-            youtubeSongRepository.search(query).collect { apiResult ->
-                when (apiResult) {
-                    is YoutubeApiResult.Success -> {
-                        val mappedSongs = apiResult.data.map { ytSong ->
-                            val durationMs = parseYoutubeDuration(ytSong.duration)
-                            Song(
-                                id = "youtube_${ytSong.youtubeId}",
-                                title = ytSong.title,
-                                artist = ytSong.artist,
-                                artistId = -2L,
-                                artists = emptyList(),
-                                album = "YouTube",
-                                albumId = -2L,
-                                path = ytSong.audioFilePath ?: "",
-                                contentUriString = ytSong.audioFilePath ?: "",
-                                albumArtUriString = ytSong.thumbnailPath ?: ytSong.thumbnailHref,
-                                duration = durationMs,
-                                mimeType = "audio/opus",
-                                bitrate = null,
-                                sampleRate = null,
-                                youtubeId = ytSong.youtubeId
-                            )
-                        }
-                        emit(mappedSongs)
-                    }
-                    else -> {}
-                }
-            }
-        } catch (e: Exception) {
-            emit(emptyList())
-        }
-    }
-
     private fun parseYoutubeDuration(durationStr: String?): Long {
         if (durationStr.isNullOrBlank()) return 0L
         return try {
