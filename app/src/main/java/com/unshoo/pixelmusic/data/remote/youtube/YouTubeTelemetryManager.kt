@@ -1,6 +1,8 @@
 package com.unshoo.pixelmusic.data.remote.youtube
 
 import android.util.Log
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.*
 import unshoo.ianshulyadav.pixelmusic.innertube.YouTube
 
@@ -52,7 +54,7 @@ class YouTubeTelemetryManager {
     // "first few songs sync, then nothing does" behaviour. The counter is now per-session
     // (reset on every song change) and failures are attributed to the session that actually
     // produced them.
-    @Volatile private var consecutiveFailureCount: Int = 0
+    private val consecutiveFailureCount = AtomicInteger(0)
 
     /**
      * Guards the recovery path in [recordPingResult] so it can never loop: at most
@@ -60,8 +62,8 @@ class YouTubeTelemetryManager {
      * flight. Recovery now re-fetches tracking URLs *in place* — it does not mint a new cpn
      * and does not re-enter [onSongChanged], so the YouTube-side session stays continuous.
      */
-    @Volatile private var sessionRecoveryCount: Int = 0
-    @Volatile private var recoveryInFlight: Boolean = false
+    private val sessionRecoveryCount = AtomicInteger(0)
+    private val recoveryInFlight = AtomicBoolean(false)
 
     private companion object {
         const val TAG_HEALTH = "YouTubeTelemetryHealth"
@@ -94,27 +96,32 @@ class YouTubeTelemetryManager {
         if (currentVideoId != videoId) return
 
         if (success) {
-            if (consecutiveFailureCount > 0) {
-                Log.d(TAG_HEALTH, "Telemetry recovered for $videoId after $consecutiveFailureCount failure(s)")
+            val previousFailures = consecutiveFailureCount.getAndSet(0)
+            if (previousFailures > 0) {
+                Log.d(TAG_HEALTH, "Telemetry recovered for $videoId after $previousFailures failure(s)")
             }
-            consecutiveFailureCount = 0
             return
         }
 
-        consecutiveFailureCount += 1
-        Log.w(TAG_HEALTH, "Telemetry ping failed for $videoId (consecutive=$consecutiveFailureCount)")
+        val failures = consecutiveFailureCount.incrementAndGet()
+        Log.w(TAG_HEALTH, "Telemetry ping failed for $videoId (consecutive=$failures)")
 
-        if (consecutiveFailureCount < MAX_CONSECUTIVE_FAILURES) return
-        if (recoveryInFlight) return
-        if (sessionRecoveryCount >= MAX_SESSION_RECOVERIES) {
-            Log.w(TAG_HEALTH, "Giving up telemetry recovery for $videoId (already retried $sessionRecoveryCount time(s))")
+        if (failures < MAX_CONSECUTIVE_FAILURES) return
+        if (sessionRecoveryCount.get() >= MAX_SESSION_RECOVERIES) {
+            Log.w(TAG_HEALTH, "Giving up telemetry recovery for $videoId (already retried ${sessionRecoveryCount.get()} time(s))")
             return
         }
+        if (!recoveryInFlight.compareAndSet(false, true)) return
 
-        consecutiveFailureCount = 0
-        sessionRecoveryCount += 1
-        recoveryInFlight = true
-        Log.w(TAG_HEALTH, "Refreshing tracking URLs for $videoId (recovery #$sessionRecoveryCount)")
+        val attemptNumber = sessionRecoveryCount.incrementAndGet()
+        if (attemptNumber > MAX_SESSION_RECOVERIES) {
+            sessionRecoveryCount.set(MAX_SESSION_RECOVERIES)
+            recoveryInFlight.set(false)
+            Log.w(TAG_HEALTH, "Giving up telemetry recovery for $videoId (already retried $MAX_SESSION_RECOVERIES time(s))")
+            return
+        }
+        consecutiveFailureCount.set(0)
+        Log.w(TAG_HEALTH, "Refreshing tracking URLs for $videoId (recovery #$attemptNumber)")
 
         coroutineScope.launch(Dispatchers.IO) {
             try {
@@ -126,7 +133,7 @@ class YouTubeTelemetryManager {
                     Log.d(TAG_HEALTH, "Tracking URLs refreshed for $videoId")
                 }
             } finally {
-                recoveryInFlight = false
+                recoveryInFlight.set(false)
             }
         }
     }
@@ -159,9 +166,9 @@ class YouTubeTelemetryManager {
         lastReportedTimeMs = 0
         cpn = generateCpn()
         sessionStartTimeMs = System.currentTimeMillis()
-        consecutiveFailureCount = 0
-        sessionRecoveryCount = 0
-        recoveryInFlight = false
+        consecutiveFailureCount.set(0)
+        sessionRecoveryCount.set(0)
+        recoveryInFlight.set(false)
 
         Log.d(TAG, "Song changed -> $videoId | cpn=$cpn | duration=${durationMs}ms")
 
@@ -425,9 +432,9 @@ class YouTubeTelemetryManager {
         lastReportedTimeMs = 0
         activePlaybackUrl = null
         activeWatchtimeUrl = null
-        consecutiveFailureCount = 0
-        sessionRecoveryCount = 0
-        recoveryInFlight = false
+        consecutiveFailureCount.set(0)
+        sessionRecoveryCount.set(0)
+        recoveryInFlight.set(false)
 
         if (prevVideoId == null || prevDurationMs <= 0 || finalPos < prevPos) {
             jobToCancel?.cancel()
