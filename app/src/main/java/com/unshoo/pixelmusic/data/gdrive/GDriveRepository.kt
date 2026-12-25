@@ -182,6 +182,8 @@ class GDriveRepository @Inject constructor(
                 } else {
                     Result.failure(Exception("Empty access token in refresh response"))
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Timber.e(e, "GDrive token refresh failed")
                 Result.failure(e)
