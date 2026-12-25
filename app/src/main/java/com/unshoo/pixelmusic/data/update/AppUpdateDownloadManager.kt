@@ -7,9 +7,12 @@ import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -43,7 +46,7 @@ class AppUpdateDownloadManager @Inject constructor(
     val downloadState: StateFlow<UpdateDownloadState> = _downloadState.asStateFlow()
 
     private var downloadJob: Job? = null
-    private val scope = CoroutineScope(Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     companion object {
         private const val RELEASE_OWNER_PATH = "/ianshulyadav/"
@@ -89,14 +92,15 @@ class AppUpdateDownloadManager @Inject constructor(
 
         downloadJob?.cancel()
         downloadJob = scope.launch {
+            var targetFile: File? = null
             try {
                 _downloadState.value = UpdateDownloadState.Downloading(0f, 0L, 0L)
 
                 val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
-                val targetFile = File(updatesDir, sanitizeApkFileName(fileName))
+                val apkFile = File(updatesDir, sanitizeApkFileName(fileName)).also { targetFile = it }
 
-                if (targetFile.exists()) {
-                    targetFile.delete()
+                if (apkFile.exists()) {
+                    apkFile.delete()
                 }
 
                 // Validate URL
@@ -111,57 +115,60 @@ class AppUpdateDownloadManager @Inject constructor(
                     .header("User-Agent", "PixelMusic (Android; Package Downloader)")
                     .build()
 
-                val response = okHttpClient.newCall(request).execute()
-                if (!response.isSuccessful) {
-                    _downloadState.value = UpdateDownloadState.Error("HTTP download failed: ${response.code}")
-                    return@launch
-                }
+                okHttpClient.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        _downloadState.value = UpdateDownloadState.Error("HTTP download failed: ${response.code}")
+                        return@launch
+                    }
 
-                val body = response.body
+                    val body = response.body
+                    val totalLength = if (body.contentLength() > 0) body.contentLength() else 45_000_000L
 
-                val totalLength = if (body.contentLength() > 0) body.contentLength() else 45_000_000L
-                val inputStream = body.byteStream()
-                val outputStream = FileOutputStream(targetFile)
+                    body.byteStream().use { input ->
+                        FileOutputStream(apkFile).use { output ->
+                            val buffer = ByteArray(8192)
+                            var bytesRead: Int
+                            var totalBytesRead = 0L
+                            var lastProgressUpdate = 0L
 
-                val buffer = ByteArray(8192)
-                var bytesRead: Int
-                var totalBytesRead = 0L
-                var lastProgressUpdate = 0L
+                            while (input.read(buffer).also { bytesRead = it } != -1) {
+                                ensureActive()
+                                output.write(buffer, 0, bytesRead)
+                                totalBytesRead += bytesRead
 
-                inputStream.use { input ->
-                    outputStream.use { output ->
-                        while (input.read(buffer).also { bytesRead = it } != -1) {
-                            output.write(buffer, 0, bytesRead)
-                            totalBytesRead += bytesRead
-
-                            val now = System.currentTimeMillis()
-                            if (now - lastProgressUpdate > 100 || totalBytesRead == totalLength) {
-                                lastProgressUpdate = now
-                                val progress = if (totalLength > 0) totalBytesRead.toFloat() / totalLength else 0f
-                                _downloadState.value = UpdateDownloadState.Downloading(
-                                    progress = progress.coerceIn(0f, 1f),
-                                    bytesDownloaded = totalBytesRead,
-                                    totalBytes = totalLength
-                                )
+                                val now = System.currentTimeMillis()
+                                if (now - lastProgressUpdate > 100 || totalBytesRead == totalLength) {
+                                    lastProgressUpdate = now
+                                    val progress = if (totalLength > 0) totalBytesRead.toFloat() / totalLength else 0f
+                                    _downloadState.value = UpdateDownloadState.Downloading(
+                                        progress = progress.coerceIn(0f, 1f),
+                                        bytesDownloaded = totalBytesRead,
+                                        totalBytes = totalLength
+                                    )
+                                }
                             }
                         }
                     }
                 }
 
-                if (!isExpectedApk(targetFile)) {
+                if (!isExpectedApk(apkFile)) {
                     Timber.e("Downloaded file is not a PixelMusic APK; refusing to install")
-                    targetFile.delete()
+                    apkFile.delete()
                     _downloadState.value = UpdateDownloadState.Error("Downloaded file is not a valid PixelMusic update")
                     return@launch
                 }
 
-                Timber.i("APK downloaded successfully: ${targetFile.absolutePath} (${targetFile.length()} bytes)")
-                _downloadState.value = UpdateDownloadState.ReadyToInstall(targetFile)
+                Timber.i("APK downloaded successfully: ${apkFile.absolutePath} (${apkFile.length()} bytes)")
+                _downloadState.value = UpdateDownloadState.ReadyToInstall(apkFile)
 
                 // Launch package installer
                 withContext(Dispatchers.Main) {
-                    installApk(targetFile)
+                    installApk(apkFile)
                 }
+            } catch (e: CancellationException) {
+                targetFile?.delete()
+                _downloadState.value = UpdateDownloadState.Idle
+                throw e
             } catch (e: Exception) {
                 Timber.e(e, "APK download failed")
                 _downloadState.value = UpdateDownloadState.Error(e.localizedMessage ?: "Download failed")
