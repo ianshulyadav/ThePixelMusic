@@ -2148,7 +2148,9 @@ constructor(
                             }
                         }.filterNotNull()
                         if (playlistSongIds.isNotEmpty()) {
-                            val playlistSongs = musicDao.getSongsByIdsListSimple(playlistSongIds)
+                            val playlistSongs = playlistSongIds.chunked(500).flatMap { chunk ->
+                                musicDao.getSongsByIdsListSimple(chunk)
+                            }
                             val localYoutubeVideoIds = playlistSongs
                                 .filter { it.sourceType == SourceType.YOUTUBE }
                                 .map { it.contentUriString.removePrefix("youtube://") }
