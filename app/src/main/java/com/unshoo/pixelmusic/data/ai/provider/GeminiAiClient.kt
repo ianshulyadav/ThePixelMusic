@@ -120,11 +120,14 @@ class GeminiAiClient(private val apiKey: String) : AiClient {
             setRequestProperty("Accept", "application/json")
         }
 
-        connection.outputStream.use { output ->
-            output.write(jsonBody.toByteArray(Charsets.UTF_8))
+        try {
+            connection.outputStream.use { output ->
+                output.write(jsonBody.toByteArray(Charsets.UTF_8))
+            }
+            return readResponse(connection, requestedModel = endpoint.substringAfter("models/").substringBefore(':'))
+        } finally {
+            connection.disconnect()
         }
-
-        return readResponse(connection, requestedModel = endpoint.substringAfter("models/").substringBefore(':'))
     }
 
     private fun getText(url: String): String {
@@ -134,7 +137,11 @@ class GeminiAiClient(private val apiKey: String) : AiClient {
             readTimeout = 20_000
             setRequestProperty("Accept", "application/json")
         }
-        return readResponse(connection, requestedModel = null)
+        try {
+            return readResponse(connection, requestedModel = null)
+        } finally {
+            connection.disconnect()
+        }
     }
 
     private fun readResponse(connection: HttpURLConnection, requestedModel: String?): String {
