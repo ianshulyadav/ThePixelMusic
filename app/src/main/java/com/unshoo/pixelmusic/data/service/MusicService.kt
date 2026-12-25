@@ -115,8 +115,6 @@ import com.unshoo.pixelmusic.data.remote.youtube.QueuePreloadManager
 import com.unshoo.pixelmusic.data.remote.youtube.DatastoreRepository as YoutubeDatastoreRepository
 import kotlin.math.abs
 import java.io.ByteArrayOutputStream
-import java.net.HttpURLConnection
-import java.net.URL
 import java.util.concurrent.atomic.AtomicInteger
 import coil.imageLoader
 import coil.request.CachePolicy
@@ -265,7 +263,7 @@ class MusicService : MediaLibraryService() {
         // Queue/index/flags snapshot is only used for restore on process death. A full-queue
         // JSON+DataStore rewrite on every Media3 event (track transition fires 3-4 listeners
         // within ~200ms) is unnecessary work. 1500ms coalesces those without harming restore.
-        private const val PLAYBACK_SNAPSHOT_DEBOUNCE_MS = 300L
+        private const val PLAYBACK_SNAPSHOT_DEBOUNCE_MS = 1_500L
         private const val WIDGET_STATE_DEBOUNCE_MS = 250L
         private const val MEDIA_SESSION_BUTTON_DEBOUNCE_MS = 250L
 
@@ -3707,31 +3705,6 @@ class MusicService : MediaLibraryService() {
                 }.getOrElse { error ->
                     Timber.tag(TAG).w(error, "Widget artwork read failed for local uri=%s", uri)
                     null
-                }
-            }
-            scheme == "http" || scheme == "https" -> {
-                var connection: HttpURLConnection? = null
-                try {
-                    connection = (URL(uriString).openConnection() as? HttpURLConnection)
-                        ?: return null
-                    connection.connectTimeout = 4_000
-                    connection.readTimeout = 6_000
-                    connection.instanceFollowRedirects = true
-                    connection.doInput = true
-                    connection.inputStream.use { input ->
-                        readBytesCapped(input, ArtworkTransportSanitizer.WIDGET_CONFIG.sourceBytesLimit)
-                            ?.let { bytes ->
-                                ArtworkTransportSanitizer.sanitizeEncodedBytes(
-                                    data = bytes,
-                                    config = ArtworkTransportSanitizer.WIDGET_CONFIG,
-                                )
-                            }
-                    }
-                } catch (error: Exception) {
-                    Timber.tag(TAG).w(error, "Widget artwork read failed for remote uri=%s", uri)
-                    null
-                } finally {
-                    connection?.disconnect()
                 }
             }
             else -> loadArtworkBytesViaCoil(uri)
