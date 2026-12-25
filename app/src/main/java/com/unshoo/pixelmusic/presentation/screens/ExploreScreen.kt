@@ -619,7 +619,7 @@ fun ExploreScreen(
     val speedDialAlbums = remember(albumsForYou) {
         albumsForYou.filter { !it.browseId.isNullOrBlank() }.take(2)
     }
-    val speedDialEntries: List<SpeedDialEntry> = run {
+    val speedDialEntries: List<SpeedDialEntry> = remember(speedDialSongs, speedDialAlbums) {
         val songEntries = speedDialSongs.map { song ->
             SpeedDialEntry.SongEntry(
                 song,
@@ -692,17 +692,20 @@ fun ExploreScreen(
     val libraryCards by produceState(
         initialValue = exploreUiState.libraryPlaylists.map { playlist ->
             val count = playlist.displaySongCount ?: playlist.songIds.size
-            ExploreCardItem(playlist.id, playlist.name, "$count songs", playlist.validCoverUri())
+            val fastCover = playlist.coverImageUri?.takeIf { it.isNotBlank() && it != "__REMOVED__" }
+            ExploreCardItem(playlist.id, playlist.name, "$count songs", fastCover)
         },
         exploreUiState.libraryPlaylists,
     ) {
-        value = exploreUiState.libraryPlaylists.map { playlist ->
-            val art = playlist.validCoverUri() ?: runCatching {
-                playerViewModel.getSongs(playlist.songIds.take(8))
-                    .firstNotNullOfOrNull { song -> song.albumArtUriString?.takeIf { it.isNotBlank() } }
-            }.getOrNull()
-            val count = playlist.displaySongCount ?: playlist.songIds.size
-            ExploreCardItem(playlist.id, playlist.name, "$count songs", art)
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            exploreUiState.libraryPlaylists.map { playlist ->
+                val art = playlist.validCoverUri() ?: runCatching {
+                    playerViewModel.getSongs(playlist.songIds.take(8))
+                        .firstNotNullOfOrNull { song -> song.albumArtUriString?.takeIf { it.isNotBlank() } }
+                }.getOrNull()
+                val count = playlist.displaySongCount ?: playlist.songIds.size
+                ExploreCardItem(playlist.id, playlist.name, "$count songs", art)
+            }
         }
     }
 
