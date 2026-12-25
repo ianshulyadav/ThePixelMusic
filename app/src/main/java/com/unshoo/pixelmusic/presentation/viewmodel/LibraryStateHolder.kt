@@ -42,8 +42,6 @@ import unshoo.ianshulyadav.pixelmusic.innertube.YouTube
 import javax.inject.Inject
 import javax.inject.Singleton
 
-private const val ENABLE_FOLDERS_STORAGE_FILTER = false
-
 /**
  * Library state — wired to local Room DB (local + YouTube songs, albums, artists).
  * YouTube subscribed artists / liked songs are synced into the DB by YouTubeLibrarySyncManager
