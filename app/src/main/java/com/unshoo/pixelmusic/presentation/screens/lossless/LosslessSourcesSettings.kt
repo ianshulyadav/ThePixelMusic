@@ -2720,22 +2720,6 @@ private fun SourceBadge(label: String) {
     }
 }
 
-@Composable
-private fun CapabilityPill(label: String) {
-    Surface(
-        shape = RoundedCornerShape(8.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHighest
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            fontFamily = GoogleSansRounded,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-        )
-    }
-}
-
 private data class QualityOptionItem<T>(
     val key: T,
     val title: String,
