@@ -247,13 +247,8 @@ class MainActivity : ComponentActivity() {
         kotlinx.coroutines.flow.MutableStateFlow<Pair<com.unshoo.pixelmusic.data.model.update.AppReleaseInfo, com.unshoo.pixelmusic.data.model.update.AppReleaseAsset?>?>(null)
     // For handling shortcut navigation - using StateFlow so composables can observe changes
     private val _pendingPlaylistNavigation = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
-    private val _pendingShuffleAll = kotlinx.coroutines.flow.MutableStateFlow(false)
     /** URI of an M3U/M3U8 file shared/opened from another app, waiting to be imported. */
     val pendingM3uImportUri = kotlinx.coroutines.flow.MutableStateFlow<android.net.Uri?>(null)
-
-    private val requestAllFilesAccessLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { _ ->
-        // Handle the result in onResume
-    }
 
     @CallSuper
     override fun attachBaseContext(newBase: Context) {
