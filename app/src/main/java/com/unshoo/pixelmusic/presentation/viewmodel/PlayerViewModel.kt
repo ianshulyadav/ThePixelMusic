@@ -168,7 +168,6 @@ import androidx.paging.cachedIn
 import coil.imageLoader
 import dagger.Lazy
 
-private const val CAST_LOG_TAG = "PlayerCastTransfer"
 private const val ENABLE_FOLDERS_SOURCE_SWITCHING = true
 private const val MAX_ALBUM_BATCH_SELECTION = 6
 private const val SONG_ID_QUERY_CHUNK_SIZE = 900
@@ -458,10 +457,12 @@ class PlayerViewModel @Inject constructor(
         }
         .cachedIn(viewModelScope)
 
-    private val offlinePlaybackObserverJob = viewModelScope.launch {
-        connectivityStateHolder.offlinePlaybackBlocked.collect {
-            Timber.w("Received offline blocked event. Showing dialog.")
-            _showNoInternetDialog.emit(Unit)
+    init {
+        viewModelScope.launch {
+            connectivityStateHolder.offlinePlaybackBlocked.collect {
+                Timber.w("Received offline blocked event. Showing dialog.")
+                _showNoInternetDialog.emit(Unit)
+            }
         }
     }
 
@@ -1595,8 +1596,6 @@ class PlayerViewModel @Inject constructor(
             started = SharingStarted.WhileSubscribed(5000),
             initialValue = true
         )
-
-    private val _isInitialDataLoaded = MutableStateFlow(false)
 
     // Public read-only access to all songs (using _masterAllSongs declared at class level)
     // Library State - delegated to LibraryStateHolder
@@ -2909,10 +2908,6 @@ class PlayerViewModel @Inject constructor(
                 favoriteSongIdsFlow = favoriteSongIds
             )
         }
-    }
-
-    private fun preloadThemesAndInitialData() {
-        _isInitialThemePreloadComplete.value = true
     }
 
     private fun loadInitialLibraryDataParallel() {
