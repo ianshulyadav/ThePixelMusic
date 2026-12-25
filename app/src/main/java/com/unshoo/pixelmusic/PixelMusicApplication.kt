@@ -177,6 +177,22 @@ class PixelMusicApplication : Application(), ImageLoaderFactory, Configuration.P
 
         if (BuildConfig.DEBUG) {
             Timber.plant(Timber.DebugTree())
+            android.os.StrictMode.setThreadPolicy(
+                android.os.StrictMode.ThreadPolicy.Builder()
+                    .detectDiskReads()
+                    .detectDiskWrites()
+                    .detectNetwork()
+                    .penaltyLog()
+                    .build()
+            )
+            android.os.StrictMode.setVmPolicy(
+                android.os.StrictMode.VmPolicy.Builder()
+                    .detectLeakedSqlLiteObjects()
+                    .detectLeakedClosableObjects()
+                    .detectLeakedRegistrationObjects()
+                    .penaltyLog()
+                    .build()
+            )
         } else {
             Timber.plant(ReleaseTree())
         }
