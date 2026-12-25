@@ -46,10 +46,11 @@ class GeminiModelService @Inject constructor(
 
     private suspend fun makeModelsListRequest(apiKey: String): List<GeminiModel> {
         return withContext(Dispatchers.IO) {
+            var connection: java.net.HttpURLConnection? = null
             try {
                 // Make HTTP request to Google's Gemini API to list models
                 val url = "https://generativelanguage.googleapis.com/v1beta/models?key=$apiKey"
-                val connection = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+                connection = java.net.URL(url).openConnection() as java.net.HttpURLConnection
 
                 connection.requestMethod = "GET"
                 connection.connectTimeout = 10000
@@ -65,9 +66,13 @@ class GeminiModelService @Inject constructor(
                     // Return default models if API call fails
                     getDefaultModels()
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Timber.e(e, "Exception fetching models, returning defaults")
                 getDefaultModels()
+            } finally {
+                connection?.disconnect()
             }
         }
     }
