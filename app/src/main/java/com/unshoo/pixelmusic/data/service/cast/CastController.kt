@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Which receivers are out there, and which one the music is on.
@@ -70,7 +71,12 @@ object CastController {
     private var castContext: CastContext? = null
     private var router: MediaRouter? = null
     private var selector: MediaRouteSelector? = null
-    private var started = false
+    private val started = AtomicBoolean(false)
+    private val castInitExecutor by lazy {
+        Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "cast-init").apply { isDaemon = true }
+        }
+    }
     private var playback: CastPlayback? = null
 
     /** The session whose volume is being followed, so it can be let go of. */
@@ -128,8 +134,7 @@ object CastController {
      * the Cast row never appears.
      */
     fun ensureStarted(context: Context) {
-        if (started) return
-        started = true
+        if (!started.compareAndSet(false, true)) return
         val app = context.applicationContext
         if (GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(app) != ConnectionResult.SUCCESS) {
             Log.i(TAG, "Play Services unavailable; casting disabled")
@@ -138,7 +143,7 @@ object CastController {
         try {
             // The task form, so the framework's start-up work is not on the main
             // thread of whichever screen happened to ask first.
-            CastContext.getSharedInstance(app, Executors.newSingleThreadExecutor())
+            CastContext.getSharedInstance(app, castInitExecutor)
                 .addOnSuccessListener { ctx -> onReady(app, ctx) }
                 .addOnFailureListener { Log.w(TAG, "Cast framework unavailable", it) }
         } catch (e: Exception) {
