@@ -51,7 +51,7 @@ fun rewriteGoogleThumbnailUrl(url: String, widthPx: Int, cropSquare: Boolean = f
 
 fun upgradeThumbnailUrlToQuality(
     url: String?,
-    quality: com.unshoo.pixelmusic.data.preferences.AlbumArtQuality = com.unshoo.pixelmusic.data.preferences.AlbumArtQuality.ORIGINAL
+    quality: com.unshoo.pixelmusic.data.preferences.AlbumArtQuality = com.unshoo.pixelmusic.data.preferences.AlbumArtQuality.HIGH
 ): String? {
     if (url.isNullOrBlank()) return url
 
@@ -86,7 +86,7 @@ fun upgradeThumbnailUrlToQuality(
 }
 
 fun upgradeThumbnailUrlToHighQuality(url: String?): String? =
-    upgradeThumbnailUrlToQuality(url, com.unshoo.pixelmusic.data.preferences.AlbumArtQuality.ORIGINAL)
+    upgradeThumbnailUrlToQuality(url, com.unshoo.pixelmusic.data.preferences.AlbumArtQuality.HIGH)
 
 
 fun SongItem.toYoutubeSong(): com.unshoo.pixelmusic.data.model.youtube.Song {

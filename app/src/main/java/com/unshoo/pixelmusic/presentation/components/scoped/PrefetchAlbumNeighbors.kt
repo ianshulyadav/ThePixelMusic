@@ -9,12 +9,15 @@ import androidx.compose.ui.platform.LocalContext
 import coil.imageLoader
 import coil.memory.MemoryCache
 import coil.request.CachePolicy
+import coil.size.Precision
 import coil.size.Size
 import com.unshoo.pixelmusic.data.model.Song
 import com.unshoo.pixelmusic.presentation.components.AlbumArtPreviewSize
+import com.unshoo.pixelmusic.presentation.components.PlayerCoverTargetSize
 import com.unshoo.pixelmusic.presentation.components.albumArtMemoryCacheKey
 import com.unshoo.pixelmusic.presentation.components.albumArtPreviewUrl
 import com.unshoo.pixelmusic.presentation.components.safeAlbumArtTargetSize
+import com.unshoo.pixelmusic.presentation.components.smartImageCanonicalDiskCacheKey
 import com.unshoo.pixelmusic.utils.LocalArtworkUri
 import com.unshoo.pixelmusic.utils.MediaItemBuilder
 import kotlinx.collections.immutable.ImmutableList
@@ -37,8 +40,9 @@ fun PrefetchAlbumNeighborsImg(
             if (i == index) continue
             queue[i].albumArtUriString?.let { data ->
                 val diskPolicy = if (LocalArtworkUri.isLocalArtworkUri(data)) CachePolicy.DISABLED else CachePolicy.ENABLED
-                val targetSize = safeAlbumArtTargetSize(Size.ORIGINAL)
+                val targetSize = safeAlbumArtTargetSize(PlayerCoverTargetSize)
                 val memoryCacheKey = albumArtMemoryCacheKey(data, targetSize)
+                val diskCacheKey = if (diskPolicy == CachePolicy.DISABLED) null else smartImageCanonicalDiskCacheKey(data)
                 val req = coil.request.ImageRequest.Builder(context)
                     .data(data)
                     .apply {
@@ -46,9 +50,10 @@ fun PrefetchAlbumNeighborsImg(
                             memoryCacheKey(memoryCacheKey)
                         }
                     }
-                    .diskCacheKey(if (diskPolicy == CachePolicy.DISABLED) null else memoryCacheKey)
+                    .diskCacheKey(diskCacheKey)
                     .diskCachePolicy(diskPolicy)
                     .size(targetSize)
+                    .precision(Precision.INEXACT)
                     .build()
                 loader.enqueue(req)
             }
@@ -68,7 +73,7 @@ fun PrefetchAlbumNeighbors(
 ) {
     if (!isActive || queue.isEmpty()) return
     val context = LocalContext.current
-    val imageLoader = coil.Coil.imageLoader(context)
+    val imageLoader = context.imageLoader
     val requestTargetSize = remember(targetSize) {
         safeAlbumArtTargetSize(targetSize)
     }
@@ -95,6 +100,8 @@ fun PrefetchAlbumNeighbors(
                                     coil.request.ImageRequest.Builder(context)
                                         .data(preview)
                                         .size(AlbumArtPreviewSize)
+                                        .precision(Precision.INEXACT)
+                                        .diskCacheKey(smartImageCanonicalDiskCacheKey(preview))
                                         .memoryCacheKey(previewKey)
                                         .build()
                                 )
@@ -102,16 +109,21 @@ fun PrefetchAlbumNeighbors(
                         }
                         val diskPolicy = if (LocalArtworkUri.isLocalArtworkUri(uri)) coil.request.CachePolicy.DISABLED else coil.request.CachePolicy.ENABLED
                         val memoryCacheKey = albumArtMemoryCacheKey(uri, requestTargetSize)
+                        val diskCacheKey = if (diskPolicy == CachePolicy.DISABLED) null else smartImageCanonicalDiskCacheKey(uri)
                         if (memoryCacheKey != null &&
                             imageLoader.memoryCache?.get(MemoryCache.Key(memoryCacheKey)) != null
                         ) return@let
                         val req = coil.request.ImageRequest.Builder(context)
                             .data(uri)
                             .size(requestTargetSize)
+                            .precision(Precision.INEXACT)
                             .memoryCachePolicy(coil.request.CachePolicy.ENABLED)
                             .apply {
                                 if (memoryCacheKey != null) {
                                     memoryCacheKey(memoryCacheKey)
+                                }
+                                if (diskCacheKey != null) {
+                                    diskCacheKey(diskCacheKey)
                                 }
                             }
                             .diskCachePolicy(diskPolicy)

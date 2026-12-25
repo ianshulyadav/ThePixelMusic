@@ -96,7 +96,7 @@ fun ExpressiveNewReleasesContent(
     playerViewModel: PlayerViewModel,
     navController: NavController,
     onBackClick: () -> Unit,
-    albumArtQuality: AlbumArtQuality = AlbumArtQuality.ORIGINAL,
+    albumArtQuality: AlbumArtQuality = AlbumArtQuality.HIGH,
     filterKeywords: List<String> = emptyList(),
     onPlayAlbumsClick: () -> Unit = {},
     onShuffleAlbumsClick: () -> Unit = {},

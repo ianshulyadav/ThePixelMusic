@@ -32,6 +32,7 @@ import coil.memory.MemoryCache
 import coil.request.CachePolicy
 import coil.request.ImageRequest
 import coil.size.Dimension
+import coil.size.Precision
 import coil.size.Size
 import com.unshoo.pixelmusic.R
 import com.unshoo.pixelmusic.data.image.YouTubeThumbnailCache
@@ -102,6 +103,10 @@ fun OptimizedAlbumArt(
                         ImageRequest.Builder(context)
                             .data(lowQualityUrl)
                             .size(AlbumArtPreviewSize)
+                            .precision(Precision.INEXACT)
+                            .apply {
+                                smartImageCanonicalDiskCacheKey(lowQualityUrl)?.let { diskCacheKey(it) }
+                            }
                             .memoryCacheKey(albumArtMemoryCacheKey(lowQualityUrl, AlbumArtPreviewSize))
                             .crossfade(false)
                             .build()
@@ -115,12 +120,20 @@ fun OptimizedAlbumArt(
             }
             if (loadHighQuality && !performanceModeEnabled) {
                 AsyncImage(
-                    model = remember(highData, highSize, highMemoryKey, skipPreviewFetch) {
+                    model = remember(highData, highSize, highMemoryKey, lowQualityUrl, skipPreviewFetch) {
+                        val previewKey = albumArtMemoryCacheKey(lowQualityUrl, AlbumArtPreviewSize)?.let { MemoryCache.Key(it) }
                         ImageRequest.Builder(context)
                             .data(highData)
                             .size(highSize)
-                            .crossfade(if (skipPreviewFetch) 0 else 250)
-                            .apply { highMemoryKey?.let { memoryCacheKey(it) } }
+                            .precision(Precision.INEXACT)
+                            .crossfade(if (skipPreviewFetch) 0 else 200)
+                            .apply {
+                                smartImageCanonicalDiskCacheKey(highData)?.let { diskCacheKey(it) }
+                                highMemoryKey?.let { memoryCacheKey(it) }
+                                if (previewKey != null && context.imageLoader.memoryCache?.get(previewKey) != null) {
+                                    placeholderMemoryCacheKey(previewKey)
+                                }
+                            }
                             .build()
                     },
                     contentDescription = if (skipPreviewFetch) "Album art of $title" else null,
@@ -176,38 +189,43 @@ fun OptimizedAlbumArt(
     val memoryCacheKey = remember(uri, requestTargetSize) {
         albumArtMemoryCacheKey(uri, requestTargetSize)
     }
-    val placeholderMemoryCacheKey = remember(memoryCacheKey, uri) {
-        when (uri) {
-            is ImageRequest -> uri.placeholderMemoryCacheKey
-                ?: uri.memoryCacheKey
-                ?: memoryCacheKey?.let { MemoryCache.Key(it) }
-            else -> memoryCacheKey?.let { MemoryCache.Key(it) }
-        }
-    }
     val requestModel = remember(context, uri, requestTargetSize, performanceModeEnabled) {
+        val diskKey = if (isStableLocalArtwork) null else smartImageCanonicalDiskCacheKey(uri)
+        val previewPlaceholderKey = if (uri is ImageRequest) {
+            uri.placeholderMemoryCacheKey?.takeIf { it != uri.memoryCacheKey }
+        } else {
+            null
+        }
         when (uri) {
             is ImageRequest -> uri.newBuilder(context).apply {
                 size(requestTargetSize)
+                precision(Precision.INEXACT)
                 if (performanceModeEnabled) crossfade(0)
                 if (uri.memoryCacheKey == null) {
                     memoryCacheKey(memoryCacheKey)
                 }
-                placeholderMemoryCacheKey(placeholderMemoryCacheKey)
+                if (diskKey != null && uri.diskCacheKey == null) {
+                    diskCacheKey(diskKey)
+                }
+                if (previewPlaceholderKey != null) {
+                    placeholderMemoryCacheKey(previewPlaceholderKey)
+                }
             }.build()
             else -> ImageRequest.Builder(context)
                 .data(uri)
-                .crossfade(if (performanceModeEnabled) 0 else 350) // Use Coil's native crossfade unless Performance Mode is active
+                .crossfade(if (performanceModeEnabled) 0 else 200)
                 .error(R.drawable.ic_music_placeholder)
                 .placeholder(R.drawable.ic_music_placeholder)
                 .size(requestTargetSize)
+                .precision(Precision.INEXACT)
                 .memoryCachePolicy(CachePolicy.ENABLED)
                 .diskCachePolicy(if (isStableLocalArtwork) CachePolicy.DISABLED else CachePolicy.ENABLED)
                 .apply {
+                    if (diskKey != null) {
+                        diskCacheKey(diskKey)
+                    }
                     if (memoryCacheKey != null) {
                         memoryCacheKey(memoryCacheKey)
-                    }
-                    if (placeholderMemoryCacheKey != null) {
-                        placeholderMemoryCacheKey(placeholderMemoryCacheKey)
                     }
                 }
                 .build()

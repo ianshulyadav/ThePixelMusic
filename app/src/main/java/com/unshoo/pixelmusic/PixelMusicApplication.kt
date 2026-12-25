@@ -51,14 +51,6 @@ class PixelMusicApplication : Application(), ImageLoaderFactory, Configuration.P
     lateinit var imageLoader: dagger.Lazy<ImageLoader>
 
     @Inject
-    lateinit var telegramCoilFetcherFactory: dagger.Lazy<com.unshoo.pixelmusic.data.image.TelegramCoilFetcher.Factory>
-
-
-
-    @Inject
-    lateinit var localArtworkCoilFetcherFactory: dagger.Lazy<com.unshoo.pixelmusic.data.image.LocalArtworkCoilFetcher.Factory>
-
-    @Inject
     lateinit var themeStateHolder: dagger.Lazy<ThemeStateHolder>
 
     @Inject
@@ -432,38 +424,13 @@ class PixelMusicApplication : Application(), ImageLoaderFactory, Configuration.P
         userPreferencesRepository.get().refreshDeviceContentLocale()
     }
 
-    @Volatile
-    private var customImageLoaderInstance: ImageLoader? = null
-
-    override fun newImageLoader(): ImageLoader {
-        return customImageLoaderInstance ?: synchronized(this) {
-            customImageLoaderInstance ?: run {
-                val base = imageLoader.get()
-                base.newBuilder()
-                    .memoryCache(base.memoryCache)
-                    .diskCache(base.diskCache)
-                    .components {
-                        add(localArtworkCoilFetcherFactory.get())
-                        add(com.unshoo.pixelmusic.data.image.TelegramArtworkInterceptor(userPreferencesRepository.get()))
-                        add(telegramCoilFetcherFactory.get())
-                        if (android.os.Build.VERSION.SDK_INT >= 28) {
-                            add(coil.decode.ImageDecoderDecoder.Factory())
-                        } else {
-                            add(coil.decode.GifDecoder.Factory())
-                        }
-                    }
-                    .build()
-                    .also { customImageLoaderInstance = it }
-            }
-        }
-    }
+    override fun newImageLoader(): ImageLoader = imageLoader.get()
 
     @Suppress("DEPRECATION")
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
 
         imageLoader.get().memoryCache?.trimMemory(level)
-        customImageLoaderInstance?.memoryCache?.trimMemory(level)
 
         val isRunning = level < ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN
         val isUiHidden = level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN
@@ -499,7 +466,6 @@ class PixelMusicApplication : Application(), ImageLoaderFactory, Configuration.P
         // Tier 3: Critical pressure
         if ((isRunning && level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) || (isBackground && level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE)) {
             imageLoader.get().memoryCache?.clear()
-            customImageLoaderInstance?.memoryCache?.clear()
             com.unshoo.pixelmusic.presentation.components.blur.ArtworkGaussianBlur.trimMemory()
             com.unshoo.pixelmusic.presentation.utils.CardColorExtractor.trimMemory(level)
         }

@@ -44,7 +44,7 @@ sealed interface FeedPlaylistDetailUiState {
         val newReleaseAlbums: List<AlbumItem> = emptyList(),
         val albumSongs: List<com.unshoo.pixelmusic.data.model.Song> = emptyList(),
         val selectedCountryCode: String = "IN",
-        val albumArtQuality: com.unshoo.pixelmusic.data.preferences.AlbumArtQuality = com.unshoo.pixelmusic.data.preferences.AlbumArtQuality.ORIGINAL,
+        val albumArtQuality: com.unshoo.pixelmusic.data.preferences.AlbumArtQuality = com.unshoo.pixelmusic.data.preferences.AlbumArtQuality.HIGH,
         val filterKeywords: List<String> = emptyList(),
     ) : FeedPlaylistDetailUiState
 

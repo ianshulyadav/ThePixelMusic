@@ -850,7 +850,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     val albumArtQuality: StateFlow<AlbumArtQuality> = userPreferencesRepository.albumArtQualityFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AlbumArtQuality.ORIGINAL)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AlbumArtQuality.HIGH)
 
     fun setLyricsSyncOffset(songId: String, offsetMs: Int) {
         lyricsStateHolder.setSyncOffset(songId, offsetMs)
@@ -1889,7 +1889,7 @@ class PlayerViewModel @Inject constructor(
     data class FullPlayerSlice(
         val currentSongArtists: List<Artist> = emptyList(),
         val lyricsSyncOffset: Int = 0,
-        val albumArtQuality: AlbumArtQuality = AlbumArtQuality.ORIGINAL,
+        val albumArtQuality: AlbumArtQuality = AlbumArtQuality.HIGH,
         val audioMetadata: PlaybackAudioMetadata = PlaybackAudioMetadata(),
         val showPlayerFileInfo: Boolean = true,
         val immersiveLyricsEnabled: Boolean = false,

@@ -1255,6 +1255,8 @@ internal fun ClassicFullPlayerContent(
                                     model = song.albumArtUriString,
                                     contentDescription = null,
                                     contentScale = ContentScale.Crop,
+                                    isThumbnail = true,
+                                    targetSize = com.unshoo.pixelmusic.presentation.components.SmartImageListTargetSize,
                                     modifier = Modifier
                                         .size(60.dp)
                                         .clip(AbsoluteSmoothCornerShape(14.dp, 60))

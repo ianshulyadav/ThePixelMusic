@@ -12,7 +12,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -40,6 +39,7 @@ import coil.compose.AsyncImage
 import coil.compose.AsyncImagePainter
 import coil.request.CachePolicy
 import coil.request.ImageRequest
+import coil.size.Precision
 import coil.size.Size // Import Coil's Size
 import coil.memory.MemoryCache
 import com.unshoo.pixelmusic.data.image.TELEGRAM_ONLINE_ART
@@ -239,29 +239,26 @@ fun SmartImage(
         SmartImageCache.telegramOnlineArt
     } else null
     val memoryCacheKey = remember(model, requestTargetSize, isThumbnail) {
-        if (model is String) {
-            val w = (requestTargetSize.width as? coil.size.Dimension.Pixels)?.px ?: 0
-            val h = (requestTargetSize.height as? coil.size.Dimension.Pixels)?.px ?: 0
-            if (isThumbnail) {
-                MemoryCache.Key("${model}_thumb_${w}x${h}")
-            } else if (w > 0 && h > 0) {
-                MemoryCache.Key("${model}_${w}x${h}")
-            } else {
-                MemoryCache.Key(model)
-            }
-        } else {
-            null
-        }
+        smartImageMemoryCacheKey(model, requestTargetSize, isThumbnail)
     }
 
-    // Slow / flaky network: a failed remote cover used to stay on the placeholder forever.
-    // Retry a few times with backoff; the nonce only changes after an error.
+    // Slow / flaky network: retry transient errors with backoff using LaunchedEffect only when an
+    // error actually happens — avoids allocating a rememberCoroutineScope() per list cell.
+    // YouTube maxresdefault -> sddefault -> hqdefault 404 fallbacks are handled transparently inside
+    // ArtworkSingleFlightInterceptor, so they never bounce through here.
     var artRetryNonce by remember(model) { mutableIntStateOf(0) }
+    var pendingRetryAttempt by remember(model) { mutableIntStateOf(-1) }
     val isRemoteModel = remember(model) {
         val str = (model as? String) ?: (model as? Uri)?.toString()
         str != null && (str.startsWith("http://") || str.startsWith("https://") || str.contains("/remote"))
     }
-    val retryScope = rememberCoroutineScope()
+    if (pendingRetryAttempt >= 0 && pendingRetryAttempt < SmartImageRetryDelaysMs.size) {
+        LaunchedEffect(model, pendingRetryAttempt) {
+            kotlinx.coroutines.delay(SmartImageRetryDelaysMs[pendingRetryAttempt])
+            artRetryNonce = pendingRetryAttempt + 1
+            pendingRetryAttempt = -1
+        }
+    }
 
     val request = remember(
         telegramOnlineArt,
@@ -278,30 +275,53 @@ fun SmartImage(
     ) {
         val optimizedModel = smartImageOptimizedModel(model, requestTargetSize, isThumbnail, artRetryNonce)
 
-        val isInMemoryCache = if (useMemoryCache && memoryCacheKey != null) {
+        val shouldCheckCrossfadeCache = crossfadeDurationMillis > 0 && !performanceModeEnabled && !isThumbnail
+        val isInMemoryCache = if (shouldCheckCrossfadeCache && useMemoryCache && memoryCacheKey != null) {
             context.imageLoader.memoryCache?.get(memoryCacheKey) != null
         } else {
             false
         }
 
-        val effectiveCrossfade = if (performanceModeEnabled || isThumbnail || isInMemoryCache || crossfadeDurationMillis <= 0) {
+        val effectiveCrossfade = if (!shouldCheckCrossfadeCache || isInMemoryCache) {
             0
         } else {
             crossfadeDurationMillis
         }
 
-val isStableLocalArtwork = when (optimizedModel) {
+        val isStableLocalArtwork = when (optimizedModel) {
             is String -> LocalArtworkUri.isLocalArtworkUri(optimizedModel)
             is android.net.Uri -> LocalArtworkUri.isLocalArtworkUri(optimizedModel)
             else -> false
         }
         val effectiveDiskCachePolicy = if (!useDiskCache || isStableLocalArtwork) CachePolicy.DISABLED else CachePolicy.ENABLED
+        val diskCacheKey = if (effectiveDiskCachePolicy == CachePolicy.ENABLED) {
+            smartImageCanonicalDiskCacheKey(optimizedModel)
+        } else {
+            null
+        }
+        val placeholderKey = if (useMemoryCache && !isThumbnail) {
+            smartImageLowResPlaceholderKey(context, model, memoryCacheKey)
+        } else {
+            null
+        }
 
         if (optimizedModel is ImageRequest) {
             optimizedModel.newBuilder(context)
                 .size(requestTargetSize)
+                .precision(Precision.INEXACT)
                 .crossfade(effectiveCrossfade)
                 .diskCachePolicy(effectiveDiskCachePolicy)
+                .apply {
+                    if (diskCacheKey != null && optimizedModel.diskCacheKey == null) {
+                        diskCacheKey(diskCacheKey)
+                    }
+                    if (memoryCacheKey != null && optimizedModel.memoryCacheKey == null) {
+                        memoryCacheKey(memoryCacheKey)
+                    }
+                    if (placeholderKey != null && optimizedModel.placeholderMemoryCacheKey == null) {
+                        placeholderMemoryCacheKey(placeholderKey)
+                    }
+                }
                 .build()
         } else {
             ImageRequest.Builder(context)
@@ -317,13 +337,16 @@ val isStableLocalArtwork = when (optimizedModel) {
                     }
                 }
                 .size(requestTargetSize)
-                // PERF: use the URL as a memory cache key so that returning
-                // to a tab or scrolling rapidly instantly shows the cached bitmap
-                // instead of flashing a blank/decode frame or firing recomposition animations.
+                .precision(Precision.INEXACT)
                 .apply {
+                    if (diskCacheKey != null) {
+                        diskCacheKey(diskCacheKey)
+                    }
                     if (memoryCacheKey != null) {
                         memoryCacheKey(memoryCacheKey)
-                        placeholderMemoryCacheKey(memoryCacheKey)
+                    }
+                    if (placeholderKey != null) {
+                        placeholderMemoryCacheKey(placeholderKey)
                     }
                 }
                 .build()
@@ -346,17 +369,12 @@ val isStableLocalArtwork = when (optimizedModel) {
         },
         onError = { state ->
             onState?.invoke(state)
-            if (isRemoteModel && artRetryNonce < SmartImageRetryDelaysMs.size) {
-                val attempt = artRetryNonce
+            if (isRemoteModel && artRetryNonce < SmartImageRetryDelaysMs.size && pendingRetryAttempt < 0) {
                 val failedUrl = request.data.toString()
-                val missingMaxRes = com.unshoo.pixelmusic.data.image.YouTubeThumbnailCache.isMaxResUrl(failedUrl)
-                if (missingMaxRes) {
+                if (com.unshoo.pixelmusic.data.image.YouTubeThumbnailCache.isMaxResUrl(failedUrl)) {
                     com.unshoo.pixelmusic.data.image.YouTubeThumbnailCache.markMaxResMissingForUrl(failedUrl)
                 }
-                retryScope.launch {
-                    kotlinx.coroutines.delay(if (missingMaxRes) 0L else SmartImageRetryDelaysMs[attempt])
-                    artRetryNonce = attempt + 1
-                }
+                pendingRetryAttempt = artRetryNonce
             }
         }
     )
@@ -407,13 +425,10 @@ internal fun smartImageOptimizedModel(
             )
             when {
                 isThumbnail -> "https://i.ytimg.com/vi/$videoId/mqdefault.jpg"
-                // Big cards: hqdefault is 480x360 with letterbox bars, so the cropped square
-                // is only ~270px and looks blurry. Try the 1280x720 frame first; not every
-                // video has one, so the error retry (and shared negative cache) falls back to hqdefault.
-                requestedPx >= SmartImageBuckets.CARD_PX &&
-                    artRetryNonce == 0 &&
-                    !com.unshoo.pixelmusic.data.image.YouTubeThumbnailCache.isMaxResMissing(videoId) ->
-                    "https://i.ytimg.com/vi/$videoId/maxresdefault.jpg"
+                // Big cards: hqdefault is 480x360 with letterbox bars; let ArtworkSingleFlightInterceptor
+                // step down maxresdefault -> sddefault -> hqdefault transparently in one round-trip.
+                requestedPx >= SmartImageBuckets.CARD_PX && artRetryNonce == 0 ->
+                    com.unshoo.pixelmusic.data.image.YouTubeThumbnailCache.bestAvailableUrl(videoId)
                 else -> "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
             }
         } else {
@@ -438,6 +453,52 @@ internal fun smartImageMemoryCacheKey(model: Any?, requestTargetSize: Size, isTh
     } else {
         MemoryCache.Key(model)
     }
+}
+
+/**
+ * Canonical disk cache key for non-local artwork so identical URLs/tiers reuse disk entries
+ * without duplicating files per caller.
+ */
+internal fun smartImageCanonicalDiskCacheKey(model: Any?): String? {
+    val raw = when (model) {
+        is String -> model
+        is Uri -> model.toString()
+        is ImageRequest -> (model.data as? String) ?: (model.data as? Uri)?.toString()
+        else -> null
+    }?.takeIf { it.isNotBlank() } ?: return null
+    if (LocalArtworkUri.isLocalArtworkUri(raw) || raw.startsWith("telegram_art://") || raw.startsWith("/")) {
+        return null
+    }
+    val ytVideoId = com.unshoo.pixelmusic.data.image.YouTubeThumbnailCache.extractVideoId(raw)
+    val ytQuality = com.unshoo.pixelmusic.data.image.YouTubeThumbnailCache.extractQuality(raw)
+    return if (ytVideoId != null && ytQuality != null) {
+        "ytimg_${ytVideoId}_${ytQuality}"
+    } else {
+        raw
+    }
+}
+
+/**
+ * Finds an already-cached lower-resolution variant of [model] to display immediately as a
+ * placeholder while a larger cover loads (instead of pointing placeholderMemoryCacheKey at
+ * the same key that just missed).
+ */
+private fun smartImageLowResPlaceholderKey(
+    context: android.content.Context,
+    model: Any?,
+    targetKey: MemoryCache.Key?
+): MemoryCache.Key? {
+    if (model !is String) return null
+    val cache = context.imageLoader.memoryCache ?: return null
+    val candidates = listOf(
+        MemoryCache.Key("${model}_thumb_${SmartImageBuckets.LIST_ROW_PX}x${SmartImageBuckets.LIST_ROW_PX}"),
+        MemoryCache.Key("${model}_thumb_${SmartImageBuckets.COMPACT_PX}x${SmartImageBuckets.COMPACT_PX}"),
+        MemoryCache.Key("${model}_${SmartImageBuckets.EXPLORE_CARD_PX}x${SmartImageBuckets.EXPLORE_CARD_PX}"),
+        MemoryCache.Key("${model}_${SmartImageBuckets.INTERMEDIATE_PX}x${SmartImageBuckets.INTERMEDIATE_PX}"),
+        MemoryCache.Key("${model}_${SmartImageBuckets.LIST_ROW_PX}x${SmartImageBuckets.LIST_ROW_PX}"),
+        MemoryCache.Key("${model}_${SmartImageBuckets.COMPACT_PX}x${SmartImageBuckets.COMPACT_PX}")
+    )
+    return candidates.firstOrNull { it != targetKey && cache[it] != null }
 }
 
 internal fun effectiveAlbumArtQuality(
@@ -483,35 +544,23 @@ fun prefetchSmartImage(context: android.content.Context, model: String, targetSi
     val key = smartImageMemoryCacheKey(model, size, isThumbnail = false)
     if (key != null && appContext.imageLoader.memoryCache?.get(key) != null) return
     val isLocal = (data as? String)?.let { LocalArtworkUri.isLocalArtworkUri(it) } ?: false
+    val diskCacheKey = if (isLocal) null else smartImageCanonicalDiskCacheKey(data)
 
-    fun buildRequest(requestData: Any, withMaxResFallback: Boolean): ImageRequest =
-        ImageRequest.Builder(appContext)
-            .data(requestData)
-            .size(size)
-            .allowHardware(true)
-            .apply {
-                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) bitmapConfig(Bitmap.Config.HARDWARE)
-                if (key != null) memoryCacheKey(key)
-                if (withMaxResFallback &&
-                    requestData is String &&
-                    com.unshoo.pixelmusic.data.image.YouTubeThumbnailCache.isMaxResUrl(requestData)
-                ) {
-                    listener(
-                        onError = { _, _ ->
-                            com.unshoo.pixelmusic.data.image.YouTubeThumbnailCache.markMaxResMissingForUrl(requestData)
-                            val fallbackUrl = smartImageOptimizedModel(model, size, isThumbnail = false, artRetryNonce = 1)
-                            if (fallbackUrl != null && fallbackUrl != requestData) {
-                                appContext.imageLoader.enqueue(buildRequest(fallbackUrl, withMaxResFallback = false))
-                            }
-                        }
-                    )
-                }
-            }
-            .memoryCachePolicy(CachePolicy.ENABLED)
-            .diskCachePolicy(if (isLocal) CachePolicy.DISABLED else CachePolicy.ENABLED)
-            .build()
+    val request = ImageRequest.Builder(appContext)
+        .data(data)
+        .size(size)
+        .precision(Precision.INEXACT)
+        .allowHardware(true)
+        .apply {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) bitmapConfig(Bitmap.Config.HARDWARE)
+            if (key != null) memoryCacheKey(key)
+            if (diskCacheKey != null) diskCacheKey(diskCacheKey)
+        }
+        .memoryCachePolicy(CachePolicy.ENABLED)
+        .diskCachePolicy(if (isLocal) CachePolicy.DISABLED else CachePolicy.ENABLED)
+        .build()
 
-    appContext.imageLoader.enqueue(buildRequest(data, withMaxResFallback = true))
+    appContext.imageLoader.enqueue(request)
 }
 
 private val SmartImageRetryDelaysMs = longArrayOf(2_000L, 5_000L, 12_000L)
@@ -600,13 +649,18 @@ private fun Placeholder(
 }
 
 object SmartImageCache {
-    var telegramOnlineArt by androidx.compose.runtime.mutableStateOf(true)
-    var isMeteredNetwork by androidx.compose.runtime.mutableStateOf(false)
+    @Volatile
+    var telegramOnlineArt: Boolean = true
+    @Volatile
+    var isMeteredNetwork: Boolean = false
     // Default to MEDIUM (512 px) to match UserPreferencesRepository so cold start never fetches
     // 1024 px covers before DataStore emits its first value.
-    var albumArtQualityWifi by androidx.compose.runtime.mutableStateOf(AlbumArtQuality.MEDIUM)
-    var albumArtQualityMobile by androidx.compose.runtime.mutableStateOf(AlbumArtQuality.MEDIUM)
-    var performanceModeEnabled by androidx.compose.runtime.mutableStateOf(false)
+    @Volatile
+    var albumArtQualityWifi: AlbumArtQuality = AlbumArtQuality.MEDIUM
+    @Volatile
+    var albumArtQualityMobile: AlbumArtQuality = AlbumArtQuality.MEDIUM
+    @Volatile
+    var performanceModeEnabled: Boolean = false
     @Volatile
     var isLowRamDevice: Boolean = false
         private set
@@ -617,9 +671,7 @@ object SmartImageCache {
     @Volatile
     var isInitialized = false
         private set(value) { field = value }
-    private val cacheScope = kotlinx.coroutines.CoroutineScope(
-        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate
-    )
+    private val cacheScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     fun initialize(
         connectivityStateHolder: ConnectivityStateHolder,

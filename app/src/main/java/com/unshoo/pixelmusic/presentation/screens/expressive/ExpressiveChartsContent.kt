@@ -115,7 +115,7 @@ fun ExpressiveChartsContent(
     playerViewModel: PlayerViewModel,
     navController: NavController,
     onBackClick: () -> Unit,
-    albumArtQuality: AlbumArtQuality = AlbumArtQuality.ORIGINAL,
+    albumArtQuality: AlbumArtQuality = AlbumArtQuality.HIGH,
     isLoading: Boolean = false,
     modifier: Modifier = Modifier
 ) {

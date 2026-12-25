@@ -263,7 +263,10 @@ object AppModule {
     @Singleton
     fun provideImageLoader(
         @ApplicationContext context: Context,
-        okHttpClient: OkHttpClient
+        okHttpClient: OkHttpClient,
+        localArtworkCoilFetcherFactory: com.unshoo.pixelmusic.data.image.LocalArtworkCoilFetcher.Factory,
+        telegramCoilFetcherFactory: com.unshoo.pixelmusic.data.image.TelegramCoilFetcher.Factory,
+        userPreferencesRepository: UserPreferencesRepository
     ): ImageLoader {
         val isLowRamDevice = com.unshoo.pixelmusic.utils.DevicePerformanceUtils.isLowRamDevice(context)
         val isConstrainedDevice = com.unshoo.pixelmusic.utils.DevicePerformanceUtils.isConstrainedDevice(context)
@@ -272,8 +275,6 @@ object AppModule {
         val isLowEndDevice = isConstrainedDevice ||
             com.unshoo.pixelmusic.utils.DevicePerformanceUtils.isLowEndDevice(context)
 
-        // Multiplex HTTP/2 cover requests higher per CDN host while still keeping CPU
-        // bitmap decode concurrency bounded below via Dispatchers.IO.limitedParallelism.
         val imageDispatcher = okhttp3.Dispatcher().apply {
             maxRequests = when {
                 isConstrainedDevice -> 8
@@ -313,6 +314,7 @@ object AppModule {
 
                 chain.proceed(newRequest)
             }
+            .addInterceptor(com.unshoo.pixelmusic.data.image.ArtworkSingleFlightInterceptor())
             .build()
 
         // android:largeHeap="true" often raises maxMemory() to 512 MB even on 1.5–2 GB phones,
@@ -329,25 +331,21 @@ object AppModule {
             isLowRamDevice -> 48L * mib
             isConstrainedDevice -> 80L * mib
             isLowEndDevice -> 100L * mib
-            else -> 250L * mib
+            else -> 350L * mib
         }
 
         return ImageLoader.Builder(context)
             .okHttpClient(imageOkHttpClient)
-            // Fewer concurrent decodes on quad-core devices so artwork loading doesn't
-            // starve the UI and render threads while scrolling.
-            .dispatcher(Dispatchers.IO.limitedParallelism(if (isLowEndDevice) 2 else 4))
+            // Separate I/O fetching from CPU bitmap decode/transform so slow network calls
+            // or Telegram lookups can never starve decoding of cached/local covers.
+            .fetcherDispatcher(Dispatchers.IO)
+            .decoderDispatcher(Dispatchers.Default.limitedParallelism(if (isLowRamDevice) 2 else 4))
+            .transformationDispatcher(Dispatchers.Default.limitedParallelism(if (isLowRamDevice) 1 else 2))
             .allowHardware(!isLowRamDevice)
             .allowRgb565(isLowRamDevice)
-            // Use a brief crossfade on constrained devices (instead of removing it) so covers still
-            // transition nicely; SmartImage already disables crossfade on list thumbnails and hits.
-            .crossfade(
-                when {
-                    isLowRamDevice -> 0
-                    isConstrainedDevice -> 110
-                    else -> 180
-                }
-            )
+            // Disable global crossfade so list scrolling never allocates transition drawables;
+            // explicit callers (e.g., full-player artwork swap) can opt in per request.
+            .crossfade(0)
             .bitmapConfig(
                 if (isLowRamDevice) {
                     android.graphics.Bitmap.Config.RGB_565
@@ -357,6 +355,16 @@ object AppModule {
                     android.graphics.Bitmap.Config.ARGB_8888
                 }
             )
+            .components {
+                add(localArtworkCoilFetcherFactory)
+                add(com.unshoo.pixelmusic.data.image.TelegramArtworkInterceptor(userPreferencesRepository))
+                add(telegramCoilFetcherFactory)
+                if (android.os.Build.VERSION.SDK_INT >= 28) {
+                    add(coil.decode.ImageDecoderDecoder.Factory())
+                } else {
+                    add(coil.decode.GifDecoder.Factory())
+                }
+            }
             .memoryCache {
                 MemoryCache.Builder(context)
                     .apply {

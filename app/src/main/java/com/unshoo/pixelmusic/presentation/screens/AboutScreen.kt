@@ -990,7 +990,7 @@ private fun UpiPaymentDialog(
                     coil.compose.AsyncImage(
                         model = coil.request.ImageRequest.Builder(context)
                             .data(qrApiUrl)
-                            .crossfade(true)
+                            .crossfade(false)
                             .build(),
                         contentDescription = "UPI QR Code",
                         modifier = Modifier.fillMaxSize()

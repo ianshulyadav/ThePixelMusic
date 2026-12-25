@@ -41,20 +41,62 @@ internal const val TELEGRAM_ONLINE_ART = "telegramOnlineArt"
 internal class TelegramArtworkInterceptor(
     private val preferences: UserPreferencesRepository
 ) : Interceptor {
+    companion object {
+        private val prefScope = kotlinx.coroutines.CoroutineScope(
+            kotlinx.coroutines.SupervisorJob() + Dispatchers.IO
+        )
+    }
+
+    @Volatile
+    private var cachedOnlineArt: Boolean? = null
+
+    @Volatile
+    private var observing = false
+
+    private fun ensureObserving() {
+        if (observing) return
+        synchronized(this) {
+            if (observing) return
+            observing = true
+            prefScope.launch {
+                runCatching {
+                    preferences.telegramUseOnlineAlbumArtFlow.collect { value ->
+                        cachedOnlineArt = value
+                    }
+                }
+            }
+        }
+    }
+
     override suspend fun intercept(chain: Interceptor.Chain): ImageResult {
         val request = chain.request
         val data = request.data
-        if (data !is String && data !is Uri || !data.toString().startsWith("telegram_art://")) {
+        if ((data !is String && data !is Uri) || !data.toString().startsWith("telegram_art://")) {
             return chain.proceed(request)
         }
-        val online = preferences.telegramUseOnlineAlbumArtFlow.first()
-        val builder = request.newBuilder().setParameter(TELEGRAM_ONLINE_ART, online)
+        // Fast path: if SmartImage already attached the parameter, avoid touching DataStore.
+        val existingParam = request.parameters.value<Boolean>(TELEGRAM_ONLINE_ART)
+        val online = if (existingParam != null) {
+            existingParam
+        } else {
+            ensureObserving()
+            cachedOnlineArt ?: preferences.telegramUseOnlineAlbumArtFlow.first().also { cachedOnlineArt = it }
+        }
+        val builder = if (existingParam != null) {
+            request.newBuilder()
+        } else {
+            request.newBuilder().setParameter(TELEGRAM_ONLINE_ART, online)
+        }
         // Explicit keys bypass Coil's automatic parameter-based key generation.
         request.memoryCacheKey?.let { key ->
-            builder.memoryCacheKey(MemoryCache.Key(key.key, key.extras + (TELEGRAM_ONLINE_ART to online.toString())))
+            if (!key.extras.containsKey(TELEGRAM_ONLINE_ART)) {
+                builder.memoryCacheKey(MemoryCache.Key(key.key, key.extras + (TELEGRAM_ONLINE_ART to online.toString())))
+            }
         }
         request.placeholderMemoryCacheKey?.let { key ->
-            builder.placeholderMemoryCacheKey(MemoryCache.Key(key.key, key.extras + (TELEGRAM_ONLINE_ART to online.toString())))
+            if (!key.extras.containsKey(TELEGRAM_ONLINE_ART)) {
+                builder.placeholderMemoryCacheKey(MemoryCache.Key(key.key, key.extras + (TELEGRAM_ONLINE_ART to online.toString())))
+            }
         }
         return chain.proceed(builder.build())
     }
@@ -85,6 +127,11 @@ class TelegramCoilFetcher(
         private const val LOG_FAILURE_COOLDOWN_MS = 60_000L
         private val extractionMapMutex = Mutex()
         private val extractionLocks = ConcurrentHashMap<String, Mutex>()
+        private val MP3_EXT_REGEX = Regex("\\.mp3$", RegexOption.IGNORE_CASE)
+        private val LEADING_BRACKET_NUM_REGEX = Regex("^\\[\\d+]")
+        private val LEADING_TRACK_NUM_REGEX = Regex("^\\d+\\s*-\\s*")
+        private val DEEZER_SIZE_REGEX = Regex("/\\d{2,4}x\\d{2,4}([\\-.])")
+        private const val YTM_INLINE_WAIT_MS = 1_200L
 
         private fun shouldLogFailure(key: String): Boolean {
             val now = System.currentTimeMillis()
@@ -141,18 +188,21 @@ class TelegramCoilFetcher(
             return fastLocalResult(chatId, messageId, key, allowMinithumbnail = true)
         }
 
-        // Run the online lookup detached so a slow network never cancels it. The placeholder
-        // (thumb) request is on screen meanwhile, so wait long enough that the YT Music cover is
-        // normally the FIRST full-size image shown instead of a blurry Telegram one swapped later.
-        val ytmJob = backgroundArtScope.async { fetchYtMusicCover(chatId, messageId, key, ytmFile) }
-        val ytmResolved = withTimeoutOrNull(6000L) { ytmJob.await() }
-        if (ytmResolved == null) {
+        // Return any already-cached full-size local cover immediately so Coil never stalls
+        // behind a network lookup; still refresh the YT Music cover in the background if missing.
+        fastLocalResult(chatId, messageId, key, allowMinithumbnail = false)?.let { local ->
             backgroundArtScope.launch {
-                if (runCatching { ytmJob.await() }.getOrDefault(false)) {
+                if (runCatching { fetchYtMusicCover(chatId, messageId, key, ytmFile) }.getOrDefault(false)) {
                     telegramCacheManager?.notifyEmbeddedArtExtracted(chatId, messageId)
                 }
             }
+            return local
         }
+
+        // No full-size cover on disk yet: start YTM lookup detached and wait only briefly so a
+        // slow network never holds a Coil fetcher slot for 6–8 seconds.
+        val ytmJob = backgroundArtScope.async { fetchYtMusicCover(chatId, messageId, key, ytmFile) }
+        val ytmResolved = withTimeoutOrNull(YTM_INLINE_WAIT_MS) { ytmJob.await() }
         if (ytmResolved == true) {
             return SourceResult(
                 source = coil.decode.ImageSource(ytmFile.absolutePath.toPath(), okio.FileSystem.SYSTEM),
@@ -160,20 +210,25 @@ class TelegramCoilFetcher(
                 dataSource = DataSource.NETWORK
             )
         }
+        if (ytmResolved == null) {
+            backgroundArtScope.launch {
+                if (runCatching { ytmJob.await() }.getOrDefault(false)) {
+                    telegramCacheManager?.notifyEmbeddedArtExtracted(chatId, messageId)
+                }
+            }
+        }
 
         val cachedDeezerFile = File(cacheDir, "telegram_deezer_art_${key}.jpg")
 
-        // 1. Anything full-size already available locally (never the blurry minithumbnail here:
-        // returning it as the main image is what left the full player with a blurred cover).
-        fastLocalResult(chatId, messageId, key, allowMinithumbnail = false)?.let { return it }
-
-        // 2. DEEP FETCH: short window for a quick Deezer / embedded-art match.
-        val result = withTimeoutOrNull(2000L) {
-            performDeepFetch(chatId, messageId, key, cachedDeezerFile)
+        // Kick off Deezer / embedded extraction asynchronously instead of blocking Coil's pool.
+        backgroundArtScope.launch {
+            val deepResult = runCatching { performDeepFetch(chatId, messageId, key, cachedDeezerFile) }.getOrNull()
+            if (deepResult != null) {
+                telegramCacheManager?.notifyEmbeddedArtExtracted(chatId, messageId)
+            }
         }
-        if (result != null) return result
 
-        // 3. Last resort: low-res minithumbnail now, refined in the background.
+        // Last resort: return low-res minithumbnail immediately; background fetches will upgrade it.
         telegramRepository.enqueueHighQualityArtFetch(chatId, messageId)
         return minithumbnailResult(chatId, messageId)
     }
@@ -417,13 +472,12 @@ class TelegramCoilFetcher(
     }
 
     private fun cleanTitle(title: String): String = title
-        .replace(Regex("\\.mp3$", RegexOption.IGNORE_CASE), "")
-        .replace(Regex("^\\[\\d+]"), "")
-        .replace(Regex("^\\d+\\s*-\\s*"), "")
+        .replace(MP3_EXT_REGEX, "")
+        .replace(LEADING_BRACKET_NUM_REGEX, "")
+        .replace(LEADING_TRACK_NUM_REGEX, "")
         .trim()
 
-    private val deezerSizeRegex = Regex("/\\d{2,4}x\\d{2,4}([\\-.])")
-    private fun upgradeToHighResDeezerUrl(url: String): String = deezerSizeRegex.replace(url, "/1000x1000$1")
+    private fun upgradeToHighResDeezerUrl(url: String): String = DEEZER_SIZE_REGEX.replace(url, "/1000x1000$1")
 
     private suspend fun downloadDeezerCover(url: String, outputFile: File): Boolean = withContext(Dispatchers.IO) {
         try {

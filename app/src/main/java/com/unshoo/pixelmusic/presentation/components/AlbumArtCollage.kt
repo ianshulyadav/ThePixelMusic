@@ -82,8 +82,7 @@ fun AlbumArtCollage(
             song.albumArtUriString?.takeIf { it.isNotBlank() }?.let {
                 ImageRequest.Builder(context)
                     .data(it)
-                    .dispatcher(Dispatchers.IO)
-                    .crossfade(!performanceModeEnabled)
+                    .crossfade(0)
                     .apply { if (performanceModeEnabled) size(256, 256) }
                     //.placeholder(R.drawable.ic_music_placeholder)
                     .error(R.drawable.ic_music_placeholder)
