@@ -258,7 +258,13 @@ fun SettingsCategoryScreen(
     val isSyncing by settingsViewModel.isSyncing.collectAsStateWithLifecycle()
     val syncProgress by settingsViewModel.syncProgress.collectAsStateWithLifecycle()
     val dataTransferProgress by settingsViewModel.dataTransferProgress.collectAsStateWithLifecycle()
-    val paletteRegenerateTargets by playerViewModel.paletteRegenerationTargets.collectAsStateWithLifecycle()
+    val paletteRegenerateTargets by remember(category, playerViewModel) {
+        if (category == SettingsCategory.DEVELOPER) {
+            playerViewModel.paletteRegenerationTargets
+        } else {
+            kotlinx.coroutines.flow.flowOf(emptyList())
+        }
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
     val explorerRoot = settingsViewModel.explorerRoot()
 
     // Local State keyed to categoryId to prevent state leaking when switching categories
