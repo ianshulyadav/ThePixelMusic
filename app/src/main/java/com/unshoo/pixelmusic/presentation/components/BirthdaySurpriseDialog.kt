@@ -59,7 +59,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -125,13 +125,13 @@ fun BirthdaySurpriseDialog(
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val onOpenUrl: (String) -> Unit = { url -> openTrustedWebsiteUrl(context, url) }
-    val config by viewModel.config.collectAsState()
-    val siteConfig by viewModel.siteConfig.collectAsState()
+    val config by viewModel.config.collectAsStateWithLifecycle()
+    val siteConfig by viewModel.siteConfig.collectAsStateWithLifecycle()
     val dateLabel = remember(siteConfig.date) {
         java.time.LocalDate.of(2000, siteConfig.date.month, siteConfig.date.dayOfMonth)
             .format(java.time.format.DateTimeFormatter.ofPattern("MMMM d", java.util.Locale.getDefault()))
     }
-    val wishState by viewModel.wishState.collectAsState()
+    val wishState by viewModel.wishState.collectAsStateWithLifecycle()
     var step by rememberSaveable { mutableStateOf(BirthdayStep.Main) }
     var selectedGift by remember { mutableStateOf<GiftOption?>(null) }
 
