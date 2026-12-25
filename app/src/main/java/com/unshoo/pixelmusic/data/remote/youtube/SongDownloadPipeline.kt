@@ -1,7 +1,9 @@
 package com.unshoo.pixelmusic.data.remote.youtube
 
 import android.content.Context
+import android.net.Uri
 import android.os.ParcelFileDescriptor
+import androidx.documentfile.provider.DocumentFile
 import com.kyant.taglib.Picture
 import com.kyant.taglib.TagLib
 import com.unshoo.pixelmusic.data.database.LocalAudioCandidate
@@ -15,10 +17,12 @@ import com.unshoo.pixelmusic.utils.DevicePerformanceUtils
 import com.unshoo.pixelmusic.utils.LocalAudioDuplicateMatcher
 import com.unshoo.pixelmusic.utils.OfflineAudioResolver
 import com.unshoo.pixelmusic.utils.YouTubeIdUtils
+import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
@@ -65,6 +69,25 @@ internal class SongDownloadPipeline(
         val downloads = Constants.Downloads.DOWNLOADED_PLAYLIST_ID
         if (cacheOnly && AutoSongCache.find(appContext, id) != null) return@withDownloadSlot true
         if (cloudOfflineRepository.resolveLocalUri("youtube://$id") != null) return@withDownloadSlot true
+        val mp3Only = if (cacheOnly) {
+            false
+        } else {
+            runCatching {
+                EntryPointAccessors.fromApplication(
+                    appContext.applicationContext,
+                    DownloadHelper.DownloadHelperEntryPoint::class.java
+                ).userPreferencesRepository().downloadMp3OnlyFlow.first()
+            }.getOrDefault(false)
+        }
+        fun isMp3AudioPath(candidate: String): Boolean {
+            if (candidate.endsWith(".mp3", ignoreCase = true)) return true
+            if (candidate.startsWith("content://")) {
+                return runCatching {
+                    DocumentFile.fromSingleUri(appContext, Uri.parse(candidate))?.name?.endsWith(".mp3", ignoreCase = true) == true
+                }.getOrDefault(false)
+            }
+            return false
+        }
         // Single-song jobs from albums and local playlists may only carry an ID.
         // Reuse the same library row for the path check and the recording metadata.
         val known = OfflineAudioResolver.readableAudioPath(appContext, stored?.audioFilePath)
@@ -76,7 +99,7 @@ internal class SongDownloadPipeline(
             OfflineAudioResolver.readableAudioPath(appContext, it.filePath)
                 ?: OfflineAudioResolver.readableAudioPath(appContext, it.contentUriString)
         }
-        if (existing != null) {
+        if (existing != null && (!mp3Only || isMp3AudioPath(existing))) {
             if (cacheOnly) return@withDownloadSlot true
             if (stored == null) {
                 localSongRepository.create(Song(youtubeId = id, audioFilePath = existing,
@@ -123,6 +146,7 @@ internal class SongDownloadPipeline(
         }
         val match = LocalAudioDuplicateMatcher.findMatchingLocalSong(candidates(), song, context = appContext)
         val path = match?.let { LocalAudioDuplicateMatcher.resolveLocalSongPath(appContext, it) }
+            ?.takeIf { !mp3Only || isMp3AudioPath(it) }
         val ready = if (path != null) {
             song.copy(audioFilePath = path, thumbnailPath = song.thumbnailPath ?: match.albumArtUriString)
         } else {

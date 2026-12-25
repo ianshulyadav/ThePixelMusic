@@ -40,6 +40,7 @@ dependencyResolutionManagement {
             }
             content {
                 includeGroup("com.github.FaceOnLive")
+                includeGroup("com.github.kaushik-naik")
                 includeGroup("com.github.philburk")
                 includeGroup("com.github.racra")
                 includeGroup("com.github.tdlibx")

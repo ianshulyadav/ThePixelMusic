@@ -27,6 +27,7 @@ object SettingsSearchIndex {
         SettingsSearchEntry(SettingsCategory.LIBRARY, R.string.setcat_artists_title, R.string.setcat_artists_subtitle),
         SettingsSearchEntry(SettingsCategory.LIBRARY, R.string.settings_download_directory_title, R.string.settings_download_directory_desc),
         SettingsSearchEntry(SettingsCategory.LIBRARY, R.string.settings_download_audio_quality_title, R.string.settings_download_audio_quality_desc),
+        SettingsSearchEntry(SettingsCategory.LIBRARY, R.string.settings_download_mp3_only_title, R.string.settings_download_mp3_only_desc),
         SettingsSearchEntry(SettingsCategory.LIBRARY, R.string.setcat_min_song_duration, null),
         SettingsSearchEntry(SettingsCategory.LIBRARY, R.string.setcat_min_tracks_per_album, null),
         SettingsSearchEntry(SettingsCategory.LIBRARY, R.string.setcat_album_art_cache_limit, null),

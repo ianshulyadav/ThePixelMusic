@@ -482,6 +482,7 @@ constructor(
         val FILTER_COVER_AND_LOFI = booleanPreferencesKey("filter_cover_and_lofi")
         val FILTER_KEYWORDS = stringPreferencesKey("filter_keywords")
         val DOWNLOAD_AUDIO_QUALITY = stringPreferencesKey("download_audio_quality")
+        val DOWNLOAD_MP3_ONLY = booleanPreferencesKey("download_mp3_only")
         val NOT_INTERESTED_SONG_IDS = stringSetPreferencesKey("not_interested_song_ids")
         val BLOCKED_RELEASE_IDS = stringSetPreferencesKey("blocked_release_ids")
 
@@ -1525,6 +1526,18 @@ constructor(
     suspend fun setDownloadAudioQuality(quality: DownloadAudioQuality) {
         dataStore.edit { preferences ->
             preferences[PreferencesKeys.DOWNLOAD_AUDIO_QUALITY] = quality.name
+        }
+    }
+
+    /** Convert downloaded songs to MP3 format only. Default: false (keep original container). */
+    val downloadMp3OnlyFlow: Flow<Boolean> =
+        dataStore.data.map { preferences ->
+            preferences[PreferencesKeys.DOWNLOAD_MP3_ONLY] ?: false
+        }.distinctUntilChanged()
+
+    suspend fun setDownloadMp3Only(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.DOWNLOAD_MP3_ONLY] = enabled
         }
     }
 
