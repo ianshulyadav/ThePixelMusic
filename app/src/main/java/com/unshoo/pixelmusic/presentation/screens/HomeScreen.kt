@@ -9,7 +9,6 @@ import com.unshoo.pixelmusic.presentation.navigation.navigateSafelyReplacing
 
 import android.content.Intent
 import androidx.activity.compose.ReportDrawnWhen
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import com.unshoo.pixelmusic.ui.theme.ExpressiveSprings
@@ -578,16 +577,8 @@ fun HomeScreen(
                 } else {
                     yourMixSongs.isEmpty() && quickPicks.isEmpty() && !offlineLoaderTimedOut
                 }
-                Crossfade(
-                    targetState = showHomeLoading,
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = ExpressiveSprings.DefaultEffectsStiffness
-                    ),
-                    label = "home_screen_crossfade"
-                ) { isLoading ->
-                    if (isLoading) {
-                        Box(
+                if (showHomeLoading) {
+                    Box(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .padding(
@@ -880,7 +871,6 @@ fun HomeScreen(
                             }
                         }
                     }
-                }
             } // end PullToRefreshBox
         }
     }
@@ -1186,52 +1176,52 @@ fun SongListItemFavsWrapper(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    // Collect the stablePlayerState once
-    val stablePlayerState by playerViewModel.stablePlayerState.collectAsStateWithLifecycle()
+    val rowPlaybackState by remember(playerViewModel, song.id) {
+        playerViewModel.stablePlayerState
+            .map { state ->
+                val isCurrent = state.currentSong?.id == song.id
+                isCurrent to (isCurrent && state.isPlaying)
+            }
+            .distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = false to false)
 
-    // Derive isThisSongPlaying using remember
-    val isThisSongPlaying = remember(song.id, stablePlayerState.currentSong?.id, stablePlayerState.isPlaying) {
-        song.id == stablePlayerState.currentSong?.id
-    }
-
-    // Call the presentational composable
     SongListItemFavs(
         modifier = modifier,
         cardCorners = 0.dp,
         title = song.title,
         artist = song.displayArtist,
         albumArtUrl = song.albumArtUriString,
-        isPlaying = stablePlayerState.isPlaying,
-        isCurrentSong = song.id == stablePlayerState.currentSong?.id,
+        isPlaying = rowPlaybackState.second,
+        isCurrentSong = rowPlaybackState.first,
         onClick = onClick
     )
 }
 
 
 @OptIn(ExperimentalTextApi::class)
-@Composable
-private fun rememberYourMixTitleStyle(): TextStyle {
-    return remember {
-        TextStyle(
-            fontFamily = FontFamily(
-                Font(
-                    resId = R.font.gflex_variable,
-                    variationSettings = FontVariation.Settings(
-                        FontVariation.weight(636),
-                        FontVariation.width(152f),
-                        FontVariation.Setting("ROND", 50f),
-                        FontVariation.Setting("XTRA", 520f),
-                        FontVariation.Setting("YOPQ", 90f),
-                        FontVariation.Setting("YTLC", 505f)
-                    )
+private val YourMixTitleStyle: TextStyle by lazy {
+    TextStyle(
+        fontFamily = FontFamily(
+            Font(
+                resId = R.font.gflex_variable,
+                variationSettings = FontVariation.Settings(
+                    FontVariation.weight(636),
+                    FontVariation.width(152f),
+                    FontVariation.Setting("ROND", 50f),
+                    FontVariation.Setting("XTRA", 520f),
+                    FontVariation.Setting("YOPQ", 90f),
+                    FontVariation.Setting("YTLC", 505f)
                 )
-            ),
-            fontWeight = FontWeight(760),
-            fontSize = 36.sp,
-            lineHeight = 38.sp
-        )
-    }
+            )
+        ),
+        fontWeight = FontWeight(760),
+        fontSize = 36.sp,
+        lineHeight = 38.sp
+    )
 }
+
+@Composable
+private fun rememberYourMixTitleStyle(): TextStyle = YourMixTitleStyle
 
 @Composable
 fun HomeGreetingHeader(
