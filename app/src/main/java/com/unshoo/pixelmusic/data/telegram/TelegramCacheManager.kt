@@ -224,6 +224,8 @@ class TelegramCacheManager @Inject constructor(
                     }
                 }
                 Timber.d("TelegramCacheManager: Trimmed $deletedCount old embedded art files")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Timber.e(e, "TelegramCacheManager: Error trimming embedded art cache")
             }
@@ -261,6 +263,8 @@ class TelegramCacheManager @Inject constructor(
                 )
             )
             Timber.d("TelegramCacheManager: Cleared TDLib cache. Stats: ${result.size} bytes in ${result.count} files")
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Timber.e(e, "TelegramCacheManager: Error clearing TDLib cache")
         }
