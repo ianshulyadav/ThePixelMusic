@@ -2,7 +2,9 @@ package com.unshoo.pixelmusic.utils
 
 import android.content.Context
 import dalvik.system.DexClassLoader
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -51,11 +53,12 @@ object JapaneseDictionaryManager {
     suspend fun downloadDictionary(context: Context): Boolean = withContext(Dispatchers.IO) {
         val targetFile = getDictionaryFile(context)
         val tempFile = File(targetFile.parentFile, "$DICTIONARY_FILE_NAME.tmp")
-        
+        var connection: HttpURLConnection? = null
+
         try {
             _downloadState.value = DownloadState.Downloading(0)
             val url = URL(DICTIONARY_URL)
-            val connection = (url.openConnection() as HttpURLConnection).apply {
+            connection = (url.openConnection() as HttpURLConnection).apply {
                 connectTimeout = 15_000
                 readTimeout = 30_000
                 instanceFollowRedirects = true
@@ -69,30 +72,29 @@ object JapaneseDictionaryManager {
             }
 
             val fileLength = connection.contentLength
-            val inputStream = connection.inputStream
-            val outputStream = FileOutputStream(tempFile)
+            connection.inputStream.use { inputStream ->
+                FileOutputStream(tempFile).use { outputStream ->
+                    val buffer = ByteArray(8 * 1024)
+                    var totalBytesRead = 0L
+                    var bytesRead: Int
+                    var lastReportedPercent = 0
 
-            val buffer = ByteArray(8 * 1024)
-            var totalBytesRead = 0L
-            var bytesRead: Int
-            var lastReportedPercent = 0
-
-            while (inputStream.read(buffer).also { bytesRead = it } != -1) {
-                outputStream.write(buffer, 0, bytesRead)
-                totalBytesRead += bytesRead
-                if (fileLength > 0) {
-                    val percent = ((totalBytesRead * 100) / fileLength).toInt()
-                    if (percent != lastReportedPercent) {
-                        lastReportedPercent = percent
-                        _downloadState.value = DownloadState.Downloading(percent)
+                    while (inputStream.read(buffer).also { bytesRead = it } != -1) {
+                        ensureActive()
+                        outputStream.write(buffer, 0, bytesRead)
+                        totalBytesRead += bytesRead
+                        if (fileLength > 0) {
+                            val percent = ((totalBytesRead * 100) / fileLength).toInt()
+                            if (percent != lastReportedPercent) {
+                                lastReportedPercent = percent
+                                _downloadState.value = DownloadState.Downloading(percent)
+                            }
+                        }
                     }
+
+                    outputStream.flush()
                 }
             }
-
-            outputStream.flush()
-            outputStream.close()
-            inputStream.close()
-            connection.disconnect()
 
             if (tempFile.exists()) {
                 if (targetFile.exists()) targetFile.delete()
@@ -102,11 +104,17 @@ object JapaneseDictionaryManager {
             loadDictionaryIntoRomanizer(context)
             _downloadState.value = DownloadState.Installed
             true
+        } catch (e: CancellationException) {
+            if (tempFile.exists()) tempFile.delete()
+            _downloadState.value = DownloadState.Idle
+            throw e
         } catch (e: Exception) {
             Timber.e(e, "Failed to download Japanese dictionary pack")
             if (tempFile.exists()) tempFile.delete()
             _downloadState.value = DownloadState.Error(e.localizedMessage ?: "Download failed")
             false
+        } finally {
+            connection?.disconnect()
         }
     }
 
