@@ -2669,13 +2669,6 @@ class MusicService : MediaLibraryService() {
         LanCastSource.stop(this)
     }
 
-    private fun Player.hasForegroundPlaybackIntent(): Boolean {
-        return playWhenReady &&
-            mediaItemCount > 0 &&
-            playbackState != Player.STATE_IDLE &&
-            playbackState != Player.STATE_ENDED
-    }
-
     override fun onTaskRemoved(rootIntent: Intent?) {
         val session = mediaSession
         val activePlayer = session?.player ?: engine.masterPlayer
