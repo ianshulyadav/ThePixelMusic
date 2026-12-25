@@ -50,7 +50,9 @@ class SourceRefreshWorker(
             }
             PoolAccountManager.refresh(context)
             Result.success()
-        } catch (error: Throwable) {
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (error: Exception) {
             // Retry rather than fail: the usual cause is the network dropping mid-scan, and
             // WorkManager's backoff is exactly the right response to that.
             Timber.tag(TAG).w(error, "Source refresh failed; will retry")
