@@ -94,6 +94,7 @@ class QQSignGenerator(private val context: Context) {
         val handler = webViewHandler()
 
         val created = AtomicReference<WebView>()
+        val creationTimedOut = java.util.concurrent.atomic.AtomicBoolean(false)
         val createdLatch = CountDownLatch(1)
         val readyLatchRef = AtomicReference<CountDownLatch>()
         // BUGFIX: post to the dedicated WebView thread, not the main thread.
@@ -126,13 +127,21 @@ class QQSignGenerator(private val context: Context) {
                     // vm_new encryption relies on web crypto APIs; initialize on HTTPS origin.
                     loadUrl("https://y.qq.com/")
                 }
-                created.set(instance)
+                if (creationTimedOut.get()) {
+                    runCatching { instance.destroy() }
+                } else {
+                    created.set(instance)
+                }
             } finally {
                 createdLatch.countDown()
             }
         }
 
         if (!createdLatch.await(2, TimeUnit.SECONDS)) {
+            creationTimedOut.set(true)
+            created.getAndSet(null)?.let { orphan ->
+                handler.post { runCatching { orphan.destroy() } }
+            }
             throw IllegalStateException("WebView creation timed out")
         }
         val instance = created.get()
