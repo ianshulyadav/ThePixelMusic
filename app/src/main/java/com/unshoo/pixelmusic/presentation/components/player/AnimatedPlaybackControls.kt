@@ -1,6 +1,7 @@
 package com.unshoo.pixelmusic.presentation.components.player
 
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
@@ -30,8 +31,10 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -47,7 +50,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.unshoo.pixelmusic.presentation.components.LocalMaterialTheme
 import com.unshoo.pixelmusic.ui.theme.fastSpatial
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 
 private enum class PlaybackButtonType { NONE, PREVIOUS, PLAY_PAUSE, NEXT }
@@ -81,22 +86,84 @@ fun AnimatedPlaybackControls(
     iconSize: Dp = 32.dp,
 ) {
     val isPlaying = isPlayingProvider()
-    var lastClicked by remember { mutableStateOf<PlaybackButtonType?>(null) }
+    var activeButton by remember { mutableStateOf<PlaybackButtonType?>(null) }
+    var pulseToken by remember { mutableIntStateOf(0) }
     val latestIsPlayingProvider by rememberUpdatedState(newValue = isPlayingProvider)
     val latestOnPrevious by rememberUpdatedState(newValue = onPrevious)
     val latestOnPlayPause by rememberUpdatedState(newValue = onPlayPause)
     val latestOnNext by rememberUpdatedState(newValue = onNext)
-    val latestLastClicked by rememberUpdatedState(newValue = lastClicked)
+    val latestActiveButton by rememberUpdatedState(newValue = activeButton)
     val isPlayPauseLocked =
-        lastClicked == PlaybackButtonType.NEXT || lastClicked == PlaybackButtonType.PREVIOUS
+        activeButton == PlaybackButtonType.NEXT || activeButton == PlaybackButtonType.PREVIOUS
     var playPauseVisualState by remember { mutableStateOf(isPlaying) }
     var pendingPlayPauseState by remember { mutableStateOf<Boolean?>(null) }
     val hapticFeedback = LocalHapticFeedback.current
 
-    LaunchedEffect(lastClicked) {
-        if (lastClicked != null) {
-            delay(releaseDelay)
-            lastClicked = null
+    val prevWeightAnim = remember { Animatable(baseWeight) }
+    val playWeightAnim = remember { Animatable(baseWeight) }
+    val nextWeightAnim = remember { Animatable(baseWeight) }
+
+    fun triggerPulse(button: PlaybackButtonType) {
+        activeButton = button
+        pulseToken += 1
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            activeButton = null
+        }
+    }
+
+    // Drive expand and settle back sequentially from a monotonic pulse token so rapid taps
+    // restart cleanly and weights ALWAYS return to equal baseWeight instead of getting stuck.
+    LaunchedEffect(pulseToken) {
+        if (pulseToken == 0) {
+            activeButton = null
+            prevWeightAnim.snapTo(baseWeight)
+            playWeightAnim.snapTo(baseWeight)
+            nextWeightAnim.snapTo(baseWeight)
+            return@LaunchedEffect
+        }
+        val clicked = activeButton
+        if (clicked != null) {
+            val expandSpec = tween<Float>(
+                durationMillis = releaseDelay.toInt().coerceIn(80, 220),
+                easing = FastOutSlowInEasing
+            )
+            coroutineScope {
+                launch {
+                    prevWeightAnim.animateTo(
+                        if (clicked == PlaybackButtonType.PREVIOUS) expansionWeight else compressionWeight,
+                        expandSpec
+                    )
+                }
+                launch {
+                    playWeightAnim.animateTo(
+                        if (clicked == PlaybackButtonType.PLAY_PAUSE) expansionWeight else compressionWeight,
+                        expandSpec
+                    )
+                }
+                launch {
+                    nextWeightAnim.animateTo(
+                        if (clicked == PlaybackButtonType.NEXT) expansionWeight else compressionWeight,
+                        expandSpec
+                    )
+                }
+            }
+        }
+        coroutineScope {
+            launch { prevWeightAnim.animateTo(baseWeight, pressAnimationSpec) }
+            launch { playWeightAnim.animateTo(baseWeight, pressAnimationSpec) }
+            launch { nextWeightAnim.animateTo(baseWeight, pressAnimationSpec) }
+        }
+        activeButton = null
+    }
+
+    LaunchedEffect(baseWeight) {
+        if (activeButton == null) {
+            prevWeightAnim.snapTo(baseWeight)
+            playWeightAnim.snapTo(baseWeight)
+            nextWeightAnim.snapTo(baseWeight)
         }
     }
 
@@ -106,7 +173,7 @@ fun AnimatedPlaybackControls(
             return@LaunchedEffect
         }
 
-        val shouldDelay = latestLastClicked != PlaybackButtonType.PLAY_PAUSE
+        val shouldDelay = latestActiveButton != PlaybackButtonType.PLAY_PAUSE
         if (shouldDelay) {
             delay(releaseDelay)
         }
@@ -134,17 +201,6 @@ fun AnimatedPlaybackControls(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            fun weightFor(button: PlaybackButtonType): Float = when (lastClicked) {
-                button -> expansionWeight
-                null -> baseWeight
-                else -> compressionWeight
-            }
-
-            val prevWeight by animateFloatAsState(
-                targetValue = weightFor(PlaybackButtonType.PREVIOUS),
-                animationSpec = pressAnimationSpec,
-                label = "prevWeight"
-            )
             // Micro-interaction: press-scale via fast spatial spring (M3 token).
             val prevInteractionSource = remember { MutableInteractionSource() }
             val isPrevPressed by prevInteractionSource.collectIsPressedAsState()
@@ -155,7 +211,7 @@ fun AnimatedPlaybackControls(
             )
             Box(
                 modifier = Modifier
-                    .weight(prevWeight)
+                    .weight(prevWeightAnim.value.coerceAtLeast(0.1f))
                     .fillMaxHeight()
                     .clip(CircleShape)
                     .background(colorPreviousButton)
@@ -167,7 +223,7 @@ fun AnimatedPlaybackControls(
                         interactionSource = prevInteractionSource,
                         indication = LocalIndication.current
                     ) {
-                        lastClicked = PlaybackButtonType.PREVIOUS
+                        triggerPulse(PlaybackButtonType.PREVIOUS)
                         hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         latestOnPrevious()
                     },
@@ -181,11 +237,6 @@ fun AnimatedPlaybackControls(
                 )
             }
 
-            val playWeight by animateFloatAsState(
-                targetValue = weightFor(PlaybackButtonType.PLAY_PAUSE),
-                animationSpec = pressAnimationSpec,
-                label = "playWeight"
-            )
             // Tween (matching the Crossfade duration) instead of a spring with
             // StiffnessMedium. The old spring took ~600 ms to settle and read
             // playCorner in the composition phase, recomposing AnimatedPlaybackControls
@@ -217,7 +268,7 @@ fun AnimatedPlaybackControls(
             )
             Box(
                 modifier = Modifier
-                    .weight(playWeight)
+                    .weight(playWeightAnim.value.coerceAtLeast(0.1f))
                     .fillMaxHeight()
                     .clip(playShape)
                     .background(colorPlayPause)
@@ -229,7 +280,7 @@ fun AnimatedPlaybackControls(
                         interactionSource = playInteractionSource,
                         indication = LocalIndication.current
                     ) {
-                        lastClicked = PlaybackButtonType.PLAY_PAUSE
+                        triggerPulse(PlaybackButtonType.PLAY_PAUSE)
                         hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         latestOnPlayPause()
                     },
@@ -249,11 +300,6 @@ fun AnimatedPlaybackControls(
                 }
             }
 
-            val nextWeight by animateFloatAsState(
-                targetValue = weightFor(PlaybackButtonType.NEXT),
-                animationSpec = pressAnimationSpec,
-                label = "nextWeight"
-            )
             // Micro-interaction: press-scale via fast spatial spring (M3 token).
             val nextInteractionSource = remember { MutableInteractionSource() }
             val isNextPressed by nextInteractionSource.collectIsPressedAsState()
@@ -264,7 +310,7 @@ fun AnimatedPlaybackControls(
             )
             Box(
                 modifier = Modifier
-                    .weight(nextWeight)
+                    .weight(nextWeightAnim.value.coerceAtLeast(0.1f))
                     .fillMaxHeight()
                     .clip(CircleShape)
                     .background(colorNextButton)
@@ -276,7 +322,7 @@ fun AnimatedPlaybackControls(
                         interactionSource = nextInteractionSource,
                         indication = LocalIndication.current
                     ) {
-                        lastClicked = PlaybackButtonType.NEXT
+                        triggerPulse(PlaybackButtonType.NEXT)
                         hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         latestOnNext()
                     },
