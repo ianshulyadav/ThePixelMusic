@@ -182,7 +182,7 @@ fun QobuzLoginScreen(onBack: () -> Unit) {
 
                         override fun onPageFinished(view: WebView, url: String?) {
                             pageGuard.onPage(url)
-                            if (url?.contains("qobuz.com", ignoreCase = true) == true) {
+                            if (pageGuard.isTrustedPage()) {
                                 view.loadUrl(QOBUZ_HOOK_JS)
                             }
                         }

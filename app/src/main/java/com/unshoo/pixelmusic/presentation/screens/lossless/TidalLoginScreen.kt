@@ -180,8 +180,8 @@ fun TidalLoginScreen(onBack: () -> Unit) {
                             url: String?,
                         ) {
                             pageGuard.onPage(url)
-                            if (url?.contains("tidal.com", ignoreCase = true) == true &&
-                                url.contains("listen", ignoreCase = true)
+                            if (pageGuard.isTrustedPage() &&
+                                url?.contains("listen", ignoreCase = true) == true
                             ) {
                                 view.loadUrl(BEARER_HOOK_JS)
                             }
