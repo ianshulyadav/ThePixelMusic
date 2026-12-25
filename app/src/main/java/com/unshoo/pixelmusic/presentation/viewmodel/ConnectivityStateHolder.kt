@@ -638,18 +638,26 @@ class ConnectivityStateHolder @Inject constructor(
     }
 
     /**
-     * Cleanup resources. Should be called from ViewModel's onCleared.
+     * Cleanup resources. Should only be called when tearing down the process/holder,
+     * never from a single ViewModel's onCleared().
      */
     fun onCleared() {
-        networkCallback?.let { 
+        networkCallback?.let {
             runCatching { connectivityManager.unregisterNetworkCallback(it) }
         }
-        wifiStateReceiver?.let { 
+        networkCallback = null
+        wifiStateReceiver?.let {
             runCatching { context.unregisterReceiver(it) }
         }
-        bluetoothStateReceiver?.let { 
+        wifiStateReceiver = null
+        bluetoothStateReceiver?.let {
             runCatching { context.unregisterReceiver(it) }
         }
+        bluetoothStateReceiver = null
+        audioDeviceCallback?.let {
+            runCatching { audioManager.unregisterAudioDeviceCallback(it) }
+        }
+        audioDeviceCallback = null
         if (hasBluetoothScanPermission()) {
             bluetoothAdapter?.takeIf { isBluetoothDiscoveryActive(it) }?.let {
                 cancelBluetoothDiscovery(it)

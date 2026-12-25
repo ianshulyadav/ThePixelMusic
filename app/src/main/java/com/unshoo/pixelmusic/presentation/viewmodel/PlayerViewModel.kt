@@ -1845,7 +1845,9 @@ class PlayerViewModel @Inject constructor(
             withContext(Dispatchers.IO) {
                 val longIds = ids.mapNotNull { it.toLongOrNull() }
                 if (longIds.isEmpty()) return@withContext emptySet<String>()
-                val songs = musicDao.getSongsByIdsListSimple(longIds)
+                val songs = longIds.chunked(500).flatMap { chunk ->
+                    musicDao.getSongsByIdsListSimple(chunk)
+                }
                 val validIds = HashSet<String>()
                 songs.forEach { entity ->
                     val s = entity.toSong()
@@ -7606,7 +7608,6 @@ class PlayerViewModel @Inject constructor(
         aiStateHolder.onCleared()
         libraryStateHolder.onCleared()
         sleepTimerStateHolder.onCleared()
-        connectivityStateHolder.onCleared()
         queueUndoStateHolder.onCleared()
         playlistDismissUndoStateHolder.onCleared()
     }
