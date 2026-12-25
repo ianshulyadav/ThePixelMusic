@@ -25,6 +25,7 @@ import org.json.JSONObject
 import timber.log.Timber
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 internal object WebCheckRunner {
     private const val PAGE = "https://monochrome.st/challenge"
@@ -51,14 +52,14 @@ internal object WebCheckRunner {
     val running: StateFlow<Running?> = current.asStateFlow()
 
     // how many screens can show the card right now, set by the card's host while its activity is started
-    @Volatile
-    private var screens = 0
+    private val screensCount = AtomicInteger(0)
+    private val screens: Int get() = screensCount.get()
 
     private val main = Handler(Looper.getMainLooper())
     private val oneAtATime = Any()
 
     fun screenShowing(showing: Boolean) {
-        screens = (screens + if (showing) 1 else -1).coerceAtLeast(0)
+        screensCount.updateAndGet { (it + if (showing) 1 else -1).coerceAtLeast(0) }
     }
 
     /** blocks until the challenge gives its token, fails or runs out of time; never on the main thread, which the webview runs on */
