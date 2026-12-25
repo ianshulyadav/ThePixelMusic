@@ -35,10 +35,7 @@ import com.unshoo.pixelmusic.data.stats.PlaybackStatsRepository
 import com.unshoo.pixelmusic.utils.AppReadinessSignal
 import unshoo.ianshulyadav.pixelmusic.innertube.models.ArtistItem
 
-private const val PREFS_NAME = "quick_picks_cache"
-private const val KEY_SONGS = "songs_json"
-private const val KEY_CATEGORIES = "categories_json"
-private const val KEY_CACHE_TIMESTAMP = "cache_timestamp_v2"
+private const val CACHE_FILE_NAME = "quick_picks_cache_v2.json"
 // Cache valid for 4 hours (shorter than before so new releases appear faster)
 private const val CACHE_MAX_AGE_MS = 4 * 60 * 60 * 1000L
 
@@ -63,7 +60,9 @@ class QuickPicksViewModel @Inject constructor(
     private val _selectedCategory = MutableStateFlow("All")
     val selectedCategory: StateFlow<String> = _selectedCategory.asStateFlow()
 
-    private val prefs by lazy { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
+    private val cacheFile: java.io.File by lazy { java.io.File(context.cacheDir, CACHE_FILE_NAME) }
+    @Volatile
+    private var cachedTimestampMs: Long = 0L
 
     init {
         // Immediately populate from cache on Dispatchers.IO so UI thread is never blocked
@@ -87,6 +86,7 @@ class QuickPicksViewModel @Inject constructor(
     }
 
     fun refresh(force: Boolean = false) {
+        if (!force && !isCacheExpired() && _quickPicks.value.isNotEmpty()) return
         clearCache()
         loadQuickPicks(_selectedCategory.value, forceRefresh = true)
     }
@@ -98,8 +98,10 @@ class QuickPicksViewModel @Inject constructor(
      * was already empty.
      */
     fun refreshIfStale() {
-        if (isCacheExpired() && !_isLoading.value) {
-            loadQuickPicks(_selectedCategory.value, forceRefresh = true)
+        viewModelScope.launch(Dispatchers.IO) {
+            if (isCacheExpired() && !_isLoading.value) {
+                loadQuickPicks(_selectedCategory.value, forceRefresh = true)
+            }
         }
     }
 
@@ -108,34 +110,40 @@ class QuickPicksViewModel @Inject constructor(
     // ─────────────────────────────────────────────────────────────────────────
 
     private fun isCacheExpired(): Boolean {
-        val timestamp = prefs.getLong(KEY_CACHE_TIMESTAMP, 0L)
+        val timestamp = cachedTimestampMs
         if (timestamp == 0L) return true
         return (System.currentTimeMillis() - timestamp) > CACHE_MAX_AGE_MS
     }
 
     private fun clearCache() {
-        prefs.edit().clear().apply()
+        cachedTimestampMs = 0L
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { if (cacheFile.exists()) cacheFile.delete() }
+        }
         _quickPicks.value = persistentListOf()
     }
 
     private suspend fun loadFromCache() = withContext(Dispatchers.IO) {
         try {
-            if (isCacheExpired()) {
-                clearCache()
+            if (!cacheFile.exists()) return@withContext
+            val root = JSONObject(cacheFile.readText(Charsets.UTF_8))
+            val timestamp = root.optLong("timestamp", 0L)
+            cachedTimestampMs = timestamp
+            if (timestamp == 0L || (System.currentTimeMillis() - timestamp) > CACHE_MAX_AGE_MS) {
+                runCatching { cacheFile.delete() }
+                cachedTimestampMs = 0L
                 return@withContext
             }
-            val songsJson = prefs.getString(KEY_SONGS, null) ?: return@withContext
-            val categoriesJson = prefs.getString(KEY_CATEGORIES, null)
 
-            val songsArray = JSONArray(songsJson)
+            val songsArray = root.optJSONArray("songs") ?: return@withContext
             val songs = mutableListOf<Song>()
             for (i in 0 until songsArray.length()) {
                 songs.add(songFromJson(songsArray.getJSONObject(i)))
             }
             if (songs.isNotEmpty()) _quickPicks.value = songs.toImmutableList()
 
-            if (categoriesJson != null) {
-                val catArray = JSONArray(categoriesJson)
+            val catArray = root.optJSONArray("categories")
+            if (catArray != null) {
                 val cats = mutableListOf<String>()
                 for (i in 0 until catArray.length()) cats.add(catArray.getString(i))
                 if (cats.isNotEmpty()) _categories.value = cats.toImmutableList()
@@ -147,15 +155,22 @@ class QuickPicksViewModel @Inject constructor(
 
     private suspend fun saveToCache(songs: List<Song>, categories: List<String>) = withContext(Dispatchers.IO) {
         try {
+            val now = System.currentTimeMillis()
             val songsArray = JSONArray()
             songs.forEach { songsArray.put(songToJson(it)) }
             val catArray = JSONArray()
             categories.forEach { catArray.put(it) }
-            prefs.edit()
-                .putString(KEY_SONGS, songsArray.toString())
-                .putString(KEY_CATEGORIES, catArray.toString())
-                .putLong(KEY_CACHE_TIMESTAMP, System.currentTimeMillis())
-                .apply()
+            val payload = JSONObject()
+                .put("timestamp", now)
+                .put("songs", songsArray)
+                .put("categories", catArray)
+            val tmpFile = java.io.File(cacheFile.parentFile, "$CACHE_FILE_NAME.tmp")
+            tmpFile.writeText(payload.toString(), Charsets.UTF_8)
+            if (!tmpFile.renameTo(cacheFile)) {
+                cacheFile.writeText(payload.toString(), Charsets.UTF_8)
+                tmpFile.delete()
+            }
+            cachedTimestampMs = now
         } catch (e: Exception) {
             Timber.tag("QuickPicks").w(e, "Failed to save cache")
         }
