@@ -125,21 +125,23 @@ class GroqAiClient(private val apiKey: String) : AiClient {
                     .get()
                     .build()
                 
-                val response = client.newCall(request).execute()
-                
-                if (!response.isSuccessful) {
-                    return@withContext getDefaultModels()
+                client.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        return@withContext getDefaultModels()
+                    }
+
+                    val responseBody = response.body.string()
+                    val modelsResponse = json.decodeFromString<ModelsResponse>(responseBody)
+                    modelsResponse.data.map { it.id }.filter { !it.contains("whisper") }
                 }
-                
-                val responseBody = response.body.string()
-                val modelsResponse = json.decodeFromString<ModelsResponse>(responseBody)
-                modelsResponse.data.map { it.id }.filter { !it.contains("whisper") }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 getDefaultModels()
             }
         }
     }
-    
+
     override suspend fun validateApiKey(apiKey: String): Boolean {
         return withContext(Dispatchers.IO) {
             try {
@@ -148,9 +150,10 @@ class GroqAiClient(private val apiKey: String) : AiClient {
                     .addHeader("Authorization", "Bearer $apiKey")
                     .get()
                     .build()
-                
-                val response = client.newCall(request).execute()
-                response.isSuccessful
+
+                client.newCall(request).execute().use { it.isSuccessful }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 false
             }

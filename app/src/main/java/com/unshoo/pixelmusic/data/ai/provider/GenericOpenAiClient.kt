@@ -132,23 +132,25 @@ class GenericOpenAiClient(
                     .get()
                     .build()
                 
-                val response = client.newCall(request).execute()
-                
-                if (!response.isSuccessful) {
-                    return@withContext listOf(defaultModelId)
+                client.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        return@withContext listOf(defaultModelId)
+                    }
+
+                    val responseBody = response.body.string()
+                    val modelsResponse = json.decodeFromString<ModelsResponse>(responseBody)
+                    modelsResponse.data.map { it.id }.filter {
+                        !it.contains("whisper") && !it.contains("embed") && !it.contains("tts")
+                    }
                 }
-                
-                val responseBody = response.body.string()
-                val modelsResponse = json.decodeFromString<ModelsResponse>(responseBody)
-                modelsResponse.data.map { it.id }.filter { 
-                    !it.contains("whisper") && !it.contains("embed") && !it.contains("tts")
-                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 listOf(defaultModelId)
             }
         }
     }
-    
+
     override suspend fun validateApiKey(apiKey: String): Boolean {
         return withContext(Dispatchers.IO) {
             try {
@@ -158,9 +160,10 @@ class GenericOpenAiClient(
                     .addHeader("Authorization", "Bearer $apiKey")
                     .get()
                     .build()
-                
-                val response = client.newCall(request).execute()
-                response.isSuccessful
+
+                client.newCall(request).execute().use { it.isSuccessful }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 false
             }
