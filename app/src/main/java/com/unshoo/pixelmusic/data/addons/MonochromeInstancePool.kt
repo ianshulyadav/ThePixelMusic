@@ -53,7 +53,7 @@ object MonochromeInstancePool {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean = size > 64
     }
 
-    private val probeExecutor = java.util.concurrent.Executors.newCachedThreadPool { r ->
+    private val probeExecutor = java.util.concurrent.Executors.newFixedThreadPool(4) { r ->
         Thread(r, "monochrome-probe").apply { isDaemon = true }
     }
 
