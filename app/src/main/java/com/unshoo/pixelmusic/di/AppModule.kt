@@ -441,8 +441,7 @@ object AppModule {
         songRepository: SongRepository,
         favoritesDao: FavoritesDao,
         artistImageRepository: ArtistImageRepository,
-        folderTreeBuilder: FolderTreeBuilder,
-        youtubeDatastoreRepository: com.unshoo.pixelmusic.data.remote.youtube.DatastoreRepository
+        folderTreeBuilder: FolderTreeBuilder
     ): MusicRepository {
         return MusicRepositoryImpl(
             context = context,
@@ -457,8 +456,7 @@ object AppModule {
             songRepository = songRepository,
             favoritesDao = favoritesDao,
             artistImageRepository = artistImageRepository,
-            folderTreeBuilder = folderTreeBuilder,
-            youtubeDatastoreRepository = youtubeDatastoreRepository
+            folderTreeBuilder = folderTreeBuilder
         )
     }
 
