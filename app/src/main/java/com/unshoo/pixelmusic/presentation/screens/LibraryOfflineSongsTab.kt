@@ -29,7 +29,7 @@ import com.unshoo.pixelmusic.R
 import com.unshoo.pixelmusic.data.model.LibraryTabId
 import com.unshoo.pixelmusic.data.model.Song
 import com.unshoo.pixelmusic.data.model.StorageFilter
-import com.unshoo.pixelmusic.data.model.getDisplayTitle
+import com.unshoo.pixelmusic.presentation.components.getDisplayTitle
 import com.unshoo.pixelmusic.presentation.viewmodel.CloudDownloadsViewModel
 import com.unshoo.pixelmusic.presentation.viewmodel.LibraryViewModel
 import com.unshoo.pixelmusic.presentation.viewmodel.PlayerViewModel

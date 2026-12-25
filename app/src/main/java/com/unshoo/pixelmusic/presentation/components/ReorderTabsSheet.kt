@@ -60,7 +60,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.unshoo.pixelmusic.R
 import com.unshoo.pixelmusic.data.model.LibraryTabId
-import com.unshoo.pixelmusic.data.model.getDisplayTitle
+import com.unshoo.pixelmusic.presentation.components.getDisplayTitle
 import com.unshoo.pixelmusic.presentation.utils.LocalAppHapticsConfig
 import com.unshoo.pixelmusic.presentation.utils.performAppCompatHapticFeedback
 import com.unshoo.pixelmusic.ui.theme.GoogleSansRounded

@@ -188,7 +188,7 @@ import com.unshoo.pixelmusic.presentation.viewmodel.PlaylistUiState
 import com.unshoo.pixelmusic.presentation.viewmodel.PlaylistViewModel
 import com.unshoo.pixelmusic.presentation.viewmodel.SongInfoBottomSheetViewModel
 import com.unshoo.pixelmusic.data.model.LibraryTabId
-import com.unshoo.pixelmusic.data.model.getDisplayTitle
+import com.unshoo.pixelmusic.presentation.components.getDisplayTitle
 import com.unshoo.pixelmusic.data.model.toLibraryTabIdOrNull
 import com.unshoo.pixelmusic.data.preferences.LibraryNavigationMode
 import com.unshoo.pixelmusic.data.worker.SyncProgress

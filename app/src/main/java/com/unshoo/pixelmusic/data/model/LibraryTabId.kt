@@ -1,12 +1,8 @@
 package com.unshoo.pixelmusic.data.model
 
 import androidx.annotation.StringRes
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.remember
-import androidx.compose.ui.res.stringResource
 import com.unshoo.pixelmusic.R
-import java.util.Locale
 
 @Immutable
 enum class LibraryTabId(
@@ -29,16 +25,6 @@ enum class LibraryTabId(
 
         fun fromStorageKey(key: String): LibraryTabId =
             entries.firstOrNull { it.storageKey == key } ?: SONGS
-    }
-}
-
-@Composable
-fun LibraryTabId.getDisplayTitle(): String {
-    val raw = stringResource(titleRes)
-    return remember(raw) {
-        raw.lowercase().replaceFirstChar { char ->
-            if (char.isLowerCase()) char.titlecase(Locale.getDefault()) else char.toString()
-        }
     }
 }
 
