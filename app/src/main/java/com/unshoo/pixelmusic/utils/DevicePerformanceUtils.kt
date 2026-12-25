@@ -209,9 +209,10 @@ object DevicePerformanceUtils {
     /**
      * Determines if the current device is considered "low-end" based on:
      * - Android's official [ActivityManager.isLowRamDevice] flag
-     * - Physical RAM capacity (under ~3.8 GB)
+     * - Physical RAM capacity (under ~2.2 GB)
      * - Processor core count (4 or fewer cores)
-     * - Display hardware capability (maximum supported refresh rate <= 60Hz)
+     *
+     * Does NOT penalize 60Hz displays so mid-range/flagship 60Hz devices keep full budgets.
      *
      * @param context Application or UI context
      * @return true if device should default to conservative performance settings
@@ -293,12 +294,6 @@ object DevicePerformanceUtils {
 
             // Budget quad-core or dual-core chipsets
             if (Runtime.getRuntime().availableProcessors() <= 4) {
-                return true
-            }
-
-            // Display cannot exceed standard 60Hz anyway
-            val maxRate = getMaxSupportedRefreshRate(context)
-            if (maxRate <= 60.5f) {
                 return true
             }
 

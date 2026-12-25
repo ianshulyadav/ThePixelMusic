@@ -66,6 +66,7 @@ object MultiLangRomanizer {
 
     private fun getDynamicTokenizer(): Any? {
         return try {
+            JapaneseDictionaryManager.ensureLoaded()
             val cl = customKuromojiClassLoader ?: MultiLangRomanizer::class.java.classLoader
             val tokenizerClass = Class.forName("com.atilika.kuromoji.ipadic.Tokenizer", true, cl)
             tokenizerClass.getDeclaredConstructor().newInstance()

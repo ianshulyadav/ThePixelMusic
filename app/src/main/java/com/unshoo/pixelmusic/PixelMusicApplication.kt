@@ -278,17 +278,13 @@ class PixelMusicApplication : Application(), ImageLoaderFactory, Configuration.P
                 timber.log.Timber.w(e, "Version change check failed")
             }
 
-            // Stage 1 (Immediate): Pre-warm ExoCache lazy SimpleCache index and DNS resolution off the main thread
+            // Stage 1 (Immediate): Pre-warm ExoCache lazy SimpleCache index off the main thread.
+            // DNS lookups are left to OkHttp on first actual request so offline/slow networks
+            // never block subsequent startup stages on this single-threaded dispatcher.
             try {
                 exoCache.get().cache
             } catch (e: Exception) {
                 Timber.w(e, "ExoCache pre-warm failed (non-fatal)")
-            }
-            try {
-                java.net.InetAddress.getAllByName("music.youtube.com")
-                java.net.InetAddress.getAllByName("googlevideo.com")
-            } catch (e: Exception) {
-                Timber.w(e, "DNS pre-warming failed (non-fatal)")
             }
 
             // Stage 2 (Immediate): Initialize NewPipe YouTube Extractor, InnerTubeX persistence, and CardColorExtractor
@@ -349,7 +345,9 @@ class PixelMusicApplication : Application(), ImageLoaderFactory, Configuration.P
                 }
             }
 
-            // Stage 4 (T+5000ms): InnerTubeX prewarm, legacy cache migration and BotGuard warmup
+            // Stage 4 (T+5000ms): InnerTubeX prewarm and legacy cache migration.
+            // BotGuard WebView (~50 MB + Chromium GPU/IO threads) is NOT pre-warmed at launch;
+            // BotGuardTokenGenerator.mintToken() creates it lazily on the first stream that needs a PoToken.
             kotlinx.coroutines.delay(2000L)
 
             if (!com.unshoo.pixelmusic.utils.DevicePerformanceUtils.isLowEndDevice(this@PixelMusicApplication)) {
@@ -357,18 +355,6 @@ class PixelMusicApplication : Application(), ImageLoaderFactory, Configuration.P
                     com.unshoo.pixelmusic.data.remote.youtube.YoutubeHelper.prewarmInnerTubeX()
                 } catch (e: Throwable) {
                     Timber.w(e, "InnerTubeX prewarm failed (non-fatal)")
-                }
-            }
-
-            // The BotGuard engine is a hidden WebView (~50 MB plus a Chromium GPU/IO thread
-            // set). On low-end devices don't pay for it at launch: mintToken() creates the
-            // engine lazily the first time a YouTube stream actually needs a PoToken.
-            if (!com.unshoo.pixelmusic.utils.DevicePerformanceUtils.isLowEndDevice(this@PixelMusicApplication)) {
-                awaitMainThreadIdle()
-                try {
-                    BotGuardTokenGenerator.preWarm("warmup_session")
-                } catch (e: Throwable) {
-                    Timber.w(e, "BotGuard pre-warm deferred task failed")
                 }
             }
 
@@ -436,9 +422,14 @@ class PixelMusicApplication : Application(), ImageLoaderFactory, Configuration.P
         val isUiHidden = level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN
         val isBackground = level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
 
-        // Tier 1: Light pressure or UI hidden
+        // Tier 1: Light pressure or UI hidden (API 34+ mainly delivers UI_HIDDEN / BACKGROUND).
+        val isPlaybackBusy = com.unshoo.pixelmusic.data.service.PlaybackActivityTracker.isPlaybackBusy
         if (isUiHidden || (isRunning && level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE) || (isBackground && level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND)) {
             themeStateHolder.get().trimMemory(level)
+            if (isUiHidden && !isPlaybackBusy) {
+                com.unshoo.pixelmusic.presentation.components.blur.ArtworkGaussianBlur.trimMemory()
+                MediaMetadataRetrieverPool.clear()
+            }
         }
 
         // Tier 2: Moderate pressure
@@ -452,22 +443,21 @@ class PixelMusicApplication : Application(), ImageLoaderFactory, Configuration.P
         }
 
         val shouldReleaseBotGuard =
-            ((isUiHidden || isBackground) && !com.unshoo.pixelmusic.data.service.PlaybackActivityTracker.isPlaybackBusy) ||
+            ((isUiHidden || isBackground) && !isPlaybackBusy) ||
                 (isRunning && level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) ||
                 (isRunning && level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW &&
                     com.unshoo.pixelmusic.utils.DevicePerformanceUtils.isConstrainedDevice(this) &&
-                    !com.unshoo.pixelmusic.data.service.PlaybackActivityTracker.isPlaybackBusy)
+                    !isPlaybackBusy)
         if (shouldReleaseBotGuard) {
             startupScope.launch { BotGuardTokenGenerator.onAppBackgrounded() }
         }
 
         libraryStateHolder.get().trimMemory(level)
 
-        // Tier 3: Critical pressure
+        // Tier 3: Critical pressure (Tier 2 already cleared blur/color caches for these levels).
         if ((isRunning && level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) || (isBackground && level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE)) {
             imageLoader.get().memoryCache?.clear()
-            com.unshoo.pixelmusic.presentation.components.blur.ArtworkGaussianBlur.trimMemory()
-            com.unshoo.pixelmusic.presentation.utils.CardColorExtractor.trimMemory(level)
+            com.unshoo.pixelmusic.data.image.YouTubeThumbnailCache.clear()
         }
     }
 

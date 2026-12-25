@@ -30,6 +30,12 @@ object JapaneseDictionaryManager {
     private val _downloadState = MutableStateFlow<DownloadState>(DownloadState.Idle)
     val downloadState: StateFlow<DownloadState> = _downloadState.asStateFlow()
 
+    @Volatile
+    private var appContext: Context? = null
+
+    @Volatile
+    private var isDictionaryLoaded: Boolean = false
+
     private fun getDictionaryFile(context: Context): File {
         val dir = File(context.filesDir, "dictionaries")
         if (!dir.exists()) dir.mkdirs()
@@ -41,12 +47,27 @@ object JapaneseDictionaryManager {
         return file.exists() && file.length() > 5_000_000L
     }
 
+    /**
+     * Records install state without eagerly creating a DexClassLoader for the >5 MB dictionary
+     * at cold start. [ensureLoaded] loads it lazily on the first Japanese romanization request.
+     */
     fun initAtAppStart(context: Context) {
-        if (isDictionaryInstalled(context)) {
-            loadDictionaryIntoRomanizer(context)
-            _downloadState.value = DownloadState.Installed
+        appContext = context.applicationContext
+        _downloadState.value = if (isDictionaryInstalled(context)) {
+            DownloadState.Installed
         } else {
-            _downloadState.value = DownloadState.Idle
+            DownloadState.Idle
+        }
+    }
+
+    fun ensureLoaded() {
+        if (isDictionaryLoaded) return
+        val ctx = appContext ?: return
+        synchronized(this) {
+            if (isDictionaryLoaded) return
+            if (isDictionaryInstalled(ctx)) {
+                loadDictionaryIntoRomanizer(ctx)
+            }
         }
     }
 
@@ -125,6 +146,7 @@ object JapaneseDictionaryManager {
                 file.delete()
             }
             MultiLangRomanizer.setDynamicDictionaryClassLoader(null)
+            isDictionaryLoaded = false
             _downloadState.value = DownloadState.Idle
             true
         } catch (e: Exception) {
@@ -145,6 +167,7 @@ object JapaneseDictionaryManager {
                 context.classLoader
             )
             MultiLangRomanizer.setDynamicDictionaryClassLoader(dexClassLoader)
+            isDictionaryLoaded = true
             Timber.i("Japanese Kuromoji dictionary pack loaded dynamically.")
         } catch (e: Throwable) {
             Timber.e(e, "Failed to load Kuromoji dictionary into DexClassLoader")
