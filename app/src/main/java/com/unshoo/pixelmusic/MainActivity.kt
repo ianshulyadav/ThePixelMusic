@@ -518,17 +518,19 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (jankStats == null) {
-            jankStats = androidx.metrics.performance.JankStats.createAndTrack(
-                window,
-                { frameData ->
-                    if (frameData.isJank && BuildConfig.DEBUG) {
-                        LogUtils.d(this, "JankStats frame drop detected: ${frameData.frameDurationUiNanos / 1_000_000}ms")
+        if (BuildConfig.DEBUG) {
+            if (jankStats == null) {
+                jankStats = androidx.metrics.performance.JankStats.createAndTrack(
+                    window,
+                    { frameData ->
+                        if (frameData.isJank) {
+                            LogUtils.d(this, "JankStats frame drop detected: ${frameData.frameDurationUiNanos / 1_000_000}ms")
+                        }
                     }
-                }
-            )
+                )
+            }
+            jankStats?.isTrackingEnabled = true
         }
-        jankStats?.isTrackingEnabled = true
     }
 
     override fun onPause() {
@@ -962,9 +964,11 @@ class MainActivity : ComponentActivity() {
         // frames but had no way to say *where* — every log line just said "frame drop
         // detected". Tagging the active route here means JankStats attaches it to any frame
         // that overlaps, so a jank report can be traced back to the screen that caused it.
-        LaunchedEffect(currentRoute, rootView) {
-            PerformanceMetricsState.getHolderForHierarchy(rootView).state
-                ?.putState("screen", currentRoute ?: "unknown")
+        if (BuildConfig.DEBUG) {
+            LaunchedEffect(currentRoute, rootView) {
+                PerformanceMetricsState.getHolderForHierarchy(rootView).state
+                    ?.putState("screen", currentRoute ?: "unknown")
+            }
         }
         val platformHapticFeedback = LocalHapticFeedback.current
         val appHapticsConfig = remember(hapticsEnabled) {

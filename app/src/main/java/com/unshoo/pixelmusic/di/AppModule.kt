@@ -481,22 +481,9 @@ object AppModule {
         return SongMetadataEditor(context, musicDao, telegramDao, userPreferencesRepository)
     }
 
-    /**
-     * Provee una instancia singleton de OkHttpClient con logging e interceptor de User-Agent.
-     * Retry logic with backoff is handled in coroutine-based callers.
-     */
-    @Provides
-    @Singleton
-    fun provideOkHttpClient(): OkHttpClient {
-        val loggingInterceptor = HttpLoggingInterceptor().apply {
-            // HEADERS (not BODY) so we never print response bodies that may contain
-            // cookies, tokens, or third-party API payloads. Headers are still useful
-            // for debugging request paths and status codes.
-            level = if (BuildConfig.DEBUG) {
-                HttpLoggingInterceptor.Level.BASIC
-            } else {
-                HttpLoggingInterceptor.Level.NONE
-            }
+    private fun createDebugLoggingInterceptor(level: HttpLoggingInterceptor.Level): HttpLoggingInterceptor {
+        return HttpLoggingInterceptor().apply {
+            this.level = level
             // Redact every header that can carry a credential or session token.
             redactHeader("Authorization")
             redactHeader("Proxy-Authorization")
@@ -507,7 +494,15 @@ object AppModule {
             redactHeader("X-Emby-Authorization")
             redactHeader("X-MediaBrowser-Token")
         }
-        
+    }
+
+    /**
+     * Provee una instancia singleton de OkHttpClient con logging e interceptor de User-Agent.
+     * Retry logic with backoff is handled in coroutine-based callers.
+     */
+    @Provides
+    @Singleton
+    fun provideOkHttpClient(): OkHttpClient {
         // Connection pool with optimized connections for better performance
         val connectionPool = okhttp3.ConnectionPool(
             maxIdleConnections = 5,
@@ -529,9 +524,9 @@ object AppModule {
                     .build()
                 chain.proceed(requestWithUserAgent)
             }
-            .addInterceptor(loggingInterceptor)
             .apply {
                 if (BuildConfig.DEBUG) {
+                    addInterceptor(createDebugLoggingInterceptor(HttpLoggingInterceptor.Level.BASIC))
                     addInterceptor(com.unshoo.pixelmusic.utils.perf.PerfNetworkInterceptor())
                 }
             }
@@ -546,9 +541,6 @@ object AppModule {
     @Singleton
     @FastOkHttpClient
     fun provideFastOkHttpClient(): OkHttpClient {
-        val loggingInterceptor = HttpLoggingInterceptor()
-        loggingInterceptor.setLevel(HttpLoggingInterceptor.Level.HEADERS)
-        
         // Connection pool to reuse connections for better performance
         val connectionPool = okhttp3.ConnectionPool(
             maxIdleConnections = 5,
@@ -591,7 +583,11 @@ object AppModule {
                     .build()
                 chain.proceed(requestWithHeaders)
             }
-            .addInterceptor(loggingInterceptor)
+            .apply {
+                if (BuildConfig.DEBUG) {
+                    addInterceptor(createDebugLoggingInterceptor(HttpLoggingInterceptor.Level.HEADERS))
+                }
+            }
             .build()
     }
 
