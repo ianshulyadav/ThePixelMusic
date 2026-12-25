@@ -4,7 +4,7 @@ import androidx.compose.ui.Alignment
 import kotlinx.coroutines.launch
 import com.unshoo.pixelmusic.data.preferences.dataStore
 import androidx.datastore.preferences.core.edit
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -588,7 +588,7 @@ private fun LyricsAppearanceControls(
     val blurKey = androidx.datastore.preferences.core.booleanPreferencesKey("animated_lyrics_blur_enabled")
     val prefs by androidx.compose.runtime.remember(context) {
         context.dataStore.data
-    }.collectAsState(initial = null)
+    }.collectAsStateWithLifecycle(initialValue = null)
     val textScale = prefs?.get(textScaleKey) ?: 1f
     val animated = prefs?.get(animatedKey) ?: false
     val blur = prefs?.get(blurKey) ?: true
