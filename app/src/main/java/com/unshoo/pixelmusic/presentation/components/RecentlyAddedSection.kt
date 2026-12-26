@@ -48,10 +48,6 @@ import com.unshoo.pixelmusic.R
 import com.unshoo.pixelmusic.data.model.Song
 import com.unshoo.pixelmusic.ui.theme.LocalPixelMusicDarkTheme
 import kotlinx.collections.immutable.ImmutableList
-import java.text.SimpleDateFormat
-import java.util.Calendar
-import java.util.Date
-import java.util.Locale
 
 internal val RecentlyAddedCardWidth = 168.dp
 private val LatestArtSize = 120.dp
@@ -355,8 +351,5 @@ private fun relativeAddedLabel(addedMs: Long, now: Long): String? {
 private fun rowDateLabel(addedMs: Long, now: Long): String? {
     if (addedMs <= 0L) return null
     if (now - addedMs < NEW_WINDOW_MS) return relativeAddedLabel(addedMs, now)
-    val year = Calendar.getInstance().apply { timeInMillis = addedMs }.get(Calendar.YEAR)
-    val thisYear = Calendar.getInstance().apply { timeInMillis = now }.get(Calendar.YEAR)
-    val pattern = if (year == thisYear) "MMMM d" else "MMM d, yyyy"
-    return SimpleDateFormat(pattern, Locale.getDefault()).format(Date(addedMs))
+    return com.unshoo.pixelmusic.presentation.components.cards.DateLabelFormatter.formatMonthDay(addedMs, now)
 }

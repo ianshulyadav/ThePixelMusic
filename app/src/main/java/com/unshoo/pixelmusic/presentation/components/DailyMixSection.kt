@@ -305,16 +305,18 @@ fun DailyMixHeader(
             ) {
                 thumbnails.forEachIndexed { index, song ->
                     val modifier = shapeConditionalModifier(index)
+                    val avatarShape = threeShapeSwitch(index)
                     Box(
                         modifier = modifier
                             //.size(48.dp)
-                            .clip(threeShapeSwitch(index))
-                            .border(2.dp, MaterialTheme.colorScheme.surface, threeShapeSwitch(index))
+                            .clip(avatarShape)
+                            .border(2.dp, MaterialTheme.colorScheme.surface, avatarShape)
                     ) {
                         SmartImage(
                             model = song.albumArtUriString,
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
+                            targetSize = com.unshoo.pixelmusic.presentation.components.SmartImageCompactListTargetSize,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
