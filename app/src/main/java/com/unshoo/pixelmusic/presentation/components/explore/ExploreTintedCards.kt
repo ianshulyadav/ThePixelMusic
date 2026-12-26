@@ -6,6 +6,7 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
@@ -648,11 +649,19 @@ fun ExploreTintedTileRail(
         return
     }
     val carouselState = rememberCarouselState { items.size }
+    val flingBehavior = CarouselDefaults.multiBrowseFlingBehavior(
+        state = carouselState,
+        decayAnimationSpec = exponentialDecay(frictionMultiplier = 0.78f),
+        snapAnimationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+    )
     HorizontalUncontainedCarousel(
         state = carouselState,
         itemWidth = tileWidth,
         itemSpacing = 10.dp,
-        flingBehavior = CarouselDefaults.noSnapFlingBehavior(),
+        flingBehavior = flingBehavior,
         contentPadding = RailPadding,
         modifier = modifier
             .fillMaxWidth()
