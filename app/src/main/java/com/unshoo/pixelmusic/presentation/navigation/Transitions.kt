@@ -3,111 +3,68 @@ package com.unshoo.pixelmusic.presentation.navigation
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.ui.graphics.TransformOrigin
-import com.unshoo.pixelmusic.ui.theme.ExpressiveSprings
 
-// Material 3 Expressive easing curves from material-components-android / M3 motion spec
+// Material 3 Expressive easing curves kept exported for AppNavigation root transitions.
 val EmphasizedEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 val EmphasizedDecelerateEasing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
 val EmphasizedAccelerateEasing = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)
 
-/**
- * M3 Expressive Shared-Axis / Container Transform entry for detail sheets (Playlists, Albums, Artists).
- * Calm zoom-in slide transition with very calm fade after the zoom-in initiates.
- */
-fun enterTransition(): EnterTransition = slideInVertically(
-    animationSpec = spring(
-        dampingRatio = 0.84f,
-        stiffness = ExpressiveSprings.DefaultSpatialStiffness
-    ),
-    initialOffsetY = { (it * 0.08f).toInt() }
-) + scaleIn(
-    animationSpec = spring(
-        dampingRatio = 0.84f,
-        stiffness = ExpressiveSprings.DefaultSpatialStiffness
-    ),
-    initialScale = 0.92f,
-    transformOrigin = TransformOrigin.Center
+// Saurav-style calm, unhurried two-phase zoom curves (zero spring overshoot, GPU-only scale + fade).
+val SmoothZoomOutEasing = CubicBezierEasing(0.32f, 0.0f, 0.2f, 1.0f)
+val SmoothZoomInEasing = CubicBezierEasing(0.22f, 0.68f, 0.18f, 1.0f)
+
+const val TRANSITION_DURATION = 420
+
+private val ScreenEnterTransition: EnterTransition = scaleIn(
+    animationSpec = tween(durationMillis = 320, delayMillis = 80, easing = SmoothZoomInEasing),
+    initialScale = 0.88f,
+    transformOrigin = TransformOrigin.Center,
 ) + fadeIn(
-    animationSpec = tween(
-        durationMillis = 300,
-        delayMillis = 85,
-        easing = EmphasizedDecelerateEasing
-    )
+    animationSpec = tween(durationMillis = 270, delayMillis = 80, easing = SmoothZoomInEasing),
 )
 
-/**
- * Calm background screen transition when navigating forward to detail screen.
- * Zoom-out receding scale with calm fade out in lockstep.
- */
-fun exitTransition(): ExitTransition = scaleOut(
-    animationSpec = spring(
-        dampingRatio = 1f,
-        stiffness = ExpressiveSprings.FastSpatialStiffness
-    ),
-    targetScale = 0.95f,
-    transformOrigin = TransformOrigin.Center
+private val ScreenExitTransition: ExitTransition = scaleOut(
+    animationSpec = tween(durationMillis = 280, easing = SmoothZoomOutEasing),
+    targetScale = 0.90f,
+    transformOrigin = TransformOrigin.Center,
 ) + fadeOut(
-    animationSpec = tween(durationMillis = 160, easing = EmphasizedAccelerateEasing)
+    animationSpec = tween(durationMillis = 220, delayMillis = 40, easing = SmoothZoomOutEasing),
 )
 
-/**
- * Background screen re-entry when popping back from detail screen.
- * Restores smoothly and immediately in lockstep with the dismiss animation,
- * eliminating lingering spring settling latency so the screen is instantly interactive.
- */
-fun popEnterTransition(): EnterTransition = scaleIn(
-    animationSpec = spring(
-        dampingRatio = 1f,
-        stiffness = ExpressiveSprings.FastSpatialStiffness
-    ),
-    initialScale = 0.95f,
-    transformOrigin = TransformOrigin.Center
+private val ScreenPopEnterTransition: EnterTransition = scaleIn(
+    animationSpec = tween(durationMillis = 320, delayMillis = 70, easing = SmoothZoomInEasing),
+    initialScale = 0.90f,
+    transformOrigin = TransformOrigin.Center,
 ) + fadeIn(
-    animationSpec = tween(
-        durationMillis = 180,
-        easing = EmphasizedDecelerateEasing
-    )
+    animationSpec = tween(durationMillis = 260, delayMillis = 70, easing = SmoothZoomInEasing),
 )
 
-/**
- * Fluid, calm dismiss for detail sheets (Playlists, Albums, Artists).
- * Glides down in lockstep with zoom-out and fade-out.
- */
-fun popExitTransition(): ExitTransition = slideOutVertically(
-    animationSpec = spring(
-        dampingRatio = 1f,
-        stiffness = ExpressiveSprings.DefaultSpatialStiffness
-    ),
-    targetOffsetY = { (it * 0.08f).toInt() }
-) + scaleOut(
-    animationSpec = spring(
-        dampingRatio = 1f,
-        stiffness = ExpressiveSprings.DefaultSpatialStiffness
-    ),
-    targetScale = 0.92f,
-    transformOrigin = TransformOrigin.Center
+private val ScreenPopExitTransition: ExitTransition = scaleOut(
+    animationSpec = tween(durationMillis = 270, easing = SmoothZoomOutEasing),
+    targetScale = 0.88f,
+    transformOrigin = TransformOrigin.Center,
 ) + fadeOut(
-    animationSpec = tween(durationMillis = 160, easing = EmphasizedAccelerateEasing)
+    animationSpec = tween(durationMillis = 210, easing = SmoothZoomOutEasing),
 )
 
-// Responsive settings transitions match Storage Sense's M3 Expressive container transform
-fun settingsPopExitTransition(): ExitTransition = popExitTransition()
+/** Smooth two-phase zoom-in entry for detail and Settings screens (matches Saurav, zero bounce). */
+fun enterTransition(): EnterTransition = ScreenEnterTransition
 
-fun settingsPopEnterTransition(): EnterTransition = popEnterTransition()
+/** Smooth background recede when pushing a detail or Settings screen. */
+fun exitTransition(): ExitTransition = ScreenExitTransition
 
+/** Smooth re-entry when popping back from a detail or Settings screen. */
+fun popEnterTransition(): EnterTransition = ScreenPopEnterTransition
 
+/** Smooth zoom-out + fade dismiss for detail and Settings screens (matches Saurav). */
+fun popExitTransition(): ExitTransition = ScreenPopExitTransition
 
+fun settingsPopExitTransition(): ExitTransition = ScreenPopExitTransition
 
-
+fun settingsPopEnterTransition(): EnterTransition = ScreenPopEnterTransition

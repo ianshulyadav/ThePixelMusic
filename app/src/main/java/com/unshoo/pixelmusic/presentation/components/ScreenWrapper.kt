@@ -1,7 +1,11 @@
 package com.unshoo.pixelmusic.presentation.components
 
 import androidx.annotation.OptIn
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -125,46 +129,19 @@ fun ScreenWrapper(
             myEntry?.lifecycle?.currentState != Lifecycle.State.CREATED
     }
 
-    // Declarative Animations
-    // Radius: Only background screens being covered by a sheet/detail screen should round their corners (20dp).
-    // Foreground screens (active or entering) remain edge-to-edge without snapping.
-    val targetRadius = if (shouldRunDepthEffects && shouldDim) 20f else 0f
-    // M3 Expressive effects springs — critically damped (no overshoot), settling ~250ms.
-    val motionScheme = MaterialTheme.motionScheme
-
-    val cornerRadius by animateFloatAsState(
-        targetValue = targetRadius,
-        animationSpec = motionScheme.defaultEffectsSpec(),
-        label = "cornerRadius"
-    )
-
-    // Dim: If strictly behind Top -> 0.4f. Else -> 0f.
-    val targetDim = if (shouldRunDepthEffects && shouldDim) 0.4f else 0f
-    val dimAlpha by animateFloatAsState(
+    // Draw-phase depth dim (matches Saurav): no per-frame RoundedCornerShape clip allocation
+    // and zero recompositions while pushing/popping Settings or detail screens.
+    val depthEasing = remember { CubicBezierEasing(0.25f, 0.1f, 0.25f, 1.0f) }
+    val targetDim = if (shouldRunDepthEffects && shouldDim) 0.28f else 0f
+    val dimAlphaState = animateFloatAsState(
         targetValue = targetDim,
-        animationSpec = motionScheme.defaultEffectsSpec(),
-        label = "dimAlpha"
+        animationSpec = tween(durationMillis = 360, easing = depthEasing),
+        label = "dimAlpha",
     )
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            // Keep both the graphicsLayer modifier AND its compositingStrategy stable across
-            // the full lifecycle of the screen. Toggling the strategy between Auto and
-            // Offscreen mid-transition (when cornerRadius crosses the threshold) causes the
-            // RenderNode's rendering mode to flip for one frame, producing a subtle flash on
-            // the outgoing screen right as the animation starts. Main root tab switches are
-            // the exception: Home/Search/Library keep the same slide/fade transition, but skip
-            // the expensive offscreen depth layer while no deeper screen is visible.
-            .graphicsLayer {
-                // Smooth shape clipping without forcing GPU Offscreen framebuffer allocation
-                if (shouldRunDepthEffects && cornerRadius > 0.5f) {
-                    this.shape = RoundedCornerShape(cornerRadius.dp)
-                    this.clip = true
-                } else {
-                    this.clip = false
-                }
-            }
             .background(MaterialTheme.colorScheme.background)
     ) {
         // Main tabs leave room for the navigation rail. Wide windows center single-column screens. The Box is always present (only its modifier
@@ -189,11 +166,15 @@ fun ScreenWrapper(
         // Always composed with alpha-driven visibility instead of a conditional node.
         // Conditionally adding/removing this Box when dimAlpha crosses 0 added a node to
         // the composition tree mid-transition and contributed to the outgoing-screen flash.
-        Box(
+        Spacer(
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer { alpha = dimAlpha }
-                .background(Color.Black)
+                .drawBehind {
+                    val alpha = dimAlphaState.value
+                    if (alpha > 0.005f) {
+                        drawRect(color = Color.Black, alpha = alpha)
+                    }
+                }
         )
 
         // Input gate overlay (see comment above). As the topmost child of this
