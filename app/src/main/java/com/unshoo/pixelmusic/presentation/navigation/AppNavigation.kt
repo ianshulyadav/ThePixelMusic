@@ -1101,6 +1101,33 @@ private fun mainRootDirection(
     return if (toIndex > fromIndex) MainRootDirection.FORWARD else MainRootDirection.BACKWARD
 }
 
+private val RootEnterForwardTween = tween<IntOffset>(durationMillis = 280, easing = EmphasizedDecelerateEasing)
+private val RootExitForwardTween = tween<IntOffset>(durationMillis = 180, easing = EmphasizedAccelerateEasing)
+private val RootScaleEnterTween = tween<Float>(durationMillis = 280, easing = EmphasizedDecelerateEasing)
+private val RootScaleExitTween = tween<Float>(durationMillis = 180, easing = EmphasizedAccelerateEasing)
+private val RootFadeEnterTween = tween<Float>(durationMillis = 220, easing = EmphasizedDecelerateEasing)
+private val RootFadeExitTween = tween<Float>(durationMillis = 140, easing = EmphasizedAccelerateEasing)
+
+private val RootForwardEnter: EnterTransition =
+    slideInHorizontally(animationSpec = RootEnterForwardTween, initialOffsetX = { (it * 0.06f).toInt() }) +
+        scaleIn(animationSpec = RootScaleEnterTween, initialScale = 0.965f, transformOrigin = TransformOrigin.Center) +
+        fadeIn(animationSpec = RootFadeEnterTween)
+
+private val RootBackwardEnter: EnterTransition =
+    slideInHorizontally(animationSpec = RootEnterForwardTween, initialOffsetX = { -(it * 0.06f).toInt() }) +
+        scaleIn(animationSpec = RootScaleEnterTween, initialScale = 0.965f, transformOrigin = TransformOrigin.Center) +
+        fadeIn(animationSpec = RootFadeEnterTween)
+
+private val RootForwardExit: ExitTransition =
+    slideOutHorizontally(animationSpec = RootExitForwardTween, targetOffsetX = { -(it * 0.06f).toInt() }) +
+        scaleOut(animationSpec = RootScaleExitTween, targetScale = 0.965f, transformOrigin = TransformOrigin.Center) +
+        fadeOut(animationSpec = RootFadeExitTween)
+
+private val RootBackwardExit: ExitTransition =
+    slideOutHorizontally(animationSpec = RootExitForwardTween, targetOffsetX = { (it * 0.06f).toInt() }) +
+        scaleOut(animationSpec = RootScaleExitTween, targetScale = 0.965f, transformOrigin = TransformOrigin.Center) +
+        fadeOut(animationSpec = RootFadeExitTween)
+
 private fun mainRootEnterTransition(
     fromRoute: String?,
     toRoute: String?,
@@ -1122,48 +1149,8 @@ private fun mainRootEnterTransition(
         }
     }
     return when (mainRootDirection(fromRoute, toRoute, isFloatingPill)) {
-        MainRootDirection.FORWARD -> {
-            slideInHorizontally(
-                animationSpec = spring(
-                    stiffness = ExpressiveSprings.DefaultSpatialStiffness,
-                    dampingRatio = 0.82f
-                ),
-                initialOffsetX = { (it * 0.08f).toInt() }
-            ) + scaleIn(
-                animationSpec = spring(
-                    stiffness = ExpressiveSprings.DefaultSpatialStiffness,
-                    dampingRatio = 0.82f
-                ),
-                initialScale = 0.92f,
-                transformOrigin = TransformOrigin.Center
-            ) + fadeIn(
-                animationSpec = androidx.compose.animation.core.tween(
-                    durationMillis = 200,
-                    easing = EmphasizedDecelerateEasing
-                )
-            )
-        }
-        MainRootDirection.BACKWARD -> {
-            slideInHorizontally(
-                animationSpec = spring(
-                    stiffness = ExpressiveSprings.DefaultSpatialStiffness,
-                    dampingRatio = 0.82f
-                ),
-                initialOffsetX = { -(it * 0.08f).toInt() }
-            ) + scaleIn(
-                animationSpec = spring(
-                    stiffness = ExpressiveSprings.DefaultSpatialStiffness,
-                    dampingRatio = 0.82f
-                ),
-                initialScale = 0.92f,
-                transformOrigin = TransformOrigin.Center
-            ) + fadeIn(
-                animationSpec = androidx.compose.animation.core.tween(
-                    durationMillis = 200,
-                    easing = EmphasizedDecelerateEasing
-                )
-            )
-        }
+        MainRootDirection.FORWARD -> RootForwardEnter
+        MainRootDirection.BACKWARD -> RootBackwardEnter
         null -> fallback
     }
 }
@@ -1189,48 +1176,8 @@ private fun mainRootExitTransition(
         }
     }
     return when (mainRootDirection(fromRoute, toRoute, isFloatingPill)) {
-        MainRootDirection.FORWARD -> {
-            slideOutHorizontally(
-                animationSpec = spring(
-                    stiffness = ExpressiveSprings.DefaultSpatialStiffness,
-                    dampingRatio = 1f
-                ),
-                targetOffsetX = { -(it * 0.08f).toInt() }
-            ) + scaleOut(
-                animationSpec = spring(
-                    stiffness = ExpressiveSprings.DefaultSpatialStiffness,
-                    dampingRatio = 1f
-                ),
-                targetScale = 0.92f,
-                transformOrigin = TransformOrigin.Center
-            ) + fadeOut(
-                animationSpec = androidx.compose.animation.core.tween(
-                    durationMillis = 160,
-                    easing = EmphasizedAccelerateEasing
-                )
-            )
-        }
-        MainRootDirection.BACKWARD -> {
-            slideOutHorizontally(
-                animationSpec = spring(
-                    stiffness = ExpressiveSprings.DefaultSpatialStiffness,
-                    dampingRatio = 1f
-                ),
-                targetOffsetX = { (it * 0.08f).toInt() }
-            ) + scaleOut(
-                animationSpec = spring(
-                    stiffness = ExpressiveSprings.DefaultSpatialStiffness,
-                    dampingRatio = 1f
-                ),
-                targetScale = 0.92f,
-                transformOrigin = TransformOrigin.Center
-            ) + fadeOut(
-                animationSpec = androidx.compose.animation.core.tween(
-                    durationMillis = 160,
-                    easing = EmphasizedAccelerateEasing
-                )
-            )
-        }
+        MainRootDirection.FORWARD -> RootForwardExit
+        MainRootDirection.BACKWARD -> RootBackwardExit
         null -> fallback
     }
 }
