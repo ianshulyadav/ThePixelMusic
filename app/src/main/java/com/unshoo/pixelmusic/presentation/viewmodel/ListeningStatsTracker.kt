@@ -536,9 +536,34 @@ class ListeningStatsTracker @Inject constructor(
         }
     }
 
-    @Synchronized
+    private data class PendingPlaybackPersist(
+        val songId: String,
+        val listened: Long,
+        val timestamp: Long,
+        val title: String?,
+        val artist: String?,
+        val thumbnail: String?,
+        val genre: String?,
+        val album: String?
+    )
+
     fun finalizeCurrentSession(forceSynchronousPersistence: Boolean = false) {
-        val session = currentSession ?: return
+        val pending = synchronized(this) { finalizeCurrentSessionLocked() } ?: return
+        persistPlayback(
+            songId = pending.songId,
+            listened = pending.listened,
+            timestamp = pending.timestamp,
+            forceSynchronous = forceSynchronousPersistence,
+            title = pending.title,
+            artist = pending.artist,
+            thumbnail = pending.thumbnail,
+            genre = pending.genre,
+            album = pending.album
+        )
+    }
+
+    private fun finalizeCurrentSessionLocked(): PendingPlaybackPersist? {
+        val session = currentSession ?: return null
         val nowRealtime = SystemClock.elapsedRealtime()
         val nowEpoch = System.currentTimeMillis()
         accumulateRealtimeListening(session, nowRealtime)
@@ -570,6 +595,8 @@ class ListeningStatsTracker @Inject constructor(
             }
             telemetryCpn = null
         }
+
+        var pendingPersist: PendingPlaybackPersist? = null
         if (completedPlayback) {
             val rawEndTimestamp = when {
                 session.isPlaying -> nowEpoch
@@ -579,7 +606,6 @@ class ListeningStatsTracker @Inject constructor(
             val timestamp = rawEndTimestamp
                 .coerceAtLeast(session.startedAtEpochMs.coerceAtLeast(0L))
                 .coerceAtMost(nowEpoch)
-            val songId = session.songId
             val historyEntry = PlaybackStatsRepository.PlaybackHistoryEntry(
                 songId = songId,
                 timestamp = timestamp,
@@ -593,11 +619,10 @@ class ListeningStatsTracker @Inject constructor(
                 val withoutDup = current.filterNot { it.songId == songId }
                 (listOf(historyEntry) + withoutDup).take(MAX_INTERNAL_PLAYBACK_HISTORY_ITEMS)
             }
-            persistPlayback(
+            pendingPersist = PendingPlaybackPersist(
                 songId = songId,
                 listened = countedDuration,
                 timestamp = timestamp,
-                forceSynchronous = forceSynchronousPersistence,
                 title = session.title,
                 artist = session.artist,
                 thumbnail = session.thumbnail,
@@ -612,6 +637,7 @@ class ListeningStatsTracker @Inject constructor(
         if (pendingVoluntarySongId == session.songId) {
             pendingVoluntarySongId = null
         }
+        return pendingPersist
     }
 
     @Synchronized
@@ -619,7 +645,6 @@ class ListeningStatsTracker @Inject constructor(
         finalizeCurrentSession()
     }
 
-    @Synchronized
     fun onCleared() {
         finalizeCurrentSession(forceSynchronousPersistence = true)
         // BUGFIX: Do NOT null `scope` here. ListeningStatsTracker is @Singleton and
