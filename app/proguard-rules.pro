@@ -267,6 +267,3 @@
 -keep class * implements com.unshoo.pixelmusic.data.discord.DiscordNative$Sink { *; }
 -keep class com.discord.** { *; }
 -dontwarn com.discord.**
-
-# Keep TAndroidLame JNI bridge classes/methods for MP3-only downloads.
--keep class com.naman14.androidlame.** { *; }

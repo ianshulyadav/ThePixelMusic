@@ -72,7 +72,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AudioFile
 import androidx.compose.material.icons.outlined.ClearAll
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Info
@@ -675,13 +674,6 @@ fun SettingsCategoryScreen(
                                         settingsViewModel.setDownloadAudioQuality(com.unshoo.pixelmusic.data.preferences.DownloadAudioQuality.valueOf(key))
                                     },
                                     leadingIcon = { Icon(painterResource(R.drawable.outline_high_quality_24), null, tint = MaterialTheme.colorScheme.secondary) }
-                                )
-                                SwitchSettingItem(
-                                    title = stringResource(R.string.settings_download_mp3_only_title),
-                                    subtitle = stringResource(R.string.settings_download_mp3_only_desc),
-                                    checked = uiState.downloadMp3Only,
-                                    onCheckedChange = { settingsViewModel.setDownloadMp3Only(it) },
-                                    leadingIcon = { Icon(Icons.Outlined.AudioFile, null, tint = MaterialTheme.colorScheme.secondary) }
                                 )
                             }
 

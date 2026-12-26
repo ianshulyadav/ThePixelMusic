@@ -277,8 +277,6 @@
     <string name="settings_download_directory_desc">Configure storage location for downloaded songs</string>
     <string name="settings_download_audio_quality_title">Download Audio Quality</string>
     <string name="settings_download_audio_quality_desc">Quality for downloaded songs</string>
-    <string name="settings_download_mp3_only_title">Download as MP3 only</string>
-    <string name="settings_download_mp3_only_desc">Convert downloaded songs to MP3 instead of M4A, Opus, or FLAC</string>
     <string name="settings_pitch_black_title">Pitch Black</string>
     <string name="settings_pitch_black_desc">Pure black theme to save battery on OLED screens</string>
     <string name="settings_kanji_dict_title">Japanese Kanji Dictionary</string>

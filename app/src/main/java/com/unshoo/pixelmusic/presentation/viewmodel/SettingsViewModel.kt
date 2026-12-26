@@ -190,7 +190,6 @@ data class SettingsUiState(
     val exploreListenBrainzEnabled: Boolean = true,
     val filterCoverAndLofi: Boolean = true,
     val downloadAudioQuality: DownloadAudioQuality = DownloadAudioQuality.HIGH,
-    val downloadMp3Only: Boolean = false,
     val proxyEnabled: Boolean = false,
     val proxyType: ProxyType = ProxyType.HTTP,
     val proxyHost: String = "",
@@ -1019,12 +1018,6 @@ class SettingsViewModel @Inject constructor(
             }
         }
 
-        viewModelScope.launch {
-            userPreferencesRepository.downloadMp3OnlyFlow.collect { enabled ->
-                _uiState.update { it.copy(downloadMp3Only = enabled) }
-            }
-        }
-
         viewModelScope.launch(Dispatchers.IO) {
             com.unshoo.pixelmusic.data.lossless.LosslessStreamResolver.isLosslessConfiguredOrSignedInFlow(context).collect { available ->
                 _uiState.update { it.copy(isLosslessAvailable = available) }
@@ -1824,12 +1817,6 @@ fun setBeta05CleanInstallDisclaimerDismissed(dismissed: Boolean) {
     fun setDownloadAudioQuality(quality: DownloadAudioQuality) {
         viewModelScope.launch {
             userPreferencesRepository.setDownloadAudioQuality(quality)
-        }
-    }
-
-    fun setDownloadMp3Only(enabled: Boolean) {
-        viewModelScope.launch {
-            userPreferencesRepository.setDownloadMp3Only(enabled)
         }
     }
 

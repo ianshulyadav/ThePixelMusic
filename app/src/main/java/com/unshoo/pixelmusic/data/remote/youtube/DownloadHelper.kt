@@ -10,7 +10,6 @@ import com.unshoo.pixelmusic.data.model.youtube.Song
 import com.unshoo.pixelmusic.data.lossless.cache.LosslessFileCache
 import com.unshoo.pixelmusic.data.storage.AutoSongCache
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
@@ -146,12 +145,6 @@ object DownloadHelper {
         val downloadQuality = userPreferencesRepository?.downloadAudioQualityFlow?.first()
             ?: DownloadAudioQuality.HIGH
         val allowLossless = (downloadQuality == DownloadAudioQuality.MAX)
-        val mp3Only = if (cacheOnly) {
-            false
-        } else {
-            userPreferencesRepository?.downloadMp3OnlyFlow?.first() ?: false
-        }
-        val mp3BitrateKbps = Mp3Transcoder.bitrateFor(downloadQuality)
 
         val customPath = if (cacheOnly) "" else DatastoreRepository(context).customDownloadPath.first()
         val safeTitle = song.title.replace(Regex("[\\\\/:*?\"\\<>|]"), "_")
@@ -162,13 +155,9 @@ object DownloadHelper {
                 val treeUri = Uri.parse(customPath)
                 val documentDir = DocumentFile.fromTreeUri(context, treeUri)
                 val baseName = "$safeTitle - $safeArtist"
-                val extensions = if (mp3Only) {
-                    listOf("mp3")
-                } else {
-                    buildList {
-                        if (allowLossless) add("flac")
-                        addAll(listOf("m4a", "opus", "ogg", "webm", "mp3"))
-                    }
+                val extensions = buildList {
+                    if (allowLossless) add("flac")
+                    addAll(listOf("m4a", "opus", "ogg", "webm", "mp3"))
                 }
                 for (ext in extensions) {
                     val existing = documentDir?.let { folder.find(context, it, "$baseName.$ext") }
@@ -191,74 +180,42 @@ object DownloadHelper {
         val flacFile = File(audioDir, "${song.youtubeId}.flac")
         val m4aFile = File(audioDir, "${song.youtubeId}.m4a")
         val webmFile = File(audioDir, "${song.youtubeId}.webm")
-        val opusFile = File(audioDir, "${song.youtubeId}.opus")
-        val mp3File = File(audioDir, "${song.youtubeId}.mp3")
 
-        if (mp3Only) {
-            if (mp3File.exists() && mp3File.length() > 0) {
-                return@withContext mp3File.absolutePath
+        if (allowLossless && flacFile.exists() && flacFile.length() > 0) {
+            return@withContext flacFile.absolutePath
+        }
+        if (m4aFile.exists() && m4aFile.length() > 0) {
+            return@withContext m4aFile.absolutePath
+        }
+        val opusFile = File(audioDir, "${song.youtubeId}.opus")
+        if (opusFile.exists() && opusFile.length() > 0) {
+            return@withContext opusFile.absolutePath
+        }
+        for (extension in listOf("mp3", "ogg")) {
+            val existing = File(audioDir, "${song.youtubeId}.$extension")
+            if (existing.length() > 0) return@withContext existing.absolutePath
+        }
+        if (webmFile.exists() && webmFile.length() > 0) {
+            // Older builds saved AAC data under ".webm"; rename it to its real container so the
+            // library, MediaStore and tag writers recognise it.
+            val sniffed = sniffAudioContainer(webmFile)
+            if (sniffed != null && sniffed.first != "webm") {
+                val fixed = File(audioDir, "${song.youtubeId}.${sniffed.first}")
+                if (webmFile.renameTo(fixed)) return@withContext fixed.absolutePath
             }
-        } else {
-            if (allowLossless && flacFile.exists() && flacFile.length() > 0) {
-                return@withContext flacFile.absolutePath
-            }
-            if (m4aFile.exists() && m4aFile.length() > 0) {
-                return@withContext m4aFile.absolutePath
-            }
-            if (opusFile.exists() && opusFile.length() > 0) {
+            // Real WebM/Opus from an older build: rewrap to Ogg so it is visible as music.
+            if (AudioContainerRemuxer.remuxWebmToOgg(webmFile, opusFile)) {
+                runCatching { webmFile.delete() }
                 return@withContext opusFile.absolutePath
             }
-            for (extension in listOf("mp3", "ogg")) {
-                val existing = File(audioDir, "${song.youtubeId}.$extension")
-                if (existing.length() > 0) return@withContext existing.absolutePath
-            }
-            if (webmFile.exists() && webmFile.length() > 0) {
-                // Older builds saved AAC data under ".webm"; rename it to its real container so the
-                // library, MediaStore and tag writers recognise it.
-                val sniffed = sniffAudioContainer(webmFile)
-                if (sniffed != null && sniffed.first != "webm") {
-                    val fixed = File(audioDir, "${song.youtubeId}.${sniffed.first}")
-                    if (webmFile.renameTo(fixed)) return@withContext fixed.absolutePath
-                }
-                // Real WebM/Opus from an older build: rewrap to Ogg so it is visible as music.
-                if (AudioContainerRemuxer.remuxWebmToOgg(webmFile, opusFile)) {
-                    runCatching { webmFile.delete() }
-                    return@withContext opusFile.absolutePath
-                }
-                return@withContext webmFile.absolutePath
-            }
+            return@withContext webmFile.absolutePath
         }
 
         val tempFile = File(audioDir, "${song.youtubeId}.tmp")
 
         val remuxTemp = File(audioDir, "${song.youtubeId}.remux.tmp")
-        val mp3Temp = File(audioDir, "${song.youtubeId}.mp3.tmp")
-        val currentJob = coroutineContext[Job]
         fun cleanupTempFile() {
             tempFile.delete()
-        }
-        suspend fun convertTempToMp3IfNeeded(sourceExt: String): String {
-            if (cacheOnly || !mp3Only || sourceExt == "mp3") return sourceExt
-            ensureActive()
-            val converted = withLowPriorityPostProcessing {
-                Mp3Transcoder.transcodeToMp3(
-                    source = tempFile,
-                    output = mp3Temp,
-                    bitrateKbps = mp3BitrateKbps,
-                    isCancelled = { currentJob?.isActive == false }
-                )
-            }
-            ensureActive()
-            if (!converted || !mp3Temp.exists() || mp3Temp.length() <= 0L) {
-                runCatching { mp3Temp.delete() }
-                throw IOException("MP3 conversion failed for ${song.youtubeId} ($sourceExt)")
-            }
-            cleanupTempFile()
-            if (!mp3Temp.renameTo(tempFile)) {
-                mp3Temp.copyTo(tempFile, overwrite = true)
-                runCatching { mp3Temp.delete() }
-            }
-            return "mp3"
         }
 
         val isSaavnEnabled = userPreferencesRepository?.enableSaavnStreamingFlow?.first() ?: true
@@ -317,11 +274,7 @@ object DownloadHelper {
                         connections = connections,
                         meter = meter,
                     )
-                    val segExt = if (cacheFile != null) {
-                        assembled.extension
-                    } else {
-                        convertTempToMp3IfNeeded(assembled.extension)
-                    }
+                    val segExt = assembled.extension
                     val segDynamicName = "$safeTitle - $safeArtist.$segExt"
                     val segOutputFile = File(audioDir, "${song.youtubeId}.$segExt")
 
@@ -423,9 +376,8 @@ object DownloadHelper {
                 var finalExt = sniffAudioContainer(tempFile)?.first ?: ext
 
                 // WebM is indexed by Android as video, so it never appears in the music library or
-                // folder scans. Rewrap the Opus stream into Ogg (no re-encode, no quality loss) unless
-                // MP3-only conversion will transcode it directly.
-                if (finalExt == "webm" && !mp3Only) {
+                // folder scans. Rewrap the Opus stream into Ogg (no re-encode, no quality loss).
+                if (finalExt == "webm") {
                     val oggTemp = remuxTemp
                     if (withLowPriorityPostProcessing { AudioContainerRemuxer.remuxWebmToOgg(tempFile, oggTemp) }) {
                         cleanupTempFile()
@@ -437,8 +389,6 @@ object DownloadHelper {
                     }
                 }
                 remuxTemp.delete()
-                finalExt = convertTempToMp3IfNeeded(finalExt)
-                mp3Temp.delete()
                 val finalFileName = "$safeTitle - $safeArtist.$finalExt"
                 val finalOutputFile = File(audioDir, "${song.youtubeId}.$finalExt")
 
@@ -472,12 +422,10 @@ object DownloadHelper {
 
             } catch (e: CancellationException) {
                 remuxTemp.delete()
-                mp3Temp.delete()
                 cleanupTempFile()
                 throw e
             } catch (e: Exception) {
                 remuxTemp.delete()
-                mp3Temp.delete()
                 cleanupTempFile()
                 PixelMusicHelper.printe("Download attempt $attempt/$maxRetries failed for ${song.title}: ${e.message}")
                 ensureActive()
