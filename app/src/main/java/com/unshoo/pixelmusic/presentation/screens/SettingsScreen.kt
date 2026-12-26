@@ -190,7 +190,7 @@ fun SettingsScreen(
 
             if (topBarHeight.value != targetValue) {
                 coroutineScope.launch {
-                    topBarHeight.animateTo(targetValue, spring(stiffness = Spring.StiffnessMedium))
+                    topBarHeight.animateTo(targetValue, androidx.compose.animation.core.tween(durationMillis = 220, easing = com.unshoo.pixelmusic.presentation.navigation.SmoothZoomInEasing))
                 }
             }
         }

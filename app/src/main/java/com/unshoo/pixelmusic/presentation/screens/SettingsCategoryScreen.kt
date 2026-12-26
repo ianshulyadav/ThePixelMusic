@@ -423,14 +423,11 @@ fun SettingsCategoryScreen(
     val titleMaxLines = if (isLongTitle) 2 else 1
 
     val topBarHeight = remember(maxTopBarHeightPx) { Animatable(maxTopBarHeightPx) }
-    var collapseFraction by remember { mutableStateOf(0f) }
-
-    LaunchedEffect(topBarHeight.value, maxTopBarHeightPx) {
-        collapseFraction =
-                1f -
-                        ((topBarHeight.value - minTopBarHeightPx) /
-                                        (maxTopBarHeightPx - minTopBarHeightPx))
-                                .coerceIn(0f, 1f)
+    val collapseFraction by remember(minTopBarHeightPx, maxTopBarHeightPx) {
+        androidx.compose.runtime.derivedStateOf {
+            1f - ((topBarHeight.value - minTopBarHeightPx) /
+                (maxTopBarHeightPx - minTopBarHeightPx)).coerceIn(0f, 1f)
+        }
     }
 
     LaunchedEffect(customCategoryTitle) {

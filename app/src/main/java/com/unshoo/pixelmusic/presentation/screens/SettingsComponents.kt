@@ -9,6 +9,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import com.unshoo.pixelmusic.presentation.navigation.SmoothZoomInEasing
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -1036,7 +1037,7 @@ fun AppLauncherIconItem(
         } else {
             MaterialTheme.colorScheme.surfaceContainer
         },
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        animationSpec = tween(durationMillis = 200, easing = SmoothZoomInEasing),
         label = "icon_card_container"
     )
 
@@ -1099,10 +1100,10 @@ fun AppLauncherIconItem(
 
             AnimatedVisibility(
                 visible = isSelected,
-                enter = fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) +
-                        scaleIn(spring(stiffness = Spring.StiffnessMediumLow)),
-                exit = fadeOut(spring(stiffness = Spring.StiffnessMediumLow)) +
-                        scaleOut(spring(stiffness = Spring.StiffnessMediumLow))
+                enter = fadeIn(tween(durationMillis = 180, easing = SmoothZoomInEasing)) +
+                        scaleIn(tween(durationMillis = 180, easing = SmoothZoomInEasing)),
+                exit = fadeOut(tween(durationMillis = 140, easing = SmoothZoomInEasing)) +
+                        scaleOut(tween(durationMillis = 140, easing = SmoothZoomInEasing))
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Check,
@@ -1307,7 +1308,7 @@ fun ThemePresetItem(
         } else {
             MaterialTheme.colorScheme.surfaceContainer
         },
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        animationSpec = tween(durationMillis = 200, easing = SmoothZoomInEasing),
         label = "preset_card_container"
     )
 
@@ -1363,10 +1364,10 @@ fun ThemePresetItem(
 
             AnimatedVisibility(
                 visible = isSelected,
-                enter = fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) +
-                        scaleIn(spring(stiffness = Spring.StiffnessMediumLow)),
-                exit = fadeOut(spring(stiffness = Spring.StiffnessMediumLow)) +
-                        scaleOut(spring(stiffness = Spring.StiffnessMediumLow))
+                enter = fadeIn(tween(durationMillis = 180, easing = SmoothZoomInEasing)) +
+                        scaleIn(tween(durationMillis = 180, easing = SmoothZoomInEasing)),
+                exit = fadeOut(tween(durationMillis = 140, easing = SmoothZoomInEasing)) +
+                        scaleOut(tween(durationMillis = 140, easing = SmoothZoomInEasing))
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Check,
