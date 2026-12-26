@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import unshoo.ianshulyadav.pixelmusic.innertube.models.AlbumItem
+import unshoo.ianshulyadav.pixelmusic.innertube.models.ArtistItem
 import unshoo.ianshulyadav.pixelmusic.innertube.models.BrowseEndpoint
 import unshoo.ianshulyadav.pixelmusic.innertube.models.PlaylistItem
 import unshoo.ianshulyadav.pixelmusic.innertube.models.SongItem
@@ -25,6 +26,11 @@ class HomeShelfClassifierTest {
     private fun playlist(id: String) = PlaylistItem(
         id = id, title = "Mix $id", author = null, songCountText = null, thumbnail = null,
         playEndpoint = null, shuffleEndpoint = null, radioEndpoint = null
+    )
+
+    private fun artist(id: String) = ArtistItem(
+        id = id, title = "Artist $id", thumbnail = "https://x/ar$id.jpg",
+        shuffleEndpoint = null, radioEndpoint = null
     )
 
     private fun section(
@@ -94,5 +100,26 @@ class HomeShelfClassifierTest {
     fun `radio mix ids`() {
         assertTrue(HomeShelfClassifier.isRadioMixId("RDTMAK5uy_abc"))
         assertFalse(HomeShelfClassifier.isRadioMixId("PL1234"))
+    }
+
+    @Test
+    fun `similar to shelf with mixed artists albums and playlists stays OTHER`() {
+        val mixed = section(
+            "Similar to Anuv Jain",
+            listOf(artist("UC1"), artist("UC2"), playlist("PL1"), album("1"), album("2"))
+        )
+        assertEquals(Kind.OTHER, HomeShelfClassifier.classify(mixed))
+
+        val majorityAlbums = section(
+            "Similar to Prateek Kuhad",
+            listOf(artist("UC1"), album("1"), album("2"), album("3"))
+        )
+        assertEquals(Kind.OTHER, HomeShelfClassifier.classify(majorityAlbums))
+
+        val majorityArtists = section(
+            "Fans also like",
+            listOf(artist("UC1"), artist("UC2"), artist("UC3"), playlist("PL1"))
+        )
+        assertEquals(Kind.OTHER, HomeShelfClassifier.classify(majorityArtists))
     }
 }

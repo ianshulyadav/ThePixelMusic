@@ -157,11 +157,13 @@ data class HomePage(
                         )
                     }
                     renderer.isAlbum -> {
+                        val albumBrowseId = renderer.navigationEndpoint.browseEndpoint?.browseId ?: return null
                         AlbumItem(
-                            browseId = renderer.navigationEndpoint.browseEndpoint?.browseId ?: return null,
+                            browseId = albumBrowseId,
                             playlistId = renderer.thumbnailOverlay?.musicItemThumbnailOverlayRenderer?.content
                                 ?.musicPlayButtonRenderer?.playNavigationEndpoint
-                                ?.watchPlaylistEndpoint?.playlistId ?: return null,
+                                ?.watchPlaylistEndpoint?.playlistId
+                                ?: albumBrowseId,
                             title = renderer.title.runs?.firstOrNull()?.text ?: return null,
                             artists = renderer.subtitle?.runs?.oddElements()?.drop(1)?.map {
                                 Artist(
@@ -213,16 +215,17 @@ data class HomePage(
                     }
 
                     renderer.isArtist -> {
+                        val menuItems = renderer.menu?.menuRenderer?.items
                         ArtistItem(
                             id = renderer.navigationEndpoint.browseEndpoint?.browseId ?: return null,
-                            title = renderer.title.runs?.lastOrNull()?.text ?: return null,
+                            title = renderer.title.runs?.joinToString("") { it.text }?.takeIf { it.isNotBlank() } ?: return null,
                             thumbnail = renderer.thumbnailRenderer.musicThumbnailRenderer?.getThumbnailUrl() ?: return null,
-                            shuffleEndpoint = renderer.menu?.menuRenderer?.items?.find {
+                            shuffleEndpoint = menuItems?.find {
                                 it.menuNavigationItemRenderer?.icon?.iconType == "MUSIC_SHUFFLE"
-                            }?.menuNavigationItemRenderer?.navigationEndpoint?.watchPlaylistEndpoint ?: return null,
-                            radioEndpoint = renderer.menu.menuRenderer.items.find {
+                            }?.menuNavigationItemRenderer?.navigationEndpoint?.watchPlaylistEndpoint,
+                            radioEndpoint = menuItems?.find {
                                 it.menuNavigationItemRenderer?.icon?.iconType == "MIX"
-                            }?.menuNavigationItemRenderer?.navigationEndpoint?.watchPlaylistEndpoint ?: return null,
+                            }?.menuNavigationItemRenderer?.navigationEndpoint?.watchPlaylistEndpoint,
                         )
                     }
 

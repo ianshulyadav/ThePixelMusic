@@ -33,6 +33,11 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -2311,6 +2316,126 @@ class ExploreViewModel @Inject constructor(
 
     suspend fun filterOfflineSongs(songs: List<Song>): List<Song> = withContext(ioDispatcher) {
         songs.filter { com.unshoo.pixelmusic.utils.OfflineAudioResolver.hasOfflineAudio(context, it) }
+    }
+
+    private val artistTopTracksCache = ConcurrentHashMap<String, List<YouTubeMusicTrack>>()
+    private val artistTopTracksPermits = Semaphore(3)
+
+    /**
+     * Resolves up to 3 top tracks per artist for the Explore "Artists for You" showcase cards.
+     * Seeds immediately from [seedSongs] already in memory, then fetches missing slots online
+     * with bounded concurrency and in-memory caching so scrolling never triggers repeated calls.
+     */
+    suspend fun loadArtistTopTracks(
+        artists: List<FeedArtist>,
+        seedSongs: List<Song>,
+        online: Boolean,
+        pureYtMusicOnly: Boolean,
+    ): Map<String, List<YouTubeMusicTrack>> = withContext(ioDispatcher) {
+        if (artists.isEmpty()) return@withContext emptyMap()
+        val seededByArtist = buildMap<String, List<YouTubeMusicTrack>> {
+            for (artist in artists.take(10)) {
+                val key = artist.browseId ?: artist.name
+                val normTarget = ArtistImageResolver.normalizeName(artist.name)
+                if (normTarget.isBlank()) {
+                    put(key, emptyList())
+                    continue
+                }
+                val cached = artistTopTracksCache[key]
+                if (!cached.isNullOrEmpty()) {
+                    put(key, cached.take(3))
+                    continue
+                }
+                val matches = seedSongs.asSequence()
+                    .filter { song ->
+                        val artistCandidates = com.unshoo.pixelmusic.data.feed.ArtistHelper.splitArtists(song.artist) +
+                            song.displayArtist
+                        artistCandidates.any { candidate ->
+                            ArtistImageResolver.normalizeName(candidate) == normTarget
+                        }
+                    }
+                    .map { song ->
+                        YouTubeMusicTrack(
+                            videoId = song.youtubeId ?: song.id.removePrefix("youtube_"),
+                            title = song.title,
+                            artist = song.displayArtist.ifBlank { artist.name },
+                            album = song.album,
+                            artworkUrl = song.albumArtUriString,
+                            isVideo = ContentFilterUtils.isVideoSong(song),
+                        )
+                    }
+                    .filter { it.videoId.isNotBlank() && (!pureYtMusicOnly || !it.isVideo) }
+                    .distinctBy { it.videoId }
+                    .take(3)
+                    .toList()
+                put(key, matches)
+            }
+        }
+        if (!online) return@withContext seededByArtist
+
+        val resolved = LinkedHashMap<String, List<YouTubeMusicTrack>>(seededByArtist)
+        coroutineScope {
+            artists.take(10).mapNotNull { artist ->
+                val key = artist.browseId ?: artist.name
+                val existing = seededByArtist[key].orEmpty()
+                if (existing.size >= 3) return@mapNotNull null
+                async {
+                    val fetched = artistTopTracksPermits.withPermit {
+                        val fromArtistPage = artist.browseId
+                            ?.takeIf { it.startsWith("UC") }
+                            ?.let { browseId ->
+                                runCatching { YouTube.artist(browseId).getOrNull() }.getOrNull()
+                                    ?.sections
+                                    ?.let { sections ->
+                                        sections.firstOrNull { it.isTrackList }?.items.orEmpty() +
+                                            sections.filterNot { it.isTrackList }.flatMap { it.items }
+                                    }
+                                    ?.filterIsInstance<SongItem>()
+                                    ?.filter { !pureYtMusicOnly || (!it.isMusicVideo && !ContentFilterUtils.isVideoTitle(it.title)) }
+                                    ?.map { item ->
+                                        YouTubeMusicTrack(
+                                            videoId = item.id,
+                                            title = item.title,
+                                            artist = item.artists.joinToString { it.name }.ifBlank { artist.name },
+                                            album = item.album?.name,
+                                            artworkUrl = item.thumbnail,
+                                            isVideo = item.isMusicVideo,
+                                        )
+                                    }
+                                    .orEmpty()
+                            }
+                            .orEmpty()
+
+                        val candidateList = if (fromArtistPage.size >= 3) {
+                            fromArtistPage
+                        } else {
+                            val normTarget = ArtistImageResolver.normalizeName(artist.name)
+                            val searched = runCatching {
+                                feedInnerTube.searchSongs("${artist.name} songs", limit = 6)
+                            }.getOrDefault(emptyList())
+                                .filter { !pureYtMusicOnly || (!it.isVideo && !ContentFilterUtils.isVideoTitle(it.title)) }
+                            val matching = searched.filter { track ->
+                                com.unshoo.pixelmusic.data.feed.ArtistHelper.splitArtists(track.artist)
+                                    .any { ArtistImageResolver.normalizeName(it) == normTarget }
+                            }
+                            fromArtistPage + matching.ifEmpty { searched }
+                        }
+
+                        (existing + candidateList)
+                            .filter { it.videoId.isNotBlank() }
+                            .distinctBy { it.videoId }
+                            .take(3)
+                    }
+                    if (fetched.isNotEmpty()) {
+                        artistTopTracksCache[key] = fetched
+                    }
+                    key to fetched
+                }
+            }.awaitAll().forEach { (key, tracks) ->
+                resolved[key] = tracks
+            }
+        }
+        resolved
     }
 }
 

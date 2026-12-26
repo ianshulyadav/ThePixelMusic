@@ -78,6 +78,12 @@ object HomeShelfClassifier {
         }
         // "Listen again" puts the signed-in user's avatar + name in the header strapline.
         if (section.thumbnail != null && section.label != null && !section.isListShelf) return Kind.LISTEN_AGAIN
+        // Mixed discovery shelves like "Similar to {artist}" combine artists with playlists/albums;
+        // classify them as OTHER so they are never swallowed into ALBUMS (hidden by otherSections)
+        // or forced into a single-type rail.
+        if (title.startsWith("similar to") || (artistShare > 0.0 && artistShare < 1.0 && (albumShare > 0.0 || playlistItems.isNotEmpty()))) {
+            return Kind.OTHER
+        }
         if (mixShare >= MAJORITY) return Kind.MIXES
         if (albumShare >= MAJORITY) return Kind.ALBUMS
         if (artistShare >= MAJORITY) return Kind.ARTISTS
