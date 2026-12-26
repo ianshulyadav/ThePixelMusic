@@ -98,7 +98,8 @@ class FeedRepository @Inject constructor(
         val connectionKey = if (isYtConnected) ytAccountName else "disconnected"
 
         val cacheKey = "${resolvedUsername.trim()}|$connectionKey"
-        val previous = if (forceRefresh) null else cachedFeed?.takeIf { cachedKey == cacheKey }
+        val cachedForKey = cachedFeed?.takeIf { cachedKey == cacheKey }
+        val previous = if (forceRefresh) null else cachedForKey
         if (!forceRefresh) {
             previous?.let(onUpdate)
         }
@@ -268,7 +269,7 @@ class FeedRepository @Inject constructor(
         val ytQuickPicks = ytTaste?.feedTracks.orEmpty().filter(::filterTrack).ifEmpty { homeSongs }.ifEmpty { previous?.quickPicks.orEmpty() }
 
         val affinity = tasteProfile?.artistAffinity.orEmpty()
-        val previousPickIds = previous?.quickPicks.orEmpty().mapTo(mutableSetOf()) { it.videoId }
+        val previousPickIds = cachedForKey?.quickPicks.orEmpty().mapTo(mutableSetOf()) { it.videoId }
 
         fun trackScore(t: YouTubeMusicTrack, index: Int, sourceBoost: Double): Double {
             val keys = ArtistHelper.splitArtists(t.artist).map { it.trim().lowercase() }.ifEmpty { listOf(t.artist.trim().lowercase()) }

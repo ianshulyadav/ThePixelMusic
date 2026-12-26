@@ -942,6 +942,63 @@ class ExploreViewModelTest {
         assertTrue(chipTitles.contains("Relax"))
     }
 
+    @Test
+    @DisplayName("25: Force refresh invalidates home cache and updates preparedYtHomeQuickPicks from refreshed FeedData")
+    fun forceRefresh_updatesQuickPicksFromFeedDataAndInvalidatesHomeCache() = runTest(testDispatcher) {
+        val homeSongs = (1..4).map { i -> sampleSong("home_$i", "Home Track $i") }
+        val mockHome = HomePage(
+            chips = emptyList(),
+            sections = listOf(sampleSection("Quick picks", homeSongs)),
+            continuation = null
+        )
+        coEvery { YouTube.home(any(), any(), any()) } returns Result.success(mockHome)
+        coEvery { YouTube.newReleaseAlbums() } returns Result.success(emptyList())
+        every { userPreferencesRepository.exploreListenBrainzEnabledFlow } returns flowOf(false)
+
+        val mockFeedRepo = mockk<com.unshoo.pixelmusic.data.feed.FeedRepository>(relaxed = true)
+        val initialFeedPicks = listOf(
+            YouTubeMusicTrack("feed_1", "Feed Track 1", "Artist A", artworkUrl = "https://example.com/1.jpg"),
+            YouTubeMusicTrack("feed_2", "Feed Track 2", "Artist B", artworkUrl = "https://example.com/2.jpg")
+        )
+        val refreshedFeedPicks = listOf(
+            YouTubeMusicTrack("feed_3", "Feed Track 3", "Artist C", artworkUrl = "https://example.com/3.jpg"),
+            YouTubeMusicTrack("feed_4", "Feed Track 4", "Artist D", artworkUrl = "https://example.com/4.jpg")
+        )
+        coEvery { mockFeedRepo.loadFeed(any(), any(), any()) } returnsMany listOf(
+            FeedData(quickPicks = initialFeedPicks, lastUpdatedMillis = 1L),
+            FeedData(quickPicks = refreshedFeedPicks, lastUpdatedMillis = 2L)
+        )
+
+        val viewModel = ExploreViewModel(
+            playbackStatsRepository = playbackStatsRepository,
+            playlistPreferencesRepository = playlistPreferencesRepository,
+            userPreferencesRepository = userPreferencesRepository,
+            musicDao = musicDao,
+            listeningStatsTracker = listeningStatsTracker,
+            datastoreRepository = datastoreRepository,
+            connectivityStateHolder = connectivityStateHolder,
+            feedInnerTube = feedInnerTube,
+            feedRepository = mockFeedRepo,
+            context = context
+        ).apply {
+            ioDispatcher = testDispatcher
+            defaultDispatcher = testDispatcher
+        }
+        advanceUntilIdle()
+
+        val initialIds = viewModel.uiState.value.preparedYtHomeQuickPicks.map { it.youtubeId ?: it.id.removePrefix("youtube_") }
+        assertEquals(listOf("feed_1", "feed_2", "home_1", "home_2", "home_3", "home_4"), initialIds)
+
+        viewModel.refresh(force = true)
+        advanceUntilIdle()
+
+        val refreshedIds = viewModel.uiState.value.preparedYtHomeQuickPicks.map { it.youtubeId ?: it.id.removePrefix("youtube_") }
+        assertEquals(listOf("feed_3", "feed_4"), refreshedIds.take(2))
+        assertEquals(6, refreshedIds.size)
+        coVerify(atLeast = 1) { YouTube.invalidateHomeCache() }
+        coVerify(exactly = 2) { mockFeedRepo.loadFeed(any(), forceRefresh = true, any()) }
+    }
+
     private class TestYTItemTypeAdapter : com.google.gson.JsonSerializer<YTItem>, com.google.gson.JsonDeserializer<YTItem> {
         override fun serialize(src: YTItem, typeOfSrc: java.lang.reflect.Type, context: com.google.gson.JsonSerializationContext): com.google.gson.JsonElement {
             val obj = com.google.gson.JsonObject()

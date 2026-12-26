@@ -7,13 +7,16 @@ import com.unshoo.pixelmusic.data.model.Song
 import com.unshoo.pixelmusic.data.remote.youtube.toNativeSong
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -63,6 +66,7 @@ class QuickPicksViewModel @Inject constructor(
     private val cacheFile: java.io.File by lazy { java.io.File(context.cacheDir, CACHE_FILE_NAME) }
     @Volatile
     private var cachedTimestampMs: Long = 0L
+    private var loadJob: Job? = null
 
     init {
         // Immediately populate from cache on Dispatchers.IO so UI thread is never blocked
@@ -85,10 +89,10 @@ class QuickPicksViewModel @Inject constructor(
         loadQuickPicks(category)
     }
 
-    fun refresh(force: Boolean = false) {
-        if (!force && !isCacheExpired() && _quickPicks.value.isNotEmpty()) return
-        clearCache()
-        loadQuickPicks(_selectedCategory.value, forceRefresh = true)
+    fun refresh(force: Boolean = false): Job? {
+        if (!force && !isCacheExpired() && _quickPicks.value.isNotEmpty()) return null
+        invalidateCacheFile()
+        return loadQuickPicks(_selectedCategory.value, forceRefresh = true)
     }
 
     /**
@@ -115,12 +119,11 @@ class QuickPicksViewModel @Inject constructor(
         return (System.currentTimeMillis() - timestamp) > CACHE_MAX_AGE_MS
     }
 
-    private fun clearCache() {
+    private fun invalidateCacheFile() {
         cachedTimestampMs = 0L
         viewModelScope.launch(Dispatchers.IO) {
             runCatching { if (cacheFile.exists()) cacheFile.delete() }
         }
-        _quickPicks.value = persistentListOf()
     }
 
     private suspend fun loadFromCache() = withContext(Dispatchers.IO) {
@@ -220,8 +223,9 @@ class QuickPicksViewModel @Inject constructor(
     // Main load entry point
     // ─────────────────────────────────────────────────────────────────────────
 
-    private fun loadQuickPicks(category: String, forceRefresh: Boolean = false) {
-        viewModelScope.launch {
+    private fun loadQuickPicks(category: String, forceRefresh: Boolean = false): Job {
+        loadJob?.cancel()
+        val job = viewModelScope.launch {
             val cacheExpired = isCacheExpired()
             val shouldRefresh = forceRefresh || cacheExpired
             if (category == "All" && !shouldRefresh && _quickPicks.value.isNotEmpty()) {
@@ -229,7 +233,7 @@ class QuickPicksViewModel @Inject constructor(
                 return@launch
             }
             if (cacheExpired) {
-                clearCache()
+                invalidateCacheFile()
             }
             if (_quickPicks.value.isEmpty()) {
                 _isLoading.value = true
@@ -275,12 +279,18 @@ class QuickPicksViewModel @Inject constructor(
                 } else {
                     loadCategoryQuickPicks(category)
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Timber.tag("QuickPicks").e(e, "Error loading quick picks")
             } finally {
-                _isLoading.value = false
+                if (isActive) {
+                    _isLoading.value = false
+                }
             }
         }
+        loadJob = job
+        return job
     }
 
     /** Hide-videos, blocked keywords, cover/lo-fi filter, dislikes and "not interested". */

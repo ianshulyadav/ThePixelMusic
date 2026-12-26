@@ -247,9 +247,15 @@ fun ExploreScreen(
     val isEffectivelyOnline = isOnline && !isLocalMode
     val feedData by exploreViewModel.feedData.collectAsStateWithLifecycle()
     val exploreUiState by exploreViewModel.uiState.collectAsStateWithLifecycle()
+    val selectedCategory = exploreUiState.selectedFilter
     val quickPicksRaw by quickPicksViewModel.quickPicks.collectAsStateWithLifecycle()
     val ytHomeQuickPicks = exploreUiState.preparedYtHomeQuickPicks
-    val effectiveQuickPicks = if (ytHomeQuickPicks.isNotEmpty()) ytHomeQuickPicks else quickPicksRaw
+    val effectiveQuickPicks = when {
+        !isEffectivelyOnline -> ytHomeQuickPicks.ifEmpty { quickPicksRaw }
+        !selectedCategory.equals("All", ignoreCase = true) -> quickPicksRaw.ifEmpty { ytHomeQuickPicks }
+        ytHomeQuickPicks.isNotEmpty() -> ytHomeQuickPicks
+        else -> quickPicksRaw
+    }
     val quickPicks by produceState(
         initialValue = if (!isEffectivelyOnline && ytHomeQuickPicks.isNotEmpty()) ytHomeQuickPicks else effectiveQuickPicks,
         effectiveQuickPicks,
@@ -284,7 +290,6 @@ fun ExploreScreen(
             .distinct()
             .filterNot { com.unshoo.pixelmusic.utils.ContentFilterUtils.isBlockedExploreCategory(it) }
     }
-    val selectedCategory = exploreUiState.selectedFilter
     val isLocalSelected = isLocalMode || selectedCategory.equals("Local", ignoreCase = true)
     val quickPicksDisplayMode by playerViewModel.quickPicksDisplayMode.collectAsStateWithLifecycle()
     val localAlbums = if (isEffectivelyOnline) {
@@ -778,9 +783,14 @@ fun ExploreScreen(
                 scope.launch {
                     isManualRefreshing = true
                     unshoo.ianshulyadav.pixelmusic.innertube.YouTube.invalidateHomeCache()
-                    val exploreJob = launch { exploreViewModel.refreshOnEntry(force = true) }
-                    val quickPicksJob = launch { quickPicksViewModel.refresh(force = true) }
-                    joinAll(exploreJob, quickPicksJob)
+                    val exploreJob = exploreViewModel.refreshOnEntry(force = true)
+                    val quickPicksJob = quickPicksViewModel.refresh(force = true)
+                    val jobsToWait = if (selectedCategory.equals("All", ignoreCase = true)) {
+                        listOfNotNull(exploreJob)
+                    } else {
+                        listOfNotNull(exploreJob, quickPicksJob)
+                    }
+                    jobsToWait.joinAll()
                     isManualRefreshing = false
                 }
             },

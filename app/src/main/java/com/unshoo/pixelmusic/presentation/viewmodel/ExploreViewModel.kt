@@ -665,7 +665,19 @@ class ExploreViewModel @Inject constructor(
                     val cachedArtists = cache.feedData?.topArtists.orEmpty()
                     // Same structural classification as the network path so a cache restore and the
                     // following refresh never disagree on which shelf is which.
-                    val cachedYtQuickPicks = cachedShelves.quickPickSongs
+                    val cachedHomeByYtId = cachedShelves.quickPickSongs.associateBy {
+                        it.youtubeId ?: it.id.removePrefix("youtube_")
+                    }
+                    val cachedFeedQuickPicks = cache.feedData.quickPicks
+                        .filter { it.videoId.isNotBlank() }
+                        .map { track -> cachedHomeByYtId[track.videoId] ?: track.toSong() }
+                    val cachedYtQuickPicks = if (cachedFeedQuickPicks.isNotEmpty()) {
+                        (cachedFeedQuickPicks + cachedShelves.quickPickSongs)
+                            .distinctBy { it.youtubeId ?: it.id.removePrefix("youtube_") }
+                            .take(20)
+                    } else {
+                        cachedShelves.quickPickSongs
+                    }
                     val cachedOtherSections = cachedShelves.otherSections(
                         hasAlbums = cachedAlbums.isNotEmpty()
                     )
@@ -1025,7 +1037,10 @@ class ExploreViewModel @Inject constructor(
                 _uiState.update { it.copy(isLoading = true, isRefreshing = false, isSettled = false) }
             }
 
-            executeOnlineRefresh(generation, isSilent = false)
+            if (force) {
+                YouTube.invalidateHomeCache()
+            }
+            executeOnlineRefresh(generation, isSilent = false, forceRefresh = force)
         }
         refreshCoordinatorJob = job
         return job
@@ -1059,7 +1074,11 @@ class ExploreViewModel @Inject constructor(
         val feedDataResult: FeedData?
     )
 
-    private suspend fun executeOnlineRefresh(generation: Long, isSilent: Boolean = false) {
+    private suspend fun executeOnlineRefresh(
+        generation: Long,
+        isSilent: Boolean = false,
+        forceRefresh: Boolean = !isSilent
+    ) {
         val currentContent = _screenUiState.value as? ExploreScreenUiState.Content
         val hasContent = currentContent != null || _uiState.value.homePageSections.isNotEmpty()
         if (!hasContent) {
@@ -1124,7 +1143,7 @@ class ExploreViewModel @Inject constructor(
                     runCatching {
                         val exploreListenBrainz = userPreferencesRepository.exploreListenBrainzEnabledFlow.first()
                         val username = if (exploreListenBrainz) userPreferencesRepository.listenBrainzUsernameFlow.first().takeIf(String::isNotBlank) else null
-                        feedRepository.loadFeed(username = username, forceRefresh = !isSilent)
+                        feedRepository.loadFeed(username = username, forceRefresh = forceRefresh || !isSilent)
                     }.getOrNull()
                 }
                 OnlinePayload(
@@ -1144,6 +1163,8 @@ class ExploreViewModel @Inject constructor(
 
             // 2. Validate primary Home response
             if (initialHome != null && initialHome.sections.isNotEmpty()) {
+                val previousQuickPickIds = _uiState.value.preparedYtHomeQuickPicks
+                    .mapTo(mutableSetOf()) { it.youtubeId ?: it.id.removePrefix("youtube_") }
                 val prepared = withContext(defaultDispatcher) {
                     val combinedSections = ArrayList<HomePage.Section>()
                     combinedSections.addAll(initialHome.sections)
@@ -1214,8 +1235,29 @@ class ExploreViewModel @Inject constructor(
                         .filterNot { ContentFilterUtils.isBlockedExploreCategory(it.title) }
                     val uiChips = rawChips.map { ExploreChipUiModel(it.title, it.endpoint?.browseId, it.endpoint?.params) }
 
-                    // Quick picks extracted from Home
-                    val ytHomeQuickPicks = shelves.quickPickSongs
+                    // Prefer FeedRepository's refreshed, diversified Quick Picks (anti-repeat + jitter)
+                    // and top up from the Home shelf so manual refreshes visibly update Quick Picks.
+                    val homeQuickPicksByYtId = shelves.quickPickSongs.associateBy {
+                        it.youtubeId ?: it.id.removePrefix("youtube_")
+                    }
+                    val feedQuickPicks = feedDataResult?.quickPicks
+                        ?.filter { it.videoId.isNotBlank() }
+                        ?.map { track -> homeQuickPicksByYtId[track.videoId] ?: track.toSong() }
+                        .orEmpty()
+                    val fallbackHomePicks = if (forceRefresh) {
+                        shelves.quickPickSongs
+                            .shuffled()
+                            .sortedBy { (it.youtubeId ?: it.id.removePrefix("youtube_")) in previousQuickPickIds }
+                    } else {
+                        shelves.quickPickSongs
+                    }
+                    val ytHomeQuickPicks = if (feedQuickPicks.isNotEmpty()) {
+                        (feedQuickPicks + fallbackHomePicks)
+                            .distinctBy { it.youtubeId ?: it.id.removePrefix("youtube_") }
+                            .take(20)
+                    } else {
+                        fallbackHomePicks
+                    }
 
                     val knownArtistAvatars = rawSections.flatMap { it.items }
                         .filterIsInstance<ArtistItem>()
