@@ -79,11 +79,11 @@ object YoutubeRequestHelper {
         )
     }
 
-    private fun postJson(url: String, jsonBody: String, headers: Map<String, String>): String {
+    private fun postJson(url: String, jsonBody: String, headers: Map<String, Any>): String {
         val requestBuilder = Request.Builder()
             .url(url)
             .post(jsonBody.toRequestBody(jsonMediaType))
-        headers.forEach { (key, value) -> requestBuilder.header(key, value) }
+        headers.forEach { (key, value) -> requestBuilder.header(key, value.toString()) }
         return httpClient.newCall(requestBuilder.build()).execute().use { response ->
             val body = response.body.string()
             if (!response.isSuccessful) {
