@@ -71,7 +71,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.filled.Album
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.MusicNote
@@ -120,6 +119,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -171,7 +171,6 @@ import com.unshoo.pixelmusic.data.model.Playlist
 import com.unshoo.pixelmusic.data.model.Song
 import com.unshoo.pixelmusic.presentation.components.MiniPlayerHeight
 import com.unshoo.pixelmusic.presentation.components.PlayingWaveBars
-import com.unshoo.pixelmusic.presentation.components.PlaylistCover
 import com.unshoo.pixelmusic.presentation.components.PlaylistBottomSheet
 import com.unshoo.pixelmusic.presentation.components.QuickPicksSection
 import com.unshoo.pixelmusic.presentation.components.SmartImage
@@ -214,7 +213,6 @@ import com.unshoo.pixelmusic.presentation.viewmodel.PlayerViewModel
 import com.unshoo.pixelmusic.presentation.viewmodel.PlaylistViewModel
 import com.unshoo.pixelmusic.presentation.viewmodel.QuickPicksViewModel
 import com.unshoo.pixelmusic.ui.theme.GoogleSansRounded
-import com.unshoo.pixelmusic.ui.theme.ShapeCache
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
@@ -364,21 +362,24 @@ fun ExploreScreen(
             exploreUiState.homePageSections
         }
     }
+    val currentExploreUiState by rememberUpdatedState(exploreUiState)
     LaunchedEffect(listState, selectedCategory, isLocalSelected, isEffectivelyOnline) {
         if (isLocalSelected || !isEffectivelyOnline) return@LaunchedEffect
         snapshotFlow {
             val layout = listState.layoutInfo
             val lastVisibleIndex = layout.visibleItemsInfo.lastOrNull()?.index ?: -1
             val nearEnd = lastVisibleIndex >= (layout.totalItemsCount - 3).coerceAtLeast(0)
-            val feed = exploreUiState.legacyState
+            val feed = currentExploreUiState.legacyState
             if (nearEnd && feed != null && feed.isAdvancedExploreEnabled && !feed.isLoading && !feed.isRefreshing) {
                 feed.homePageContinuation
             } else {
                 null
             }
-        }.collect { continuation ->
-            if (continuation != null) exploreViewModel.loadMore(continuation)
         }
+            .distinctUntilChanged()
+            .collect { continuation ->
+                if (continuation != null) exploreViewModel.loadMore(continuation)
+            }
     }
 
     var lastSelectedCategory by rememberSaveable { mutableStateOf<String?>(null) }
@@ -619,11 +620,12 @@ fun ExploreScreen(
     val speedDialAlbums = remember(albumsForYou) {
         albumsForYou.filter { !it.browseId.isNullOrBlank() }.take(2)
     }
-    val speedDialEntries: List<SpeedDialEntry> = remember(speedDialSongs, speedDialAlbums) {
+    val baseSpeedDialEntries: List<SpeedDialEntry> = remember(speedDialSongs, speedDialAlbums) {
         val songEntries = speedDialSongs.map { song ->
             SpeedDialEntry.SongEntry(
                 song,
                 trackCard(song.id, song.title, song.displayArtist, song.albumArtUriString, song.id, null)
+                    .copy(isCurrent = false, isPlaying = false)
             )
         }
         val albumEntries = speedDialAlbums.map { album ->
@@ -641,6 +643,18 @@ fun ExploreScreen(
         val merged = songEntries.toMutableList<SpeedDialEntry>()
         albumEntries.forEachIndexed { i, entry -> merged.add(minOf(3 + i * 4, merged.size), entry) }
         merged
+    }
+    // Overlay playback flags separately so play/pause never re-runs artwork lookups.
+    val speedDialEntries: List<SpeedDialEntry> = remember(baseSpeedDialEntries, currentSongId, isPlaying) {
+        baseSpeedDialEntries.map { entry ->
+            when (entry) {
+                is SpeedDialEntry.SongEntry -> {
+                    val current = currentSongId != null && currentSongId == entry.song.id
+                    entry.copy(card = entry.card.copy(isCurrent = current, isPlaying = current && isPlaying))
+                }
+                is SpeedDialEntry.AlbumEntry -> entry
+            }
+        }
     }
 
     // "See all" sheet currently open, if any.
@@ -1127,14 +1141,15 @@ fun ExploreScreen(
                                                 }
                                         }
                                     }
+                                    val speedDialCards = remember(speedDialEntries) { speedDialEntries.map { it.card } }
                                     ExploreShelfHeader(
                                         title = title,
                                         action = ExploreHeaderAction.SeeAll {
-                                            sheetSpec = ExploreSheetSpec(title, speedDialEntries.map { it.card }, false, onClick = onEntryClick)
+                                            sheetSpec = ExploreSheetSpec(title, speedDialCards, false, onClick = onEntryClick)
                                         }
                                     )
                                     ExploreSpeedDial(
-                                        items = speedDialEntries.map { it.card },
+                                        items = speedDialCards,
                                         onItemClick = onEntryClick,
                                         onShuffleClick = { playerViewModel.playSongsShuffled(speedDialSongs, queueName = "Speed Dial") }
                                     )
@@ -1690,184 +1705,6 @@ fun ExploreTopBar(
                 scrolledContainerColor = Color.Transparent
             )
         )
-    }
-}
-
-@Composable
-fun AnimatedSparklesIconButton(
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    FilledIconButton(
-        onClick = onClick,
-        modifier = modifier.size(40.dp),
-        shape = CircleShape,
-        colors = IconButtonDefaults.filledIconButtonColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer,
-            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-        )
-    ) {
-        Icon(
-            imageVector = Icons.Filled.AutoAwesome,
-            contentDescription = "Smart Mix",
-            modifier = Modifier.size(20.dp)
-        )
-    }
-}
-
-@Composable
-fun LibraryPlaylistCard(
-    playlist: Playlist,
-    playerViewModel: PlayerViewModel,
-    onClick: () -> Unit
-) {
-    val previewSongIds = remember(playlist.songIds) {
-        playlist.songIds.take(4)
-    }
-    var playlistSongs by remember(previewSongIds) {
-        mutableStateOf<List<Song>?>(if (previewSongIds.isEmpty()) emptyList() else null)
-    }
-    LaunchedEffect(previewSongIds) {
-        if (previewSongIds.isNotEmpty()) {
-            playlistSongs = playerViewModel.getSongs(previewSongIds)
-        }
-    }
-
-    val dominantColor = playlist.coverColorArgb?.let { Color(it) } ?: MaterialTheme.colorScheme.secondaryContainer
-    val cardBgColor = MaterialTheme.colorScheme.surfaceContainerHigh
-    val isDarkTheme = isSystemInDarkTheme()
-    val blendedBgColor = remember(dominantColor, cardBgColor, isDarkTheme) {
-        val blendFraction = if (isDarkTheme) 0.18f else 0.35f
-        androidx.compose.ui.graphics.lerp(cardBgColor, dominantColor, blendFraction)
-    }
-
-    val cardShape = ShapeCache.smooth20
-    val thumbShape = ShapeCache.smooth14
-
-    Card(
-        modifier = Modifier
-            .width(260.dp)
-            .height(120.dp)
-            .bounceClick(scaleDown = 0.96f) { onClick() },
-        shape = cardShape,
-        colors = CardDefaults.cardColors(containerColor = blendedBgColor),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-    ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.horizontalGradient(
-                            colors = listOf(
-                                dominantColor.copy(alpha = 0.22f),
-                                Color.Transparent
-                            )
-                        )
-                    )
-            )
-
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(96.dp)
-                        .clip(thumbShape)
-                ) {
-                    PlaylistCover(
-                        playlist = playlist,
-                        playlistSongs = playlistSongs ?: emptyList(),
-                        modifier = Modifier.fillMaxSize(),
-                        size = 96.dp
-                    )
-
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(4.dp)
-                            .size(28.dp)
-                            .background(
-                                color = MaterialTheme.colorScheme.primary,
-                                shape = CircleShape
-                            )
-                            .clickable {
-                                playlistSongs?.let { songs ->
-                                    if (songs.isNotEmpty()) {
-                                        playerViewModel.playSongs(songs, songs.first(), playlist.name)
-                                    }
-                                }
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.PlayArrow,
-                            contentDescription = "Play",
-                            tint = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.width(12.dp))
-
-                Column(
-                    modifier = Modifier.fillMaxHeight(),
-                    verticalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column {
-                        Text(
-                            text = playlist.name,
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.SemiBold,
-                                letterSpacing = (-0.2).sp
-                            ),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-
-                        val countText = if (playlist.displaySongCount != null) {
-                            "${playlist.displaySongCount} songs"
-                        } else {
-                            "${playlist.songIds.size} songs"
-                        }
-                        Text(
-                            text = countText,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
-                        )
-                    }
-
-                    val sourceLabel = if (playlist.source == "YOUTUBE") "YouTube" else "Library"
-                    val badgeBg = if (playlist.source == "YOUTUBE") {
-                        MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.6f)
-                    } else {
-                        MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)
-                    }
-                    val badgeText = if (playlist.source == "YOUTUBE") {
-                        MaterialTheme.colorScheme.onTertiaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.onSecondaryContainer
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .background(badgeBg, shape = RoundedCornerShape(8.dp))
-                            .padding(horizontal = 8.dp, vertical = 2.dp)
-                    ) {
-                        Text(
-                            text = sourceLabel,
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = badgeText
-                        )
-                    }
-                }
-            }
-        }
     }
 }
 
