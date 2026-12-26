@@ -465,9 +465,11 @@ class MediaStoreSongRepository @Inject constructor(
     }
 
     private val defaultPagingConfig = androidx.paging.PagingConfig(
-        pageSize = 50,
+        pageSize = 30,
+        prefetchDistance = 20,
+        initialLoadSize = 40,
         enablePlaceholders = true,
-        maxSize = 250
+        maxSize = 600
     )
 
     @OptIn(ExperimentalCoroutinesApi::class)
