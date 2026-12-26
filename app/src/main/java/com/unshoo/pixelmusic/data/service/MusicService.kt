@@ -457,9 +457,7 @@ class MusicService : MediaLibraryService() {
         // the main thread's UncaughtExceptionHandler (swallowing an uncaught exception on the
         // main thread unwinds Looper.loop() and permanently freezes the app).
         setListener(object : androidx.media3.session.MediaSessionService.Listener {
-            override fun onForegroundServiceStartNotAllowedException(
-                eventTimeMs: Long
-            ) {
+            override fun onForegroundServiceStartNotAllowedException() {
                 Timber.tag(TAG).w("Foreground promotion rejected by Android runtime; detaching foreground state")
                 try {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
