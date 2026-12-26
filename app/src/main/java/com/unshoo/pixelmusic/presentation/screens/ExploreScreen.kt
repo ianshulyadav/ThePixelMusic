@@ -215,7 +215,6 @@ import com.unshoo.pixelmusic.presentation.viewmodel.QuickPicksViewModel
 import com.unshoo.pixelmusic.ui.theme.GoogleSansRounded
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
-import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 import unshoo.ianshulyadav.pixelmusic.innertube.models.AlbumItem
 import unshoo.ianshulyadav.pixelmusic.innertube.models.ArtistItem
 import unshoo.ianshulyadav.pixelmusic.innertube.models.PlaylistItem
@@ -224,9 +223,6 @@ import unshoo.ianshulyadav.pixelmusic.innertube.models.YTItem
 import unshoo.ianshulyadav.pixelmusic.innertube.models.filterVideo
 import unshoo.ianshulyadav.pixelmusic.innertube.pages.HomePage
 import com.unshoo.pixelmusic.data.remote.youtube.toNativeSong
-import java.text.SimpleDateFormat
-import java.util.Calendar
-import java.util.Date
 import java.util.Locale
 
 @UnstableApi
@@ -251,10 +247,8 @@ fun ExploreScreen(
     val isEffectivelyOnline = isOnline && !isLocalMode
     val feedData by exploreViewModel.feedData.collectAsStateWithLifecycle()
     val exploreUiState by exploreViewModel.uiState.collectAsStateWithLifecycle()
-    val sectionsState by exploreViewModel.sectionsState.collectAsStateWithLifecycle()
     val quickPicksRaw by quickPicksViewModel.quickPicks.collectAsStateWithLifecycle()
     val ytHomeQuickPicks = exploreUiState.preparedYtHomeQuickPicks
-    val isYtConnected = feedData.isYtConnected
     val effectiveQuickPicks = if (ytHomeQuickPicks.isNotEmpty()) ytHomeQuickPicks else quickPicksRaw
     val quickPicks by produceState(
         initialValue = if (!isEffectivelyOnline && ytHomeQuickPicks.isNotEmpty()) ytHomeQuickPicks else effectiveQuickPicks,
@@ -319,7 +313,6 @@ fun ExploreScreen(
     var showPlaylistBottomSheet by remember { mutableStateOf(false) }
     var playlistSheetSongs by remember { mutableStateOf<List<Song>>(emptyList()) }
     val favoriteSongIds by playerViewModel.favoriteSongIds.collectAsStateWithLifecycle()
-    val playlistViewModel: PlaylistViewModel = hiltViewModel()
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, exploreViewModel, quickPicksViewModel, isLocalMode) {
@@ -806,7 +799,7 @@ fun ExploreScreen(
             }
         ) {
             val isMoodFilter = !isLocalSelected && !selectedCategory.equals("All", ignoreCase = true)
-            val hasSections = sectionsState.isNotEmpty() || currentSections.isNotEmpty() || exploreUiState.homePageSections.isNotEmpty()
+            val hasSections = currentSections.isNotEmpty() || exploreUiState.homePageSections.isNotEmpty()
             val hasExploreContent = remember(
                 isLocalSelected,
                 isMoodFilter,
@@ -1184,10 +1177,10 @@ fun ExploreScreen(
                             if (communityCards.isNotEmpty()) {
                                 item(key = "feed_community", contentType = "community") {
                                     val title = communitySection?.title ?: strCommunity
-                                    val allTracks = communityCards.flatMap { it.tracks }
                                     ExploreShelfHeader(
                                         title = title,
                                         action = ExploreHeaderAction.SeeAll {
+                                            val allTracks = communityCards.flatMap { it.tracks }
                                             sheetSpec = ExploreSheetSpec(
                                                 title,
                                                 allTracks.map { trackCard(it.videoId, it.title, it.artist, it.artworkUrl, "youtube_${it.videoId}") },
@@ -1201,16 +1194,23 @@ fun ExploreScreen(
                                     )
                                     fun isActive(card: CommunityData) = queueName == card.playlist.title &&
                                         card.tracks.any { currentSongId == "youtube_${it.videoId}" }
-
-                                    ExploreCommunityRail(
-                                        cards = communityCards.map { c ->
+                                    val communityUiCards = remember(communityCards, currentSongId, isPlaying, queueName) {
+                                        communityCards.map { c ->
                                             ExploreCommunityCard(
-                                                header = ExploreCardItem(c.playlist.id, c.playlist.title, c.playlist.author?.name ?: "Community playlist", c.playlist.thumbnail,
+                                                header = ExploreCardItem(
+                                                    c.playlist.id,
+                                                    c.playlist.title,
+                                                    c.playlist.author?.name ?: "Community playlist",
+                                                    c.playlist.thumbnail,
                                                     isPlaying = isPlaying && isActive(c)
                                                 ),
                                                 tracks = c.tracks.take(3).map { trackCard(it.videoId, it.title, it.artist, it.artworkUrl, "youtube_${it.videoId}") }
                                             )
-                                        },
+                                        }
+                                    }
+
+                                    ExploreCommunityRail(
+                                        cards = communityUiCards,
                                         onPlayClick = { ci ->
                                             val c = communityCards[ci]
                                             if (isActive(c)) playerViewModel.playPause()
@@ -1240,11 +1240,13 @@ fun ExploreScreen(
                             ) { i -> navController.navigateSafely(Screen.ArtistDetail.createRoute(artistsForYou[i].browseId ?: artistsForYou[i].name)) }
 
                             // 7. Fresh finds
-                            // Fresh finds use the Square Carousel cards.
+                            // Fresh finds use the M3 Expressive Square Carousel cards.
                             val fresh = allFeed.freshFinds
                             if (fresh.isNotEmpty()) {
                                 item(key = "feed_fresh_finds", contentType = "square_shelf") {
-                                    val cards = fresh.map { trackCard(it.videoId, it.title, it.artist, it.artworkUrl, "youtube_${it.videoId}") }
+                                    val cards = remember(fresh, currentSongId, isPlaying) {
+                                        fresh.map { trackCard(it.videoId, it.title, it.artist, it.artworkUrl, "youtube_${it.videoId}") }
+                                    }
                                     val onClick: (Int) -> Unit = { i -> exploreViewModel.playTracksQueue(fresh, i, playerViewModel, "Fresh Finds") }
                                     ExploreShelfHeader(
                                         title = strFreshFinds,
@@ -1446,6 +1448,7 @@ fun ExploreScreen(
     }
 
     if (showPlaylistBottomSheet) {
+        val playlistViewModel: PlaylistViewModel = hiltViewModel()
         val playlistUiState by playlistViewModel.uiState.collectAsStateWithLifecycle()
         PlaylistBottomSheet(
             playlistUiState = playlistUiState,
@@ -1635,10 +1638,7 @@ fun ExploreTopBar(
     }
     val animatedBarColor by animateColorAsState(
         targetValue = targetTintedColor,
-        animationSpec = spring(
-            dampingRatio = ExpressiveSprings.DefaultEffectsDampingRatio,
-            stiffness = ExpressiveSprings.DefaultEffectsStiffness
-        ),
+        animationSpec = tween(durationMillis = 180),
         label = "explore_top_bar_color"
     )
 
@@ -1648,7 +1648,7 @@ fun ExploreTopBar(
         color = animatedBarColor,
         contentColor = MaterialTheme.colorScheme.onSurface,
         shadowElevation = 0.dp,
-        tonalElevation = if (isScrolled) 3.dp else 0.dp
+        tonalElevation = 0.dp
     ) {
         TopAppBar(
             title = {
