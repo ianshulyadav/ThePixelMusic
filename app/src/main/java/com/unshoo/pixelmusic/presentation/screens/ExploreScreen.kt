@@ -181,6 +181,7 @@ import com.unshoo.pixelmusic.presentation.components.SmartImageLargeCardTargetSi
 import com.unshoo.pixelmusic.presentation.components.bounceClick
 import com.unshoo.pixelmusic.presentation.components.explore.ExploreCardItem
 import com.unshoo.pixelmusic.presentation.components.explore.ExploreArtistCircleRail
+import com.unshoo.pixelmusic.presentation.components.explore.ExploreArtistFeatureRail
 import com.unshoo.pixelmusic.presentation.components.explore.ExploreArtistShowcaseItem
 import com.unshoo.pixelmusic.presentation.components.explore.ExploreArtistShowcaseRail
 import com.unshoo.pixelmusic.presentation.components.explore.ExploreCategoryChips
@@ -1143,12 +1144,20 @@ fun ExploreScreen(
                                 val artistCards = remember(displayedArtists) {
                                     displayedArtists.map { ExploreCardItem(it.browseId ?: it.name, it.name, "Artist", it.artworkUrl, isArtist = true) }
                                 }
-                                val showcaseItems = remember(displayedArtists, artistCards, artistTracksState, currentSongId, isPlaying) {
+                                val showcaseItems = remember(displayedArtists, artistCards, artistTracksState, currentSongId, isPlaying, queueName) {
                                     displayedArtists.mapIndexed { idx, artist ->
                                         val artistKey = artist.browseId ?: artist.name
                                         val tracks = artistTracksState.tracksByKey[artistKey].orEmpty()
+                                        val isArtistCurrent = currentSongId != null && (
+                                            queueName.equals("${artist.name} Radio", ignoreCase = true) ||
+                                                queueName.equals(artist.name, ignoreCase = true) ||
+                                                tracks.any { currentSongId == "youtube_${it.videoId}" || currentSongId == it.videoId }
+                                            )
                                         ExploreArtistShowcaseItem(
-                                            artist = artistCards[idx],
+                                            artist = artistCards[idx].copy(
+                                                isCurrent = isArtistCurrent,
+                                                isPlaying = isArtistCurrent && isPlaying,
+                                            ),
                                             tracks = tracks.map { track ->
                                                 trackCard(
                                                     key = track.videoId,
@@ -1345,6 +1354,95 @@ fun ExploreScreen(
                                             onArtistRadioClick = onArtistRadio,
                                             onArtistShuffleClick = onArtistShuffle,
                                             onItemPlayClick = onMixedPlay,
+                                        )
+                                    }
+                                }
+                                YtShelfKind.ARTIST_SPOTLIGHT -> {
+                                    val songs = items.filterIsInstance<SongItem>()
+                                    val releases = items.filter { it is AlbumItem || it is PlaylistItem }
+                                    val cachedPhoto = com.unshoo.pixelmusic.data.feed.ArtistImageResolver.cached(
+                                        FeedArtist(section.title, section.endpoint?.browseId, section.thumbnail)
+                                    ).artworkUrl
+                                    val artistThumb = section.thumbnail ?: cachedPhoto ?: songs.firstOrNull()?.thumbnail
+                                    val artistId = section.endpoint?.browseId?.takeIf { it.startsWith("UC") }
+                                    val artistSeed = artistId?.let { id ->
+                                        ArtistItem(id = id, title = section.title, thumbnail = artistThumb, shuffleEndpoint = null, radioEndpoint = null)
+                                    }
+                                    val isArtistCurrent = currentSongId != null && (
+                                        queueName.equals("${section.title} Radio", ignoreCase = true) ||
+                                            queueName.equals(section.title, ignoreCase = true) ||
+                                            songs.any { currentSongId == "youtube_${it.id}" }
+                                        )
+                                    val artistHero = ExploreCardItem(
+                                        key = artistId ?: section.title,
+                                        title = section.title,
+                                        subtitle = "Artist",
+                                        artworkUrl = artistThumb,
+                                        isCurrent = isArtistCurrent,
+                                        isPlaying = isArtistCurrent && isPlaying,
+                                        isArtist = true,
+                                    )
+                                    val songCardsList = songs.map { trackCard(it.id, it.title, it.artists.joinToString { a -> a.name }.ifBlank { section.title }, it.thumbnail, "youtube_${it.id}") }
+                                    val releaseCardsList = releases.map { item ->
+                                        val active = currentSongId != null && (queueName == item.title || queueName == "${item.title} Radio")
+                                        ytCard(item, includeTypeLabel = true).copy(isCurrent = active, isPlaying = active && isPlaying)
+                                    }
+                                    val songFeedTracks = songs.map { it.toFeedTrack() }
+                                    val allShelfCards = items.map { ytCard(it, includeTypeLabel = true) }
+                                    val onShelfSeeAll: () -> Unit = {
+                                        if (artistId != null) openBrowseId(artistId)
+                                        else sheetSpec = ExploreSheetSpec(section.title, allShelfCards, false) { i ->
+                                            openYtItem(items[i], items, section.title, false)
+                                        }
+                                    }
+                                    item(key = key, contentType = "artist_spotlight_shelf") {
+                                        ExploreSimilarShelfHeader(
+                                            strapline = section.label ?: "You might like",
+                                            title = section.title,
+                                            artistThumbnailUrl = artistThumb,
+                                            onArtistClick = onShelfSeeAll,
+                                            onRadioClick = { playYtArtistRadio(artistSeed, section.title, artistThumb) },
+                                            onShuffleClick = { playYtArtistShuffle(artistSeed, section.title) },
+                                            onSeeAllClick = {
+                                                sheetSpec = ExploreSheetSpec(section.title, allShelfCards, false) { i ->
+                                                    openYtItem(items[i], items, section.title, false)
+                                                }
+                                            },
+                                        )
+                                        ExploreArtistFeatureRail(
+                                            artistHero = artistHero,
+                                            songs = songCardsList,
+                                            releases = releaseCardsList,
+                                            onArtistClick = onShelfSeeAll,
+                                            onArtistRadioClick = { playYtArtistRadio(artistSeed, section.title, artistThumb) },
+                                            onArtistShuffleClick = { playYtArtistShuffle(artistSeed, section.title) },
+                                            onSongClick = { i ->
+                                                exploreViewModel.playTracksQueue(songFeedTracks, i, playerViewModel, section.title)
+                                            },
+                                            onReleaseClick = { i ->
+                                                openYtItem(releases[i], items, section.title, false)
+                                            },
+                                            onReleasePlayClick = { i ->
+                                                val target = releases[i]
+                                                val active = currentSongId != null && (queueName == target.title || queueName == "${target.title} Radio")
+                                                if (active) {
+                                                    playerViewModel.playPause()
+                                                } else when (target) {
+                                                    is PlaylistItem -> playerViewModel.playRadio(
+                                                        target.playEndpoint ?: unshoo.ianshulyadav.pixelmusic.innertube.models.WatchEndpoint(playlistId = target.id),
+                                                        target.title,
+                                                    )
+                                                    is AlbumItem -> playerViewModel.playRadio(
+                                                        unshoo.ianshulyadav.pixelmusic.innertube.models.WatchEndpoint(playlistId = target.playlistId),
+                                                        target.title,
+                                                    )
+                                                    else -> openYtItem(target, items, section.title, true)
+                                                }
+                                            },
+                                            onSongLongClick = { i ->
+                                                playerViewModel.selectSongForInfo(songFeedTracks[i].toSong())
+                                                showSongInfoBottomSheet = true
+                                            },
                                         )
                                     }
                                 }
@@ -1876,7 +1974,7 @@ private data class ArtistTracksUiState(
 )
 
 /** Which reference layout a YouTube Music shelf uses. */
-private enum class YtShelfKind { STACK, ARTISTS, MIXED, MIX, TILES }
+private enum class YtShelfKind { STACK, ARTISTS, MIXED, ARTIST_SPOTLIGHT, MIX, TILES }
 
 private enum class SongShelfStyle { LIST, SQUARE, VIDEO }
 
@@ -1898,6 +1996,7 @@ private fun ytShelfKind(section: HomePage.Section, items: List<YTItem>): YtShelf
     return when {
         artists == items.size -> YtShelfKind.ARTISTS
         HomeShelfClassifier.isSimilarToShelf(section) || (artists > 0 && artists < items.size) -> YtShelfKind.MIXED
+        HomeShelfClassifier.isArtistSpotlightShelf(section) -> YtShelfKind.ARTIST_SPOTLIGHT
         songs * 2 >= items.size -> YtShelfKind.STACK
         t.contains("mix") || t.contains("radio") || mixLike * 2 >= items.size -> YtShelfKind.MIX
         else -> YtShelfKind.TILES

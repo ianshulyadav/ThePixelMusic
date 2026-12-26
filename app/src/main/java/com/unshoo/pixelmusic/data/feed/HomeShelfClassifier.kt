@@ -72,6 +72,37 @@ object HomeShelfClassifier {
             label.contains("fans also like")
     }
 
+    /**
+     * True for YouTube Music "You might like {artist}" / artist-spotlight shelves (e.g. "Bayaan",
+     * "tav", "Arjan Dhillon") that carry an artist's songs together with their albums/playlists,
+     * or 2-6 songs all by the artist named in [HomePage.Section.title].
+     */
+    fun isArtistSpotlightShelf(section: HomePage.Section): Boolean {
+        val items = section.items
+        if (items.isEmpty() || section.isListShelf) return false
+        val title = section.title.trim().lowercase()
+        val label = section.label?.trim()?.lowercase().orEmpty()
+        if (isNonArtistDiscoveryShelf(title, label) || isSimilarToShelf(section)) return false
+        if (items.any { it is ArtistItem }) return false
+
+        val hasUcHeader = section.endpoint?.browseId?.startsWith("UC") == true
+        if (hasUcHeader) return true
+
+        val songs = items.filterIsInstance<SongItem>()
+        val hasAlbumsOrPlaylists = items.any { it is AlbumItem || it is PlaylistItem }
+        val isMixedReleases = songs.isNotEmpty() && hasAlbumsOrPlaylists && label.isEmpty()
+        if (isMixedReleases) return true
+
+        if (songs.size in 1..6 && songs.size == items.size) {
+            val allByHeaderArtist = songs.all { song ->
+                song.artists.any { it.name.trim().equals(title, ignoreCase = true) }
+            }
+            if (allByHeaderArtist) return true
+        }
+
+        return false
+    }
+
     fun classify(section: HomePage.Section): Kind {
         val items = section.items
         if (items.isEmpty()) return Kind.OTHER
@@ -112,7 +143,7 @@ object HomeShelfClassifier {
         // (section.label) and may carry playlists/albums alongside or without ArtistItems; keep
         // them as OTHER so they are never swallowed into ALBUMS (hidden by otherSections) or
         // forced into a single-type rail.
-        if (isSimilarToShelf(section) || (artistShare > 0.0 && artistShare < 1.0 && (albumShare > 0.0 || playlistItems.isNotEmpty()))) {
+        if (isSimilarToShelf(section) || isArtistSpotlightShelf(section) || (artistShare > 0.0 && artistShare < 1.0 && (albumShare > 0.0 || playlistItems.isNotEmpty()))) {
             return Kind.OTHER
         }
         // "Listen again" puts the signed-in user's avatar + name in the header strapline.

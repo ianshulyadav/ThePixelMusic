@@ -171,4 +171,46 @@ class HomeShelfClassifierTest {
         )
         assertFalse(HomeShelfClassifier.isSimilarToShelf(plainRecap))
     }
+
+    @Test
+    fun `artist spotlight shelves with mixed releases or matching artist songs are detected`() {
+        val bayaan = section(
+            title = "Bayaan",
+            items = listOf(
+                SongItem(
+                    id = "s1", title = "Teri Tasveer",
+                    artists = listOf(unshoo.ianshulyadav.pixelmusic.innertube.models.Artist("Bayaan", "UCbayaan")),
+                    thumbnail = "https://x/s1.jpg"
+                ),
+                album("suno")
+            ),
+            moreBrowseId = "UCbayaan"
+        )
+        assertTrue(HomeShelfClassifier.isArtistSpotlightShelf(bayaan))
+
+        val tav = section(
+            title = "tav",
+            items = listOf(
+                SongItem(
+                    id = "t1", title = "Tere Aane Se",
+                    artists = listOf(unshoo.ianshulyadav.pixelmusic.innertube.models.Artist("tav", "UCtav")),
+                    thumbnail = "https://x/t1.jpg"
+                ),
+                SongItem(
+                    id = "t2", title = "Sajna Ve",
+                    artists = listOf(unshoo.ianshulyadav.pixelmusic.innertube.models.Artist("tav", "UCtav")),
+                    thumbnail = "https://x/t2.jpg"
+                )
+            )
+        )
+        assertTrue(HomeShelfClassifier.isArtistSpotlightShelf(tav))
+
+        val listenAgain = section(
+            title = "Volver a escuchar",
+            label = "Ada",
+            thumbnail = "https://avatar",
+            items = listOf(song("1"), album("2"))
+        )
+        assertFalse(HomeShelfClassifier.isArtistSpotlightShelf(listenAgain))
+    }
 }

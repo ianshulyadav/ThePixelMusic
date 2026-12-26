@@ -44,12 +44,16 @@ import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.res.stringResource
 import com.unshoo.pixelmusic.R
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialShapes
+import androidx.compose.material3.carousel.CarouselDefaults
+import androidx.compose.material3.carousel.HorizontalUncontainedCarousel
+import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.material3.toShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -407,7 +411,13 @@ internal fun ExploreStackTrackRow(
             CardTitle(item.title, colors.content, 15f, weight = FontWeight.SemiBold)
             CardSubtitle(item.subtitle, colors.subContent, size = 12.5f)
         }
-        if (item.isCurrent) NowPlayingBadge(colors, isPlaying = item.isPlaying)
+        if (item.isCurrent) {
+            SharedEqualizerIcon(
+                isPlaying = item.isPlaying,
+                color = colors.accent,
+                modifier = Modifier.size(width = 16.dp, height = 14.dp),
+            )
+        }
         // The tap plays; the oval ⋮ opens the song's info sheet, like the other song lists.
         if (onLongClick != null) {
             Box(
@@ -610,10 +620,12 @@ private fun VinylDisc(
 // ---------------------------------------------------------------------------------------------
 
 /**
- * Smooth free-scrolling carousel for Albums, New releases, and From your library.
- * Sizes items for 2 equal full cards plus 1 peeking card on phone widths, with full-bleed
- * artwork, uniform 26dp rounded corners, and zero shadows.
+ * Material 3 Expressive uncontained carousel for Albums, New releases, and From your library.
+ * Keeps 2 equal full-sized cards plus 1 smoothly mask-clipped peeking card on phone widths,
+ * uses free-flowing `noSnapFlingBehavior()` for effortless scrolling, full-bleed artwork,
+ * uniform 26dp rounded corners, draw-phase label fade on the masked edge, and zero shadows.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ExploreTintedTileRail(
     items: List<ExploreCardItem>,
@@ -624,25 +636,43 @@ fun ExploreTintedTileRail(
     if (items.isEmpty()) return
     // 16dp start padding + 10dp gap (1-2) + 10dp gap (2-3) + ~32dp peek = 68dp
     val tileWidth = ((screenWidth() - 68.dp) / 2f).coerceIn(148.dp, 212.dp)
-    LazyRow(
+    if (items.size == 1) {
+        Box(modifier = modifier.padding(top = 11.dp, start = 16.dp, end = 16.dp)) {
+            ExploreTintedTile(
+                item = items[0],
+                modifier = Modifier.width(tileWidth),
+                onLongClick = onItemLongClick?.let { { it(0) } },
+                onClick = { onItemClick(0) },
+            )
+        }
+        return
+    }
+    val carouselState = rememberCarouselState { items.size }
+    HorizontalUncontainedCarousel(
+        state = carouselState,
+        itemWidth = tileWidth,
+        itemSpacing = 10.dp,
+        flingBehavior = CarouselDefaults.noSnapFlingBehavior(),
+        contentPadding = RailPadding,
         modifier = modifier
             .fillMaxWidth()
             .padding(top = 11.dp),
-        contentPadding = RailPadding,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        itemsIndexed(
-            items,
-            key = { _, it -> "tile_${it.key}" },
-            contentType = { _, _ -> "tinted_tile" },
-        ) { index, item ->
-            ExploreTintedTile(
-                item = item,
-                modifier = Modifier.width(tileWidth),
-                onLongClick = onItemLongClick?.let { { it(index) } },
-                onClick = { onItemClick(index) },
-            )
-        }
+    ) { index ->
+        val item = items[index]
+        ExploreTintedTile(
+            item = item,
+            modifier = Modifier
+                .fillMaxWidth()
+                .maskClip(ExploreCardShapes.Card26),
+            textModifier = Modifier.graphicsLayer {
+                val info = carouselItemDrawInfo
+                val max = info.maxSize.coerceAtLeast(1f)
+                val fraction = ((info.size - max * 0.45f) / (max * 0.30f)).coerceIn(0f, 1f)
+                alpha = fraction
+            },
+            onLongClick = onItemLongClick?.let { { it(index) } },
+            onClick = { onItemClick(index) },
+        )
     }
 }
 
@@ -1124,9 +1154,6 @@ private fun ExploreSimilarMediaCard(
                 large = true,
                 modifier = Modifier.fillMaxSize(),
             )
-            if (item.isCurrent) {
-                NowPlayingBadge(colors, Modifier.align(Alignment.TopEnd).padding(8.dp), isPlaying = item.isPlaying)
-            }
             if (onPlayClick != null) {
                 FilledIconButton(
                     onClick = {
@@ -1143,11 +1170,19 @@ private fun ExploreSimilarMediaCard(
                         .padding(8.dp)
                         .size(34.dp),
                 ) {
-                    Icon(
-                        imageVector = if (item.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = if (item.isPlaying) "Pause ${item.title}" else "Play ${item.title}",
-                        modifier = Modifier.size(19.dp),
-                    )
+                    if (item.isPlaying) {
+                        SharedEqualizerIcon(
+                            isPlaying = true,
+                            color = colors.onAccent,
+                            modifier = Modifier.size(width = 15.dp, height = 13.dp),
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = "Play ${item.title}",
+                            modifier = Modifier.size(19.dp),
+                        )
+                    }
                 }
             }
         }
@@ -1394,9 +1429,87 @@ fun ExploreArtistShowcaseRail(
 }
 
 /**
+ * Horizontal feature rail for artist spotlight shelves ("You might like · {artist}" such as
+ * Bayaan, tav, Arjan Dhillon): leads with the Artists-for-You grouped showcase card (artist on
+ * the left + up to 3 songs on the right), followed by big full-bleed album/playlist cards (paired
+ * with remaining songs when present) so every item in the shelf is shown. Zero shadows.
+ */
+@Composable
+fun ExploreArtistFeatureRail(
+    artistHero: ExploreCardItem,
+    songs: List<ExploreCardItem>,
+    releases: List<ExploreCardItem>,
+    onArtistClick: () -> Unit,
+    onArtistRadioClick: () -> Unit,
+    onArtistShuffleClick: () -> Unit,
+    onSongClick: (Int) -> Unit,
+    onReleaseClick: (Int) -> Unit,
+    onReleasePlayClick: (Int) -> Unit,
+    onSongLongClick: ((Int) -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    val cardWidth = minOf(screenWidth() * 0.87f, 368.dp)
+    val releaseWidth = (screenWidth() * 0.43f).coerceIn(156.dp, 198.dp)
+    val cardHeight = 218.dp
+    val primarySongs = remember(songs) { songs.take(3) }
+    val remainingSongs = remember(songs) { songs.drop(3) }
+    val remainingSongGroups = remember(remainingSongs) { remainingSongs.chunked(3) }
+
+    LazyRow(
+        modifier = modifier.padding(top = 12.dp),
+        contentPadding = RailPadding,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        if (primarySongs.isNotEmpty() || releases.isEmpty()) {
+            item(key = "spotlight_hero_${artistHero.key}", contentType = "artist_showcase") {
+                ExploreGroupedShowcaseCard(
+                    hero = artistHero,
+                    rows = primarySongs,
+                    showHeroSubtitle = false,
+                    isLoadingRows = false,
+                    onHeroRadioClick = onArtistRadioClick,
+                    onHeroShuffleClick = onArtistShuffleClick,
+                    modifier = Modifier.width(cardWidth),
+                    onHeroClick = onArtistClick,
+                    onRowClick = onSongClick,
+                    onRowLongClick = onSongLongClick,
+                )
+            }
+        }
+        itemsIndexed(
+            releases,
+            key = { _, it -> "spotlight_release_${it.key}" },
+            contentType = { _, _ -> "spotlight_release" },
+        ) { idx, release ->
+            val pairedGroup = remainingSongGroups.getOrNull(idx)
+            if (!pairedGroup.isNullOrEmpty()) {
+                val baseOffset = 3 + idx * 3
+                ExploreGroupedShowcaseCard(
+                    hero = release,
+                    rows = pairedGroup,
+                    showHeroSubtitle = true,
+                    isLoadingRows = false,
+                    modifier = Modifier.width(cardWidth),
+                    onHeroClick = { onReleaseClick(idx) },
+                    onRowClick = { rowIdx -> onSongClick(baseOffset + rowIdx) },
+                    onRowLongClick = onSongLongClick?.let { handler -> { rowIdx: Int -> handler(baseOffset + rowIdx) } },
+                )
+            } else {
+                ExploreSimilarMediaCard(
+                    item = release,
+                    modifier = Modifier.width(releaseWidth).height(cardHeight),
+                    onClick = { onReleaseClick(idx) },
+                    onPlayClick = { onReleasePlayClick(idx) },
+                )
+            }
+        }
+    }
+}
+
+/**
  * Shared M3 Expressive grouped card used by both "Artists for You" and "Speed Dial":
  * tinted rounded hero card on the left paired with up to 3 segmented tonal rows on the right.
- * Zero shadows; active row smoothly morphs corners and artwork shape.
+ * Zero shadows; playing hero smoothly rounds its portrait and shows a clean bare equalizer.
  */
 @Composable
 private fun ExploreGroupedShowcaseCard(
@@ -1419,6 +1532,22 @@ private fun ExploreGroupedShowcaseCard(
     val cardHeight = if (hasHeroActions) 218.dp else 196.dp
     val displayedRows = remember(rows) { rows.take(3) }
     val totalRightItems = displayedRows.size + if (trailingShuffleClick != null) 1 else 0
+    val heroProgress = rememberCurrentProgress(hero.isCurrent)
+    val heroCardShape = if (heroProgress == 0f) {
+        ExploreCardShapes.ArtistShowcaseLeft
+    } else {
+        RoundedCornerShape(
+            topStart = lerp(26.dp, 30.dp, heroProgress),
+            bottomStart = lerp(26.dp, 30.dp, heroProgress),
+            topEnd = lerp(8.dp, 16.dp, heroProgress),
+            bottomEnd = lerp(8.dp, 16.dp, heroProgress),
+        )
+    }
+    val heroArtShape = when {
+        heroProgress == 0f -> ExploreCardShapes.Art18
+        heroProgress == 1f -> CircleShape
+        else -> RoundedCornerShape(lerp(18.dp, 68.dp, heroProgress))
+    }
 
     Row(
         modifier = modifier.height(cardHeight),
@@ -1429,7 +1558,7 @@ private fun ExploreGroupedShowcaseCard(
             modifier = Modifier
                 .weight(0.42f)
                 .fillMaxHeight()
-                .clip(ExploreCardShapes.ArtistShowcaseLeft)
+                .clip(heroCardShape)
                 .background(colors.container)
                 .bounceClick(scaleDown = 0.97f) {
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -1447,7 +1576,7 @@ private fun ExploreGroupedShowcaseCard(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .clip(ExploreCardShapes.Art18)
+                            .clip(heroArtShape)
                             .background(colors.accent.copy(alpha = 0.22f)),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -1463,33 +1592,39 @@ private fun ExploreGroupedShowcaseCard(
                     Artwork(
                         url = hero.artworkUrl,
                         title = hero.title,
-                        shape = ExploreCardShapes.Art18,
+                        shape = heroArtShape,
                         colors = colors,
                         large = true,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
-                if (hero.isCurrent) {
-                    NowPlayingBadge(
-                        colors = colors,
-                        modifier = Modifier.align(Alignment.TopEnd).padding(6.dp),
-                        isPlaying = hero.isPlaying,
-                    )
-                }
             }
             Spacer(Modifier.weight(1f))
-            Text(
-                text = hero.title,
-                color = colors.content,
-                fontFamily = GoogleSansRounded,
-                fontWeight = FontWeight.Bold,
-                fontSize = 14.5.sp,
-                lineHeight = 16.sp,
-                letterSpacing = (-0.2).sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                if (hero.isCurrent) {
+                    SharedEqualizerIcon(
+                        isPlaying = hero.isPlaying,
+                        color = colors.accent,
+                        modifier = Modifier.size(width = 13.dp, height = 11.dp),
+                    )
+                }
+                Text(
+                    text = hero.title,
+                    color = colors.content,
+                    fontFamily = GoogleSansRounded,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.5.sp,
+                    lineHeight = 16.sp,
+                    letterSpacing = (-0.2).sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                )
+            }
             if (showHeroSubtitle && hero.subtitle.isNotBlank()) {
                 Spacer(Modifier.height(1.dp))
                 Text(
@@ -1515,7 +1650,7 @@ private fun ExploreGroupedShowcaseCard(
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onHeroRadioClick()
                             },
-                            shape = RoundedCornerShape(12.dp),
+                            shape = if (hero.isCurrent) CircleShape else RoundedCornerShape(12.dp),
                             colors = IconButtonDefaults.filledIconButtonColors(
                                 containerColor = colors.accent,
                                 contentColor = colors.onAccent,
@@ -2086,12 +2221,20 @@ private fun ExploreSquareCard(item: ExploreCardItem, artSize: Dp, onLongClick: (
                 modifier = Modifier.size(38.dp).clip(CircleShape).background(colors.accent),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    if (item.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    contentDescription = if (item.isPlaying) "Pause" else "Play",
-                    tint = colors.onAccent,
-                    modifier = Modifier.size(22.dp),
-                )
+                if (item.isPlaying) {
+                    SharedEqualizerIcon(
+                        isPlaying = true,
+                        color = colors.onAccent,
+                        modifier = Modifier.size(width = 16.dp, height = 14.dp),
+                    )
+                } else {
+                    Icon(
+                        Icons.Rounded.PlayArrow,
+                        contentDescription = "Play",
+                        tint = colors.onAccent,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
             }
         }
     }
@@ -2153,12 +2296,20 @@ private fun ExploreVideoCard(item: ExploreCardItem, thumbWidth: Dp, onLongClick:
                 modifier = Modifier.align(Alignment.BottomStart).padding(8.dp).size(34.dp),
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        if (item.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = if (item.isPlaying) "Pause" else "Play",
-                        tint = colors.onAccent,
-                        modifier = Modifier.size(20.dp),
-                    )
+                    if (item.isPlaying) {
+                        SharedEqualizerIcon(
+                            isPlaying = true,
+                            color = colors.onAccent,
+                            modifier = Modifier.size(width = 15.dp, height = 13.dp),
+                        )
+                    } else {
+                        Icon(
+                            Icons.Rounded.PlayArrow,
+                            contentDescription = "Play",
+                            tint = colors.onAccent,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
                 }
             }
         }
