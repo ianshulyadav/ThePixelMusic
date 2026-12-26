@@ -26,7 +26,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Person
@@ -51,6 +50,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.unshoo.pixelmusic.R
 import com.unshoo.pixelmusic.data.stats.PlaybackStatsRepository
+import com.unshoo.pixelmusic.presentation.components.cards.SectionHeaderAction
+import com.unshoo.pixelmusic.presentation.components.cards.SharedSectionHeader
 
 private data class RankedItem(
     val key: String,
@@ -97,61 +98,43 @@ fun MostPlayedSection(
         }
     }
     val artists = remember(summary.topArtists, summary.topSongs, summary.songs, artistImages) {
+        // Pre-index artist -> first non-blank artwork once in O(songs) instead of O(artists * songs) splits.
+        val artistArtIndex = HashMap<String, String>()
         val allSongs = summary.topSongs + summary.songs
+        for (song in allSongs) {
+            val uri = song.albumArtUri?.takeIf { it.isNotBlank() } ?: continue
+            val fullKey = song.artist.trim().lowercase()
+            if (fullKey.isNotEmpty() && fullKey !in artistArtIndex) {
+                artistArtIndex[fullKey] = uri
+            }
+            for (token in song.artist.split(",", "&", " feat.", " ft.")) {
+                val key = token.trim().lowercase()
+                if (key.isNotEmpty() && key !in artistArtIndex) {
+                    artistArtIndex[key] = uri
+                }
+            }
+        }
         summary.topArtists
             .filterNot { a ->
                 val n = a.artist.trim().lowercase()
                 n.isEmpty() || n == "<unknown>" || n == "unknown" || n == "unknown artist"
             }
             .take(10).map { artist ->
-            // Real artist photo when available; otherwise the art of their most played track.
-            val art = artistImages[artist.artist.trim().lowercase()] ?: allSongs.firstOrNull { song ->
-                song.artist.split(",", "&", " feat.", " ft.").any { it.trim().equals(artist.artist, ignoreCase = true) } ||
-                    song.artist.equals(artist.artist, ignoreCase = true)
-            }?.albumArtUri
-            RankedItem("r_${artist.artist}", artist.artist, artist.playCount, art, circular = true)
-        }
+                val normalized = artist.artist.trim().lowercase()
+                val art = artistImages[normalized] ?: artistArtIndex[normalized]
+                RankedItem("r_${artist.artist}", artist.artist, artist.playCount, art, circular = true)
+            }
     }
     if (songs.isEmpty() && albums.isEmpty() && artists.isEmpty()) return
 
     Column(modifier = modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 20.dp, end = 16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.home_most_played_title),
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                if (!rangeLabel.isNullOrBlank()) {
-                    Text(
-                        text = rangeLabel,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-            Box(
-                modifier = Modifier
-                    .height(40.dp)
-                    .width(64.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                    .clickable { onOpenRanking?.invoke(tab) ?: onSeeAllClick() },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurface
-                )
-            }
-        }
+        SharedSectionHeader(
+            title = stringResource(R.string.home_most_played_title),
+            subtitle = rangeLabel,
+            action = SectionHeaderAction.Arrow(
+                onClick = { onOpenRanking?.invoke(tab) ?: onSeeAllClick() },
+            ),
+        )
 
         Spacer(Modifier.height(14.dp))
 
