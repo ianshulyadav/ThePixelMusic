@@ -42,7 +42,6 @@ import android.widget.Toast
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Download
@@ -55,9 +54,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -84,7 +81,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.runtime.key
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import kotlinx.coroutines.launch
@@ -118,17 +114,23 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.snapshotFlow
 import com.unshoo.pixelmusic.presentation.components.SmartImageCompactListTargetSize
+import com.unshoo.pixelmusic.presentation.components.cards.CardPlaybackState
+import com.unshoo.pixelmusic.presentation.components.cards.MediaPillCard
+import com.unshoo.pixelmusic.presentation.components.cards.SectionHeaderAction
+import com.unshoo.pixelmusic.presentation.components.cards.SharedEqualizerIcon
+import com.unshoo.pixelmusic.presentation.components.cards.SharedSectionHeader
+import com.unshoo.pixelmusic.presentation.components.cards.SharedShapeTokens
+import com.unshoo.pixelmusic.presentation.components.cards.SongPillMetrics
+import com.unshoo.pixelmusic.presentation.components.cards.rememberSharedCardPalette
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
 // Pill sizes match Home's Recently Played pills.
-private val QuickPicksPillHeight = 58.dp
+private val QuickPicksPillHeight = SongPillMetrics.Height
 private val QuickPicksPillSpacing = 8.dp
 private const val QuickPicksPillsPerColumn = 3
 private const val QuickPicksLimit = 48
 private const val QuickPicksListLimit = 24
-private val QuickPicksPillArtSize = 38.dp
-private val QuickPicksWidthSteps = listOf(148.dp, 166.dp, 184.dp, 202.dp, 220.dp)
 
 private data class QuickPicksPillCell(val song: Song, val width: Dp)
 private data class QuickPicksPillRow(val pills: List<QuickPicksPillCell>, val contentWidth: Dp)
@@ -184,7 +186,6 @@ fun QuickPicksSection(
         val count = (songs.size / 3) * 3
         songs.take(count.coerceAtMost(QuickPicksLimit))
     }
-    val columns = remember(visible) { buildQuickPickColumns(visible) }
     val actualRowsCount = if (visible.isNotEmpty()) QuickPicksPillsPerColumn else 0
     val sectionHeight = if (actualRowsCount > 0) {
         QuickPicksPillHeight * actualRowsCount + QuickPicksPillSpacing * (actualRowsCount - 1)
@@ -194,53 +195,36 @@ fun QuickPicksSection(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        if (showHeader) Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = stringResource(R.string.quick_picks_title),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(start = 6.dp)
-            )
-            if (onSeeAllClick != null) {
-                FilledIconButton(
-                    modifier = Modifier
-                        .height(40.dp)
-                        .width(64.dp),
-                    colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        contentColor = MaterialTheme.colorScheme.secondary
-                    ),
-                    onClick = onSeeAllClick
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+        if (showHeader) {
+            SharedSectionHeader(
+                title = stringResource(R.string.quick_picks_title),
+                horizontalPadding = 14.dp,
+                action = onSeeAllClick?.let { click ->
+                    SectionHeaderAction.Arrow(
+                        onClick = click,
                         contentDescription = stringResource(R.string.see_all_quick_picks_cd),
-                        modifier = Modifier.size(18.dp)
                     )
-                }
-            }
+                },
+            )
         }
         
         if (displayMode == QuickPicksDisplayMode.PICK_CARDS) {
             // Classic: the Explore Quick Picks cards. The current track's card rounds all four
             // corners and its button shows pause while it plays; tapping it toggles playback.
             val limitSongs = remember(songs) { songs.take(20) }
-            val cards = limitSongs.map { song ->
-                val current = song.id == (currentPlayingId ?: currentSongId)
-                com.unshoo.pixelmusic.presentation.components.explore.ExploreCardItem(
-                    key = song.id,
-                    title = song.title,
-                    subtitle = song.displayArtist,
-                    artworkUrl = song.albumArtUriString,
-                    isCurrent = current,
-                    isPlaying = current && isPlaybackActive,
-                )
+            val activeId = currentPlayingId ?: currentSongId
+            val cards = remember(limitSongs, activeId, isPlaybackActive) {
+                limitSongs.map { song ->
+                    val current = song.id == activeId
+                    com.unshoo.pixelmusic.presentation.components.explore.ExploreCardItem(
+                        key = song.id,
+                        title = song.title,
+                        subtitle = song.displayArtist,
+                        artworkUrl = song.albumArtUriString,
+                        isCurrent = current,
+                        isPlaying = current && isPlaybackActive,
+                    )
+                }
             }
             var menuIndex by remember { mutableStateOf<Int?>(null) }
             val paletteStyle by playerViewModel.albumArtPaletteStyle.collectAsStateWithLifecycle()
@@ -644,8 +628,8 @@ fun QuickPicksSection(
                                     QuickPickPill(
                                         song = cell.song,
                                         width = cell.width,
+                                        isCurrent = cell.song.id == (currentPlayingId ?: currentSongId),
                                         isPlaying = cell.song.id == activePlayingSongId,
-                                        themeStateHolder = playerViewModel.themeStateHolder,
                                         onClick = { onSongClick(cell.song) }
                                     )
                                 }
@@ -670,22 +654,14 @@ private fun SquareQuickPickCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val scheme = MaterialTheme.colorScheme
-    val isDark = com.unshoo.pixelmusic.ui.theme.LocalPixelMusicDarkTheme.current
-    // Soft Material tonal colours from the artwork's hue: a muted container and a pastel
-    // play button (tone ~80 in dark) with a dark icon, no outline.
-    val container = rememberArtworkCardColor(song.albumArtUriString, scheme.surfaceContainerHigh, isDark, ::pastelCardContainer)
-    val lightContainer = container.luminance() > 0.45f
-    val titleColor = if (lightContainer) Color(0xFF1B1B1F) else Color(0xFFF6F2FA)
-    val playBg = rememberArtworkCardColor(song.albumArtUriString, scheme.primary, isDark, ::pastelCardAccent)
-    val playFg = if (playBg.luminance() > 0.4f) lerp(playBg, Color.Black, 0.82f) else Color.White
-    val cardShape = RoundedCornerShape(24.dp)
+    // Single cached palette extraction instead of calling rememberArtworkCardColor twice.
+    val palette = rememberSharedCardPalette(song.albumArtUriString)
 
     Column(
         modifier = modifier
             .width(artSize + 16.dp)
-            .clip(cardShape)
-            .background(container)
+            .clip(SharedShapeTokens.SquareCard)
+            .background(palette.container)
             .clickable(onClick = onClick)
             .padding(8.dp)
     ) {
@@ -696,7 +672,7 @@ private fun SquareQuickPickCard(
                 contentScale = ContentScale.Crop,
                 targetSize = SmartImageCardTargetSize,
                 crossfadeDurationMillis = 0,
-                shape = RoundedCornerShape(18.dp),
+                shape = SharedShapeTokens.SquareCardArt,
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -712,14 +688,14 @@ private fun SquareQuickPickCard(
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     fontFamily = GoogleSansRounded,
-                    color = titleColor,
+                    color = palette.content,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = song.displayArtist,
                     style = MaterialTheme.typography.bodySmall,
-                    color = titleColor.copy(alpha = 0.72f),
+                    color = palette.subContent,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -729,19 +705,18 @@ private fun SquareQuickPickCard(
                 modifier = Modifier
                     .size(44.dp)
                     .clip(CircleShape)
-                    .background(playBg)
+                    .background(palette.accent)
                     .clickable(onClick = onClick),
                 contentAlignment = Alignment.Center
             ) {
                 if (isPlaying) {
-                    EqualizerAnimation(
+                    SharedEqualizerIcon(
                         modifier = Modifier.size(width = 16.dp, height = 14.dp),
                         isPlaying = true,
-                        color = playFg,
-                        barCount = 3
+                        color = palette.onAccent,
                     )
                 } else {
-                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = playFg, modifier = Modifier.size(26.dp))
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = palette.onAccent, modifier = Modifier.size(26.dp))
                 }
             }
         }
@@ -750,9 +725,6 @@ private fun SquareQuickPickCard(
 
 /** Uncontained Quick Picks card size, the same on Home and Explore. */
 private val UncontainedCardSize = 156.dp
-
-private val EQUALIZER_DURATIONS = intArrayOf(550, 750, 450, 650)
-private val EQUALIZER_DELAYS = intArrayOf(0, 120, 240, 360)
 
 @Composable
 internal fun EqualizerAnimation(
@@ -863,126 +835,33 @@ internal fun rememberAlbumVibrantColor(
 private fun QuickPickPill(
     song: Song,
     width: Dp,
+    isCurrent: Boolean,
     isPlaying: Boolean,
-    themeStateHolder: com.unshoo.pixelmusic.presentation.viewmodel.ThemeStateHolder,
     onClick: () -> Unit
 ) {
-    // Coloured like the Recently Played pills: the artwork's own Material scheme
-    // (primary container), the playing song squares its corners.
-    val isDark = com.unshoo.pixelmusic.ui.theme.LocalPixelMusicDarkTheme.current
-    val albumSchemeState by remember(song.albumArtUriString, themeStateHolder) {
-        themeStateHolder.getAlbumColorSchemeFlow(song.albumArtUriString.orEmpty())
-    }.collectAsStateWithLifecycle()
-    val albumScheme = remember(albumSchemeState, isDark) {
-        albumSchemeState?.let { if (isDark) it.dark else it.light }
-    }
-    val scheme = MaterialTheme.colorScheme
-    val performanceModeEnabled = com.unshoo.pixelmusic.ui.theme.LocalPerformanceModeEnabled.current
-    val pillTransitionMs = if (performanceModeEnabled) 140 else 280
-    val bgColor by animateColorAsState(
-        targetValue = albumScheme?.primaryContainer
-            ?: if (isPlaying) scheme.primaryContainer else scheme.surfaceContainer,
-        animationSpec = tween(durationMillis = pillTransitionMs, easing = FastOutSlowInEasing),
-        label = "QuickPickBg"
-    )
-    val fgColor by animateColorAsState(
-        targetValue = albumScheme?.onPrimaryContainer
-            ?: if (isPlaying) scheme.onPrimaryContainer else scheme.onSurface,
-        animationSpec = tween(durationMillis = pillTransitionMs, easing = FastOutSlowInEasing),
-        label = "QuickPickFg"
-    )
-    val corner by animateDpAsState(
-        targetValue = if (isPlaying) 14.dp else QuickPicksPillHeight / 2,
-        animationSpec = tween(durationMillis = pillTransitionMs, easing = FastOutSlowInEasing),
-        label = "QuickPickCorner"
-    )
-    val shape = remember(corner) { RoundedCornerShape(corner) }
-    Card(
-        modifier = Modifier
-            .width(width)
-            .height(QuickPicksPillHeight)
-            .clip(shape)
-            .bounceClick(scaleDown = 0.96f) { onClick() },
-        shape = shape,
-        colors = CardDefaults.cardColors(containerColor = bgColor, contentColor = fgColor),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .fillMaxHeight()
-                .padding(start = (QuickPicksPillHeight - QuickPicksPillArtSize) / 2, end = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            SmartImage(
-                model = song.albumArtUriString,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                shape = CircleShape,
-                targetSize = SmartImageCompactListTargetSize,
-                placeholderResId = 0,
-                errorResId = 0,
-                crossfadeDurationMillis = 0,
-                modifier = Modifier.size(QuickPicksPillArtSize)
-            )
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = song.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = fgColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = song.displayArtist,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = fgColor.copy(alpha = 0.80f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-    }
-}
-
-/** Pill width from the text it holds, in the same steps as Recently Played. */
-private fun quickPickPillWidth(song: Song): Dp {
-    val weighted = song.title.trim().length + song.displayArtist.trim().length * 0.55f
-    val step = when {
-        weighted < 18f -> 0
-        weighted < 28f -> 1
-        weighted < 40f -> 2
-        weighted < 54f -> 3
-        else -> 4
-    }
-    return QuickPicksWidthSteps[step.coerceIn(0, QuickPicksWidthSteps.lastIndex)]
-}
-
-private data class QuickPicksColumnModel(
-    val id: String,
-    val colIndex: Int,
-    val width: Dp,
-    val songs: List<Song>
-)
-
-private fun buildQuickPickColumns(songs: List<Song>): List<QuickPicksColumnModel> {
-    val groups = songs.chunked(QuickPicksPillsPerColumn).take(QuickPicksLimit / QuickPicksPillsPerColumn)
-    return groups.mapIndexed { colIndex, group ->
-        val widthStep = QuickPicksWidthSteps[colIndex % QuickPicksWidthSteps.size]
-        QuickPicksColumnModel(
-            id = group.firstOrNull()?.id ?: colIndex.toString(),
-            colIndex = colIndex,
-            width = widthStep,
-            songs = group
+    val cardData = remember(song.id, song.title, song.displayArtist, song.albumArtUriString) {
+        SongCardAdapter(
+            key = song.id,
+            title = song.title,
+            subtitle = song.displayArtist,
+            artworkUrl = song.albumArtUriString,
         )
     }
+    val palette = rememberSharedCardPalette(song.albumArtUriString)
+    val playback = remember(isCurrent, isPlaying) { CardPlaybackState(isCurrent = isCurrent, isPlaying = isPlaying) }
+    MediaPillCard(
+        item = cardData,
+        width = width,
+        playback = playback,
+        palette = palette,
+        onClick = onClick,
+    )
 }
 
 private fun buildQuickPickRows(songs: List<Song>): List<QuickPicksPillRow> {
     val groups = songs.chunked(QuickPicksPillsPerColumn).take(QuickPicksLimit / QuickPicksPillsPerColumn)
     // Each pill sized to its own text, so the rows stagger like Recently Played.
-    val columns = groups.map { group -> group.map { QuickPicksPillCell(it, quickPickPillWidth(it)) } }
+    val columns = groups.map { group -> group.map { QuickPicksPillCell(it, SongPillMetrics.widthFor(it.title, it.displayArtist)) } }
     // Transpose columns -> rows
     val rows = mutableListOf<QuickPicksPillRow>()
     for (rowIdx in 0 until QuickPicksPillsPerColumn) {

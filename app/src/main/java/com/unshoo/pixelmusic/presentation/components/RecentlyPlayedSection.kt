@@ -201,7 +201,7 @@ private fun resolveRecentlyPlayedRowTargets(totalItems: Int): IntArray {
 }
 
 @Immutable
-private data class SongCardAdapter(
+internal data class SongCardAdapter(
     override val key: String,
     override val title: String,
     override val subtitle: String,
