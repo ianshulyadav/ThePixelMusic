@@ -28,7 +28,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.MoreVert
@@ -61,21 +60,21 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.unshoo.pixelmusic.presentation.components.PlayingWaveBars
 import com.unshoo.pixelmusic.presentation.components.SmartImage
 import com.unshoo.pixelmusic.presentation.components.SmartImageCompactListTargetSize
 import com.unshoo.pixelmusic.presentation.components.SmartImageExploreCardTargetSize
 import com.unshoo.pixelmusic.presentation.components.bounceClick
+import com.unshoo.pixelmusic.presentation.components.cards.CardPlaybackState
+import com.unshoo.pixelmusic.presentation.components.cards.MediaCardData
+import com.unshoo.pixelmusic.presentation.components.cards.MediaTrackRow
+import com.unshoo.pixelmusic.presentation.components.cards.SectionHeaderAction
+import com.unshoo.pixelmusic.presentation.components.cards.SharedEqualizerIcon
+import com.unshoo.pixelmusic.presentation.components.cards.SharedSectionHeader
+import com.unshoo.pixelmusic.presentation.components.cards.rememberSharedCardPalette
 import com.unshoo.pixelmusic.presentation.screens.podcast.PodcastCardColors
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.lerp
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.unshoo.pixelmusic.data.preferences.AlbumArtPaletteStyle
-import com.unshoo.pixelmusic.presentation.viewmodel.ColorSchemePair
-import com.unshoo.pixelmusic.ui.theme.generateColorSchemeFromSeed
 import com.unshoo.pixelmusic.presentation.utils.CardColorExtractor
 import com.unshoo.pixelmusic.ui.theme.LocalPixelMusicDarkTheme
 import com.unshoo.pixelmusic.ui.theme.GoogleSansRounded
@@ -86,16 +85,16 @@ import com.unshoo.pixelmusic.ui.theme.GoogleSansRounded
  */
 @Immutable
 data class ExploreCardItem(
-    val key: String,
-    val title: String,
-    val subtitle: String,
-    val artworkUrl: String?,
-    val badge: String? = null,
+    override val key: String,
+    override val title: String,
+    override val subtitle: String,
+    override val artworkUrl: String?,
+    override val badge: String? = null,
     /** This entry is the player's current item. */
     val isCurrent: Boolean = false,
     /** Current and actually playing (not paused). */
     val isPlaying: Boolean = false,
-)
+) : MediaCardData
 
 private val RailGap = 8.dp
 private val RailPadding = PaddingValues(horizontal = 16.dp)
@@ -109,51 +108,19 @@ private fun screenWidth(): Dp = LocalConfiguration.current.screenWidthDp.dp
  */
 val LocalExplorePaletteStyle = staticCompositionLocalOf { AlbumArtPaletteStyle.default }
 
-/** Art-seeded schemes are costly to build, so each (colour, style) pair is built once. */
-private val exploreSchemeCache = android.util.LruCache<String, ColorSchemePair>(96)
-
-private fun exploreSchemeFor(argb: Int, style: AlbumArtPaletteStyle): ColorSchemePair {
-    val key = "$argb|${style.name}"
-    return exploreSchemeCache.get(key) ?: generateColorSchemeFromSeed(Color(argb), style).also {
-        exploreSchemeCache.put(key, it)
-    }
-}
-
 /**
- * Card colours from the artwork, built like the player's: a Material colour scheme seeded by
- * the art in the palette style from Settings. The card is the scheme's primary container and
- * the play button its primary, the same pairing as the mini player.
- * One lookup per card and no colour animation: when the colour is already cached (the screen
- * prefetches the feed's colours) the card is composed once with its final colours, and a late
- * colour simply snaps in instead of recomposing the card every frame while you scroll.
+ * Card colours from the artwork, built like the player's via the shared
+ * [com.unshoo.pixelmusic.presentation.components.cards.ArtworkCardPaletteCache] so Home and
+ * Explore never recompute the same `(colour, style, isDark)` scheme twice.
  */
 @Composable
 private fun rememberExploreCardColors(artworkUrl: String?): PodcastCardColors {
-    val isDark = LocalPixelMusicDarkTheme.current
-    val style = LocalExplorePaletteStyle.current
-    val scheme = MaterialTheme.colorScheme
-    val context = LocalContext.current
-    var argb by remember(artworkUrl) { mutableStateOf(CardColorExtractor.peekColorArgb(artworkUrl)) }
-    if (argb == null && !artworkUrl.isNullOrBlank()) {
-        LaunchedEffect(artworkUrl) {
-            argb = CardColorExtractor.extractColorArgb(context, artworkUrl)
-        }
-    }
-    return remember(argb, isDark, style, scheme) {
-        val art = argb?.let { exploreSchemeFor(it, style) }?.let { if (isDark) it.dark else it.light }
-        if (art == null) {
-            PodcastCardColors(
-                scheme.surfaceContainerHigh, scheme.onSurface, scheme.onSurfaceVariant, scheme.primary, scheme.onPrimary,
-            )
-        } else {
-            PodcastCardColors(
-                art.primaryContainer,
-                art.onPrimaryContainer,
-                art.onPrimaryContainer.copy(alpha = 0.78f),
-                art.primary,
-                art.onPrimary,
-            )
-        }
+    val palette = rememberSharedCardPalette(
+        artworkUrl = artworkUrl,
+        style = LocalExplorePaletteStyle.current,
+    )
+    return remember(palette) {
+        PodcastCardColors(palette.container, palette.content, palette.subContent, palette.accent, palette.onAccent)
     }
 }
 
@@ -184,8 +151,12 @@ private fun rememberCurrentProgress(isCurrent: Boolean): Float {
 
 /** Small "now playing" badge drawn in a card's corner. */
 @Composable
-private fun NowPlayingBadge(colors: PodcastCardColors, modifier: Modifier = Modifier) {
-    // Same equalizer as the Library song list, on an accent chip so it reads over artwork.
+private fun NowPlayingBadge(
+    colors: PodcastCardColors,
+    modifier: Modifier = Modifier,
+    isPlaying: Boolean = true,
+) {
+    // Shared lightweight equalizer on an accent chip so it reads over artwork.
     Box(
         modifier = modifier
             .size(width = 30.dp, height = 26.dp)
@@ -193,10 +164,10 @@ private fun NowPlayingBadge(colors: PodcastCardColors, modifier: Modifier = Modi
             .background(colors.accent),
         contentAlignment = Alignment.Center,
     ) {
-        com.unshoo.pixelmusic.presentation.components.subcomps.PlayingEqIcon(
+        SharedEqualizerIcon(
             modifier = Modifier.size(width = 14.dp, height = 12.dp),
             color = colors.onAccent,
-            isPlaying = true,
+            isPlaying = isPlaying,
         )
     }
 }
@@ -292,25 +263,17 @@ fun ExploreTrackStackRail(
         horizontalArrangement = Arrangement.spacedBy(RailGap),
     ) {
         itemsIndexed(pages, key = { _, page -> "stack_page_${page.first().value.key}" }, contentType = { _, _ -> "stack_page" }) { _, page ->
-            // Each row is the Library song row itself (same shape, colours, equalizer and ⋮).
+            // Lightweight shared row (no fake Song allocation or global download-state subscription).
             Column(modifier = Modifier.width(pageWidth), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                page.forEach { (index, item) ->
-                    val song = remember(item.key, item.title, item.subtitle, item.artworkUrl) {
-                        com.unshoo.pixelmusic.data.model.Song.emptySong().copy(
-                            id = item.key,
-                            title = item.title,
-                            artist = item.subtitle,
-                            albumArtUriString = item.artworkUrl,
-                        )
-                    }
-                    com.unshoo.pixelmusic.presentation.components.subcomps.EnhancedSongListItem(
-                        song = song,
-                        isPlaying = item.isPlaying,
-                        isCurrentSong = item.isCurrent,
-                        showMoreOptionsButton = onItemLongClick != null,
-                        onLongPress = { onItemLongClick?.invoke(index) },
-                        onMoreOptionsClick = { onItemLongClick?.invoke(index) },
+                page.forEachIndexed { rowIndex, (index, item) ->
+                    val onMore = onItemLongClick?.let { handler -> { handler(index) } }
+                    MediaTrackRow(
+                        item = item,
+                        playback = CardPlaybackState(isCurrent = item.isCurrent, isPlaying = item.isPlaying),
+                        isFirst = rowIndex == 0,
+                        isLast = rowIndex == page.lastIndex,
                         onClick = { onItemClick(index) },
+                        onMoreClick = onMore,
                     )
                 }
             }
@@ -377,7 +340,7 @@ internal fun ExploreStackTrackRow(
             CardTitle(item.title, colors.content, 15f, weight = FontWeight.SemiBold)
             CardSubtitle(item.subtitle, colors.subContent, size = 12.5f)
         }
-        if (item.isCurrent) NowPlayingBadge(colors)
+        if (item.isCurrent) NowPlayingBadge(colors, isPlaying = item.isPlaying)
         // The tap plays; the oval ⋮ opens the song's info sheet, like the other song lists.
         if (onLongClick != null) {
             Box(
@@ -464,7 +427,7 @@ fun ExploreVinylMixCard(item: ExploreCardItem, modifier: Modifier = Modifier, on
                     .fillMaxHeight()
                     .aspectRatio(1f),
             )
-            if (item.isCurrent) NowPlayingBadge(colors, Modifier.align(Alignment.TopStart).padding(6.dp))
+            if (item.isCurrent) NowPlayingBadge(colors, Modifier.align(Alignment.TopStart).padding(6.dp), isPlaying = item.isPlaying)
         }
         Spacer(Modifier.height(10.dp))
         CardTitle(item.title, colors.content, 21f, maxLines = 1)
@@ -603,7 +566,7 @@ fun ExploreTintedTile(
                     )
                 }
             }
-            if (item.isCurrent) NowPlayingBadge(colors, Modifier.align(Alignment.TopEnd).padding(8.dp))
+            if (item.isCurrent) NowPlayingBadge(colors, Modifier.align(Alignment.TopEnd).padding(8.dp), isPlaying = item.isPlaying)
         }
         Column(Modifier.padding(start = 13.dp, end = 13.dp, top = 10.dp, bottom = 13.dp)) {
             CardTitle(item.title, colors.content, 15f, weight = FontWeight.SemiBold)
@@ -694,7 +657,7 @@ private fun SpeedDialTallTile(item: ExploreCardItem, modifier: Modifier, onClick
     ) {
         Box(Modifier.fillMaxWidth().weight(1f)) {
             Artwork(item.artworkUrl, item.title, RoundedCornerShape(0.dp), colors, Modifier.fillMaxSize(), large = true)
-            if (item.isCurrent) NowPlayingBadge(colors, Modifier.align(Alignment.TopEnd).padding(8.dp))
+            if (item.isCurrent) NowPlayingBadge(colors, Modifier.align(Alignment.TopEnd).padding(8.dp), isPlaying = item.isPlaying)
         }
         Column(Modifier.padding(horizontal = 12.dp, vertical = 7.dp)) {
             CardTitle(item.title, colors.content, 15f)
@@ -786,66 +749,24 @@ fun ExploreShelfHeader(
     action: ExploreHeaderAction? = null,
     modifier: Modifier = Modifier,
 ) {
-    val haptics = LocalHapticFeedback.current
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = title,
-                color = MaterialTheme.colorScheme.onSurface,
-                fontFamily = GoogleSansRounded,
-                fontWeight = FontWeight.Bold,
-                fontSize = 22.sp,
-                lineHeight = 26.sp,
-                letterSpacing = (-0.4).sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (!subtitle.isNullOrBlank()) {
-                Text(
-                    text = subtitle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontFamily = GoogleSansRounded,
-                    fontSize = 13.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
-            }
-        }
-        if (action != null) {
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                    .bounceClick(scaleDown = 0.95f) {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        action.onClick()
-                    }
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                when (action) {
-                    is ExploreHeaderAction.PlayAll -> {
-                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(15.dp), tint = MaterialTheme.colorScheme.onSurface)
-                        Text("Play all", fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = GoogleSansRounded, color = MaterialTheme.colorScheme.onSurface)
-                    }
-                    is ExploreHeaderAction.SeeAll -> Icon(
-                        Icons.AutoMirrored.Rounded.ArrowForward,
-                        contentDescription = "See all in $title",
-                        modifier = Modifier.size(15.dp),
-                        tint = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-            }
-        }
+    val sharedAction = when (action) {
+        is ExploreHeaderAction.PlayAll -> SectionHeaderAction.Label(
+            text = "Play all",
+            onClick = action.onClick,
+            withPlayIcon = true,
+        )
+        is ExploreHeaderAction.SeeAll -> SectionHeaderAction.Arrow(
+            onClick = action.onClick,
+            contentDescription = "See all in $title",
+        )
+        null -> null
     }
+    SharedSectionHeader(
+        title = title,
+        subtitle = subtitle,
+        action = sharedAction,
+        modifier = modifier,
+    )
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -926,7 +847,7 @@ private fun ExplorePickCard(item: ExploreCardItem, modifier: Modifier, onLongCli
         }
         Box(Modifier.weight(0.49f).fillMaxHeight()) {
             Artwork(item.artworkUrl, item.title, RoundedCornerShape(0.dp), colors, Modifier.fillMaxSize(), large = true)
-            if (item.isCurrent) NowPlayingBadge(colors, Modifier.align(Alignment.TopEnd).padding(8.dp))
+            if (item.isCurrent) NowPlayingBadge(colors, Modifier.align(Alignment.TopEnd).padding(8.dp), isPlaying = item.isPlaying)
         }
     }
 }
