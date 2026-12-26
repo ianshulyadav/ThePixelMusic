@@ -1,6 +1,8 @@
 package com.unshoo.pixelmusic.presentation.components.explore
 
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -35,7 +37,13 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.ui.res.stringResource
 import com.unshoo.pixelmusic.R
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialShapes
+import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
+import androidx.compose.material3.carousel.rememberCarouselState
+import androidx.compose.material3.toShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -143,7 +151,7 @@ suspend fun prefetchExploreCardColors(context: android.content.Context, artworkU
 private fun rememberCurrentProgress(isCurrent: Boolean): Float {
     val t by animateFloatAsState(
         targetValue = if (isCurrent) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.6f, stiffness = 400f),
+        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
         label = "currentProgress",
     )
     return t
@@ -391,8 +399,9 @@ fun ExploreVinylMixRail(
 fun ExploreVinylMixCard(item: ExploreCardItem, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val haptics = LocalHapticFeedback.current
     val colors = rememberExploreCardColors(item.artworkUrl)
-    val shape = rememberPlayingShape(item.isCurrent, rest = 26.dp to 12.dp, active = 30.dp to 9.dp)
+    val shape = rememberPlayingShape(item.isCurrent, rest = 28.dp to 14.dp, active = 32.dp to 12.dp)
 
+    // Flat zero-shadow M3 Expressive vinyl sleeve card with peeking cached record.
     Column(
         modifier = modifier
             .clip(shape)
@@ -401,25 +410,26 @@ fun ExploreVinylMixCard(item: ExploreCardItem, modifier: Modifier = Modifier, on
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onClick()
             }
-            .padding(start = 13.dp, end = 13.dp, top = 13.dp, bottom = 15.dp),
+            .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 14.dp),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(1.64f),
+                .aspectRatio(1.48f),
         ) {
             VinylDisc(
-                labelColor = colors.container,
+                labelColor = colors.accent,
+                ringColor = colors.container,
                 spinning = item.isPlaying,
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
-                    .fillMaxHeight(0.94f)
+                    .fillMaxHeight(0.92f)
                     .aspectRatio(1f),
             )
             Artwork(
                 url = item.artworkUrl,
                 title = item.title,
-                shape = RoundedCornerShape(topStart = 6.dp, bottomStart = 6.dp, topEnd = 9.dp, bottomEnd = 9.dp),
+                shape = RoundedCornerShape(topStart = 12.dp, bottomStart = 12.dp, topEnd = 10.dp, bottomEnd = 10.dp),
                 colors = colors,
                 large = true,
                 modifier = Modifier
@@ -427,20 +437,54 @@ fun ExploreVinylMixCard(item: ExploreCardItem, modifier: Modifier = Modifier, on
                     .fillMaxHeight()
                     .aspectRatio(1f),
             )
-            if (item.isCurrent) NowPlayingBadge(colors, Modifier.align(Alignment.TopStart).padding(6.dp), isPlaying = item.isPlaying)
+            if (item.isCurrent) {
+                NowPlayingBadge(
+                    colors = colors,
+                    modifier = Modifier.align(Alignment.TopStart).padding(6.dp),
+                    isPlaying = item.isPlaying,
+                )
+            }
         }
-        Spacer(Modifier.height(10.dp))
-        CardTitle(item.title, colors.content, 21f, maxLines = 1)
-        Spacer(Modifier.height(4.dp))
-        CardSubtitle(item.subtitle, colors.subContent)
+        Spacer(Modifier.height(12.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                CardTitle(item.title, colors.content, 17f, maxLines = 1, weight = FontWeight.Bold)
+                Spacer(Modifier.height(2.dp))
+                CardSubtitle(item.subtitle, colors.subContent, size = 12f)
+            }
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(colors.content),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = if (item.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    contentDescription = if (item.isPlaying) "Pause" else "Play",
+                    tint = colors.container,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
     }
 }
 
-/** A grooved record with a label in the card's colour; turns while its mix is playing. */
+/**
+ * Cached grooved vinyl record: groove geometry is built once in drawWithCache and only
+ * rotationZ animates on the GPU while playing (zero recompositions, zero drop shadows).
+ */
 @Composable
-private fun VinylDisc(labelColor: Color, spinning: Boolean, modifier: Modifier = Modifier) {
-    // Runs solely inside graphicsLayer.rotationZ (zero recompositions), so keep it spinning
-    // smoothly even in Performance Mode.
+private fun VinylDisc(
+    labelColor: Color,
+    ringColor: Color,
+    spinning: Boolean,
+    modifier: Modifier = Modifier,
+) {
     val spin = if (spinning) {
         rememberInfiniteTransition(label = "vinyl").animateFloat(
             initialValue = 0f,
@@ -449,30 +493,55 @@ private fun VinylDisc(labelColor: Color, spinning: Boolean, modifier: Modifier =
             label = "vinylAngle",
         )
     } else null
-    val vinyl = Color(0xFF242A28)
-    val groove = Color(0xFF38403A)
-    val hole = Color(0xFF29312C)
-    Canvas(modifier = modifier.graphicsLayer { rotationZ = spin?.value ?: 0f }) {
-        val r = size.minDimension / 2f
-        drawCircle(vinyl, r)
-        val step = 3.dp.toPx()
-        var ring = r - step
-        while (ring > r * 0.4f) {
-            drawCircle(groove, ring, style = Stroke(width = 0.5.dp.toPx()))
-            ring -= step
-        }
-        drawCircle(labelColor, r * 0.38f)
-        // A sheen arc so the turning is visible.
-        drawArc(
-            color = Color.White.copy(alpha = 0.08f),
-            startAngle = -60f,
-            sweepAngle = 50f,
-            useCenter = true,
-            topLeft = Offset(center.x - r, center.y - r),
-            size = androidx.compose.ui.geometry.Size(r * 2, r * 2),
-        )
-        drawCircle(hole, r * 0.05f)
-    }
+    val vinyl = Color(0xFF1C1F1E)
+    val rim = Color(0xFF2E3432)
+    val groove = Color(0xFF343B38)
+    val sheen = Color.White.copy(alpha = 0.09f)
+    val hole = Color(0xFF111312)
+    Spacer(
+        modifier = modifier
+            .graphicsLayer { rotationZ = spin?.value ?: 0f }
+            .drawWithCache {
+                val r = size.minDimension / 2f
+                val step = 3.2.dp.toPx()
+                val stroke = Stroke(width = 0.6.dp.toPx())
+                val radii = buildList {
+                    var ring = r - step * 1.1f
+                    while (ring > r * 0.43f) {
+                        add(ring)
+                        ring -= step
+                    }
+                }
+                val arcTopLeft = Offset(center.x - r, center.y - r)
+                val arcSize = androidx.compose.ui.geometry.Size(r * 2f, r * 2f)
+                onDrawBehind {
+                    drawCircle(vinyl, r)
+                    drawCircle(rim, r - 0.5.dp.toPx(), style = stroke)
+                    for (ring in radii) {
+                        drawCircle(groove, ring, style = stroke)
+                    }
+                    drawArc(
+                        color = sheen,
+                        startAngle = -58f,
+                        sweepAngle = 46f,
+                        useCenter = true,
+                        topLeft = arcTopLeft,
+                        size = arcSize,
+                    )
+                    drawArc(
+                        color = sheen,
+                        startAngle = 122f,
+                        sweepAngle = 46f,
+                        useCenter = true,
+                        topLeft = arcTopLeft,
+                        size = arcSize,
+                    )
+                    drawCircle(ringColor, r * 0.39f)
+                    drawCircle(labelColor, r * 0.33f)
+                    drawCircle(hole, r * 0.075f)
+                }
+            },
+    )
 }
 
 /** Asymmetric "leaf" card shape; the corners swap emphasis while the card is playing. */
@@ -492,6 +561,11 @@ private fun rememberPlayingShape(
 // Tinted media tiles ("Fresh finds", "Albums for you", "New releases")
 // ---------------------------------------------------------------------------------------------
 
+/**
+ * Material 3 Expressive multi-browse carousel for Albums / New releases / From your library.
+ * Zero shadows; items smoothly mask-clip as the user scrolls.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ExploreTintedTileRail(
     items: List<ExploreCardItem>,
@@ -499,20 +573,39 @@ fun ExploreTintedTileRail(
     onItemLongClick: ((Int) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
-    val tileWidth = (screenWidth() * 0.38f).coerceIn(145.dp, 211.dp)
-    LazyRow(
-        modifier = modifier.padding(top = 11.dp),
-        contentPadding = RailPadding,
-        horizontalArrangement = Arrangement.spacedBy(RailGap),
-    ) {
-        itemsIndexed(items, key = { _, it -> "tile_${it.key}" }, contentType = { _, _ -> "tinted_tile" }) { index, item ->
+    if (items.isEmpty()) return
+    val tileWidth = (screenWidth() * 0.44f).coerceIn(158.dp, 212.dp)
+    if (items.size == 1) {
+        Box(modifier = modifier.padding(top = 11.dp, start = 16.dp, end = 16.dp)) {
             ExploreTintedTile(
-                item = item,
+                item = items[0],
                 modifier = Modifier.width(tileWidth),
-                onLongClick = onItemLongClick?.let { { it(index) } },
-                onClick = { onItemClick(index) },
+                onLongClick = onItemLongClick?.let { { it(0) } },
+                onClick = { onItemClick(0) },
             )
         }
+        return
+    }
+    val carouselState = rememberCarouselState { items.size }
+    val tileShape = remember { RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp, bottomStart = 14.dp, bottomEnd = 14.dp) }
+    HorizontalMultiBrowseCarousel(
+        state = carouselState,
+        preferredItemWidth = tileWidth,
+        itemSpacing = RailGap,
+        contentPadding = RailPadding,
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(top = 11.dp),
+    ) { index ->
+        val item = items[index]
+        ExploreTintedTile(
+            item = item,
+            modifier = Modifier
+                .fillMaxWidth()
+                .maskClip(tileShape),
+            onLongClick = onItemLongClick?.let { { it(index) } },
+            onClick = { onItemClick(index) },
+        )
     }
 }
 
@@ -856,6 +949,11 @@ private fun ExplorePickCard(item: ExploreCardItem, modifier: Modifier, onLongCli
 // Artists (plain circles with the name below)
 // ---------------------------------------------------------------------------------------------
 
+/**
+ * M3 Expressive Artists rail using alternating expressive shapes (Circle, Cookie9Sided,
+ * Clover4Leaf, Cookie12Sided) with flat tonal fallbacks and zero drop shadows.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ExploreArtistCircleRail(
     items: List<ExploreCardItem>,
@@ -863,15 +961,22 @@ fun ExploreArtistCircleRail(
     modifier: Modifier = Modifier,
 ) {
     val haptics = LocalHapticFeedback.current
+    val cookie9 = MaterialShapes.Cookie9Sided.toShape()
+    val clover = MaterialShapes.Clover4Leaf.toShape()
+    val cookie12 = MaterialShapes.Cookie12Sided.toShape()
+    val artistShapes = remember(cookie9, clover, cookie12) {
+        listOf(CircleShape, cookie9, clover, cookie12)
+    }
     LazyRow(
-        modifier = modifier.padding(top = 11.dp),
+        modifier = modifier.padding(top = 12.dp),
         contentPadding = RailPadding,
-        horizontalArrangement = Arrangement.spacedBy(RailGap),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         itemsIndexed(items, key = { _, it -> "artist_${it.key}" }, contentType = { _, _ -> "artist_circle" }) { index, item ->
+            val avatarShape = artistShapes[index % artistShapes.size]
             Column(
                 modifier = Modifier
-                    .width(79.dp)
+                    .width(92.dp)
                     .bounceClick(scaleDown = 0.95f) {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onItemClick(index)
@@ -880,15 +985,18 @@ fun ExploreArtistCircleRail(
             ) {
                 if (item.artworkUrl.isNullOrBlank()) {
                     Box(
-                        Modifier.size(79.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                        modifier = Modifier
+                            .size(88.dp)
+                            .clip(avatarShape)
+                            .background(MaterialTheme.colorScheme.secondaryContainer),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            item.title.take(1).uppercase(),
+                            text = item.title.take(1).uppercase(),
                             fontFamily = GoogleSansRounded,
                             fontWeight = FontWeight.ExtraBold,
-                            fontSize = 26.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 28.sp,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
                         )
                     }
                 } else {
@@ -896,24 +1004,24 @@ fun ExploreArtistCircleRail(
                         model = item.artworkUrl,
                         contentDescription = item.title,
                         contentScale = ContentScale.Crop,
-                        shape = CircleShape,
+                        shape = avatarShape,
                         targetSize = SmartImageCompactListTargetSize,
                         placeholderResId = 0,
                         errorResId = 0,
-                        modifier = Modifier.size(79.dp),
+                        crossfadeDurationMillis = 0,
+                        modifier = Modifier.size(88.dp),
                     )
                 }
+                Spacer(Modifier.height(8.dp))
                 Text(
                     text = item.title,
                     color = MaterialTheme.colorScheme.onSurface,
+                    style = MaterialTheme.typography.labelLarge,
                     fontFamily = GoogleSansRounded,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp,
-                    lineHeight = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                    modifier = Modifier.padding(vertical = 7.dp),
                 )
             }
         }
@@ -1049,6 +1157,7 @@ fun ExploreListSheet(
     androidx.compose.material3.ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surface,
+        tonalElevation = 0.dp,
     ) {
         Text(
             text = title,
@@ -1125,6 +1234,8 @@ fun ExploreCategoryChips(
 // title and artist underneath with a round play button, like Home's Square Carousel.
 // ---------------------------------------------------------------------------------------------
 
+/** Material 3 Expressive carousel for Fresh Finds and category song shelves (zero shadows). */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ExploreSquareCardRail(
     items: List<ExploreCardItem>,
@@ -1132,25 +1243,41 @@ fun ExploreSquareCardRail(
     onItemLongClick: ((Int) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
-    val artSize = (screenWidth() * 0.4f).coerceIn(140.dp, 190.dp)
-    LazyRow(
-        modifier = modifier.padding(top = 11.dp),
-        contentPadding = RailPadding,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        itemsIndexed(items, key = { _, it -> "square_${it.key}" }, contentType = { _, _ -> "square_card" }) { index, item ->
-            ExploreSquareCard(item, artSize, onItemLongClick?.let { { it(index) } }) { onItemClick(index) }
+    if (items.isEmpty()) return
+    val artSize = (screenWidth() * 0.42f).coerceIn(148.dp, 196.dp)
+    if (items.size == 1) {
+        Box(modifier = modifier.padding(top = 11.dp, start = 16.dp, end = 16.dp)) {
+            ExploreSquareCard(items[0], artSize, onItemLongClick?.let { { it(0) } }) { onItemClick(0) }
         }
+        return
+    }
+    val carouselState = rememberCarouselState { items.size }
+    val cardShape = remember { RoundedCornerShape(24.dp) }
+    HorizontalMultiBrowseCarousel(
+        state = carouselState,
+        preferredItemWidth = artSize + 16.dp,
+        itemSpacing = 10.dp,
+        contentPadding = RailPadding,
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(top = 11.dp),
+    ) { index ->
+        ExploreSquareCard(
+            item = items[index],
+            artSize = artSize,
+            onLongClick = onItemLongClick?.let { { it(index) } },
+            modifier = Modifier.maskClip(cardShape),
+        ) { onItemClick(index) }
     }
 }
 
 @Composable
-private fun ExploreSquareCard(item: ExploreCardItem, artSize: Dp, onLongClick: (() -> Unit)?, onClick: () -> Unit) {
+private fun ExploreSquareCard(item: ExploreCardItem, artSize: Dp, onLongClick: (() -> Unit)?, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val haptics = LocalHapticFeedback.current
     val colors = rememberExploreCardColors(item.artworkUrl)
     val t = rememberCurrentProgress(item.isCurrent)
     Column(
-        modifier = Modifier
+        modifier = modifier
             .width(artSize + 16.dp)
             .clip(RoundedCornerShape(lerp(24.dp, 28.dp, t)))
             .background(colors.container)
