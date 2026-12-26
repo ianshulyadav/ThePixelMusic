@@ -296,7 +296,8 @@ fun FeedPlaylistDetailScreen(
                                         .size(190.dp)
                                         .clip(AbsoluteSmoothCornerShape(24.dp, 70)),
                                     color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                    shadowElevation = 6.dp
+                                    shadowElevation = 0.dp,
+                                    tonalElevation = 0.dp
                                 ) {
                                     if (!playlist.artworkUrl.isNullOrBlank()) {
                                         AsyncImage(

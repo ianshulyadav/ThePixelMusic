@@ -107,6 +107,7 @@ data class ExploreUiState(
     val preparedSpotlight: FeedSpotlight? = null,
     val preparedOtherHomeSections: List<HomePage.Section> = emptyList(),
     val preparedYtHomeQuickPicks: List<Song> = emptyList(),
+    val preparedSpeedDialItems: List<YTItem> = emptyList(),
     val preparedDiscoverSongs: List<Song> = emptyList(),
     val preparedChartTracks: List<YouTubeMusicTrack> = emptyList(),
     val preparedChartPlaylistsAndAlbums: List<YouTubePlaylistSummary> = emptyList(),
@@ -383,7 +384,7 @@ class ExploreViewModel @Inject constructor(
     private var initialHomeContinuation: String? = null
 
     companion object {
-        internal const val EXPLORE_CACHE_FILE = "explore_cache_v3.json"
+        internal const val EXPLORE_CACHE_FILE = "explore_cache_v4.json"
         private const val FRESH_IN_MEMORY_TTL_MS = 5 * 60 * 1000L      // 5 min: In-memory fresh window to prevent network requests on frequent visits
         private const val CACHE_TIER_FRESH_MS = 30 * 60 * 1000L        // 0–30 min: Fresh
         private const val CACHE_TIER_STALE_MS = 4 * 60 * 60 * 1000L    // 30 min–4 hours: Stale
@@ -400,6 +401,7 @@ class ExploreViewModel @Inject constructor(
         // Older caches may contain mismatched account data or obfuscated Gson field names.
         runCatching { java.io.File(context.cacheDir, "explore_cache.json").delete() }
         runCatching { java.io.File(context.cacheDir, "explore_cache_v2.json").delete() }
+        runCatching { java.io.File(context.cacheDir, "explore_cache_v3.json").delete() }
         java.io.File(context.cacheDir, EXPLORE_CACHE_FILE)
     }
 
@@ -717,6 +719,7 @@ class ExploreViewModel @Inject constructor(
                             preparedAlbumsForYou = cachedAlbums,
                             preparedOtherHomeSections = cachedOtherSections,
                             preparedYtHomeQuickPicks = cachedYtQuickPicks,
+                            preparedSpeedDialItems = cachedShelves.speedDialItems,
                             preparedDiscoverSongs = cachedDiscoverSongs,
                             preparedChartTracks = cachedChartTracks,
                             preparedChartPlaylistsAndAlbums = cachedChartSummaries
@@ -780,12 +783,14 @@ class ExploreViewModel @Inject constructor(
         val sections: List<HomePage.Section>,
         val kindByTitle: Map<String, HomeShelfClassifier.Kind>,
         val quickPickSongs: List<Song>,
+        val speedDialItems: List<YTItem>,
         val discoverSongs: List<Song>,
     ) {
         fun otherSections(hasAlbums: Boolean): List<HomePage.Section> =
             sections.filter { section ->
                 when (kindByTitle[section.title]) {
                     HomeShelfClassifier.Kind.QUICK_PICKS,
+                    HomeShelfClassifier.Kind.SPEED_DIAL,
                     HomeShelfClassifier.Kind.MUSIC_VIDEOS -> false
                     HomeShelfClassifier.Kind.ALBUMS -> !hasAlbums
                     else -> true
@@ -896,12 +901,17 @@ class ExploreViewModel @Inject constructor(
             .map { it.toNativeSong() }
             .take(20)
 
+        val speedDialItems = sections
+            .firstOrNull { kinds[it.title] == HomeShelfClassifier.Kind.SPEED_DIAL }
+            ?.items
+            .orEmpty()
+
         val discover = sections
             .filter { kinds[it.title] == HomeShelfClassifier.Kind.DAILY_DISCOVER }
             .flatMap { section -> section.items.filterIsInstance<SongItem>().map { it.toNativeSong() } }
             .distinctBy { it.id }
 
-        return HomeShelves(sections, kinds, quickPicks, discover)
+        return HomeShelves(sections, kinds, quickPicks, speedDialItems, discover)
     }
 
     private data class PreparedExploreData(
@@ -918,6 +928,7 @@ class ExploreViewModel @Inject constructor(
         val spotlight: FeedSpotlight?,
         val otherSections: List<HomePage.Section>,
         val ytHomeQuickPicks: List<Song>,
+        val speedDialItems: List<YTItem>,
         val discoverSongs: List<Song>,
         val heroItems: List<ExploreHeroItemUiModel> = emptyList(),
         val uiQuickPicks: List<ExploreSongItemUiModel> = emptyList(),
@@ -1467,6 +1478,7 @@ class ExploreViewModel @Inject constructor(
                         spotlight = spotlight,
                         otherSections = otherSections,
                         ytHomeQuickPicks = ytHomeQuickPicks,
+                        speedDialItems = shelves.speedDialItems,
                         discoverSongs = discoverSongs,
                         heroItems = heroItems,
                         uiQuickPicks = uiQuickPicks,
@@ -1518,6 +1530,7 @@ class ExploreViewModel @Inject constructor(
                         preparedSpotlight = prepared.spotlight,
                         preparedOtherHomeSections = prepared.otherSections,
                         preparedYtHomeQuickPicks = prepared.ytHomeQuickPicks,
+                        preparedSpeedDialItems = prepared.speedDialItems,
                         preparedDiscoverSongs = prepared.discoverSongs,
                         isAdvancedExploreEnabled = isAdvancedExploreEnabled
                     )
@@ -2320,6 +2333,55 @@ class ExploreViewModel @Inject constructor(
 
     private val artistTopTracksCache = ConcurrentHashMap<String, List<YouTubeMusicTrack>>()
     private val artistTopTracksPermits = Semaphore(3)
+    private val similarShelfCache = ConcurrentHashMap<String, SimilarShelfEnrichment>()
+    private val similarShelfPermits = Semaphore(3)
+
+    /** Seed artist profile (with radio/shuffle endpoints) and related artists for a "Similar to" shelf. */
+    data class SimilarShelfEnrichment(
+        val seedArtist: ArtistItem? = null,
+        val similarArtists: List<ArtistItem> = emptyList(),
+    )
+
+    /**
+     * Enriches a YouTube Music "Similar to {artist}" shelf with the seed artist's radio/shuffle
+     * endpoints and related artist profiles ("Fans might also like") when the shelf itself only
+     * returned playlists/albums.
+     */
+    suspend fun loadSimilarArtistsForShelf(section: HomePage.Section): SimilarShelfEnrichment = withContext(ioDispatcher) {
+        val cacheKey = "${section.endpoint?.browseId.orEmpty()}|${ArtistImageResolver.normalizeName(section.title)}"
+        similarShelfCache[cacheKey]?.let { return@withContext it }
+
+        val existingArtists = section.items.filterIsInstance<ArtistItem>()
+        val result = similarShelfPermits.withPermit {
+            val normTitle = ArtistImageResolver.normalizeName(section.title)
+            val resolvedBrowseId = section.endpoint?.browseId?.takeIf { it.startsWith("UC") }
+                ?: ArtistImageResolver.cached(FeedArtist(section.title)).browseId?.takeIf { it.startsWith("UC") }
+                ?: runCatching { feedInnerTube.searchArtists(section.title, limit = 3) }
+                    .getOrDefault(emptyList())
+                    .firstOrNull { ArtistImageResolver.normalizeName(it.name) == normTitle }
+                    ?.browseId
+                    ?.takeIf { it.startsWith("UC") }
+
+            val artistPage = resolvedBrowseId?.let { browseId ->
+                runCatching { YouTube.artist(browseId).getOrNull() }.getOrNull()
+            }
+
+            val pageSimilarArtists = artistPage?.sections.orEmpty()
+                .flatMap { it.items }
+                .filterIsInstance<ArtistItem>()
+                .distinctBy { it.id }
+                .take(8)
+
+            SimilarShelfEnrichment(
+                seedArtist = artistPage?.artist,
+                similarArtists = (existingArtists + pageSimilarArtists).distinctBy { it.id }.take(10),
+            )
+        }
+        if (result.seedArtist != null || result.similarArtists.isNotEmpty()) {
+            similarShelfCache[cacheKey] = result
+        }
+        result
+    }
 
     /**
      * Resolves up to 3 top tracks per artist for the Explore "Artists for You" showcase cards.

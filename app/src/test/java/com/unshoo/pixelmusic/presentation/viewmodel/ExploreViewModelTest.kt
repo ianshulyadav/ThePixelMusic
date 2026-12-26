@@ -185,7 +185,7 @@ class ExploreViewModelTest {
         sections: List<HomePage.Section> = emptyList(),
         chips: List<HomePage.Chip> = emptyList(),
         ageMs: Long = 0L,
-        filename: String = "explore_cache_v3.json"
+        filename: String = ExploreViewModel.EXPLORE_CACHE_FILE
     ): File {
         val timestamp = System.currentTimeMillis() - ageMs
         val cache = ExploreCacheModel(

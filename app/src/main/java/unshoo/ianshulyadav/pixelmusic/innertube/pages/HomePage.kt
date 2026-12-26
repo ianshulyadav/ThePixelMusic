@@ -113,11 +113,16 @@ data class HomePage(
             }
 
             fun fromMusicCarouselShelfRenderer(renderer: MusicCarouselShelfRenderer): Section? {
+                val header = renderer.header?.musicCarouselShelfBasicHeaderRenderer ?: return null
+                val title = header.title.runs?.joinToString("") { it.text }?.takeIf { it.isNotBlank() } ?: return null
+                val titleEndpoint = header.title.runs.firstOrNull { it.navigationEndpoint?.browseEndpoint != null }
+                    ?.navigationEndpoint?.browseEndpoint
                 return Section(
-                    title = renderer.header?.musicCarouselShelfBasicHeaderRenderer?.title?.runs?.firstOrNull()?.text ?: return null,
-                    label = renderer.header.musicCarouselShelfBasicHeaderRenderer.strapline?.runs?.firstOrNull()?.text,
-                    thumbnail = renderer.header.musicCarouselShelfBasicHeaderRenderer.thumbnail?.musicThumbnailRenderer?.getThumbnailUrl(),
-                    endpoint = renderer.header.musicCarouselShelfBasicHeaderRenderer.moreContentButton?.buttonRenderer?.navigationEndpoint?.browseEndpoint,
+                    title = title,
+                    label = header.strapline?.runs?.joinToString("") { it.text }?.takeIf { it.isNotBlank() },
+                    thumbnail = header.thumbnail?.musicThumbnailRenderer?.getThumbnailUrl(),
+                    endpoint = header.moreContentButton?.buttonRenderer?.navigationEndpoint?.browseEndpoint
+                        ?: titleEndpoint,
                     items = renderer.contents.mapNotNull {
                         when {
                             it.musicTwoRowItemRenderer != null -> fromMusicTwoRowItemRenderer(it.musicTwoRowItemRenderer)
@@ -132,39 +137,58 @@ data class HomePage(
             }
 
             private fun fromMusicTwoRowItemRenderer(renderer: MusicTwoRowItemRenderer): YTItem? {
+                val browse = renderer.navigationEndpoint.browseEndpoint
+                    ?: renderer.title.runs?.firstOrNull()?.navigationEndpoint?.browseEndpoint
+                val menuItems = renderer.menu?.menuRenderer?.items
                 return when {
                     renderer.isSong -> {
-                        val subtitleRuns = renderer.subtitle?.runs ?: return null
-                        val (artistRuns, albumRuns) = subtitleRuns.partition { run ->
+                        val subtitleRuns = renderer.subtitle?.runs.orEmpty()
+                        val artistRuns = subtitleRuns.filter { run ->
                             run.navigationEndpoint?.browseEndpoint?.browseId?.startsWith("UC") == true
                         }
-                        val artists = artistRuns.map {
-                            Artist(
-                                name = it.text,
-                                id = it.navigationEndpoint?.browseEndpoint?.browseId ?: return null
-                            )
+                        val artists = if (artistRuns.isNotEmpty()) {
+                            artistRuns.mapNotNull {
+                                val name = it.text.trim().takeIf { s -> s.isNotBlank() } ?: return@mapNotNull null
+                                Artist(
+                                    name = name,
+                                    id = it.navigationEndpoint?.browseEndpoint?.browseId
+                                )
+                            }
+                        } else {
+                            subtitleRuns.oddElements().mapNotNull { run ->
+                                val t = run.text.trim()
+                                if (t.isBlank() || t == "•" || PageHelper.isMediaTypeMarker(t) || PageHelper.isNonAlbumMetadata(t)) null
+                                else Artist(name = t, id = run.navigationEndpoint?.browseEndpoint?.browseId)
+                            }.take(2)
                         }
+                        val videoId = renderer.navigationEndpoint.watchEndpoint?.videoId
+                            ?: renderer.thumbnailOverlay?.musicItemThumbnailOverlayRenderer?.content
+                                ?.musicPlayButtonRenderer?.playNavigationEndpoint?.watchEndpoint?.videoId
+                            ?: return null
                         SongItem(
-                            id = renderer.navigationEndpoint.watchEndpoint?.videoId ?: return null,
-                            title = renderer.title.runs?.firstOrNull()?.text ?: return null,
+                            id = videoId,
+                            title = renderer.title.runs?.joinToString("") { it.text }?.takeIf { it.isNotBlank() } ?: return null,
                             artists = artists,
                             album = PageHelper.extractAlbum(renderer),
                             duration = null,
                             thumbnail = renderer.thumbnailRenderer.musicThumbnailRenderer?.getThumbnailUrl() ?: return null,
                             explicit = renderer.subtitleBadges?.any {
                                 it.musicInlineBadgeRenderer?.icon?.iconType == "MUSIC_EXPLICIT_BADGE"
-                            } == true
+                            } == true,
+                            endpoint = renderer.navigationEndpoint.watchEndpoint
+                                ?: renderer.thumbnailOverlay?.musicItemThumbnailOverlayRenderer?.content
+                                    ?.musicPlayButtonRenderer?.playNavigationEndpoint?.watchEndpoint,
                         )
                     }
-                    renderer.isAlbum -> {
-                        val albumBrowseId = renderer.navigationEndpoint.browseEndpoint?.browseId ?: return null
+                    renderer.isAlbum || browse?.isAlbumEndpoint == true -> {
+                        val albumBrowseId = browse?.browseId?.takeIf { it.isNotBlank() } ?: return null
                         AlbumItem(
                             browseId = albumBrowseId,
                             playlistId = renderer.thumbnailOverlay?.musicItemThumbnailOverlayRenderer?.content
                                 ?.musicPlayButtonRenderer?.playNavigationEndpoint
                                 ?.watchPlaylistEndpoint?.playlistId
                                 ?: albumBrowseId,
-                            title = renderer.title.runs?.firstOrNull()?.text ?: return null,
+                            title = renderer.title.runs?.joinToString("") { it.text }?.takeIf { it.isNotBlank() } ?: return null,
                             artists = renderer.subtitle?.runs?.oddElements()?.drop(1)?.map {
                                 Artist(
                                     name = it.text,
@@ -179,9 +203,9 @@ data class HomePage(
                         )
                     }
 
-                    renderer.isPlaylist -> {
-                        val playlistId = renderer.navigationEndpoint.browseEndpoint?.browseId?.removePrefix("VL") ?: return null
-                        val playlistTitle = renderer.title.runs?.firstOrNull()?.text ?: return null
+                    renderer.isPlaylist || browse?.isPlaylistEndpoint == true -> {
+                        val playlistId = browse?.browseId?.removePrefix("VL")?.takeIf { it.isNotBlank() } ?: return null
+                        val playlistTitle = renderer.title.runs?.joinToString("") { it.text }?.takeIf { it.isNotBlank() } ?: return null
                         val playlistThumbnail = renderer.thumbnailRenderer.musicThumbnailRenderer?.getThumbnailUrl() ?: return null
                         val authorName = renderer.subtitle?.runs?.lastOrNull()?.text
                             ?: renderer.subtitle?.runs?.firstOrNull()?.text
@@ -191,11 +215,11 @@ data class HomePage(
                             ?.musicPlayButtonRenderer?.playNavigationEndpoint
                             ?.watchPlaylistEndpoint
                             ?: WatchEndpoint(playlistId = playlistId)
-                        val shuffleEndpoint = renderer.menu?.menuRenderer?.items?.find {
+                        val shuffleEndpoint = menuItems?.find {
                             it.menuNavigationItemRenderer?.icon?.iconType == "MUSIC_SHUFFLE"
                         }?.menuNavigationItemRenderer?.navigationEndpoint?.watchPlaylistEndpoint
                             ?: WatchEndpoint(playlistId = playlistId, params = "wAEB")
-                        val radioEndpoint = renderer.menu?.menuRenderer?.items?.find {
+                        val radioEndpoint = menuItems?.find {
                             it.menuNavigationItemRenderer?.icon?.iconType == "MIX"
                         }?.menuNavigationItemRenderer?.navigationEndpoint?.watchPlaylistEndpoint
 
@@ -214,18 +238,18 @@ data class HomePage(
                         )
                     }
 
-                    renderer.isArtist -> {
-                        val menuItems = renderer.menu?.menuRenderer?.items
+                    renderer.isArtist || browse?.isArtistEndpoint == true -> {
+                        val artistId = browse?.browseId?.takeIf { it.isNotBlank() } ?: return null
                         ArtistItem(
-                            id = renderer.navigationEndpoint.browseEndpoint?.browseId ?: return null,
+                            id = artistId,
                             title = renderer.title.runs?.joinToString("") { it.text }?.takeIf { it.isNotBlank() } ?: return null,
                             thumbnail = renderer.thumbnailRenderer.musicThumbnailRenderer?.getThumbnailUrl() ?: return null,
                             shuffleEndpoint = menuItems?.find {
                                 it.menuNavigationItemRenderer?.icon?.iconType == "MUSIC_SHUFFLE"
-                            }?.menuNavigationItemRenderer?.navigationEndpoint?.watchPlaylistEndpoint,
+                            }?.menuNavigationItemRenderer?.navigationEndpoint?.anyWatchEndpoint,
                             radioEndpoint = menuItems?.find {
                                 it.menuNavigationItemRenderer?.icon?.iconType == "MIX"
-                            }?.menuNavigationItemRenderer?.navigationEndpoint?.watchPlaylistEndpoint,
+                            }?.menuNavigationItemRenderer?.navigationEndpoint?.anyWatchEndpoint,
                         )
                     }
 

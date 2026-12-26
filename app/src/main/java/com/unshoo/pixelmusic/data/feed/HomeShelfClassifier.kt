@@ -28,6 +28,7 @@ object HomeShelfClassifier {
 
     enum class Kind {
         QUICK_PICKS,
+        SPEED_DIAL,
         LISTEN_AGAIN,
         NEW_RELEASES,
         ALBUMS,
@@ -41,10 +42,25 @@ object HomeShelfClassifier {
 
     private const val MAJORITY = 0.6
 
+    /** True for YouTube Music "Similar to {artist}" / artist-header discovery shelves. */
+    fun isSimilarToShelf(section: HomePage.Section): Boolean {
+        val title = section.title.lowercase()
+        val label = section.label?.lowercase().orEmpty()
+        val hasArtistHeaderEndpoint = section.endpoint?.browseId?.startsWith("UC") == true
+        return title.startsWith("similar to") ||
+            label.contains("similar to") ||
+            label.contains("more like") ||
+            title.contains("fans also like") ||
+            title.contains("fans might also like") ||
+            label.contains("fans also like") ||
+            (hasArtistHeaderEndpoint && !section.isListShelf)
+    }
+
     fun classify(section: HomePage.Section): Kind {
         val items = section.items
         if (items.isEmpty()) return Kind.OTHER
         val title = section.title.lowercase()
+        val label = section.label?.lowercase().orEmpty()
         val moreBrowseId = section.endpoint?.browseId.orEmpty()
 
         // 1. Explicit backend destinations (locale independent).
@@ -62,8 +78,8 @@ object HomeShelfClassifier {
         val mixShare = playlistItems.count { isRadioMixId(it.id) } / total
         val artistShare = items.count { it is ArtistItem } / total
 
-        // 2. Title keywords that are unambiguous in English; checked before the structural
-        //    heuristics only where the structure alone cannot tell two shelves apart.
+        // 2. Title/strapline keywords checked before structural heuristics where structure overlaps.
+        if (hasSpeedDialKeyword(title) || hasSpeedDialKeyword(label)) return Kind.SPEED_DIAL
         if (title.contains("daily discover")) return Kind.DAILY_DISCOVER
         if (hasNewReleaseKeyword(title) && videoShare < MAJORITY) return Kind.NEW_RELEASES
 
@@ -76,14 +92,15 @@ object HomeShelfClassifier {
                 Kind.QUICK_PICKS
             }
         }
-        // "Listen again" puts the signed-in user's avatar + name in the header strapline.
-        if (section.thumbnail != null && section.label != null && !section.isListShelf) return Kind.LISTEN_AGAIN
-        // Mixed discovery shelves like "Similar to {artist}" combine artists with playlists/albums;
-        // classify them as OTHER so they are never swallowed into ALBUMS (hidden by otherSections)
-        // or forced into a single-type rail.
-        if (title.startsWith("similar to") || (artistShare > 0.0 && artistShare < 1.0 && (albumShare > 0.0 || playlistItems.isNotEmpty()))) {
+        // Mixed discovery shelves like "Similar to {artist}" put "Similar to" in the strapline
+        // (section.label) and may carry playlists/albums alongside or without ArtistItems; keep
+        // them as OTHER so they are never swallowed into ALBUMS (hidden by otherSections) or
+        // forced into a single-type rail.
+        if (isSimilarToShelf(section) || (artistShare > 0.0 && artistShare < 1.0 && (albumShare > 0.0 || playlistItems.isNotEmpty()))) {
             return Kind.OTHER
         }
+        // "Listen again" puts the signed-in user's avatar + name in the header strapline.
+        if (section.thumbnail != null && section.label != null && !section.isListShelf) return Kind.LISTEN_AGAIN
         if (mixShare >= MAJORITY) return Kind.MIXES
         if (albumShare >= MAJORITY) return Kind.ALBUMS
         if (artistShare >= MAJORITY) return Kind.ARTISTS
@@ -118,6 +135,12 @@ object HomeShelfClassifier {
     fun isRadioMixId(id: String): Boolean =
         id.startsWith("RDTMAK") || id.startsWith("RDAMPL") || id.startsWith("RDCLAK") ||
             id.startsWith("RDAT") || id.startsWith("RDEM") || id.startsWith("RDMM")
+
+    private fun hasSpeedDialKeyword(text: String): Boolean =
+        text.contains("speed dial") || text.contains("speeddial") ||
+            text.contains("marcación rápida") || text.contains("kurzwahl") ||
+            text.contains("numérotation rapide") || text.contains("discagem rápida") ||
+            text.contains("スピード ダイヤル")
 
     private fun hasNewReleaseKeyword(title: String): Boolean =
         title.contains("new release") || title.contains("new album") || title.contains("latest release") ||

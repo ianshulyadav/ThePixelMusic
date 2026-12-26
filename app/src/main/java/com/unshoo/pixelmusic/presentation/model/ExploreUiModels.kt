@@ -181,6 +181,7 @@ sealed interface ExploreScreenUiState {
         }
 
     val preparedYtHomeQuickPicks: List<Song> get() = legacyState?.preparedYtHomeQuickPicks ?: emptyList()
+    val preparedSpeedDialItems: List<unshoo.ianshulyadav.pixelmusic.innertube.models.YTItem> get() = legacyState?.preparedSpeedDialItems ?: emptyList()
     val moodChips: List<HomePage.Chip> get() = legacyState?.moodChips ?: emptyList()
     val isRefreshing: Boolean get() = (this as? Content)?.isRefreshing ?: false
     val activeMoodChip: HomePage.Chip? get() = legacyState?.activeMoodChip

@@ -109,6 +109,7 @@ class HomeShelfClassifierTest {
             listOf(artist("UC1"), artist("UC2"), playlist("PL1"), album("1"), album("2"))
         )
         assertEquals(Kind.OTHER, HomeShelfClassifier.classify(mixed))
+        assertTrue(HomeShelfClassifier.isSimilarToShelf(mixed))
 
         val majorityAlbums = section(
             "Similar to Prateek Kuhad",
@@ -121,5 +122,35 @@ class HomeShelfClassifierTest {
             listOf(artist("UC1"), artist("UC2"), artist("UC3"), playlist("PL1"))
         )
         assertEquals(Kind.OTHER, HomeShelfClassifier.classify(majorityArtists))
+    }
+
+    @Test
+    fun `similar to strapline with playlist only items stays OTHER and matches isSimilarToShelf`() {
+        val shelf = section(
+            title = "Arijit Singh",
+            label = "Similar to",
+            items = listOf(playlist("PL1"), playlist("PL2")),
+            moreBrowseId = "UCt9123456"
+        )
+        assertTrue(HomeShelfClassifier.isSimilarToShelf(shelf))
+        assertEquals(Kind.OTHER, HomeShelfClassifier.classify(shelf))
+    }
+
+    @Test
+    fun `speed dial shelf is classified from title or strapline even with avatar`() {
+        val byTitle = section(
+            title = "Speed dial",
+            label = "Ada",
+            thumbnail = "https://avatar",
+            items = listOf(song("s1"), album("1"), playlist("PL1"))
+        )
+        assertEquals(Kind.SPEED_DIAL, HomeShelfClassifier.classify(byTitle))
+
+        val byLabel = section(
+            title = "Your picks",
+            label = "Speed dial",
+            items = listOf(song("s1"), song("s2"))
+        )
+        assertEquals(Kind.SPEED_DIAL, HomeShelfClassifier.classify(byLabel))
     }
 }
