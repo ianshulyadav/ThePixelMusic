@@ -84,8 +84,10 @@ class ArtworkSingleFlightInterceptor : Interceptor {
             return executeWithFallback(chain, effectiveRequest)
         }
 
+        var openResponse: Response? = null
         return try {
             val response = executeWithFallback(chain, effectiveRequest)
+            openResponse = response
             val contentType = response.body.contentType()
             val contentLength = response.body.contentLength()
             val canBuffer = response.isSuccessful &&
@@ -94,6 +96,7 @@ class ArtworkSingleFlightInterceptor : Interceptor {
 
             if (!canBuffer) {
                 mine.complete(null)
+                openResponse = null
                 response
             } else {
                 // Only share if we actually read <= MAX_SHARED_BODY_BYTES.
@@ -102,6 +105,7 @@ class ArtworkSingleFlightInterceptor : Interceptor {
                 if (reachedLimit) {
                     // Exceeds cap: stream directly without buffering the whole payload in memory.
                     mine.complete(null)
+                    openResponse = null
                     response
                 } else {
                     val bytes = source.buffer.readByteArray()
@@ -115,11 +119,13 @@ class ArtworkSingleFlightInterceptor : Interceptor {
                         requestUrl = response.request.url.toString()
                     )
                     response.close()
+                    openResponse = null
                     mine.complete(buffered)
                     buffered.toResponse(originalRequest)
                 }
             }
         } catch (t: Throwable) {
+            runCatching { openResponse?.close() }
             mine.complete(null)
             throw t
         } finally {
@@ -134,7 +140,6 @@ class ArtworkSingleFlightInterceptor : Interceptor {
             return chain.proceed(request)
         }
 
-        var lastResponse: Response? = null
         var lastException: IOException? = null
         for (index in candidates.indices) {
             val candidateUrl = candidates[index]
@@ -146,18 +151,18 @@ class ArtworkSingleFlightInterceptor : Interceptor {
             try {
                 val response = chain.proceed(candidateRequest)
                 if (response.isSuccessful) {
-                    lastResponse?.close()
                     return response
                 }
-                if ((response.code == 404 || response.code == 410) && YouTubeThumbnailCache.isMaxResUrl(candidateUrl)) {
+                val isMissingTier = response.code == 404 || response.code == 410
+                if (isMissingTier && YouTubeThumbnailCache.isMaxResUrl(candidateUrl)) {
                     YouTubeThumbnailCache.markMaxResMissingForUrl(candidateUrl)
                 }
-                lastResponse?.close()
-                lastResponse = response
-                // Only step down on 404/410 for missing thumbnail tiers; keep auth/5xx responses intact.
-                if (response.code != 404 && response.code != 410) {
+                // Keep non-404/410 responses or the final candidate's response open for the caller.
+                if (!isMissingTier || index == candidates.lastIndex) {
                     return response
                 }
+                // OkHttp requires closing the previous response BEFORE calling chain.proceed() again.
+                response.close()
             } catch (e: IOException) {
                 lastException = e
                 if (index == candidates.lastIndex) {
@@ -165,6 +170,6 @@ class ArtworkSingleFlightInterceptor : Interceptor {
                 }
             }
         }
-        return lastResponse ?: throw (lastException ?: IOException("Failed to fetch thumbnail: $url"))
+        throw (lastException ?: IOException("Failed to fetch thumbnail: $url"))
     }
 }
