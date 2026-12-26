@@ -512,11 +512,12 @@ private fun VinylDisc(
                         ring -= step
                     }
                 }
-                val arcTopLeft = Offset(center.x - r, center.y - r)
+                val rimRadius = r - 0.5.dp.toPx()
+                val arcTopLeft = Offset(size.width / 2f - r, size.height / 2f - r)
                 val arcSize = androidx.compose.ui.geometry.Size(r * 2f, r * 2f)
                 onDrawBehind {
                     drawCircle(vinyl, r)
-                    drawCircle(rim, r - 0.5.dp.toPx(), style = stroke)
+                    drawCircle(rim, rimRadius, style = stroke)
                     for (ring in radii) {
                         drawCircle(groove, ring, style = stroke)
                     }
