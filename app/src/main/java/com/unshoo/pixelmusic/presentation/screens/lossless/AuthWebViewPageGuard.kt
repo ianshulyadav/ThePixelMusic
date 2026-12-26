@@ -1,6 +1,6 @@
 package com.unshoo.pixelmusic.presentation.screens.lossless
 
-import android.net.Uri
+import java.net.URI
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicReference
 
@@ -18,9 +18,13 @@ internal class AuthWebViewPageGuard(private vararg val trustedDomains: String) {
     }
 
     fun isTrustedPage(): Boolean {
-        val host = runCatching { Uri.parse(currentUrl.get()).host }.getOrNull()
-            ?.lowercase(Locale.ROOT)
+        val uri = runCatching { URI(currentUrl.get() ?: return false) }.getOrNull()
             ?: return false
-        return trustedDomains.any { domain -> host == domain || host.endsWith(".$domain") }
+        if (!uri.scheme.equals("https", ignoreCase = true)) return false
+        val host = uri.host?.lowercase(Locale.ROOT) ?: return false
+        return trustedDomains.any { domain ->
+            val normalized = domain.lowercase(Locale.ROOT)
+            host == normalized || host.endsWith(".$normalized")
+        }
     }
 }
