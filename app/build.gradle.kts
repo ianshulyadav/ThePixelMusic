@@ -456,7 +456,7 @@ dependencies {
 
 
     // Testing (Unit)
-    testImplementation("org.json:json:20200518")
+    testImplementation("org.json:json:20261213")
     testImplementation(libs.junit.jupiter.api)
     testImplementation(libs.junit.jupiter.params)
     testRuntimeOnly(libs.junit.jupiter.engine)
@@ -471,7 +471,7 @@ dependencies {
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.androidx.junit)
     testImplementation(libs.androidx.room.testing)
-    testRuntimeOnly("org.xerial:sqlite-jdbc:3.41.2.2")
+    testRuntimeOnly("org.xerial:sqlite-jdbc:3.55.0.0")
     testImplementation(kotlin("test"))
 
     // Testing (Instrumentation)
