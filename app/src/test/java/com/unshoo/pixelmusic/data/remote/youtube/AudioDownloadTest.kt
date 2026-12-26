@@ -291,7 +291,10 @@ class AudioDownloadTest {
     }
 
     @Test fun completeCaptureMustMatchBothSongAndResolvedUrl() {
-        val context = mockk<Context> { every { cacheDir } returns dir }
+        val context = mockk<Context> {
+            every { cacheDir } returns dir
+            every { applicationContext } returns this@mockk
+        }
         val audio = ByteArray(128 * 1024) { it.toByte() }
         val url = request.url.toString()
         file.writeBytes(audio)
