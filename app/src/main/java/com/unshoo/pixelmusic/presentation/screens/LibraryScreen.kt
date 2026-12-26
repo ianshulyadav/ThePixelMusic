@@ -3891,11 +3891,10 @@ fun AlbumGridItemRedesigned(
     isSelected: Boolean = false,
     selectionIndex: Int? = null,
     onLongPress: () -> Unit = {},
-    onSelectionToggle: () -> Unit = {}
+    onSelectionToggle: () -> Unit = {},
+    paletteStyle: com.unshoo.pixelmusic.data.preferences.AlbumArtPaletteStyle = com.unshoo.pixelmusic.data.preferences.AlbumArtPaletteStyle.default,
 ) {
     val itemDesignColorScheme = MaterialTheme.colorScheme
-    val gradientBaseColor = itemDesignColorScheme.primaryContainer
-    val onGradientColor = itemDesignColorScheme.onPrimaryContainer
     val cardCornerRadius = 20.dp
     val cardShape = RoundedCornerShape(cardCornerRadius)
     val animateSelection = isSelectionMode || isSelected
@@ -3962,6 +3961,12 @@ fun AlbumGridItemRedesigned(
             }
         }
     } else {
+        val cardPalette = com.unshoo.pixelmusic.presentation.components.cards.rememberSharedCardPalette(
+            artworkUrl = album.albumArtUriString,
+            style = paletteStyle,
+        )
+        val gradientBaseColor = cardPalette.container
+        val onGradientColor = cardPalette.content
         Card(
             modifier = Modifier
                 .fillMaxWidth()
@@ -3970,7 +3975,7 @@ fun AlbumGridItemRedesigned(
                     if (isSelected) {
                         Modifier.border(
                             width = selectionBorderWidth,
-                            color = MaterialTheme.colorScheme.primary,
+                            color = cardPalette.accent,
                             shape = cardShape
                         )
                     } else {
@@ -3989,8 +3994,7 @@ fun AlbumGridItemRedesigned(
                     onLongClick = onLongPress
                 ),
             shape = cardShape,
-            //elevation = CardDefaults.cardElevation(defaultElevation = 4.dp, pressedElevation = 8.dp),
-            colors = CardDefaults.cardColors(containerColor = itemDesignColorScheme.surfaceVariant.copy(alpha = 0.3f))
+            colors = CardDefaults.cardColors(containerColor = gradientBaseColor)
         ) {
             Box {
                 Column(
@@ -4070,7 +4074,7 @@ fun AlbumGridItemRedesigned(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = selectionIndex?.toString() ?: "âœ“",
+                            text = selectionIndex?.toString() ?: "✓",
                             color = MaterialTheme.colorScheme.onPrimary,
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold
@@ -4163,11 +4167,10 @@ fun AlbumListItem(
     isSelected: Boolean = false,
     selectionIndex: Int? = null,
     onLongPress: () -> Unit = {},
-    onSelectionToggle: () -> Unit = {}
+    onSelectionToggle: () -> Unit = {},
+    paletteStyle: com.unshoo.pixelmusic.data.preferences.AlbumArtPaletteStyle = com.unshoo.pixelmusic.data.preferences.AlbumArtPaletteStyle.default,
 ) {
     val itemDesignColorScheme = MaterialTheme.colorScheme
-    val gradientBaseColor = itemDesignColorScheme.primaryContainer
-    val onGradientColor = itemDesignColorScheme.onPrimaryContainer
     val cardCornerRadius = 16.dp
     val cardShape = RoundedCornerShape(cardCornerRadius)
     val animateSelection = isSelectionMode || isSelected
@@ -4223,6 +4226,12 @@ fun AlbumListItem(
             }
         }
     } else {
+        val cardPalette = com.unshoo.pixelmusic.presentation.components.cards.rememberSharedCardPalette(
+            artworkUrl = album.albumArtUriString,
+            style = paletteStyle,
+        )
+        val gradientBaseColor = cardPalette.container
+        val onGradientColor = cardPalette.content
         Card(
             modifier = Modifier
                 .fillMaxWidth()
@@ -4232,7 +4241,7 @@ fun AlbumListItem(
                     if (isSelected) {
                         Modifier.border(
                             width = selectionBorderWidth,
-                            color = MaterialTheme.colorScheme.primary,
+                            color = cardPalette.accent,
                             shape = cardShape
                         )
                     } else {
@@ -4251,7 +4260,7 @@ fun AlbumListItem(
                     onLongClick = onLongPress
                 ),
             shape = cardShape,
-            colors = CardDefaults.cardColors(containerColor = itemDesignColorScheme.surfaceVariant.copy(alpha = 0.3f))
+            colors = CardDefaults.cardColors(containerColor = gradientBaseColor)
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
                 Row(
@@ -4279,17 +4288,19 @@ fun AlbumListItem(
                             ShimmerBox(modifier = Modifier.fillMaxSize())
                         }
 
-                        // Gradient Overlay
+                        // Gradient Overlay (remembered so it never allocates per recomposition)
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .background(
-                                    Brush.horizontalGradient(
-                                        colors = listOf(
-                                            Color.Transparent,
-                                            gradientBaseColor
+                                    remember(gradientBaseColor) {
+                                        Brush.horizontalGradient(
+                                            colors = listOf(
+                                                Color.Transparent,
+                                                gradientBaseColor
+                                            )
                                         )
-                                    )
+                                    }
                                 )
                         )
                     }
@@ -4355,7 +4366,7 @@ fun AlbumListItem(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = selectionIndex?.toString() ?: "âœ“",
+                            text = selectionIndex?.toString() ?: "✓",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onPrimary,
                             fontWeight = FontWeight.Bold

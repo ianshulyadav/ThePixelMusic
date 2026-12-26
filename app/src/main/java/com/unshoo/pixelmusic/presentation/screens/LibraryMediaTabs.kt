@@ -97,6 +97,7 @@ fun LibraryAlbumsTab(
     val gridState = rememberLazyGridState()
     val listState = rememberLazyListState()
     val context = LocalContext.current
+    val paletteStyle by playerViewModel.albumArtPaletteStyle.collectAsStateWithLifecycle()
     val loadedAlbums = albums.itemSnapshotList
     val recommendations = remember(recommendedAlbums, loadedAlbums) {
         if (recommendedAlbums.isEmpty()) emptyList()
@@ -337,7 +338,8 @@ fun LibraryAlbumsTab(
                                             isSelected = selectedAlbumIds.contains(album.id),
                                             selectionIndex = getSelectionIndex(album.id),
                                             onLongPress = rememberedOnLongPress,
-                                            onSelectionToggle = rememberedOnSelectionToggle
+                                            onSelectionToggle = rememberedOnSelectionToggle,
+                                            paletteStyle = paletteStyle,
                                         )
                                     } else {
                                         AlbumListItem(
@@ -412,7 +414,8 @@ fun LibraryAlbumsTab(
                                             isSelected = selectedAlbumIds.contains(album.id),
                                             selectionIndex = getSelectionIndex(album.id),
                                             onLongPress = rememberedOnLongPress,
-                                            onSelectionToggle = rememberedOnSelectionToggle
+                                            onSelectionToggle = rememberedOnSelectionToggle,
+                                            paletteStyle = paletteStyle,
                                         )
                                     } else {
                                         AlbumGridItemRedesigned(
