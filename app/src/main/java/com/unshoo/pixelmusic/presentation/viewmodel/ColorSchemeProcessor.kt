@@ -49,7 +49,7 @@ class ColorSchemeProcessor @Inject constructor(
     private val albumArtThemeDao: AlbumArtThemeDao
 ) {
     // In-memory LRU cache for faster access (avoids DB reads for hot paths)
-    private val memoryCache = LruCache<String, ColorSchemePair>(20)
+    private val memoryCache = LruCache<String, ColorSchemePair>(96)
     private val processingMutex = Mutex()
     private val inProgressUris = mutableSetOf<String>()
 
