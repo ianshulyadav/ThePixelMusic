@@ -186,12 +186,12 @@ private fun ExpressiveFloatingPillNavigationBar(
 
     val haptic = LocalHapticFeedback.current
 
-    val searchItem = navItems.find { it.screen.route == Screen.Search.route }
-    val mainItems = navItems.filter { it.screen.route != Screen.Search.route }
+    val searchItem = remember(navItems) { navItems.find { it.screen.route == Screen.Search.route } }
+    val mainItems = remember(navItems) { navItems.filter { it.screen.route != Screen.Search.route } }
 
     val selectedIndex = mainItems.indexOfFirst { it.screen.route == latestCurrentRoute }
 
-    val motionScheme = MaterialTheme.motionScheme
+    val colorAnimSpec = remember { tween<Color>(durationMillis = 180) }
 
     val baseContainerColor = MaterialTheme.colorScheme.primaryContainer
     val surfaceColor = MaterialTheme.colorScheme.surface
@@ -223,7 +223,8 @@ private fun ExpressiveFloatingPillNavigationBar(
                             .clip(CircleShape)
                             .frostedBackdrop(source = backdropSource, tint = glassTint)
                     } else {
-                        Modifier.shadow(elevation = 6.dp, shape = CircleShape)
+                        // Flat tonal surface (zero per-frame shadow outline pass during scroll/nav).
+                        Modifier
                     }
                 ),
             colors = FloatingToolbarDefaults.standardFloatingToolbarColors(
@@ -244,7 +245,7 @@ private fun ExpressiveFloatingPillNavigationBar(
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     },
-                    animationSpec = motionScheme.defaultEffectsSpec(),
+                    animationSpec = colorAnimSpec,
                     label = "pill_content_$index"
                 )
 
@@ -304,25 +305,7 @@ private fun ExpressiveFloatingPillNavigationBar(
         if (searchItem != null) {
             val isSearchSelected = latestCurrentRoute == searchItem.screen.route
             val searchInteractionSource = remember { MutableInteractionSource() }
-            val isSearchPressed by searchInteractionSource.collectIsPressedAsState()
-            val isSearchHovered by searchInteractionSource.collectIsHoveredAsState()
-
-            val fabScale by animateFloatAsState(
-                targetValue = when {
-                    isSearchPressed -> 0.92f
-                    isSearchHovered -> 1.06f
-                    isSearchSelected -> 1.03f
-                    else -> 1.0f
-                },
-                animationSpec = motionScheme.fastSpatialSpec(),
-                label = "search_fab_scale"
-            )
-
-            val searchIconBounce by animateFloatAsState(
-                targetValue = if (isSearchSelected) 1.15f else 1.0f,
-                animationSpec = motionScheme.fastSpatialSpec(),
-                label = "search_icon_bounce"
-            )
+            val searchIconScale = com.unshoo.pixelmusic.presentation.components.scoped.rememberNavIconBounceScale(isSearchSelected)
 
             val searchIconRes = if (isSearchSelected && searchItem.selectedIconResId != null && searchItem.selectedIconResId != 0) {
                 searchItem.selectedIconResId
@@ -336,7 +319,7 @@ private fun ExpressiveFloatingPillNavigationBar(
                 } else {
                     MaterialTheme.colorScheme.primary
                 },
-                animationSpec = motionScheme.defaultEffectsSpec(),
+                animationSpec = colorAnimSpec,
                 label = "search_fab_bg"
             )
 
@@ -346,7 +329,7 @@ private fun ExpressiveFloatingPillNavigationBar(
                 } else {
                     MaterialTheme.colorScheme.onPrimary
                 },
-                animationSpec = motionScheme.defaultEffectsSpec(),
+                animationSpec = colorAnimSpec,
                 label = "search_fab_content"
             )
 
@@ -367,17 +350,12 @@ private fun ExpressiveFloatingPillNavigationBar(
                         onSearchIconDoubleTap()
                     }
                 },
-                modifier = Modifier
-                    .size(searchButtonSize)
-                    .graphicsLayer {
-                        scaleX = fabScale
-                        scaleY = fabScale
-                    },
+                modifier = Modifier.size(searchButtonSize),
                 shape = SearchButtonShape,
                 color = searchColor,
                 contentColor = searchContentColor,
-                tonalElevation = if (isSearchHovered) 4.dp else 2.dp,
-                shadowElevation = if (isSearchHovered) 8.dp else 6.dp,
+                tonalElevation = 0.dp,
+                shadowElevation = 0.dp,
                 interactionSource = searchInteractionSource
             ) {
                 Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
@@ -387,8 +365,8 @@ private fun ExpressiveFloatingPillNavigationBar(
                         modifier = Modifier
                             .size(26.dp)
                             .graphicsLayer {
-                                scaleX = searchIconBounce
-                                scaleY = searchIconBounce
+                                scaleX = searchIconScale
+                                scaleY = searchIconScale
                             }
                     )
                 }
