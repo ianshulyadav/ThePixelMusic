@@ -51,6 +51,7 @@ import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialShapes
+import androidx.compose.material3.carousel.CarouselDefaults
 import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
 import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.material3.toShape
@@ -443,6 +444,7 @@ internal fun ExploreStackTrackRow(
 fun ExploreVinylMixRail(
     items: List<ExploreCardItem>,
     onItemClick: (Int) -> Unit,
+    onItemPlayClick: ((Int) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val cardWidth = (screenWidth() * 0.54f).coerceIn(188.dp, 248.dp)
@@ -452,20 +454,34 @@ fun ExploreVinylMixRail(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         itemsIndexed(items, key = { _, it -> "mix_${it.key}" }, contentType = { _, _ -> "vinyl_mix" }) { index, item ->
-            ExploreVinylMixCard(item, Modifier.width(cardWidth)) { onItemClick(index) }
+            ExploreVinylMixCard(
+                item = item,
+                modifier = Modifier.width(cardWidth),
+                onPlayClick = onItemPlayClick?.let { handler -> { handler(index) } },
+                onClick = { onItemClick(index) },
+            )
         }
     }
 }
 
 @Composable
-fun ExploreVinylMixCard(item: ExploreCardItem, modifier: Modifier = Modifier, onClick: () -> Unit) {
+fun ExploreVinylMixCard(
+    item: ExploreCardItem,
+    modifier: Modifier = Modifier,
+    onPlayClick: (() -> Unit)? = null,
+    onClick: () -> Unit,
+) {
     val haptics = LocalHapticFeedback.current
     val colors = rememberExploreCardColors(item.artworkUrl)
     val t = rememberCurrentProgress(item.isCurrent)
+    val playMorph = rememberCurrentProgress(item.isPlaying)
     val shape = if (item.isCurrent) RoundedCornerShape(lerp(24.dp, 28.dp, t)) else ExploreCardShapes.Card24
+    val playCorner = lerp(20.dp, 12.dp, playMorph)
+    val playShape = if (playMorph == 0f) CircleShape else RoundedCornerShape(playCorner)
 
     // Minimalist matte M3 Expressive vinyl card: rounded container, square rounded sleeve on
-    // the left, flat grooved record with container-tinted center label peeking on the right.
+    // the left, flat grooved record with container-tinted center label peeking on the right,
+    // and an optional shape-morphing play/pause button over the right disc side.
     Column(
         modifier = modifier
             .clip(shape)
@@ -506,6 +522,28 @@ fun ExploreVinylMixCard(item: ExploreCardItem, modifier: Modifier = Modifier, on
                     modifier = Modifier.align(Alignment.TopStart).padding(8.dp),
                     isPlaying = item.isPlaying,
                 )
+            }
+            if (onPlayClick != null) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 2.dp, bottom = 2.dp)
+                        .size(40.dp)
+                        .clip(playShape)
+                        .background(colors.accent)
+                        .bounceClick(scaleDown = 0.88f) {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onPlayClick()
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = if (item.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = if (item.isPlaying) "Pause ${item.title}" else "Play ${item.title}",
+                        tint = colors.onAccent,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
             }
         }
         Spacer(Modifier.height(14.dp))
@@ -607,6 +645,9 @@ fun ExploreTintedTileRail(
         state = carouselState,
         preferredItemWidth = tileWidth,
         itemSpacing = 10.dp,
+        flingBehavior = CarouselDefaults.noSnapFlingBehavior(),
+        minSmallItemWidth = 56.dp,
+        maxSmallItemWidth = 72.dp,
         contentPadding = RailPadding,
         modifier = modifier
             .fillMaxWidth()
@@ -1344,6 +1385,8 @@ fun ExploreArtistShowcaseRail(
     items: List<ExploreArtistShowcaseItem>,
     onArtistClick: (Int) -> Unit,
     onTrackClick: (artistIndex: Int, trackIndex: Int) -> Unit,
+    onArtistRadioClick: ((Int) -> Unit)? = null,
+    onArtistShuffleClick: ((Int) -> Unit)? = null,
     onTrackLongClick: ((artistIndex: Int, trackIndex: Int) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -1364,6 +1407,8 @@ fun ExploreArtistShowcaseRail(
                 rows = entry.tracks,
                 showHeroSubtitle = false,
                 isLoadingRows = entry.isLoadingTracks,
+                onHeroRadioClick = onArtistRadioClick?.let { handler -> { handler(artistIndex) } },
+                onHeroShuffleClick = onArtistShuffleClick?.let { handler -> { handler(artistIndex) } },
                 modifier = Modifier.width(cardWidth),
                 onHeroClick = { onArtistClick(artistIndex) },
                 onRowClick = { trackIndex -> onTrackClick(artistIndex, trackIndex) },
@@ -1384,6 +1429,8 @@ private fun ExploreGroupedShowcaseCard(
     rows: List<ExploreCardItem>,
     showHeroSubtitle: Boolean,
     isLoadingRows: Boolean,
+    onHeroRadioClick: (() -> Unit)? = null,
+    onHeroShuffleClick: (() -> Unit)? = null,
     trailingShuffleClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     onHeroClick: () -> Unit,
@@ -1393,7 +1440,8 @@ private fun ExploreGroupedShowcaseCard(
     val haptics = LocalHapticFeedback.current
     val colors = rememberExploreCardColors(hero.artworkUrl)
     val scheme = MaterialTheme.colorScheme
-    val cardHeight = 196.dp
+    val hasHeroActions = onHeroRadioClick != null || onHeroShuffleClick != null
+    val cardHeight = if (hasHeroActions) 218.dp else 196.dp
     val displayedRows = remember(rows) { rows.take(3) }
     val totalRightItems = displayedRows.size + if (trailingShuffleClick != null) 1 else 0
 
@@ -1412,7 +1460,7 @@ private fun ExploreGroupedShowcaseCard(
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onHeroClick()
                 }
-                .padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 12.dp),
+                .padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Box(
@@ -1460,8 +1508,8 @@ private fun ExploreGroupedShowcaseCard(
                 color = colors.content,
                 fontFamily = GoogleSansRounded,
                 fontWeight = FontWeight.Bold,
-                fontSize = 15.sp,
-                lineHeight = 17.sp,
+                fontSize = 14.5.sp,
+                lineHeight = 16.sp,
                 letterSpacing = (-0.2).sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -1478,6 +1526,55 @@ private fun ExploreGroupedShowcaseCard(
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center,
                 )
+            }
+            if (hasHeroActions) {
+                Spacer(Modifier.height(7.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (onHeroRadioClick != null) {
+                        FilledIconButton(
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onHeroRadioClick()
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = colors.accent,
+                                contentColor = colors.onAccent,
+                            ),
+                            modifier = Modifier.weight(1f).height(30.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Radio,
+                                contentDescription = "Radio for ${hero.title}",
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                    if (onHeroShuffleClick != null) {
+                        FilledTonalIconButton(
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onHeroShuffleClick()
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                containerColor = colors.content.copy(alpha = 0.14f),
+                                contentColor = colors.content,
+                            ),
+                            modifier = Modifier.weight(1f).height(30.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Shuffle,
+                                contentDescription = "Shuffle ${hero.title}",
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                }
             }
         }
 

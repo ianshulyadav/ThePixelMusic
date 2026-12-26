@@ -153,4 +153,22 @@ class HomeShelfClassifierTest {
         )
         assertEquals(Kind.SPEED_DIAL, HomeShelfClassifier.classify(byLabel))
     }
+
+    @Test
+    fun `recap and personal shelves with UC endpoint are never classified as similar to`() {
+        val recap = section(
+            title = "2026 Recap",
+            label = "Your Recap",
+            items = listOf(playlist("PL1"), album("1")),
+            moreBrowseId = "UCmyOwnChannelId"
+        )
+        assertFalse(HomeShelfClassifier.isSimilarToShelf(recap))
+
+        val plainRecap = section(
+            title = "Recap",
+            items = listOf(playlist("PL1")),
+            moreBrowseId = "UCmyOwnChannelId"
+        )
+        assertFalse(HomeShelfClassifier.isSimilarToShelf(plainRecap))
+    }
 }

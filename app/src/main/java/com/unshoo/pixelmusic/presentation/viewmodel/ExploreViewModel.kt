@@ -312,15 +312,52 @@ class ExploreViewModel @Inject constructor(
         playerViewModel.playSongs(songs, startSong, queueName = sourceLabel)
     }
 
+    private val MIX_SUFFIX_REGEX = Regex("""(?i)\s+(mix|radio|essentials|station)$""")
+    private val GENERIC_MIX_NAMES = setOf(
+        "my", "daily", "chill", "focus", "workout", "relax", "party", "sleep", "romance",
+        "feel good", "commute", "energize", "discover", "super", "replay", "archive", "happy",
+        "sad", "lofi", "lo-fi", "ambient", "indie", "pop", "rock", "hip hop", "hip-hop", "rap",
+        "bollywood", "punjabi", "hits", "favorites", "favourites", "new", "fresh", "throwback"
+    )
+
+    private suspend fun resolveArtistChannel(artist: FeedArtist): Pair<String?, String> {
+        val cleanName = artist.name.replace(Regex("""(?i)\s*-\s*topic$"""), "").trim()
+        val normTarget = ArtistImageResolver.normalizeName(cleanName)
+        val explicitId = artist.browseId?.takeIf { it.startsWith("UC") }
+        if (explicitId != null) return explicitId to cleanName
+
+        val cached = ArtistImageResolver.cached(artist.copy(name = cleanName)).browseId?.takeIf { it.startsWith("UC") }
+        if (cached != null) return cached to cleanName
+
+        val searchHits = runCatching { feedInnerTube.searchArtists(cleanName, limit = 5) }.getOrDefault(emptyList())
+        val exactMatch = searchHits.firstOrNull { ArtistImageResolver.normalizeName(it.name) == normTarget }
+            ?: searchHits.firstOrNull { ArtistImageResolver.normalizeName(it.name).contains(normTarget) && normTarget.length >= 4 }
+        return (exactMatch?.browseId?.takeIf { it.startsWith("UC") }) to (exactMatch?.name ?: cleanName)
+    }
+
     /**
-     * "Mixes to explore" cards are artist radio stations: start YouTube's radio from the seed
-     * song and weight it towards the seed's artist (about 60% their songs, the rest related).
-     * Playing only the seed left a one-song queue.
+     * "Mixes to explore" cards are artist radio stations: for artist-named mixes (e.g.
+     * "Asees Kaur Mix") resolve the exact artist channel ID so duets never launch the wrong
+     * artist; for generic mood/genre mixes (e.g. "Chill Mix") launch RDAMVM radio from the seed.
      */
     fun playMix(mix: FeedMix, playerViewModel: PlayerViewModel) {
         val videoId = mix.seed.videoId.removePrefix("youtube_")
         if (videoId.isBlank()) {
             playTrack(mix.seed, playerViewModel, mix.title)
+            return
+        }
+        val titleArtist = mix.title.trim().replace(MIX_SUFFIX_REGEX, "").trim()
+            .takeIf { candidate ->
+                candidate.isNotBlank() &&
+                    !candidate.matches(Regex("""(?i)^(my|daily|mix)\s*\d*$""")) &&
+                    candidate.lowercase(java.util.Locale.ROOT) !in GENERIC_MIX_NAMES
+            }
+        if (titleArtist != null) {
+            playArtistRadio(
+                artist = FeedArtist(name = titleArtist, browseId = null, artworkUrl = mix.seed.artworkUrl),
+                playerViewModel = playerViewModel,
+                fallbackSeed = mix.seed,
+            )
             return
         }
         val artist = mix.seed.artist.split(",", "&", " feat", " ft.").first().trim()
@@ -344,19 +381,138 @@ class ExploreViewModel @Inject constructor(
         }
     }
 
-    fun playArtistRadio(artist: FeedArtist, playerViewModel: PlayerViewModel) {
+    /**
+     * Starts real YouTube Music artist radio using the artist's exact channel ID (`UC...`) so
+     * no wrong artist is selected and the queue is a true radio mix rather than a single song.
+     */
+    fun playArtistRadio(
+        artist: FeedArtist,
+        playerViewModel: PlayerViewModel,
+        fallbackSeed: YouTubeMusicTrack? = null,
+        explicitRadioEndpoint: unshoo.ianshulyadav.pixelmusic.innertube.models.WatchEndpoint? = null,
+    ) {
         viewModelScope.launch {
             _launchingRadio.value = artist.name
             try {
-                val seeds = feedInnerTube.searchSongs("${artist.name} songs", limit = 5)
-                val seed = seeds.firstOrNull { it.videoId.isNotBlank() }
-                if (seed != null) {
-                    playTrack(seed, playerViewModel, "${artist.name} Radio")
-                } else {
-                    playerViewModel.playArtistSongsShuffledWithRelated(artist.name, initialArtistSongs = emptyList())
+                val (channelId, resolvedName) = withContext(ioDispatcher) { resolveArtistChannel(artist) }
+                val artistPage = channelId?.let { id ->
+                    withContext(ioDispatcher) { runCatching { YouTube.artist(id).getOrNull() }.getOrNull() }
                 }
-            } catch (_: Exception) {
-                playerViewModel.playArtistSongsShuffledWithRelated(artist.name, initialArtistSongs = emptyList())
+                val topSongs = artistPage?.sections.orEmpty()
+                    .let { sections ->
+                        sections.firstOrNull { it.isTrackList }?.items.orEmpty() +
+                            sections.filterNot { it.isTrackList }.flatMap { it.items }
+                    }
+                    .filterIsInstance<SongItem>()
+                    .filterNot { it.isMusicVideo }
+                    .distinctBy { it.id }
+                    .take(12)
+                    .map { it.toNativeSong() }
+
+                val radioEndpoint = explicitRadioEndpoint
+                    ?: artistPage?.artist?.radioEndpoint
+                    ?: topSongs.firstOrNull()?.let { song ->
+                        val vid = song.youtubeId ?: song.id.removePrefix("youtube_")
+                        unshoo.ianshulyadav.pixelmusic.innertube.models.WatchEndpoint(
+                            videoId = vid,
+                            playlistId = "RDAMVM$vid",
+                        )
+                    }
+
+                if (radioEndpoint != null) {
+                    playerViewModel.playRadio(
+                        endpoint = radioEndpoint,
+                        title = "$resolvedName Radio",
+                        artistName = resolvedName,
+                        artistSongs = topSongs,
+                    )
+                    return@launch
+                }
+
+                val normTarget = ArtistImageResolver.normalizeName(resolvedName)
+                val searched = withContext(ioDispatcher) {
+                    runCatching { feedInnerTube.searchSongs("$resolvedName songs", limit = 10) }.getOrDefault(emptyList())
+                }
+                val matching = searched.filter { track ->
+                    com.unshoo.pixelmusic.data.feed.ArtistHelper.splitArtists(track.artist)
+                        .any { ArtistImageResolver.normalizeName(it) == normTarget }
+                }.ifEmpty { listOfNotNull(fallbackSeed) }
+                val seed = matching.firstOrNull { it.videoId.isNotBlank() } ?: fallbackSeed?.takeIf { it.videoId.isNotBlank() }
+                if (seed != null) {
+                    val vid = seed.videoId.removePrefix("youtube_")
+                    playerViewModel.playRadio(
+                        endpoint = unshoo.ianshulyadav.pixelmusic.innertube.models.WatchEndpoint(
+                            videoId = vid,
+                            playlistId = "RDAMVM$vid",
+                        ),
+                        title = "$resolvedName Radio",
+                        artistName = resolvedName,
+                        artistSongs = matching.map { it.toSong() },
+                    )
+                } else {
+                    playerViewModel.startArtistMixRadio(resolvedName, emptyList(), null)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.w(e, "Failed to launch artist radio for %s", artist.name)
+                playerViewModel.startArtistMixRadio(artist.name, emptyList(), null)
+            } finally {
+                _launchingRadio.value = null
+            }
+        }
+    }
+
+    /**
+     * Fetches the exact artist's songs using their channel ID (`UC...`) and launches a shuffled
+     * artist playback queue (with a few related tracks mixed in).
+     */
+    fun playArtistShuffle(
+        artist: FeedArtist,
+        playerViewModel: PlayerViewModel,
+        isOnline: Boolean = true,
+    ) {
+        viewModelScope.launch {
+            _launchingRadio.value = artist.name
+            try {
+                val (channelId, resolvedName) = withContext(ioDispatcher) {
+                    if (isOnline) resolveArtistChannel(artist) else (artist.browseId to artist.name)
+                }
+                val artistPage = if (isOnline && channelId != null) {
+                    withContext(ioDispatcher) { runCatching { YouTube.artist(channelId).getOrNull() }.getOrNull() }
+                } else null
+                val trackSection = artistPage?.sections.orEmpty().firstOrNull { it.isTrackList }
+                val pageSongs = (trackSection?.items.orEmpty() +
+                    artistPage?.sections.orEmpty().filterNot { it === trackSection }.flatMap { it.items })
+                    .filterIsInstance<SongItem>()
+                    .filterNot { it.isMusicVideo }
+                    .distinctBy { it.id }
+                    .map { it.toNativeSong() }
+
+                val songs = if (pageSongs.size >= 5 || !isOnline) {
+                    pageSongs
+                } else {
+                    val normTarget = ArtistImageResolver.normalizeName(resolvedName)
+                    val searched = withContext(ioDispatcher) {
+                        runCatching { feedInnerTube.searchSongs(resolvedName, limit = 20) }.getOrDefault(emptyList())
+                    }.filter { track ->
+                        com.unshoo.pixelmusic.data.feed.ArtistHelper.splitArtists(track.artist)
+                            .any { ArtistImageResolver.normalizeName(it) == normTarget }
+                    }.map { it.toSong() }
+                    (pageSongs + searched).distinctBy { it.youtubeId ?: it.id }
+                }
+
+                playerViewModel.playArtistSongsShuffledWithRelated(
+                    artistName = resolvedName,
+                    initialArtistSongs = songs,
+                    songsMoreEndpoint = trackSection?.moreEndpoint,
+                    isOnline = isOnline,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.w(e, "Failed to shuffle artist %s", artist.name)
+                playerViewModel.playArtistSongsShuffledWithRelated(artist.name, emptyList(), isOnline = isOnline)
             } finally {
                 _launchingRadio.value = null
             }
@@ -2348,6 +2504,7 @@ class ExploreViewModel @Inject constructor(
      * returned playlists/albums.
      */
     suspend fun loadSimilarArtistsForShelf(section: HomePage.Section): SimilarShelfEnrichment = withContext(ioDispatcher) {
+        if (!HomeShelfClassifier.isSimilarToShelf(section)) return@withContext SimilarShelfEnrichment()
         val cacheKey = "${section.endpoint?.browseId.orEmpty()}|${ArtistImageResolver.normalizeName(section.title)}"
         similarShelfCache[cacheKey]?.let { return@withContext it }
 

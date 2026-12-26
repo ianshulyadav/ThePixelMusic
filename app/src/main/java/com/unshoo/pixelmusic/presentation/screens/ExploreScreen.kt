@@ -786,8 +786,15 @@ fun ExploreScreen(
             section.title.contains("community", ignoreCase = true) && section.items.any { it is PlaylistItem }
         }
     }
-    val ytShelves = remember(otherHomeSections, communitySection) {
-        otherHomeSections.filterNot { it === communitySection }
+    val ytShelves = remember(otherHomeSections, communitySection, libraryCards) {
+        val hasLocalLibrary = libraryCards.isNotEmpty()
+        otherHomeSections.filterNot { section ->
+            section === communitySection ||
+                (hasLocalLibrary && (
+                    section.title.equals("from your library", ignoreCase = true) ||
+                        section.title.equals("your library", ignoreCase = true)
+                    ))
+        }
     }
     val communityCards by produceState(initialValue = emptyList<CommunityData>(), communitySection) {
         val playlists = communitySection?.items?.filterIsInstance<PlaylistItem>()?.take(4).orEmpty()
@@ -830,24 +837,22 @@ fun ExploreScreen(
         }
     }
 
-    // Plays an artist's YouTube Music radio (uses endpoint when provided, else searches seed song).
+    // Plays an artist's real YouTube Music radio using their exact channel ID (`UC...`).
     val playYtArtistRadio: (ArtistItem?, String, String?) -> Unit = { artist, name, thumb ->
-        val endpoint = artist?.radioEndpoint
-        if (endpoint != null) {
-            playerViewModel.playRadio(endpoint, "$name Radio", artistName = name)
-        } else {
-            exploreViewModel.playArtistRadio(FeedArtist(name = name, browseId = artist?.id, artworkUrl = thumb), playerViewModel)
-        }
+        exploreViewModel.playArtistRadio(
+            artist = FeedArtist(name = name, browseId = artist?.id, artworkUrl = thumb),
+            playerViewModel = playerViewModel,
+            explicitRadioEndpoint = artist?.radioEndpoint,
+        )
     }
 
-    // Shuffles an artist's songs on YouTube Music (uses shuffleEndpoint when provided, else artist shuffle).
+    // Fetches and shuffles the exact artist's real songs using their channel ID (`UC...`).
     val playYtArtistShuffle: (ArtistItem?, String) -> Unit = { artist, name ->
-        val endpoint = artist?.shuffleEndpoint
-        if (endpoint != null) {
-            playerViewModel.playRadio(endpoint, name, shuffle = true, artistName = name)
-        } else {
-            playerViewModel.playArtistSongsShuffledWithRelated(artistName = name, initialArtistSongs = emptyList(), isOnline = isEffectivelyOnline)
-        }
+        exploreViewModel.playArtistShuffle(
+            artist = FeedArtist(name = name, browseId = artist?.id, artworkUrl = artist?.thumbnail),
+            playerViewModel = playerViewModel,
+            isOnline = isEffectivelyOnline,
+        )
     }
 
     // Section titles, read here because the list builder below is not composable.
@@ -1081,14 +1086,21 @@ fun ExploreScreen(
                             }
                         }
 
-                        fun mixShelf(key: String, title: String, cards: List<ExploreCardItem>, onSeeAll: (() -> Unit)?, onClick: (Int) -> Unit) {
+                        fun mixShelf(
+                            key: String,
+                            title: String,
+                            cards: List<ExploreCardItem>,
+                            onSeeAll: (() -> Unit)?,
+                            onClick: (Int) -> Unit,
+                            onPlayClick: ((Int) -> Unit)? = null,
+                        ) {
                             if (cards.isEmpty()) return
                             item(key = key, contentType = "mix_shelf") {
                                 ExploreShelfHeader(
                                     title = title,
                                     action = ExploreHeaderAction.SeeAll(onSeeAll ?: { sheetSpec = ExploreSheetSpec(title, cards, false, onClick = onClick) })
                                 )
-                                ExploreVinylMixRail(items = cards, onItemClick = onClick)
+                                ExploreVinylMixRail(items = cards, onItemClick = onClick, onItemPlayClick = onPlayClick)
                             }
                         }
 
@@ -1163,6 +1175,14 @@ fun ExploreScreen(
                                 ExploreArtistShowcaseRail(
                                     items = showcaseItems,
                                     onArtistClick = onArtistClick,
+                                    onArtistRadioClick = { idx ->
+                                        val artist = displayedArtists[idx]
+                                        exploreViewModel.playArtistRadio(artist, playerViewModel)
+                                    },
+                                    onArtistShuffleClick = { idx ->
+                                        val artist = displayedArtists[idx]
+                                        exploreViewModel.playArtistShuffle(artist, playerViewModel, isOnline = isEffectivelyOnline)
+                                    },
                                     onTrackClick = { artistIndex, trackIndex ->
                                         val artist = displayedArtists[artistIndex]
                                         val artistKey = artist.browseId ?: artist.name
@@ -1328,8 +1348,27 @@ fun ExploreScreen(
                                         )
                                     }
                                 }
-                                YtShelfKind.MIX -> mixShelf(key, section.title, items.map { ytCard(it) }, seeAll) { i ->
-                                    openYtItem(items[i], items, section.title, true)
+                                YtShelfKind.MIX -> {
+                                    val mixCards = items.map { item ->
+                                        val base = ytCard(item)
+                                        val active = currentSongId != null && (queueName == item.title || queueName == "${item.title} Radio")
+                                        base.copy(isCurrent = active, isPlaying = active && isPlaying)
+                                    }
+                                    mixShelf(
+                                        key = key,
+                                        title = section.title,
+                                        cards = mixCards,
+                                        onSeeAll = seeAll,
+                                        // Tapping a "Mixed for you" card opens the playlist directly.
+                                        onClick = { i -> openYtItem(items[i], items, section.title, false) },
+                                        // Play/Pause morphing button toggles playback or starts the mix right from the card.
+                                        onPlayClick = { i ->
+                                            val target = items[i]
+                                            val active = currentSongId != null && (queueName == target.title || queueName == "${target.title} Radio")
+                                            if (active) playerViewModel.playPause()
+                                            else openYtItem(target, items, section.title, true)
+                                        },
+                                    )
                                 }
                                 YtShelfKind.TILES -> albumShelf(key, section.title, items.map { ytCard(it) }, seeAll, { i ->
                                     openYtItem(items[i], items, section.title, false)
@@ -1444,12 +1483,32 @@ fun ExploreScreen(
 
                             // 2. Mixes to explore
                             mixShelf(
-                                "feed_mixes", strMixes,
-                                mixesToDisplay.map { mix ->
+                                key = "feed_mixes",
+                                title = strMixes,
+                                cards = mixesToDisplay.map { mix ->
+                                    val cleanArtist = mix.title.trim().replace(Regex("""(?i)\s+(mix|radio|essentials|station)$"""), "").trim()
+                                    val active = currentSongId != null && (
+                                        currentSongId == "youtube_${mix.seed.videoId}" ||
+                                            queueName == mix.title ||
+                                            (cleanArtist.isNotBlank() && queueName.equals("$cleanArtist Radio", ignoreCase = true))
+                                        )
                                     trackCard(mix.seed.videoId, mix.title, strArtistRadio, mix.seed.artworkUrl, "youtube_${mix.seed.videoId}")
+                                        .copy(isCurrent = active, isPlaying = active && isPlaying)
                                 },
-                                null
-                            ) { i -> exploreViewModel.playMix(mixesToDisplay[i], playerViewModel) }
+                                onSeeAll = null,
+                                onClick = { i -> exploreViewModel.playMix(mixesToDisplay[i], playerViewModel) },
+                                onPlayClick = { i ->
+                                    val mix = mixesToDisplay[i]
+                                    val cleanArtist = mix.title.trim().replace(Regex("""(?i)\s+(mix|radio|essentials|station)$"""), "").trim()
+                                    val active = currentSongId != null && (
+                                        currentSongId == "youtube_${mix.seed.videoId}" ||
+                                            queueName == mix.title ||
+                                            (cleanArtist.isNotBlank() && queueName.equals("$cleanArtist Radio", ignoreCase = true))
+                                        )
+                                    if (active) playerViewModel.playPause()
+                                    else exploreViewModel.playMix(mix, playerViewModel)
+                                },
+                            )
 
                             // 3. Because you listened
                             feedData.becauseYouListenTo?.takeIf { allFeed.because.isNotEmpty() }?.let { section ->

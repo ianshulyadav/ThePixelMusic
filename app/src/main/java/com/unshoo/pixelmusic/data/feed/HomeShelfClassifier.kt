@@ -42,18 +42,34 @@ object HomeShelfClassifier {
 
     private const val MAJORITY = 0.6
 
-    /** True for YouTube Music "Similar to {artist}" / artist-header discovery shelves. */
+    private fun isNonArtistDiscoveryShelf(title: String, label: String): Boolean {
+        val combined = "$title $label"
+        return combined.contains("recap") ||
+            combined.contains("from your library") ||
+            combined.contains("your library") ||
+            combined.contains("listen again") ||
+            combined.contains("mixed for you") ||
+            combined.contains("mixes for you") ||
+            combined.contains("speed dial") ||
+            combined.contains("quick pick") ||
+            combined.contains("new release") ||
+            combined.contains("community") ||
+            combined.contains("music video") ||
+            combined.contains("trending") ||
+            combined.contains("chart")
+    }
+
+    /** True for YouTube Music "Similar to {artist}" / artist-discovery shelves (never Recap/personal shelves). */
     fun isSimilarToShelf(section: HomePage.Section): Boolean {
         val title = section.title.lowercase()
         val label = section.label?.lowercase().orEmpty()
-        val hasArtistHeaderEndpoint = section.endpoint?.browseId?.startsWith("UC") == true
+        if (isNonArtistDiscoveryShelf(title, label)) return false
         return title.startsWith("similar to") ||
             label.contains("similar to") ||
             label.contains("more like") ||
             title.contains("fans also like") ||
             title.contains("fans might also like") ||
-            label.contains("fans also like") ||
-            (hasArtistHeaderEndpoint && !section.isListShelf)
+            label.contains("fans also like")
     }
 
     fun classify(section: HomePage.Section): Kind {
