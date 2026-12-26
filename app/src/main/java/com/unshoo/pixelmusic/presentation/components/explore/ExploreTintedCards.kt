@@ -76,6 +76,8 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -1177,7 +1179,14 @@ private fun ExploreSimilarMediaCard(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(8.dp)
-                        .size(34.dp),
+                        .size(34.dp)
+                        .then(
+                            if (item.isPlaying) {
+                                Modifier.semantics { contentDescription = "Pause ${item.title}" }
+                            } else {
+                                Modifier
+                            }
+                        ),
                 ) {
                     if (item.isPlaying) {
                         SharedEqualizerIcon(
@@ -1438,79 +1447,46 @@ fun ExploreArtistShowcaseRail(
 }
 
 /**
- * Horizontal feature rail for artist spotlight shelves ("You might like · {artist}" such as
- * Bayaan, tav, Arjan Dhillon): leads with the Artists-for-You grouped showcase card (artist on
- * the left + up to 3 songs on the right), followed by big full-bleed album/playlist cards (paired
- * with remaining songs when present) so every item in the shelf is shown. Zero shadows.
+ * Hybrid horizontal rail for artist spotlight shelves ("You might like · {artist}"): renders
+ * songs, albums, and playlists in their original YouTube Music order as uniform full-bleed
+ * rounded cards with no duplicate artist hero card or controls (the shelf header already owns
+ * the artist avatar, Radio, and Shuffle actions). Zero shadows.
  */
 @Composable
 fun ExploreArtistFeatureRail(
-    artistHero: ExploreCardItem,
-    songs: List<ExploreCardItem>,
-    releases: List<ExploreCardItem>,
-    onArtistClick: () -> Unit,
-    onArtistRadioClick: () -> Unit,
-    onArtistShuffleClick: () -> Unit,
-    onSongClick: (Int) -> Unit,
-    onReleaseClick: (Int) -> Unit,
-    onReleasePlayClick: (Int) -> Unit,
-    onSongLongClick: ((Int) -> Unit)? = null,
+    items: List<ExploreCardItem>,
+    onItemClick: (Int) -> Unit,
+    onItemPlayClick: ((Int) -> Unit)? = null,
+    onItemLongClick: ((Int) -> Unit)? = null,
+    isItemLongClickable: ((Int) -> Boolean)? = null,
     modifier: Modifier = Modifier,
 ) {
-    val cardWidth = minOf(screenWidth() * 0.87f, 368.dp)
-    val releaseWidth = (screenWidth() * 0.43f).coerceIn(156.dp, 198.dp)
-    val cardHeight = 218.dp
-    val primarySongs = remember(songs) { songs.take(3) }
-    val remainingSongs = remember(songs) { songs.drop(3) }
-    val remainingSongGroups = remember(remainingSongs) { remainingSongs.chunked(3) }
+    if (items.isEmpty()) return
+    val cardWidth = (screenWidth() * 0.43f).coerceIn(156.dp, 198.dp)
+    val cardHeight = 224.dp
 
     LazyRow(
         modifier = modifier.padding(top = 12.dp),
         contentPadding = RailPadding,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        if (primarySongs.isNotEmpty() || releases.isEmpty()) {
-            item(key = "spotlight_hero_${artistHero.key}", contentType = "artist_showcase") {
-                ExploreGroupedShowcaseCard(
-                    hero = artistHero,
-                    rows = primarySongs,
-                    showHeroSubtitle = false,
-                    isLoadingRows = false,
-                    onHeroRadioClick = onArtistRadioClick,
-                    onHeroShuffleClick = onArtistShuffleClick,
-                    modifier = Modifier.width(cardWidth),
-                    onHeroClick = onArtistClick,
-                    onRowClick = onSongClick,
-                    onRowLongClick = onSongLongClick,
-                )
-            }
-        }
         itemsIndexed(
-            releases,
-            key = { _, it -> "spotlight_release_${it.key}" },
-            contentType = { _, _ -> "spotlight_release" },
-        ) { idx, release ->
-            val pairedGroup = remainingSongGroups.getOrNull(idx)
-            if (!pairedGroup.isNullOrEmpty()) {
-                val baseOffset = 3 + idx * 3
-                ExploreGroupedShowcaseCard(
-                    hero = release,
-                    rows = pairedGroup,
-                    showHeroSubtitle = true,
-                    isLoadingRows = false,
-                    modifier = Modifier.width(cardWidth),
-                    onHeroClick = { onReleaseClick(idx) },
-                    onRowClick = { rowIdx -> onSongClick(baseOffset + rowIdx) },
-                    onRowLongClick = onSongLongClick?.let { handler -> { rowIdx: Int -> handler(baseOffset + rowIdx) } },
-                )
+            items,
+            key = { index, it -> "spotlight_${index}_${it.key}" },
+            contentType = { _, _ -> "spotlight_card" },
+        ) { index, item ->
+            val longClickAction = if (onItemLongClick != null && (isItemLongClickable?.invoke(index) != false)) {
+                { onItemLongClick(index) }
             } else {
-                ExploreSimilarMediaCard(
-                    item = release,
-                    modifier = Modifier.width(releaseWidth).height(cardHeight),
-                    onClick = { onReleaseClick(idx) },
-                    onPlayClick = { onReleasePlayClick(idx) },
-                )
+                null
             }
+            ExploreSimilarMediaCard(
+                item = item,
+                modifier = Modifier.width(cardWidth).height(cardHeight),
+                onClick = { onItemClick(index) },
+                onPlayClick = onItemPlayClick?.let { handler -> { handler(index) } },
+                onLongClick = longClickAction,
+            )
         }
     }
 }
