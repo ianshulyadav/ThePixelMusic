@@ -44,16 +44,12 @@ import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.res.stringResource
 import com.unshoo.pixelmusic.R
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialShapes
-import androidx.compose.material3.carousel.CarouselDefaults
-import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
-import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.material3.toShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -614,12 +610,10 @@ private fun VinylDisc(
 // ---------------------------------------------------------------------------------------------
 
 /**
- * M3 Expressive multi-browse curved carousel for Albums, New releases, and From your library.
- * Keeps a distinct full-bleed top-artwork silhouette (unlike inset Quick Picks square cards)
- * with generous uniform 26dp rounded corners and GPU alpha-faded labels on narrow peeking items
- * so text never chops awkwardly mid-word. Zero shadows.
+ * Smooth free-scrolling carousel for Albums, New releases, and From your library.
+ * Sizes items for 2 equal full cards plus 1 peeking card on phone widths, with full-bleed
+ * artwork, uniform 26dp rounded corners, and zero shadows.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ExploreTintedTileRail(
     items: List<ExploreCardItem>,
@@ -628,46 +622,27 @@ fun ExploreTintedTileRail(
     modifier: Modifier = Modifier,
 ) {
     if (items.isEmpty()) return
-    val tileWidth = (screenWidth() * 0.44f).coerceIn(160.dp, 212.dp)
-    if (items.size == 1) {
-        Box(modifier = modifier.padding(top = 11.dp, start = 16.dp, end = 16.dp)) {
-            ExploreTintedTile(
-                item = items[0],
-                modifier = Modifier.width(tileWidth),
-                onLongClick = onItemLongClick?.let { { it(0) } },
-                onClick = { onItemClick(0) },
-            )
-        }
-        return
-    }
-    val carouselState = rememberCarouselState { items.size }
-    HorizontalMultiBrowseCarousel(
-        state = carouselState,
-        preferredItemWidth = tileWidth,
-        itemSpacing = 10.dp,
-        flingBehavior = CarouselDefaults.noSnapFlingBehavior(),
-        minSmallItemWidth = 56.dp,
-        maxSmallItemWidth = 72.dp,
-        contentPadding = RailPadding,
+    // 16dp start padding + 10dp gap (1-2) + 10dp gap (2-3) + ~32dp peek = 68dp
+    val tileWidth = ((screenWidth() - 68.dp) / 2f).coerceIn(148.dp, 212.dp)
+    LazyRow(
         modifier = modifier
             .fillMaxWidth()
             .padding(top = 11.dp),
-    ) { index ->
-        val item = items[index]
-        ExploreTintedTile(
-            item = item,
-            modifier = Modifier
-                .fillMaxWidth()
-                .maskClip(ExploreCardShapes.Card26),
-            textModifier = Modifier.graphicsLayer {
-                val info = carouselItemDrawInfo
-                val max = info.maxSize.coerceAtLeast(1f)
-                val fraction = ((info.size - max * 0.50f) / (max * 0.30f)).coerceIn(0f, 1f)
-                alpha = fraction
-            },
-            onLongClick = onItemLongClick?.let { { it(index) } },
-            onClick = { onItemClick(index) },
-        )
+        contentPadding = RailPadding,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        itemsIndexed(
+            items,
+            key = { _, it -> "tile_${it.key}" },
+            contentType = { _, _ -> "tinted_tile" },
+        ) { index, item ->
+            ExploreTintedTile(
+                item = item,
+                modifier = Modifier.width(tileWidth),
+                onLongClick = onItemLongClick?.let { { it(index) } },
+                onClick = { onItemClick(index) },
+            )
+        }
     }
 }
 
