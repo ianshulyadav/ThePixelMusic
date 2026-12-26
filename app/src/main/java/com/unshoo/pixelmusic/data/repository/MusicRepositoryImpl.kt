@@ -146,9 +146,11 @@ class MusicRepositoryImpl @Inject constructor(
         .shareIn(repositoryScope, SharingStarted.Lazily, replay = 1)
 
     private val defaultLibraryPagingConfig = PagingConfig(
-        pageSize = 50,
+        pageSize = 30,
+        prefetchDistance = 20,
+        initialLoadSize = 40,
         enablePlaceholders = true,
-        maxSize = 250
+        maxSize = 600
     )
     // Tracks the active prefetch job so a new flow emission cancels the previous one.
     @Volatile private var prefetchJob: Job? = null
@@ -265,10 +267,10 @@ class MusicRepositoryImpl @Inject constructor(
 
     @OptIn(ExperimentalCoroutinesApi::class)
     override fun getPaginatedSongs(sortOption: SortOption, storageFilter: com.unshoo.pixelmusic.data.model.StorageFilter): Flow<PagingData<Song>> {
-        return flow {
-            youtubeLibraryReady.first()
-            emitAll(songRepository.getPaginatedSongs(sortOption, storageFilter))
+        repositoryScope.launch {
+            runCatching { youtubeLibraryReady.first() }
         }
+        return songRepository.getPaginatedSongs(sortOption, storageFilter)
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
