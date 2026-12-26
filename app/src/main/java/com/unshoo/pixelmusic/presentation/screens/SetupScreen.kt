@@ -233,7 +233,10 @@ fun SetupScreen(
         scope.launch {
             val boundedPage = targetPage.coerceIn(0, pages.lastIndex)
             if (boundedPage != pagerState.currentPage) {
-                pagerState.animateScrollToPage(boundedPage)
+                pagerState.animateScrollToPage(
+                    page = boundedPage,
+                    animationSpec = tween(durationMillis = 460, easing = com.unshoo.pixelmusic.presentation.navigation.SmoothZoomInEasing),
+                )
             }
         }
     }
@@ -258,7 +261,7 @@ fun SetupScreen(
                     }
 
                     if (targetPageIndex != null) {
-                        pagerState.animateScrollToPage(targetPageIndex)
+                        pagerState.animateScrollToPage(page = targetPageIndex, animationSpec = tween(durationMillis = 460, easing = com.unshoo.pixelmusic.presentation.navigation.SmoothZoomInEasing))
                     } else {
                         onSetupComplete()
                     }
@@ -344,9 +347,15 @@ fun SetupScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
-                            val pageOffset = ((pagerState.currentPage - pageIndex) + pagerState.currentPageOffsetFraction).absoluteValue
-                            alpha = (1f - pageOffset).coerceIn(0f, 1f)
-                            translationX = size.width * pageOffset
+                            // Saurav-style parallax + subtle depth scale (GPU-only, zero recompositions).
+                            val pageOffset = ((pagerState.currentPage - pageIndex) + pagerState.currentPageOffsetFraction)
+                                .coerceIn(-1f, 1f)
+                            val absOffset = pageOffset.absoluteValue
+                            alpha = (1f - absOffset * 0.85f).coerceIn(0f, 1f)
+                            val scale = 1f - absOffset * 0.07f
+                            scaleX = scale
+                            scaleY = scale
+                            translationX = -pageOffset * size.width * 0.14f
                         },
                     contentAlignment = Alignment.Center
                 ) {

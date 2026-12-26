@@ -429,9 +429,18 @@ class MainActivity : ComponentActivity() {
                                     // Transition to Setup
                                     fadeIn(animationSpec = tween(400)) togetherWith fadeOut(animationSpec = tween(400))
                                 } else {
-                                    // Transition from Setup to Main App
-                                    scaleIn(initialScale = 0.95f, animationSpec = tween(450)) + fadeIn(animationSpec = tween(450)) togetherWith
-                                            slideOutHorizontally(targetOffsetX = { -it }, animationSpec = tween(450)) + fadeOut(animationSpec = tween(450))
+                                    // Transition from Setup to Main App (calm zoom-out/in matching Saurav).
+                                    scaleIn(
+                                        initialScale = 0.92f,
+                                        animationSpec = tween(durationMillis = 360, delayMillis = 60, easing = com.unshoo.pixelmusic.presentation.navigation.SmoothZoomInEasing)
+                                    ) + fadeIn(
+                                        animationSpec = tween(durationMillis = 300, delayMillis = 60, easing = com.unshoo.pixelmusic.presentation.navigation.SmoothZoomInEasing)
+                                    ) togetherWith androidx.compose.animation.scaleOut(
+                                        targetScale = 0.94f,
+                                        animationSpec = tween(durationMillis = 280, easing = com.unshoo.pixelmusic.presentation.navigation.SmoothZoomOutEasing)
+                                    ) + fadeOut(
+                                        animationSpec = tween(durationMillis = 240, easing = com.unshoo.pixelmusic.presentation.navigation.SmoothZoomOutEasing)
+                                    )
                                 }
                             },
                             label = "SetupTransition"
