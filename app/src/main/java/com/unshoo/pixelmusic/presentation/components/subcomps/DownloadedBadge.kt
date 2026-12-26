@@ -24,7 +24,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,14 +57,14 @@ private val Song.onlineYoutubeId: String?
 fun rememberIsDownloaded(song: Song): Boolean {
     if (song.isDownloadedOnlineSong) return true
     val ytId = remember(song.id, song.youtubeId, song.isLocal) { song.onlineYoutubeId } ?: return false
-    val downloadedIds by OfflineAudioResolver.downloadedIds.collectAsState()
+    val downloadedIds by OfflineAudioResolver.downloadedIds.collectAsStateWithLifecycle()
     return ytId in downloadedIds
 }
 
 @Composable
 fun rememberIsPlaylistDownloaded(songs: List<Song>, expectedSongCount: Int): Boolean {
     if (songs.isEmpty() || songs.size < expectedSongCount) return false
-    val downloadedIds by OfflineAudioResolver.downloadedIds.collectAsState()
+    val downloadedIds by OfflineAudioResolver.downloadedIds.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var isDownloaded by remember(songs) { mutableStateOf(false) }
     LaunchedEffect(songs, downloadedIds) {
