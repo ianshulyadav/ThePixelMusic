@@ -1,6 +1,7 @@
 package com.unshoo.pixelmusic.presentation.components.subcomps
 
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -21,11 +22,12 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -50,6 +52,12 @@ private val Song.onlineYoutubeId: String?
     get() = if (isLocal) null else youtubeId ?: id.removePrefix("youtube_").takeIf { it != id }
 
 /**
+ * Optional hoisted set of downloaded YouTube IDs so list screens collect
+ * [OfflineAudioResolver.downloadedIds] once per list instead of once per visible row.
+ */
+val LocalDownloadedIds = compositionLocalOf<Set<String>?> { null }
+
+/**
  * Same as [isDownloadedOnlineSong] but also knows about downloads that the [Song] row itself
  * does not carry (e.g. playlist rows, or files saved into a custom download folder).
  */
@@ -57,6 +65,10 @@ private val Song.onlineYoutubeId: String?
 fun rememberIsDownloaded(song: Song): Boolean {
     if (song.isDownloadedOnlineSong) return true
     val ytId = remember(song.id, song.youtubeId, song.isLocal) { song.onlineYoutubeId } ?: return false
+    val hoisted = LocalDownloadedIds.current
+    if (hoisted != null) {
+        return ytId in hoisted
+    }
     val downloadedIds by OfflineAudioResolver.downloadedIds.collectAsStateWithLifecycle()
     return ytId in downloadedIds
 }
@@ -99,21 +111,24 @@ fun DownloadedBadge(
             .background(colors.primary, shape),
         contentAlignment = Alignment.Center
     ) {
-        Canvas(modifier = Modifier.size(size * 0.58f)) {
-            val w = this.size.width
-            val h = this.size.height
-            val stroke = w * 0.24f
-            val tick = Path().apply {
-                moveTo(w * 0.10f, h * 0.53f)
-                lineTo(w * 0.40f, h * 0.82f)
-                lineTo(w * 0.92f, h * 0.22f)
-            }
-            drawPath(
-                path = tick,
-                color = colors.onPrimary,
-                style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
-            )
-        }
+        val tickColor = colors.onPrimary
+        Spacer(
+            modifier = Modifier
+                .size(size * 0.58f)
+                .drawWithCache {
+                    val w = this.size.width
+                    val h = this.size.height
+                    val stroke = Stroke(width = w * 0.24f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    val tick = Path().apply {
+                        moveTo(w * 0.10f, h * 0.53f)
+                        lineTo(w * 0.40f, h * 0.82f)
+                        lineTo(w * 0.92f, h * 0.22f)
+                    }
+                    onDrawBehind {
+                        drawPath(path = tick, color = tickColor, style = stroke)
+                    }
+                }
+        )
     }
 }
 

@@ -1,4 +1,4 @@
-package com.unshoo.pixelmusic.presentation.screens
+ package com.unshoo.pixelmusic.presentation.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -22,16 +21,15 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,9 +45,10 @@ import com.unshoo.pixelmusic.data.model.SortOption
 import com.unshoo.pixelmusic.presentation.components.MiniPlayerHeight
 import com.unshoo.pixelmusic.presentation.viewmodel.PlayerViewModel
 import com.unshoo.pixelmusic.presentation.components.subcomps.EnhancedSongListItem
+import com.unshoo.pixelmusic.presentation.components.subcomps.LocalDownloadedIds
+import com.unshoo.pixelmusic.utils.OfflineAudioResolver
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.launch
 import androidx.paging.compose.LazyPagingItems
 import androidx.paging.LoadState
 import com.unshoo.pixelmusic.R
@@ -89,7 +88,6 @@ fun LibrarySongsTab(
 ) {
     val listState = rememberLazyListState()
     val pullToRefreshState = rememberPullToRefreshState()
-    val coroutineScope = rememberCoroutineScope()
     val visibilityCallback by rememberUpdatedState(onLocateCurrentSongVisibilityChanged)
     val registerActionCallback by rememberUpdatedState(onRegisterLocateCurrentSongAction)
     val songFastScrollLabelProvider = remember(songs, sortOption) {
@@ -108,12 +106,7 @@ fun LibrarySongsTab(
             .map { it.currentSong?.id }
             .distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = null)
-
-    val isPlaying by remember(playerViewModel) {
-        playerViewModel.stablePlayerState
-            .map { it.isPlaying }
-            .distinctUntilChanged()
-    }.collectAsStateWithLifecycle(initialValue = false)
+    val downloadedIds by OfflineAudioResolver.downloadedIds.collectAsStateWithLifecycle()
 
     // Check if list is effectively empty (based on Paging state)
     // val isListEmpty = songs.itemCount == 0 && songs.loadState.refresh is LoadState.NotLoading
@@ -264,79 +257,85 @@ fun LibrarySongsTab(
                 ) {
                     Box(modifier = Modifier.fillMaxSize()) {
                         val isScrollbarEnabled = LocalShowScrollbar.current
-                        LazyColumn(
-                            modifier = Modifier
-                                .padding(start = 12.dp, end = if (isScrollbarEnabled) 22.dp else 12.dp, bottom = 6.dp)
-                                .clip(
-                                    RoundedCornerShape(
-                                        topStart = 26.dp,
-                                        topEnd = 26.dp,
-                                        bottomStart = PlayerSheetCollapsedCornerRadius,
-                                        bottomEnd = PlayerSheetCollapsedCornerRadius
-                                    )
-                                ),
-                            state = listState,
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                            contentPadding = PaddingValues(bottom = bottomBarHeight + MiniPlayerHeight + 30.dp)
-                        ) {
-                            items(
-                                count = songs.itemCount,
-                                key = { index -> pagedKey("song", songs.peek(index)?.id, index) },
-                                contentType = { index ->
-                                    if (songs.peek(index) != null) "song" else "placeholder"
-                                }
-                            ) { index ->
-                                val song = songs[index]
-                                
-                                if (song != null) {
-                                    val isSelected = selectedSongIds.contains(song.id)
-                                    val isCurrent = song.id == currentSongId
-                                    val songIsPlaying = isCurrent && isPlaying
+                        CompositionLocalProvider(LocalDownloadedIds provides downloadedIds) {
+                            LazyColumn(
+                                modifier = Modifier
+                                    .padding(start = 12.dp, end = if (isScrollbarEnabled) 22.dp else 12.dp, bottom = 6.dp)
+                                    .clip(
+                                        RoundedCornerShape(
+                                            topStart = 26.dp,
+                                            topEnd = 26.dp,
+                                            bottomStart = PlayerSheetCollapsedCornerRadius,
+                                            bottomEnd = PlayerSheetCollapsedCornerRadius
+                                        )
+                                    ),
+                                state = listState,
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                contentPadding = PaddingValues(bottom = bottomBarHeight + MiniPlayerHeight + 30.dp)
+                            ) {
+                                items(
+                                    count = songs.itemCount,
+                                    key = { index -> pagedKey("song", songs.peek(index)?.id, index) },
+                                    contentType = { index ->
+                                        if (songs.peek(index) != null) "song" else "placeholder"
+                                    }
+                                ) { index ->
+                                    val song = songs[index]
 
-                                    LibraryPlaybackAwareSongItem(
-                                        song = song,
-                                        playerViewModel = playerViewModel,
-                                        isCurrentSong = isCurrent,
-                                        isPlaying = songIsPlaying,
-                                        isSelected = isSelected,
-                                        isSelectionMode = isSelectionMode,
-                                        selectionIndex = if (isSelectionMode) getSelectionIndex(song.id) else null,
-                                        onLongPress = { onSongLongPress(song) },
-                                        onMoreOptionsClick = onMoreOptionsClick,
-                                        onClick = {
-                                            if (isSelectionMode) {
-                                                onSongSelectionToggle(song)
-                                            } else {
-                                                onPlaySong(song)
+                                    if (song != null) {
+                                        val isSelected = selectedSongIds.contains(song.id)
+                                        val onLongPress = remember(song, onSongLongPress) {
+                                            { onSongLongPress(song) }
+                                        }
+                                        val onClick = remember(song, isSelectionMode, onSongSelectionToggle, onPlaySong) {
+                                            {
+                                                if (isSelectionMode) {
+                                                    onSongSelectionToggle(song)
+                                                } else {
+                                                    onPlaySong(song)
+                                                }
                                             }
                                         }
-                                    )
-                                } else {
-                                     // Placeholder
-                                     EnhancedSongListItem(
-                                        song = Song.emptySong(),
-                                        isPlaying = false,
-                                        isLoading = true,
-                                        isCurrentSong = false,
-                                        onMoreOptionsClick = {},
-                                        onClick = {}
-                                     )
-                                }
-                            }
 
-                            if (songs.loadState.append is LoadState.Loading) {
-                                item(key = "songs_load_more_loader") {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(vertical = 16.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(28.dp),
-                                            strokeWidth = 2.5.dp,
-                                            color = MaterialTheme.colorScheme.primary
+                                        // Do not pass isCurrentSong/isPlaying from parent so each row
+                                        // self-observes and only the affected row recomposes on play/pause.
+                                        LibraryPlaybackAwareSongItem(
+                                            song = song,
+                                            playerViewModel = playerViewModel,
+                                            isSelected = isSelected,
+                                            isSelectionMode = isSelectionMode,
+                                            selectionIndex = if (isSelectionMode) getSelectionIndex(song.id) else null,
+                                            onLongPress = onLongPress,
+                                            onMoreOptionsClick = onMoreOptionsClick,
+                                            onClick = onClick
                                         )
+                                    } else {
+                                        // Placeholder
+                                        EnhancedSongListItem(
+                                            song = Song.emptySong(),
+                                            isPlaying = false,
+                                            isLoading = true,
+                                            isCurrentSong = false,
+                                            onMoreOptionsClick = {},
+                                            onClick = {}
+                                        )
+                                    }
+                                }
+
+                                if (songs.loadState.append is LoadState.Loading) {
+                                    item(key = "songs_load_more_loader") {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(vertical = 16.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(28.dp),
+                                                strokeWidth = 2.5.dp,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
                                     }
                                 }
                             }

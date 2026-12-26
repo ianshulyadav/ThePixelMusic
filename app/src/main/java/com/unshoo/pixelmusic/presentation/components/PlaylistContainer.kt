@@ -35,15 +35,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
-import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Topic
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Public
-import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -57,8 +54,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.unshoo.pixelmusic.presentation.viewmodel.PlaylistViewModel
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -75,8 +70,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -85,7 +78,6 @@ import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
@@ -102,8 +94,6 @@ import com.unshoo.pixelmusic.data.model.Playlist
 import com.unshoo.pixelmusic.data.model.Song
 import com.unshoo.pixelmusic.data.model.SortOption
 import com.unshoo.pixelmusic.presentation.components.subcomps.SineWaveLine
-import com.unshoo.pixelmusic.presentation.components.subcomps.ArtworkDownloadedBadge
-import com.unshoo.pixelmusic.presentation.components.subcomps.rememberIsPlaylistDownloaded
 import com.unshoo.pixelmusic.presentation.navigation.Screen
 import com.unshoo.pixelmusic.presentation.screens.PlayerSheetCollapsedCornerRadius
 import com.unshoo.pixelmusic.presentation.viewmodel.PlayerViewModel
@@ -111,8 +101,6 @@ import com.unshoo.pixelmusic.presentation.viewmodel.PlaylistUiState
 import com.unshoo.pixelmusic.presentation.viewmodel.PlaylistSelectionStateHolder
 import com.unshoo.pixelmusic.utils.formatSongCount
 import com.unshoo.pixelmusic.ui.theme.GoogleSansRounded
-import com.unshoo.pixelmusic.ui.theme.defaultSpatial
-import androidx.compose.foundation.combinedClickable
 
 
 @androidx.annotation.OptIn(UnstableApi::class)
@@ -250,6 +238,12 @@ fun PlaylistItems(
     onPlaylistSelectionToggle: (Playlist) -> Unit = {}
 ) {
     val stablePlayerState by playerViewModel.stablePlayerState.collectAsStateWithLifecycle()
+    val playlistViewModel: PlaylistViewModel = hiltViewModel()
+    val playlistSyncProgressMap by playlistViewModel.playlistSyncProgress.collectAsStateWithLifecycle()
+    val selectedIndexMap = remember(selectedPlaylistIds) {
+        if (selectedPlaylistIds.isEmpty()) emptyMap()
+        else selectedPlaylistIds.withIndex().associate { (index, id) -> id to index }
+    }
     val listState = rememberLazyListState()
     val playlistFastScrollLabelProvider = remember(filteredPlaylists, currentSortOption) {
         { index: Int ->
@@ -330,21 +324,16 @@ fun PlaylistItems(
                         }
                     }
                 }
-                val selectionIndex = remember(playlist.id, selectedPlaylistIds) {
-                    if (selectedPlaylistIds.contains(playlist.id)) {
-                        selectedPlaylistIds.toList().indexOf(playlist.id)
-                    } else {
-                        -1
-                    }
-                }
+                val selectionIndex = selectedIndexMap[playlist.id] ?: -1
                 PlaylistItem(
                     playlist = playlist,
                     playerViewModel = playerViewModel,
+                    syncProgress = playlistSyncProgressMap[playlist.id],
                     onClick = { rememberedOnClick() },
                     isAddingToPlaylist = isAddingToPlaylist,
                     selectedPlaylists = selectedPlaylists,
                     isSelectionMode = isSelectionMode,
-                    isSelected = selectedPlaylistIds.contains(playlist.id),
+                    isSelected = selectionIndex >= 0,
                     selectionIndex = selectionIndex,
                     onLongPress = { onPlaylistLongPress(playlist) },
                     onPlaylistSelectionToggle = { onPlaylistSelectionToggle(playlist) }
@@ -392,6 +381,7 @@ fun PlaylistItem(
     playerViewModel: PlayerViewModel,
     onClick: () -> Unit,
     isAddingToPlaylist: Boolean,
+    syncProgress: Pair<Int, Int>? = null,
     selectedPlaylists: SnapshotStateMap<String, Boolean>? = null,
     isSelectionMode: Boolean = false,
     isSelected: Boolean = false,
@@ -399,69 +389,77 @@ fun PlaylistItem(
     onLongPress: () -> Unit = {},
     onPlaylistSelectionToggle: () -> Unit = {}
 ) {
-    val playlistViewModel: PlaylistViewModel = hiltViewModel()
-    val syncProgressState by remember(playlistViewModel, playlist.id) {
-        playlistViewModel.playlistSyncProgress
-            .map { it[playlist.id] }
-            .distinctUntilChanged()
-    }.collectAsStateWithLifecycle(initialValue = null)
-    val syncProgress = syncProgressState
-    var playlistSongs by remember(playlist.id) {
+    // Only fetch the 4 preview songs needed for the cover instead of hydrating the entire playlist.
+    val previewSongIds = remember(playlist.id, playlist.songIds) {
+        if (playlist.songIds.isEmpty()) emptyList() else playlist.songIds.take(4)
+    }
+    var playlistPreview by remember(playlist.id) {
         mutableStateOf(emptyList<Song>())
     }
-    LaunchedEffect(playlist.id, playlist.songIds) {
-        playlistSongs = if (playlist.songIds.isEmpty()) emptyList() else playerViewModel.getSongs(playlist.songIds)
+    LaunchedEffect(playlist.id, previewSongIds) {
+        playlistPreview = if (previewSongIds.isEmpty()) emptyList() else playerViewModel.getSongs(previewSongIds)
     }
 
     val isLikedMusicHero = playlist.id == "ytm_liked_music"
-    val playlistPreview = remember(playlistSongs) { playlistSongs.take(4) }
-    val isFullyDownloaded = rememberIsPlaylistDownloaded(
-        playlistSongs, maxOf(playlist.songIds.size, playlist.displaySongCount ?: 0)
-    )
 
-    val selectionScaleState = animateFloatAsState(
-        targetValue = if (isSelected) 0.98f else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessLow
-        ),
-        label = "playlistSelectionScaleAnimation"
-    )
+    val animateSelection = isSelectionMode || isSelected
+    val selectionScaleState = if (animateSelection) {
+        animateFloatAsState(
+            targetValue = if (isSelected) 0.98f else 1f,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessLow
+            ),
+            label = "playlistSelectionScaleAnimation"
+        )
+    } else null
 
-    val selectionBorderWidth by animateDpAsState(
-        targetValue = if (isSelected) 2.5.dp else 0.dp,
-        animationSpec = tween(durationMillis = 250),
-        label = "playlistSelectionBorderAnimation"
-    )
+    val selectionBorderWidth = if (animateSelection) {
+        animateDpAsState(
+            targetValue = if (isSelected) 2.5.dp else 0.dp,
+            animationSpec = tween(durationMillis = 250),
+            label = "playlistSelectionBorderAnimation"
+        ).value
+    } else 0.dp
 
-    val containerColor by animateColorAsState(
-        targetValue = when {
-            isAddingToPlaylist -> MaterialTheme.colorScheme.surfaceContainerHigh
-            isSelected -> MaterialTheme.colorScheme.secondaryContainer
-            isLikedMusicHero -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-            else -> MaterialTheme.colorScheme.surfaceContainerLow
-        },
-        animationSpec = tween(durationMillis = 300),
-        label = "playlistContainerColorAnimation"
-    )
+    val staticContainerColor = when {
+        isAddingToPlaylist -> MaterialTheme.colorScheme.surfaceContainerHigh
+        isSelected -> MaterialTheme.colorScheme.secondaryContainer
+        isLikedMusicHero -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+        else -> MaterialTheme.colorScheme.surfaceContainerLow
+    }
+    val containerColor = if (animateSelection) {
+        animateColorAsState(
+            targetValue = staticContainerColor,
+            animationSpec = tween(durationMillis = 300),
+            label = "playlistContainerColorAnimation"
+        ).value
+    } else staticContainerColor
 
-    val selectionBorderColor by animateColorAsState(
-        targetValue = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0f),
-        animationSpec = tween(durationMillis = 250),
-        label = "playlistBorderColorAnimation"
-    )
+    val selectionBorderColor = if (animateSelection) {
+        animateColorAsState(
+            targetValue = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0f),
+            animationSpec = tween(durationMillis = 250),
+            label = "playlistBorderColorAnimation"
+        ).value
+    } else Color.Transparent
 
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .scrollReveal(initialOffsetY = 8.dp, initialScale = 0.985f, key = playlist.id)
-            .graphicsLayer {
-                val selectionScale = selectionScaleState.value
-                if (selectionScale != 1f) {
-                    scaleX = selectionScale
-                    scaleY = selectionScale
+            .then(
+                if (selectionScaleState != null) {
+                    Modifier.graphicsLayer {
+                        val selectionScale = selectionScaleState.value
+                        if (selectionScale != 1f) {
+                            scaleX = selectionScale
+                            scaleY = selectionScale
+                        }
+                    }
+                } else {
+                    Modifier
                 }
-            }
+            )
             .then(
                 if (isSelected && !isAddingToPlaylist) {
                     Modifier.border(
@@ -491,16 +489,11 @@ fun PlaylistItem(
             modifier = Modifier.padding(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box {
-                PlaylistCover(
-                    playlist = playlist,
-                    playlistSongs = playlistPreview,
-                    size = if (isLikedMusicHero) 52.dp else 48.dp
-                )
-                if (isFullyDownloaded) {
-                    ArtworkDownloadedBadge(ringColor = containerColor)
-                }
-            }
+            PlaylistCover(
+                playlist = playlist,
+                playlistSongs = playlistPreview,
+                size = if (isLikedMusicHero) 52.dp else 48.dp
+            )
 
             Spacer(modifier = Modifier.width(16.dp))
 

@@ -175,7 +175,6 @@ import androidx.compose.material3.HorizontalDivider
 import com.unshoo.pixelmusic.presentation.components.PlaylistMultiSelectionBottomSheet
 import com.unshoo.pixelmusic.presentation.components.QuickImportCard
 import com.unshoo.pixelmusic.presentation.components.SpotifyImportAction
-import com.unshoo.pixelmusic.presentation.components.scrollReveal
 import com.unshoo.pixelmusic.presentation.components.PlaylistCreationTypeDialog
 import com.unshoo.pixelmusic.presentation.components.CreateAiPlaylistDialog
 import com.unshoo.pixelmusic.presentation.components.subcomps.SelectionActionRow
@@ -196,7 +195,6 @@ import com.unshoo.pixelmusic.presentation.screens.search.components.GenreTypogra
 import com.unshoo.pixelmusic.presentation.components.SyncProgressBar
 import com.unshoo.pixelmusic.presentation.viewmodel.LibraryViewModel
 import com.unshoo.pixelmusic.utils.formatSongCount
-import androidx.paging.compose.collectAsLazyPagingItems
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -232,7 +230,6 @@ import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -268,7 +265,6 @@ import androidx.compose.ui.focus.focusModifier
 import com.unshoo.pixelmusic.data.model.Playlist
 import com.unshoo.pixelmusic.data.model.PlaylistShapeType
 import kotlinx.coroutines.flow.first
-import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.paging.compose.itemContentType
 import androidx.paging.LoadState
 import com.unshoo.pixelmusic.presentation.components.ExpressiveScrollBar
@@ -289,6 +285,10 @@ private const val FOLDER_NAVIGATION_FORWARD = 1
 private const val FOLDER_NAVIGATION_BACKWARD = -1
 private const val PULL_REFRESH_MIN_VISIBLE_MS = 900L
 private const val INLINE_SYNC_MIN_VISIBLE_MS = 600L
+private val LibraryTabScrollSpec = tween<Float>(
+    durationMillis = 220,
+    easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+)
 
 
 private data class LibraryScreenPlayerProjection(
@@ -402,6 +402,31 @@ fun LibraryScreen(
                 tabCount = tabTitles.size,
                 compactMode = isCompactNavigation
             )
+        }
+    }
+    var tappedTabIndex by remember { mutableStateOf<Int?>(null) }
+    val displayTabIndex = tappedTabIndex ?: currentTabIndex
+    val selectLibraryTab: (Int) -> Unit = { index ->
+        tappedTabIndex = index
+        scope.launch {
+            try {
+                val targetPage = targetPageForTabIndex(
+                    currentPage = pagerState.currentPage,
+                    targetTabIndex = index,
+                    tabCount = tabTitles.size,
+                    compactMode = isCompactNavigation
+                )
+                if (pagerState.currentPage != targetPage) {
+                    pagerState.animateScrollToPage(
+                        page = targetPage,
+                        animationSpec = LibraryTabScrollSpec
+                    )
+                }
+            } finally {
+                if (tappedTabIndex == index) {
+                    tappedTabIndex = null
+                }
+            }
         }
     }
     val isSortSheetVisible by playerViewModel.isSortingSheetVisible.collectAsStateWithLifecycle()
@@ -804,13 +829,13 @@ fun LibraryScreen(
                 val showTabIndicator = false
                 PrimaryScrollableTabRow(
                     modifier = tabRowModifier,
-                    selectedTabIndex = currentTabIndex,
+                    selectedTabIndex = displayTabIndex,
                     containerColor = Color.Transparent,
                     edgePadding = 12.dp,
                     indicator = {
                         if (showTabIndicator) {
                             TabRowDefaults.PrimaryIndicator(
-                                modifier = Modifier.tabIndicatorOffset(selectedTabIndex = currentTabIndex),
+                                modifier = Modifier.tabIndicatorOffset(selectedTabIndex = displayTabIndex),
                                 height = 3.dp,
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -823,42 +848,20 @@ fun LibraryScreen(
                         TabAnimation(
                             index = index,
                             title = tabId.storageKey,
-                            selectedIndex = currentTabIndex,
-                            onClick = {
-                                scope.launch {
-                                    val targetPage = targetPageForTabIndex(
-                                        currentPage = pagerState.currentPage,
-                                        targetTabIndex = index,
-                                        tabCount = tabTitles.size,
-                                        compactMode = isCompactNavigation
-                                    )
-                                    if (pagerState.currentPage != targetPage) {
-                                        val diff = targetPage - pagerState.currentPage
-                                        if (kotlin.math.abs(diff) > 1) {
-                                            pagerState.scrollToPage(if (diff > 0) targetPage - 1 else targetPage + 1)
-                                        }
-                                        pagerState.animateScrollToPage(
-                                            page = targetPage,
-                                            animationSpec = tween(
-                                                durationMillis = 320,
-                                                easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
-                                            )
-                                        )
-                                    }
-                                }
-                            }
+                            selectedIndex = displayTabIndex,
+                            onClick = { selectLibraryTab(index) }
                         ) {
                             Text(
                                 text = stringResource(tabId.titleRes),
                                 style = MaterialTheme.typography.labelLarge,
-                                fontWeight = if (currentTabIndex == index) FontWeight.Bold else FontWeight.Medium
+                                fontWeight = if (displayTabIndex == index) FontWeight.Bold else FontWeight.Medium
                             )
                         }
                     }
                     TabAnimation(
                         index = -1,
                         title = stringResource(R.string.presentation_batch_d_edit_library_tabs_cd),
-                        selectedIndex = currentTabIndex,
+                        selectedIndex = displayTabIndex,
                         onClick = { showReorderTabsSheet = true }
                     ) {
                         Icon(
@@ -982,7 +985,7 @@ fun LibraryScreen(
                     if (!isLandscapeHeader) libraryTabRow(Modifier)
                 } else {
                     CompactLibraryPagerIndicator(
-                        currentIndex = currentTabIndex,
+                        currentIndex = displayTabIndex,
                         pageCount = tabTitles.size,
                         modifier = Modifier.padding(top = 8.dp, bottom = 10.dp)
                     )
@@ -996,13 +999,9 @@ fun LibraryScreen(
                 .distinctUntilChanged()
         }.collectAsStateWithLifecycle(initialValue = LibraryScreenPlayerProjection())
         val isLibraryContentEmpty by remember(playerViewModel) {
-            combine(
-                playerViewModel.songCountFlow,
-                playerViewModel.albumsFlow,
-                playerViewModel.artistsFlow
-            ) { songCount, albums, artists ->
-                songCount == 0 && albums.isEmpty() && artists.isEmpty()
-            }.distinctUntilChanged()
+            playerViewModel.songCountFlow
+                .map { it == 0 }
+                .distinctUntilChanged()
         }.collectAsStateWithLifecycle(initialValue = false)
 
         Box(
@@ -1066,6 +1065,22 @@ fun LibraryScreen(
                                 }
                             }
 
+                            // Precompute forum channel IDs once (O(N)) instead of scanning allPlaylists per item (O(N²)).
+                            val forumChatIds = if (mode == com.unshoo.pixelmusic.data.preferences.TelegramTopicDisplayMode.TOPICS_ONLY) {
+                                buildSet {
+                                    for (p in allPlaylists) {
+                                        if (p.source == "TELEGRAM_TOPIC" && p.id.startsWith("telegram_topic:")) {
+                                            p.id.removePrefix("telegram_topic:")
+                                                .substringBefore('_')
+                                                .toLongOrNull()
+                                                ?.let(::add)
+                                        }
+                                    }
+                                }
+                            } else {
+                                emptySet()
+                            }
+
                             allPlaylists.filter { playlist ->
                                 when (playlist.source) {
                                     "TELEGRAM_TOPIC" -> when (mode) {
@@ -1079,17 +1094,10 @@ fun LibraryScreen(
                                         com.unshoo.pixelmusic.data.preferences.TelegramTopicDisplayMode.CHANNELS_ONLY ->
                                             true
                                         com.unshoo.pixelmusic.data.preferences.TelegramTopicDisplayMode.TOPICS_ONLY -> {
-                                            // Hide combined playlist only for forum channels
-                                            // (those that have at least one topic playlist)
                                             val chatId = playlist.id
                                                 .removePrefix("telegram_channel:")
                                                 .toLongOrNull()
-                                            if (chatId != null) {
-                                                allPlaylists.none { p ->
-                                                    p.source == "TELEGRAM_TOPIC" &&
-                                                            p.id.startsWith("telegram_topic:${chatId}_")
-                                                }
-                                            } else true
+                                            chatId == null || chatId !in forumChatIds
                                         }
                                         com.unshoo.pixelmusic.data.preferences.TelegramTopicDisplayMode.CHANNELS_AND_TOPICS ->
                                             true
@@ -1098,10 +1106,6 @@ fun LibraryScreen(
                                 }
                             }
                         }
-                        val allSongsLazyPagingItems = libraryViewModel.songsPagingFlow.collectAsLazyPagingItems()
-                        val albumsLazyPagingItems = libraryViewModel.albumsPagingFlow.collectAsLazyPagingItems()
-                        val artistsLazyPagingItems = libraryViewModel.artistsPagingFlow.collectAsLazyPagingItems()
-                        val favoritePagingItems = libraryViewModel.favoritesPagingFlow.collectAsLazyPagingItems()
                         val isLibraryLoading by libraryViewModel.isLoadingLibrary.collectAsStateWithLifecycle()
                         LaunchedEffect(Unit) {
                             com.unshoo.pixelmusic.utils.AppReadinessSignal.markInitialFetchFinished()
@@ -1514,7 +1518,7 @@ fun LibraryScreen(
                                     .fillMaxSize()
                                     .padding(top = 8.dp),
                                 pageSpacing = 0.dp,
-                                beyondViewportPageCount = 1, // Pre-compose adjacent tabs for 120 FPS high-performance swipe transitions
+                                beyondViewportPageCount = 0, // Compose only the visible tab
                                 key = { it }
                             ) { page ->
                                 val tabIndex = resolveTabIndex(
@@ -1522,11 +1526,11 @@ fun LibraryScreen(
                                     tabCount = tabTitles.size,
                                     compactMode = isCompactNavigation
                                 )
-                                // Rendered immediately — the tab composables show in-place
-                                // skeletons while loading, so page switches never wait on a
-                                // spinner or latch.
+                                // Rendered immediately — each tab collects its own paging flow so
+                                // inactive tabs do not keep Room Paging queries alive.
                                 when (val pageTab = tabTitles.getOrNull(tabIndex)?.toLibraryTabIdOrNull()) {
                                     LibraryTabId.SONGS -> {
+                                        val allSongsLazyPagingItems = libraryViewModel.songsPagingFlow.collectAsLazyPagingItems()
                                         LibrarySongsTab(
                                             songs = allSongsLazyPagingItems,
                                             isLoading = isLibraryLoading,
@@ -1551,6 +1555,7 @@ fun LibraryScreen(
                                         )
                                     }
                                     LibraryTabId.ALBUMS -> {
+                                        val albumsLazyPagingItems = libraryViewModel.albumsPagingFlow.collectAsLazyPagingItems()
                                         val isLoading = playerUiState.isLoadingLibraryCategories && albumsLazyPagingItems.itemCount == 0
                                         val recommendedAlbums by libraryViewModel.recommendedAlbums
                                             .collectAsStateWithLifecycle(initialValue = emptyList())
@@ -1585,6 +1590,7 @@ fun LibraryScreen(
                                     }
 
                                     LibraryTabId.ARTISTS -> {
+                                        val artistsLazyPagingItems = libraryViewModel.artistsPagingFlow.collectAsLazyPagingItems()
                                         val isLoading = playerUiState.isLoadingLibraryCategories && artistsLazyPagingItems.itemCount == 0
 
                                         val stableOnArtistClick: (String) -> Unit = remember(navController) {
@@ -1628,6 +1634,7 @@ fun LibraryScreen(
                                     }
 
                                     LibraryTabId.LIKED -> {
+                                        val favoritePagingItems = libraryViewModel.favoritesPagingFlow.collectAsLazyPagingItems()
                                         LibraryFavoritesTab(
                                             favoriteSongs = favoritePagingItems,
                                             isLoading = isLibraryLoading || (playerUiState.isLoadingLibraryCategories && favoritePagingItems.itemCount == 0),
@@ -2243,29 +2250,9 @@ fun LibraryScreen(
     if (showTabSwitcherSheet) {
         LibraryTabSwitcherSheet(
             tabs = tabTitles,
-            currentIndex = currentTabIndex,
+            currentIndex = displayTabIndex,
             onTabSelected = { index ->
-                scope.launch {
-                    val targetPage = targetPageForTabIndex(
-                        currentPage = pagerState.currentPage,
-                        targetTabIndex = index,
-                        tabCount = tabTitles.size,
-                        compactMode = isCompactNavigation
-                    )
-                    if (pagerState.currentPage != targetPage) {
-                        val diff = targetPage - pagerState.currentPage
-                        if (kotlin.math.abs(diff) > 1) {
-                            pagerState.scrollToPage(if (diff > 0) targetPage - 1 else targetPage + 1)
-                        }
-                        pagerState.animateScrollToPage(
-                            page = targetPage,
-                            animationSpec = tween(
-                                durationMillis = 320,
-                                easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
-                            )
-                        )
-                    }
-                }
+                selectLibraryTab(index)
                 showTabSwitcherSheet = false
             },
             onEditClick = {
@@ -3898,7 +3885,6 @@ private fun MusicFolder.collectAllSongs(): List<Song> {
 @Composable
 fun AlbumGridItemRedesigned(
     album: Album,
-    albumColorSchemePairFlow: StateFlow<ColorSchemePair?>,
     onClick: () -> Unit,
     isLoading: Boolean = false,
     isSelectionMode: Boolean = false,
@@ -3907,33 +3893,26 @@ fun AlbumGridItemRedesigned(
     onLongPress: () -> Unit = {},
     onSelectionToggle: () -> Unit = {}
 ) {
-    val albumColorSchemePair by albumColorSchemePairFlow.collectAsStateWithLifecycle()
-    val systemIsDark = LocalPixelMusicDarkTheme.current
-
-    // 1. ObtÃ©n el colorScheme del tema actual aquÃ­, en el scope Composable.
-    val currentMaterialColorScheme = MaterialTheme.colorScheme
-
-    val itemDesignColorScheme = remember(albumColorSchemePair, systemIsDark, currentMaterialColorScheme) {
-        // 2. Ahora, currentMaterialColorScheme es una variable estable que puedes usar.
-        albumColorSchemePair?.let { pair ->
-            if (systemIsDark) pair.dark else pair.light
-        } ?: currentMaterialColorScheme // Usa la variable capturada
-    }
-
+    val itemDesignColorScheme = MaterialTheme.colorScheme
     val gradientBaseColor = itemDesignColorScheme.primaryContainer
     val onGradientColor = itemDesignColorScheme.onPrimaryContainer
     val cardCornerRadius = 20.dp
     val cardShape = RoundedCornerShape(cardCornerRadius)
-    val selectionScale by animateFloatAsState(
-        targetValue = if (isSelected) 0.985f else 1f,
-        animationSpec = tween(durationMillis = 220),
-        label = "albumGridSelectionScale"
-    )
-    val selectionBorderWidth by animateDpAsState(
-        targetValue = if (isSelected) 2.dp else 0.dp,
-        animationSpec = tween(durationMillis = 220),
-        label = "albumGridSelectionBorder"
-    )
+    val animateSelection = isSelectionMode || isSelected
+    val selectionScale = if (animateSelection) {
+        animateFloatAsState(
+            targetValue = if (isSelected) 0.985f else 1f,
+            animationSpec = tween(durationMillis = 220),
+            label = "albumGridSelectionScale"
+        ).value
+    } else 1f
+    val selectionBorderWidth = if (animateSelection) {
+        animateDpAsState(
+            targetValue = if (isSelected) 2.dp else 0.dp,
+            animationSpec = tween(durationMillis = 220),
+            label = "albumGridSelectionBorder"
+        ).value
+    } else 0.dp
 
     if (isLoading) {
         Card(
@@ -4021,7 +4000,7 @@ fun AlbumGridItemRedesigned(
                     )
                 ) {
                     Box(contentAlignment = Alignment.BottomStart) {
-                        var isLoadingImage by remember { mutableStateOf(true) }
+                        var isLoadingImage by remember(album.albumArtUriString) { mutableStateOf(false) }
                         SmartImage(
                             model = album.albumArtUriString,
                             contentDescription = stringResource(R.string.cd_album_art_for_title, album.title),
@@ -4178,7 +4157,6 @@ fun ArtistListItem(artist: Artist, onClick: () -> Unit, isLoading: Boolean = fal
 @Composable
 fun AlbumListItem(
     album: Album,
-    albumColorSchemePairFlow: StateFlow<ColorSchemePair?>,
     onClick: () -> Unit,
     isLoading: Boolean = false,
     isSelectionMode: Boolean = false,
@@ -4187,30 +4165,26 @@ fun AlbumListItem(
     onLongPress: () -> Unit = {},
     onSelectionToggle: () -> Unit = {}
 ) {
-    val albumColorSchemePair by albumColorSchemePairFlow.collectAsStateWithLifecycle()
-    val systemIsDark = LocalPixelMusicDarkTheme.current
-    val currentMaterialColorScheme = MaterialTheme.colorScheme
-
-    val itemDesignColorScheme = remember(albumColorSchemePair, systemIsDark, currentMaterialColorScheme) {
-        albumColorSchemePair?.let { pair ->
-            if (systemIsDark) pair.dark else pair.light
-        } ?: currentMaterialColorScheme
-    }
-
+    val itemDesignColorScheme = MaterialTheme.colorScheme
     val gradientBaseColor = itemDesignColorScheme.primaryContainer
     val onGradientColor = itemDesignColorScheme.onPrimaryContainer
     val cardCornerRadius = 16.dp
     val cardShape = RoundedCornerShape(cardCornerRadius)
-    val selectionScale by animateFloatAsState(
-        targetValue = if (isSelected) 0.99f else 1f,
-        animationSpec = tween(durationMillis = 200),
-        label = "albumListSelectionScale"
-    )
-    val selectionBorderWidth by animateDpAsState(
-        targetValue = if (isSelected) 2.dp else 0.dp,
-        animationSpec = tween(durationMillis = 200),
-        label = "albumListSelectionBorder"
-    )
+    val animateSelection = isSelectionMode || isSelected
+    val selectionScale = if (animateSelection) {
+        animateFloatAsState(
+            targetValue = if (isSelected) 0.99f else 1f,
+            animationSpec = tween(durationMillis = 200),
+            label = "albumListSelectionScale"
+        ).value
+    } else 1f
+    val selectionBorderWidth = if (animateSelection) {
+        animateDpAsState(
+            targetValue = if (isSelected) 2.dp else 0.dp,
+            animationSpec = tween(durationMillis = 200),
+            label = "albumListSelectionBorder"
+        ).value
+    } else 0.dp
 
     if (isLoading) {
         Card(
@@ -4289,7 +4263,7 @@ fun AlbumListItem(
                             .aspectRatio(1f)
                             .fillMaxHeight()
                     ) {
-                        var isLoadingImage by remember { mutableStateOf(true) }
+                        var isLoadingImage by remember(album.albumArtUriString) { mutableStateOf(false) }
                         SmartImage(
                             model = album.albumArtUriString,
                             contentDescription = stringResource(R.string.cd_album_art_for_title, album.title),

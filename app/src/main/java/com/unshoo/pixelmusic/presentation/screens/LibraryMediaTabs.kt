@@ -6,13 +6,8 @@
 
 package com.unshoo.pixelmusic.presentation.screens
 
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -55,10 +50,6 @@ import androidx.media3.common.util.UnstableApi
 import androidx.navigation.NavController
 import androidx.paging.LoadState
 import androidx.paging.compose.LazyPagingItems
-import coil.imageLoader
-import coil.request.CachePolicy
-import coil.request.ImageRequest
-import coil.size.Size
 import com.unshoo.pixelmusic.R
 import com.unshoo.pixelmusic.data.model.Album
 import com.unshoo.pixelmusic.data.model.Artist
@@ -76,17 +67,12 @@ import com.unshoo.pixelmusic.presentation.components.prefetchSmartImage
 import com.unshoo.pixelmusic.presentation.components.albumFastScrollLabel
 import com.unshoo.pixelmusic.presentation.components.artistFastScrollLabel
 import com.unshoo.pixelmusic.presentation.utils.pagedKey
-import com.unshoo.pixelmusic.presentation.viewmodel.ColorSchemePair
 import com.unshoo.pixelmusic.presentation.viewmodel.PlayerViewModel
 import com.unshoo.pixelmusic.presentation.viewmodel.PlaylistUiState
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import androidx.compose.ui.text.style.TextOverflow
-
-private val EmptyColorSchemePairFlow: StateFlow<ColorSchemePair?> = MutableStateFlow(null)
 
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
@@ -228,7 +214,6 @@ fun LibraryAlbumsTab(
     }
 
     val refreshState = albums.loadState.refresh
-    val reachedEndOfPagination = albums.loadState.append.endOfPaginationReached
     val shouldShowInitialLoading = albumCount == 0 && (
         isLoading || refreshState is LoadState.Loading
     )
@@ -335,9 +320,6 @@ fun LibraryAlbumsTab(
                                 ) { index ->
                                     val album = getAlbum(index)
                                     if (album != null) {
-                                        val albumSpecificColorSchemeFlow = remember(album.albumArtUriString) {
-                                            playerViewModel.themeStateHolder.getAlbumColorSchemeFlow(album.albumArtUriString ?: "")
-                                        }
                                         val rememberedOnClick = remember(album, onAlbumClick) {
                                             { onAlbumClick(album) }
                                         }
@@ -349,7 +331,6 @@ fun LibraryAlbumsTab(
                                         }
                                         AlbumListItem(
                                             album = album,
-                                            albumColorSchemePairFlow = albumSpecificColorSchemeFlow,
                                             onClick = rememberedOnClick,
                                             isLoading = false,
                                             isSelectionMode = isSelectionMode,
@@ -361,7 +342,6 @@ fun LibraryAlbumsTab(
                                     } else {
                                         AlbumListItem(
                                             album = Album.empty(),
-                                            albumColorSchemePairFlow = EmptyColorSchemePairFlow,
                                             onClick = {},
                                             isLoading = true
                                         )
@@ -415,9 +395,6 @@ fun LibraryAlbumsTab(
                                 ) { index ->
                                     val album = getAlbum(index)
                                     if (album != null) {
-                                        val albumSpecificColorSchemeFlow = remember(album.albumArtUriString) {
-                                            playerViewModel.themeStateHolder.getAlbumColorSchemeFlow(album.albumArtUriString ?: "")
-                                        }
                                         val rememberedOnClick = remember(album, onAlbumClick) {
                                             { onAlbumClick(album) }
                                         }
@@ -429,7 +406,6 @@ fun LibraryAlbumsTab(
                                         }
                                         AlbumGridItemRedesigned(
                                             album = album,
-                                            albumColorSchemePairFlow = albumSpecificColorSchemeFlow,
                                             onClick = rememberedOnClick,
                                             isLoading = false,
                                             isSelectionMode = isSelectionMode,
@@ -441,7 +417,6 @@ fun LibraryAlbumsTab(
                                     } else {
                                         AlbumGridItemRedesigned(
                                             album = Album.empty(),
-                                            albumColorSchemePairFlow = EmptyColorSchemePairFlow,
                                             onClick = {},
                                             isLoading = true
                                         )
@@ -523,7 +498,6 @@ fun LibraryArtistsTab(
     }
 
     val refreshState = artists.loadState.refresh
-    val reachedEndOfPagination = artists.loadState.append.endOfPaginationReached
     val shouldShowInitialLoading = artists.itemCount == 0 && (
         isLoading || refreshState is LoadState.Loading
     )
