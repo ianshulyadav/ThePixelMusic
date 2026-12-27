@@ -49,14 +49,18 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PlainTooltip
+import androidx.compose.material3.RippleConfiguration
 import androidx.compose.material3.Text
 import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.material3.rememberTooltipState
+import androidx.compose.material.ripple.RippleAlpha
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -84,6 +88,17 @@ import androidx.compose.ui.res.stringResource
 val defaultShape = RoundedCornerShape(26.dp) // Fallback shape
 val genHeight = 42.dp
 
+@OptIn(ExperimentalMaterial3Api::class)
+private val LibraryActionRippleConfiguration = RippleConfiguration(
+    rippleAlpha = RippleAlpha(
+        pressedAlpha = 0.16f,
+        focusedAlpha = 0.12f,
+        hoveredAlpha = 0.08f,
+        draggedAlpha = 0.14f,
+    ),
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LibraryActionRow(
     onMainActionClick: () -> Unit,
@@ -111,6 +126,7 @@ fun LibraryActionRow(
 ) {
     val shouldShowImport = isPlaylistTab && showImportButton
 
+    CompositionLocalProvider(LocalRippleConfiguration provides LibraryActionRippleConfiguration) {
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -157,18 +173,26 @@ fun LibraryActionRow(
                     // Determine button colors based on shuffle state (not for playlist tab)
                     val buttonContainerColor = MaterialTheme.colorScheme.tertiaryContainer
                     val buttonContentColor = MaterialTheme.colorScheme.onTertiaryContainer
+                    val mainActionShape = remember(newButtonEndCorner) {
+                        RoundedCornerShape(
+                            topStart = 26.dp,
+                            bottomStart = 26.dp,
+                            topEnd = newButtonEndCorner,
+                            bottomEnd = newButtonEndCorner
+                        )
+                    }
                     
                     FilledTonalButton(
                         onClick = onMainActionClick,
-                        shape = RoundedCornerShape(
-                            topStart = 26.dp, bottomStart = 26.dp,
-                            topEnd =  newButtonEndCorner, bottomEnd = newButtonEndCorner
-                        ),
+                        shape = mainActionShape,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = buttonContainerColor,
                             contentColor = buttonContentColor
                         ),
-                        elevation = ButtonDefaults.buttonElevation(defaultElevation = 4.dp, pressedElevation = 6.dp),
+                        elevation = ButtonDefaults.filledTonalButtonElevation(
+                            defaultElevation = 0.dp,
+                            pressedElevation = 0.dp
+                        ),
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                         modifier = Modifier.height(genHeight)
                     ) {
@@ -224,21 +248,25 @@ fun LibraryActionRow(
                         Row(modifier = Modifier.height(genHeight), verticalAlignment = Alignment.CenterVertically) {
                             Spacer(modifier = Modifier.width(8.dp))
 
-                            FilledTonalButton(
-                                onClick = onImportM3uClick,
-                                shape = RoundedCornerShape(
+                            val importButtonShape = remember(importButtonStartCorner) {
+                                RoundedCornerShape(
                                     topStart = importButtonStartCorner,
                                     bottomStart = importButtonStartCorner,
                                     topEnd = 26.dp,
                                     bottomEnd = 26.dp
-                                ),
+                                )
+                            }
+
+                            FilledTonalButton(
+                                onClick = onImportM3uClick,
+                                shape = importButtonShape,
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = MaterialTheme.colorScheme.secondaryContainer,
                                     contentColor = MaterialTheme.colorScheme.onSecondaryContainer
                                 ),
-                                elevation = ButtonDefaults.buttonElevation(
-                                    defaultElevation = 4.dp,
-                                    pressedElevation = 6.dp
+                                elevation = ButtonDefaults.filledTonalButtonElevation(
+                                    defaultElevation = 0.dp,
+                                    pressedElevation = 0.dp
                                 ),
                                 contentPadding = PaddingValues(
                                     horizontal = 14.dp,
@@ -310,6 +338,31 @@ fun LibraryActionRow(
 
 
             Row(verticalAlignment = Alignment.CenterVertically) {
+                val locateButtonShape = remember {
+                    RoundedCornerShape(
+                        topStart = outerCorner,
+                        bottomStart = outerCorner,
+                        topEnd = locateEndCorner,
+                        bottomEnd = locateEndCorner
+                    )
+                }
+                val filterButtonShape = remember(filterStartCorner) {
+                    RoundedCornerShape(
+                        topStart = filterStartCorner,
+                        bottomStart = filterStartCorner,
+                        topEnd = filterEndCorner,
+                        bottomEnd = filterEndCorner
+                    )
+                }
+                val sortButtonShape = remember(sortStartCorner) {
+                    RoundedCornerShape(
+                        topStart = sortStartCorner,
+                        bottomStart = sortStartCorner,
+                        topEnd = outerCorner,
+                        bottomEnd = outerCorner
+                    )
+                }
+
                 // Locate Button
                 AnimatedVisibility(
                     visible = showLocateButton,
@@ -318,12 +371,7 @@ fun LibraryActionRow(
                 ) {
                     FilledTonalIconButton(
                         onClick = onLocateClick,
-                        shape = RoundedCornerShape(
-                            topStart = outerCorner,
-                            bottomStart = outerCorner,
-                            topEnd = locateEndCorner,
-                            bottomEnd = locateEndCorner
-                        ),
+                        shape = locateButtonShape,
                         modifier = Modifier.size(genHeight)
                     ) {
                         Icon(
@@ -369,12 +417,7 @@ fun LibraryActionRow(
                     ) {
                         FilledTonalIconButton(
                             onClick = onStorageFilterClick,
-                            shape = RoundedCornerShape(
-                                topStart = filterStartCorner,
-                                bottomStart = filterStartCorner,
-                                topEnd = filterEndCorner,
-                                bottomEnd = filterEndCorner
-                            ),
+                            shape = filterButtonShape,
                             modifier = Modifier.size(genHeight)
                         ) {
                              Icon(
@@ -391,12 +434,7 @@ fun LibraryActionRow(
                 // Sort Button
                 FilledTonalIconButton(
                     onClick = onSortClick,
-                    shape = RoundedCornerShape(
-                        topStart = sortStartCorner,
-                        bottomStart = sortStartCorner,
-                        topEnd = outerCorner,
-                        bottomEnd = outerCorner
-                    ),
+                    shape = sortButtonShape,
                     modifier = Modifier.size(genHeight)
                 ) {
                     Icon(
@@ -407,8 +445,10 @@ fun LibraryActionRow(
             }
         }
     }
+    }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun Breadcrumbs(
     currentFolder: MusicFolder?,
@@ -447,6 +487,7 @@ fun Breadcrumbs(
         }
     }
 
+    CompositionLocalProvider(LocalRippleConfiguration provides LibraryActionRippleConfiguration) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -535,5 +576,6 @@ fun Breadcrumbs(
 
             item { Spacer(modifier = Modifier.width(12.dp)) }
         }
+    }
     }
 }

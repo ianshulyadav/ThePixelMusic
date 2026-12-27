@@ -98,36 +98,36 @@ fun AppNavigation(
     // cuts and no full-screen scale resampling or long oscillating springs).
     fun enterTransition(): EnterTransition = if (performanceModeEnabled) {
         slideInHorizontally(
-            animationSpec = tween(durationMillis = 280, easing = EmphasizedDecelerateEasing),
+            animationSpec = tween(durationMillis = 170, easing = EmphasizedDecelerateEasing),
             initialOffsetX = { (it * 0.05f).toInt() }
-        ) + fadeIn(animationSpec = tween(durationMillis = 260, easing = EmphasizedDecelerateEasing))
+        ) + fadeIn(animationSpec = tween(durationMillis = 160, easing = EmphasizedDecelerateEasing))
     } else {
         com.unshoo.pixelmusic.presentation.navigation.enterTransition()
     }
 
     fun exitTransition(): ExitTransition = if (performanceModeEnabled) {
         slideOutHorizontally(
-            animationSpec = tween(durationMillis = 240, easing = EmphasizedAccelerateEasing),
+            animationSpec = tween(durationMillis = 140, easing = EmphasizedAccelerateEasing),
             targetOffsetX = { -(it * 0.04f).toInt() }
-        ) + fadeOut(animationSpec = tween(durationMillis = 220, easing = EmphasizedAccelerateEasing))
+        ) + fadeOut(animationSpec = tween(durationMillis = 120, easing = EmphasizedAccelerateEasing))
     } else {
         com.unshoo.pixelmusic.presentation.navigation.exitTransition()
     }
 
     fun popEnterTransition(): EnterTransition = if (performanceModeEnabled) {
         slideInHorizontally(
-            animationSpec = tween(durationMillis = 280, easing = EmphasizedDecelerateEasing),
+            animationSpec = tween(durationMillis = 170, easing = EmphasizedDecelerateEasing),
             initialOffsetX = { -(it * 0.04f).toInt() }
-        ) + fadeIn(animationSpec = tween(durationMillis = 260, easing = EmphasizedDecelerateEasing))
+        ) + fadeIn(animationSpec = tween(durationMillis = 160, easing = EmphasizedDecelerateEasing))
     } else {
         com.unshoo.pixelmusic.presentation.navigation.popEnterTransition()
     }
 
     fun popExitTransition(): ExitTransition = if (performanceModeEnabled) {
         slideOutHorizontally(
-            animationSpec = tween(durationMillis = 240, easing = EmphasizedAccelerateEasing),
+            animationSpec = tween(durationMillis = 140, easing = EmphasizedAccelerateEasing),
             targetOffsetX = { (it * 0.05f).toInt() }
-        ) + fadeOut(animationSpec = tween(durationMillis = 220, easing = EmphasizedAccelerateEasing))
+        ) + fadeOut(animationSpec = tween(durationMillis = 120, easing = EmphasizedAccelerateEasing))
     } else {
         com.unshoo.pixelmusic.presentation.navigation.popExitTransition()
     }
@@ -1101,12 +1101,12 @@ private fun mainRootDirection(
     return if (toIndex > fromIndex) MainRootDirection.FORWARD else MainRootDirection.BACKWARD
 }
 
-private val RootEnterForwardTween = tween<IntOffset>(durationMillis = 360, easing = EmphasizedDecelerateEasing)
-private val RootExitForwardTween = tween<IntOffset>(durationMillis = 300, easing = EmphasizedAccelerateEasing)
-private val RootScaleEnterTween = tween<Float>(durationMillis = 360, easing = EmphasizedDecelerateEasing)
-private val RootScaleExitTween = tween<Float>(durationMillis = 300, easing = EmphasizedAccelerateEasing)
-private val RootFadeEnterTween = tween<Float>(durationMillis = 320, easing = EmphasizedDecelerateEasing)
-private val RootFadeExitTween = tween<Float>(durationMillis = 260, easing = EmphasizedAccelerateEasing)
+private val RootEnterForwardTween = tween<IntOffset>(durationMillis = 280, easing = EmphasizedDecelerateEasing)
+private val RootExitForwardTween = tween<IntOffset>(durationMillis = 180, easing = EmphasizedAccelerateEasing)
+private val RootScaleEnterTween = tween<Float>(durationMillis = 280, easing = EmphasizedDecelerateEasing)
+private val RootScaleExitTween = tween<Float>(durationMillis = 180, easing = EmphasizedAccelerateEasing)
+private val RootFadeEnterTween = tween<Float>(durationMillis = 220, easing = EmphasizedDecelerateEasing)
+private val RootFadeExitTween = tween<Float>(durationMillis = 140, easing = EmphasizedAccelerateEasing)
 
 private val RootForwardEnter: EnterTransition =
     slideInHorizontally(animationSpec = RootEnterForwardTween, initialOffsetX = { (it * 0.06f).toInt() }) +
@@ -1138,13 +1138,13 @@ private fun mainRootEnterTransition(
     if (performanceModeEnabled) {
         return when (mainRootDirection(fromRoute, toRoute, isFloatingPill)) {
             MainRootDirection.FORWARD -> slideInHorizontally(
-                animationSpec = tween(durationMillis = 280, easing = EmphasizedDecelerateEasing),
+                animationSpec = tween(durationMillis = 160, easing = EmphasizedDecelerateEasing),
                 initialOffsetX = { (it * 0.05f).toInt() }
-            ) + fadeIn(animationSpec = tween(durationMillis = 260, easing = EmphasizedDecelerateEasing))
+            ) + fadeIn(animationSpec = tween(durationMillis = 150, easing = EmphasizedDecelerateEasing))
             MainRootDirection.BACKWARD -> slideInHorizontally(
-                animationSpec = tween(durationMillis = 280, easing = EmphasizedDecelerateEasing),
+                animationSpec = tween(durationMillis = 160, easing = EmphasizedDecelerateEasing),
                 initialOffsetX = { -(it * 0.05f).toInt() }
-            ) + fadeIn(animationSpec = tween(durationMillis = 260, easing = EmphasizedDecelerateEasing))
+            ) + fadeIn(animationSpec = tween(durationMillis = 150, easing = EmphasizedDecelerateEasing))
             null -> fallback
         }
     }
@@ -1165,13 +1165,13 @@ private fun mainRootExitTransition(
     if (performanceModeEnabled) {
         return when (mainRootDirection(fromRoute, toRoute, isFloatingPill)) {
             MainRootDirection.FORWARD -> slideOutHorizontally(
-                animationSpec = tween(durationMillis = 240, easing = EmphasizedAccelerateEasing),
+                animationSpec = tween(durationMillis = 130, easing = EmphasizedAccelerateEasing),
                 targetOffsetX = { -(it * 0.04f).toInt() }
-            ) + fadeOut(animationSpec = tween(durationMillis = 220, easing = EmphasizedAccelerateEasing))
+            ) + fadeOut(animationSpec = tween(durationMillis = 110, easing = EmphasizedAccelerateEasing))
             MainRootDirection.BACKWARD -> slideOutHorizontally(
-                animationSpec = tween(durationMillis = 240, easing = EmphasizedAccelerateEasing),
+                animationSpec = tween(durationMillis = 130, easing = EmphasizedAccelerateEasing),
                 targetOffsetX = { (it * 0.04f).toInt() }
-            ) + fadeOut(animationSpec = tween(durationMillis = 220, easing = EmphasizedAccelerateEasing))
+            ) + fadeOut(animationSpec = tween(durationMillis = 110, easing = EmphasizedAccelerateEasing))
             null -> fallback
         }
     }

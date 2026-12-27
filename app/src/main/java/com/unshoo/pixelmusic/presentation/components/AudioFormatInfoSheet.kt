@@ -590,9 +590,8 @@ fun AudioFormatInfoSheet(
                 }
             }
 
-            if (song != null || providerName != null) {
+            if (providerName != null || canSwitch) {
                 StreamTrackCard(
-                    song = song,
                     providerName = providerName,
                     provider = source,
                     accent = palette.source.node,
@@ -721,7 +720,6 @@ fun AudioFormatInfoSheet(
 
 @Composable
 private fun StreamTrackCard(
-    song: Song?,
     providerName: String?,
     provider: StreamProvider?,
     accent: MeshColors,
@@ -729,90 +727,46 @@ private fun StreamTrackCard(
     onSwitch: (() -> Unit)?,
 ) {
     val colors = MaterialTheme.colorScheme
-    val rowShape = RoundedCornerShape(6.dp)
-    // The cover and provider mark share the pipeline's icon axis and text inset.
-    Column(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+    // Standalone rounded provider card aligned with the pipeline's icon axis and text inset.
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(colors.surfaceContainerHigh, RoundedCornerShape(24.dp))
+            .padding(start = 20.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)
+            .heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (song != null) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(lerp(colors.surfaceContainerHigh, colors.primaryContainer, 0.22f), rowShape)
-                    .padding(start = 17.dp, end = 18.dp, top = 8.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                SmartImage(
-                    model = song.albumArtUriString,
-                    contentDescription = null,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.size(44.dp),
-                    contentScale = ContentScale.Crop,
-                )
-                Column(Modifier.weight(1f).padding(start = 13.dp)) {
-                    Text(
-                        text = song.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontFamily = GoogleSansRounded,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.onSurface,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = song.artist,
-                        style = MaterialTheme.typography.bodySmall,
-                        fontFamily = GoogleSansRounded,
-                        color = colors.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .background(
+                    lerp(colors.surfaceContainerHighest, colors.primary, 0.10f),
+                    MaterialShapes.Cookie12Sided.toShape(),
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            ProviderMark(provider, Modifier.size(24.dp), colors.onSurface)
         }
-        if (providerName != null || onSwitch != null) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(colors.surfaceContainerHigh, rowShape)
-                    .padding(start = 20.dp, end = 12.dp, top = 4.dp, bottom = 4.dp)
-                    .heightIn(min = 48.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .background(
-                            lerp(colors.surfaceContainerHighest, colors.primary, 0.10f),
-                            MaterialShapes.Cookie12Sided.toShape(),
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    ProviderMark(provider, Modifier.size(24.dp), colors.onSurface)
-                }
-                Column(Modifier.weight(1f).padding(start = 16.dp, end = 6.dp)) {
-                    Text(
-                        text = stringResource(R.string.stream_provider).uppercase(Locale.getDefault()),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontFamily = GoogleSansRounded,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.8.sp,
-                        color = colors.onSurfaceVariant,
-                    )
-                    Text(
-                        text = providerName ?: "Stream",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontFamily = GoogleSansRounded,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.onSurface,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                if (onSwitch != null) SwitchSourceButton(accent, choosing, onSwitch)
-            }
+        Column(Modifier.weight(1f).padding(start = 16.dp, end = 6.dp)) {
+            Text(
+                text = stringResource(R.string.stream_provider).uppercase(Locale.getDefault()),
+                style = MaterialTheme.typography.labelSmall,
+                fontFamily = GoogleSansRounded,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.8.sp,
+                color = colors.onSurfaceVariant,
+            )
+            Text(
+                text = providerName ?: "Stream",
+                style = MaterialTheme.typography.titleSmall,
+                fontFamily = GoogleSansRounded,
+                fontWeight = FontWeight.Bold,
+                color = colors.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
+        if (onSwitch != null) SwitchSourceButton(accent, choosing, onSwitch)
     }
 }
 

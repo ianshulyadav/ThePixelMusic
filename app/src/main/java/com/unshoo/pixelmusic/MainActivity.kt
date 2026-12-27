@@ -204,10 +204,10 @@ private class QuantizedBlurEffectCache {
     var effect: androidx.compose.ui.graphics.RenderEffect? = null
 
     fun effectFor(radiusPx: Float): androidx.compose.ui.graphics.RenderEffect? {
-        // Quantize to 4 px steps: radius changes smaller than this are
-        // visually indistinguishable on a backdrop blur.
-        val quantized = ((radiusPx + 2f) / 4f).toInt() * 4f
-        if (quantized <= 1f) {
+        // Quantize to 8 px steps so the expansion ramp only rebuilds the full-screen
+        // Gaussian blur 2-3 times total instead of stalling frames during open/close.
+        val quantized = ((radiusPx + 4f) / 8f).toInt() * 8f
+        if (quantized <= 2f) {
             this.radiusPx = -1f
             this.effect = null
             return null
@@ -1412,10 +1412,13 @@ class MainActivity : ComponentActivity() {
                                         isPlayerExpansionBlurActive
                                     ) {
                                         val frac = playerViewModel.playerContentExpansionFraction.value
-                                        if (frac <= 0.01f) {
+                                        if (frac <= 0.28f) {
                                             null
                                         } else {
-                                            val radiusPx = (frac * 24.dp.toPx()).coerceAtLeast(0f)
+                                            // Gentle, evenly spaced 0..8 dp ramp that clears early on close
+                                            // and caps full-screen RenderEffect rebuilds for silky open/close.
+                                            val normalized = ((frac - 0.28f) / 0.72f).coerceIn(0f, 1f)
+                                            val radiusPx = (normalized * 8.dp.toPx()).coerceAtLeast(0f)
                                             expansionBlurCache?.effectFor(radiusPx)
                                         }
                                     } else {

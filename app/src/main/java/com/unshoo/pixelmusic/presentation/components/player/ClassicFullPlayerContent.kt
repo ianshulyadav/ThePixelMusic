@@ -499,9 +499,13 @@ internal fun ClassicFullPlayerContent(
 
     val onSongMetadataArtistClick = {
         val primaryArtist = currentSongArtists.firstOrNull { it.id != 0L && it.id != -1L }
-        val resolvedArtistIdStr = primaryArtist?.channelId 
-            ?: primaryArtist?.id?.toString() 
-            ?: song.artists.firstOrNull()?.channelId 
+            ?: currentSongArtists.firstOrNull()
+        val isStreamedSong = song.id.toLongOrNull() == null
+        val resolvedArtistIdStr = primaryArtist?.channelId?.takeIf { it.isNotBlank() }
+            ?: song.artists.firstOrNull()?.channelId?.takeIf { it.isNotBlank() }
+            ?: primaryArtist?.name?.takeIf { isStreamedSong && it.isNotBlank() }
+            ?: primaryArtist?.id?.toString()
+            ?: song.displayArtist.takeIf { isStreamedSong && it.isNotBlank() }
             ?: song.artistId.toString()
         if (currentSongArtists.size > 1) {
             showArtistPicker = true
@@ -1120,7 +1124,10 @@ internal fun ClassicFullPlayerContent(
             sheetState = artistPickerSheetState,
             onDismiss = { showArtistPicker = false },
             onArtistClick = { artist ->
-                val artistIdStr = artist.channelId ?: artist.id.toString()
+                val isStreamedSong = song.id.toLongOrNull() == null
+                val artistIdStr = artist.channelId?.takeIf { it.isNotBlank() }
+                    ?: artist.name.takeIf { isStreamedSong && it.isNotBlank() }
+                    ?: artist.id.toString()
                 playerViewModel.triggerArtistNavigationFromPlayer(artistIdStr)
                 showArtistPicker = false
             }

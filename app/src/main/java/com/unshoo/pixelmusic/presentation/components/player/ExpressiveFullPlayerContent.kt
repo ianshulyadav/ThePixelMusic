@@ -515,9 +515,13 @@ internal fun ExpressiveFullPlayerContent(
 
     val onSongMetadataArtistClick = {
         val primaryArtist = currentSongArtists.firstOrNull { it.id != 0L && it.id != -1L }
-        val resolvedArtistIdStr = primaryArtist?.channelId 
-            ?: primaryArtist?.id?.toString() 
-            ?: song.artists.firstOrNull()?.channelId 
+            ?: currentSongArtists.firstOrNull()
+        val isStreamedSong = song.id.toLongOrNull() == null
+        val resolvedArtistIdStr = primaryArtist?.channelId?.takeIf { it.isNotBlank() }
+            ?: song.artists.firstOrNull()?.channelId?.takeIf { it.isNotBlank() }
+            ?: primaryArtist?.name?.takeIf { isStreamedSong && it.isNotBlank() }
+            ?: primaryArtist?.id?.toString()
+            ?: song.displayArtist.takeIf { isStreamedSong && it.isNotBlank() }
             ?: song.artistId.toString()
         if (currentSongArtists.size > 1) {
             showArtistPicker = true
@@ -660,7 +664,8 @@ internal fun ExpressiveFullPlayerContent(
             playerOnBaseColor = playerOnBaseColor,
             allowRealtimeUpdates = allowRealtimeUpdates,
             isSheetDragGestureActive = isSheetDragGestureActive,
-            loadingTweaks = loadingTweaks
+            loadingTweaks = loadingTweaks,
+            morphTracker = activeMorphTracker
         )
     }
 
@@ -791,6 +796,17 @@ internal fun ExpressiveFullPlayerContent(
         topControlsVisible = false
     }
 
+    val topControlsAlpha by animateFloatAsState(
+        targetValue = if (topControlsVisible) 1f else 0f,
+        animationSpec = tween(
+            durationMillis = if (topControlsVisible) 240 else 320,
+            easing = FastOutSlowInEasing
+        ),
+        label = "topControlsIdleAlpha"
+    )
+    val topControlsDensity = LocalDensity.current
+    val topControlsSlidePx = remember(topControlsDensity) { with(topControlsDensity) { 6.dp.toPx() } }
+
     androidx.compose.runtime.CompositionLocalProvider(
         com.unshoo.pixelmusic.presentation.components.LocalCoverBackdropSource provides coverBackdropSource
     ) {
@@ -869,7 +885,7 @@ internal fun ExpressiveFullPlayerContent(
             if (!kineticStyle) {
             // MD3: TopAppBar 在竖屏时滑入，横屏时向上滑出淡出
             AnimatedVisibility(
-                visible = !isLandscape && !showLyricsSheet && topControlsVisible,
+                visible = !isLandscape && !showLyricsSheet,
                 enter = fadeIn(animationSpec = tween(350, easing = FastOutSlowInEasing)) +
                         slideInVertically(
                             initialOffsetY = { -it / 2 },
@@ -881,11 +897,23 @@ internal fun ExpressiveFullPlayerContent(
                            animationSpec = tween(220, easing = FastOutSlowInEasing)
                        )
             ) {
+                // Keep TopAppBar mounted across idle hides (zero Scaffold re-measure or state reset)
+                // and composite translucent pills + icons together as one unit while fading.
                 TopAppBar(
                     modifier = Modifier.graphicsLayer {
                         val fraction = expansionFractionProvider()
-                        alpha = activeMorphTracker?.evaluate(fraction)?.nonArtAlpha
+                        val morphAlpha = activeMorphTracker?.evaluate(fraction)?.nonArtAlpha
                             ?: fraction.coerceIn(0f, 1f)
+                        val combinedAlpha = morphAlpha * topControlsAlpha
+                        alpha = combinedAlpha
+                        translationY = -(1f - topControlsAlpha) * topControlsSlidePx
+                        // Only allocate an offscreen layer during idle hide/wake fades, not across
+                        // every open/close morph frame.
+                        compositingStrategy = if (topControlsAlpha in 0.001f..0.999f) {
+                            androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+                        } else {
+                            androidx.compose.ui.graphics.CompositingStrategy.Auto
+                        }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = Color.Transparent,
@@ -924,7 +952,7 @@ internal fun ExpressiveFullPlayerContent(
                                     .then(
                                         frostedTopButton
                                     )
-                                    .clickable(onClick = onCollapse),
+                                    .clickable(enabled = topControlsVisible, onClick = onCollapse),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
@@ -989,7 +1017,7 @@ internal fun ExpressiveFullPlayerContent(
                                     .then(
                                         frostedTopButton
                                     )
-                                    .clickable { onShowCastClicked() },
+                                    .clickable(enabled = topControlsVisible) { onShowCastClicked() },
                                 contentAlignment = Alignment.CenterStart
                             ) {
                                 Row(
@@ -1075,7 +1103,7 @@ internal fun ExpressiveFullPlayerContent(
                                     .then(
                                         frostedTopButton
                                     )
-                                    .clickable {
+                                    .clickable(enabled = topControlsVisible) {
                                         onShowQueueClicked()
                                     },
                                 contentAlignment = Alignment.Center
@@ -1261,7 +1289,10 @@ internal fun ExpressiveFullPlayerContent(
             sheetState = artistPickerSheetState,
             onDismiss = { showArtistPicker = false },
             onArtistClick = { artist ->
-                val artistIdStr = artist.channelId ?: artist.id.toString()
+                val isStreamedSong = song.id.toLongOrNull() == null
+                val artistIdStr = artist.channelId?.takeIf { it.isNotBlank() }
+                    ?: artist.name.takeIf { isStreamedSong && it.isNotBlank() }
+                    ?: artist.id.toString()
                 playerViewModel.triggerArtistNavigationFromPlayer(artistIdStr)
                 showArtistPicker = false
             }
@@ -2131,7 +2162,8 @@ private fun FullPlayerProgressSection(
     playerOnBaseColor: Color,
     allowRealtimeUpdates: Boolean,
     isSheetDragGestureActive: Boolean,
-    loadingTweaks: FullPlayerLoadingTweaks
+    loadingTweaks: FullPlayerLoadingTweaks,
+    morphTracker: ArtworkMorphTracker? = null
 ) {
     val isMetadataForCurrentSong = playbackMetadataMediaId == null ||
         playbackMetadataMediaId == song.id ||
@@ -2148,30 +2180,39 @@ private fun FullPlayerProgressSection(
     val audioBitDepth = if (isMetadataForCurrentSong) playbackMetadataBitDepth else null
     val audioFormatTag = if (isMetadataForCurrentSong) playbackMetadataFormatTag else null
 
-    PlayerProgressBarSection(
-        songId = song.id,
-        currentPositionProvider = currentPositionProvider,
-        totalDurationValue = totalDurationValue,
-        songDurationHintMs = song.duration,
-        audioMimeType = audioMimeType,
-        audioBitrate = audioBitrate,
-        audioSampleRate = audioSampleRate,
-        audioBitDepth = audioBitDepth,
-        audioFormatTag = audioFormatTag,
-        onFormatBadgeClick = onFormatBadgeClick,
-        showAudioFileInfo = showPlayerFileInfo,
-        onSeek = onSeek,
-        expansionFractionProvider = expansionFractionProvider,
-        isPlayingProvider = isPlayingProvider,
-        currentSheetState = currentSheetState,
-        activeTrackColor = progressActiveColor,
-        inactiveTrackColor = playerOnBaseColor.copy(alpha = 0.2f),
-        thumbColor = progressActiveColor,
-        timeTextColor = playerOnBaseColor,
-        allowRealtimeUpdates = allowRealtimeUpdates,
-        isSheetDragGestureActive = isSheetDragGestureActive,
-        loadingTweaks = loadingTweaks
-    )
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                alpha = morphTracker?.evaluate(expansionFractionProvider())?.nonArtAlpha ?: 1f
+                compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
+            }
+    ) {
+        PlayerProgressBarSection(
+            songId = song.id,
+            currentPositionProvider = currentPositionProvider,
+            totalDurationValue = totalDurationValue,
+            songDurationHintMs = song.duration,
+            audioMimeType = audioMimeType,
+            audioBitrate = audioBitrate,
+            audioSampleRate = audioSampleRate,
+            audioBitDepth = audioBitDepth,
+            audioFormatTag = audioFormatTag,
+            onFormatBadgeClick = onFormatBadgeClick,
+            showAudioFileInfo = showPlayerFileInfo,
+            onSeek = onSeek,
+            expansionFractionProvider = expansionFractionProvider,
+            isPlayingProvider = isPlayingProvider,
+            currentSheetState = currentSheetState,
+            activeTrackColor = progressActiveColor,
+            inactiveTrackColor = playerOnBaseColor.copy(alpha = 0.2f),
+            thumbColor = progressActiveColor,
+            timeTextColor = playerOnBaseColor,
+            allowRealtimeUpdates = allowRealtimeUpdates,
+            isSheetDragGestureActive = isSheetDragGestureActive,
+            loadingTweaks = loadingTweaks
+        )
+    }
 }
 
 private fun resolveQueueIndex(

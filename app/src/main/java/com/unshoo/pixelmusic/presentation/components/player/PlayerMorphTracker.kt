@@ -121,11 +121,12 @@ internal class ArtworkMorphTracker {
     fun evaluate(rawFraction: Float): ArtworkMorphSample {
         val f = rawFraction.coerceIn(0f, 1f)
         val smooth = f * f * (3f - 2f * f)
+        // Keep size and position curves synchronized so open and close feel fluid and unified.
         val sizeT = lerp(f, smooth, 0.30f).coerceIn(0f, 1f)
         val posT = lerp(f, smooth, 0.25f).coerceIn(0f, 1f)
-        // Fade non-morphing chrome (TopAppBar, progress bar, secondary rows) earlier on close
-        // and later on open so "Now Playing" never stamps over the flying album art.
-        val rawNonArt = ((f - 0.34f) / 0.66f).coerceIn(0f, 1f)
+        // Smoothly fade non-morphing chrome (top bar, heart, seek bar, timestamps, bottom toolbar)
+        // over f = 0.56..1.00: wide enough to avoid abrupt pops, early enough to clear the flying pills.
+        val rawNonArt = ((f - 0.56f) / 0.44f).coerceIn(0f, 1f)
         val nonArtAlpha = rawNonArt * rawNonArt * (3f - 2f * rawNonArt)
         return ArtworkMorphSample(
             rawFraction = f,

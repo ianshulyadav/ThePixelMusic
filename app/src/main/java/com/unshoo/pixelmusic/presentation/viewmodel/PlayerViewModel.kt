@@ -577,7 +577,39 @@ class PlayerViewModel @Inject constructor(
             } else {
                 val idLong = currentSong.id.toLongOrNull()
                 if (idLong == null) {
-                    val artistsFlows = currentSong.artists.map { ref ->
+                    val splitSource = currentSong.artists.firstOrNull()?.name?.takeIf { it.isNotBlank() }
+                        ?: currentSong.displayArtist
+                    val parsedRefs = if (currentSong.artists.size > 1) {
+                        currentSong.artists
+                    } else {
+                        val splitNames = com.unshoo.pixelmusic.data.feed.ArtistHelper.splitArtists(splitSource)
+                        val existing = currentSong.artists.firstOrNull()
+                        if (splitNames.size > 1) {
+                            splitNames.map { name ->
+                                val exactMatch = existing?.takeIf { it.name.trim().equals(name, ignoreCase = true) }
+                                com.unshoo.pixelmusic.data.model.ArtistRef(
+                                    id = exactMatch?.id ?: com.unshoo.pixelmusic.utils.YouTubeIdUtils.toUnifiedArtistId(name),
+                                    name = name,
+                                    isPrimary = exactMatch?.isPrimary ?: false,
+                                    channelId = exactMatch?.channelId
+                                )
+                            }
+                        } else if (existing != null) {
+                            listOf(existing)
+                        } else if (splitNames.isNotEmpty()) {
+                            listOf(
+                                com.unshoo.pixelmusic.data.model.ArtistRef(
+                                    id = com.unshoo.pixelmusic.utils.YouTubeIdUtils.toUnifiedArtistId(splitNames.first()),
+                                    name = splitNames.first(),
+                                    isPrimary = true,
+                                    channelId = null
+                                )
+                            )
+                        } else {
+                            emptyList()
+                        }
+                    }
+                    val artistsFlows = parsedRefs.map { ref ->
                         flow {
                             val initialArtist = Artist(
                                 id = ref.id,

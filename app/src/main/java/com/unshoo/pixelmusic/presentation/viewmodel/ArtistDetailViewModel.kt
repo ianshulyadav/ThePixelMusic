@@ -293,6 +293,20 @@ class ArtistDetailViewModel @Inject constructor(
         return null
     }
 
+    private suspend fun searchOnlineArtistChannelId(cleanName: String): String? {
+        val primaryArtistName = cleanName.split(
+            ", ", " & ", " feat.", " feat ", " Feat.", " Feat ", " FT.", " FT ", " ft.", " ft "
+        ).firstOrNull()?.trim()?.takeIf { it.isNotBlank() } ?: cleanName
+        val searchResult = withContext(Dispatchers.IO) {
+            InnerTubeYouTube.search(primaryArtistName, InnerTubeYouTube.SearchFilter.FILTER_ARTIST).getOrNull()
+        }
+        val artistItems = searchResult?.items?.filterIsInstance<ArtistItem>().orEmpty()
+        val match = artistItems.firstOrNull {
+            it.title.trim().equals(primaryArtistName, ignoreCase = true)
+        } ?: artistItems.firstOrNull()
+        return match?.id
+    }
+
     private fun loadArtistData(artistIdStr: String) {
         currentLoadJob?.cancel()
         currentLoadJob = viewModelScope.launch {
@@ -323,6 +337,16 @@ class ArtistDetailViewModel @Inject constructor(
                             return@launch
                         }
 
+                        // Empty placeholder row (e.g. tapped from a streamed song not in local DB):
+                        // load the artist's YouTube Music channel instead of a blank local screen.
+                        if (localSongs.isEmpty() && artistName.isNotBlank()) {
+                            val searchedBrowseId = searchOnlineArtistChannelId(artistName)
+                            if (searchedBrowseId != null) {
+                                loadOnlineArtist(searchedBrowseId)
+                                return@launch
+                            }
+                        }
+
                         // Not confirmed online: strictly load local artist with local songs
                         loadLocalArtist(numericId)
                         return@launch
@@ -344,6 +368,14 @@ class ArtistDetailViewModel @Inject constructor(
                             return@launch
                         }
 
+                        if (localSongs.isEmpty() && artistName.isNotBlank()) {
+                            val searchedBrowseId = searchOnlineArtistChannelId(artistName)
+                            if (searchedBrowseId != null) {
+                                loadOnlineArtist(searchedBrowseId)
+                                return@launch
+                            }
+                        }
+
                         loadLocalArtist(numericId)
                         return@launch
                     }
@@ -357,6 +389,14 @@ class ArtistDetailViewModel @Inject constructor(
                     if (confirmedBrowseId != null) {
                         loadOnlineArtist(confirmedBrowseId, localSongs = localSongs)
                         return@launch
+                    }
+
+                    if (localSongs.isEmpty() && cleanName.isNotBlank()) {
+                        val searchedBrowseId = searchOnlineArtistChannelId(cleanName)
+                        if (searchedBrowseId != null) {
+                            loadOnlineArtist(searchedBrowseId)
+                            return@launch
+                        }
                     }
 
                     if (localId != null) {

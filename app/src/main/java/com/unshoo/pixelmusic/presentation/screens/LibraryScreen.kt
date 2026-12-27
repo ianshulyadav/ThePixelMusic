@@ -81,6 +81,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Scaffold
@@ -92,6 +93,8 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -406,25 +409,29 @@ fun LibraryScreen(
     }
     var tappedTabIndex by remember { mutableStateOf<Int?>(null) }
     val displayTabIndex = tappedTabIndex ?: currentTabIndex
-    val selectLibraryTab: (Int) -> Unit = { index ->
-        tappedTabIndex = index
-        scope.launch {
-            try {
-                val targetPage = targetPageForTabIndex(
-                    currentPage = pagerState.currentPage,
-                    targetTabIndex = index,
-                    tabCount = tabTitles.size,
-                    compactMode = isCompactNavigation
-                )
-                if (pagerState.currentPage != targetPage) {
-                    pagerState.animateScrollToPage(
-                        page = targetPage,
-                        animationSpec = LibraryTabScrollSpec
+    val selectLibraryTab: (Int) -> Unit = remember(scope, pagerState, tabTitles, isCompactNavigation) {
+        { index ->
+            tappedTabIndex = index
+            scope.launch {
+                try {
+                    val targetPage = targetPageForTabIndex(
+                        currentPage = pagerState.currentPage,
+                        targetTabIndex = index,
+                        tabCount = tabTitles.size,
+                        compactMode = isCompactNavigation
                     )
-                }
-            } finally {
-                if (tappedTabIndex == index) {
-                    tappedTabIndex = null
+                    if (pagerState.currentPage != targetPage) {
+                        // Let the tap ripple start drawing before the pager composes the target tab.
+                        withFrameNanos { }
+                        pagerState.animateScrollToPage(
+                            page = targetPage,
+                            animationSpec = LibraryTabScrollSpec
+                        )
+                    }
+                } finally {
+                    if (tappedTabIndex == index) {
+                        tappedTabIndex = null
+                    }
                 }
             }
         }
@@ -845,11 +852,14 @@ fun LibraryScreen(
                 ) {
                     tabTitles.forEachIndexed { index, rawId ->
                         val tabId = rawId.toLibraryTabIdOrNull() ?: LibraryTabId.SONGS
+                        val onTabSelected = remember(index, selectLibraryTab) {
+                            { selectLibraryTab(index) }
+                        }
                         TabAnimation(
                             index = index,
                             title = tabId.storageKey,
                             selectedIndex = displayTabIndex,
-                            onClick = { selectLibraryTab(index) }
+                            onClick = onTabSelected
                         ) {
                             Text(
                                 text = stringResource(tabId.titleRes),
@@ -877,6 +887,7 @@ fun LibraryScreen(
     Scaffold(
         modifier = Modifier.background(brush = gradientBrush),
         topBar = {
+            CompositionLocalProvider(LocalRippleConfiguration provides LibraryTouchRippleConfiguration) {
             Column(
                 modifier = Modifier.background(headerContainerColor)
             ) {
@@ -990,6 +1001,7 @@ fun LibraryScreen(
                         modifier = Modifier.padding(top = 8.dp, bottom = 10.dp)
                     )
                 }
+            }
             }
         }
     ) { innerScaffoldPadding ->
