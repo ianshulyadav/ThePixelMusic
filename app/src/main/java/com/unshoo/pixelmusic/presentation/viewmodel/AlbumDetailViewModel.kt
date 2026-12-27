@@ -47,6 +47,7 @@ class AlbumDetailViewModel @Inject constructor(
     private val musicRepository: MusicRepository,
     private val userPreferencesRepository: UserPreferencesRepository,
     private val youtubeAlbumLibrary: com.unshoo.pixelmusic.data.repository.YouTubeAlbumLibrary,
+    private val downloadRepository: com.unshoo.pixelmusic.data.remote.youtube.DownloadRepository,
     private val savedStateHandle: SavedStateHandle
 ) : ViewModel() {
 
@@ -102,8 +103,71 @@ class AlbumDetailViewModel @Inject constructor(
                 val id: String = savedStateHandle.get("albumId") ?: album.id.toString()
                 val liked = id in userPreferencesRepository.likedAlbumIdsFlow.first()
                 userPreferencesRepository.setLikedAlbum(id, !liked)
+                withContext(Dispatchers.Main) {
+                    android.widget.Toast.makeText(
+                        context,
+                        if (!liked) "Saved to library" else "Removed from library",
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                }
             } else {
-                runAlbumChange { youtubeAlbumLibrary.toggleSaved(remoteId) }
+                val wasLiked = remoteId in userPreferencesRepository.likedAlbumIdsFlow.first()
+                runAlbumChange {
+                    youtubeAlbumLibrary.toggleSaved(remoteId)
+                    withContext(Dispatchers.Main) {
+                        android.widget.Toast.makeText(
+                            context,
+                            if (!wasLiked) "Saved to library" else "Removed from library",
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            }
+        }
+    }
+
+    fun downloadAlbumSongs(album: Album, songs: List<Song>) {
+        val downloadable = songs.mapNotNull { song ->
+            val ytId = song.youtubeId?.takeIf { it.isNotBlank() }
+                ?: if (song.id.startsWith("youtube_")) song.id.removePrefix("youtube_") else null
+            ytId?.let { song to it }
+        }
+        if (downloadable.isEmpty()) {
+            android.widget.Toast.makeText(context, "No downloadable online songs in this album", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val playlistId = com.unshoo.pixelmusic.data.remote.youtube.Constants.Downloads.DOWNLOADED_PLAYLIST_ID
+            downloadable.forEachIndexed { index, (song, youtubeId) ->
+                val youtubeSong = com.unshoo.pixelmusic.data.model.youtube.Song(
+                    youtubeId = youtubeId,
+                    title = song.title,
+                    artist = song.artist.ifBlank { album.artist },
+                    duration = com.unshoo.pixelmusic.utils.formatDuration(song.duration),
+                    thumbnailHref = song.albumArtUriString ?: album.albumArtUriString.orEmpty()
+                )
+                val playlist = com.unshoo.pixelmusic.data.model.youtube.Playlist(
+                    info = com.unshoo.pixelmusic.data.model.youtube.PlaylistInfo(
+                        id = playlistId,
+                        title = "Downloaded Songs"
+                    ),
+                    unsortedSongs = listOf(youtubeSong),
+                    crossRefs = listOf(
+                        com.unshoo.pixelmusic.data.model.youtube.PlaylistSongCrossRef(
+                            playlistId = playlistId,
+                            songId = youtubeSong.youtubeId,
+                            position = index
+                        )
+                    )
+                )
+                downloadRepository.downloadSong(playlist, youtubeSong)
+            }
+            withContext(Dispatchers.Main) {
+                android.widget.Toast.makeText(
+                    context,
+                    context.getString(R.string.toast_downloading_album_songs),
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
             }
         }
     }

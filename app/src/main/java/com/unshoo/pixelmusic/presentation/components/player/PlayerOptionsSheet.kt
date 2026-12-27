@@ -1,4 +1,8 @@
-@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@file:OptIn(
+    ExperimentalMaterial3Api::class,
+    ExperimentalMaterial3ExpressiveApi::class,
+    ExperimentalLayoutApi::class
+)
 
 package com.unshoo.pixelmusic.presentation.components.player
 
@@ -58,7 +62,7 @@ private val ColorScheme.optionSheet: Color
 private val ColorScheme.optionCard: Color
     get() = if (lightOptions) Color.White else surfaceContainerHighest
 
-private enum class OptionPage { Actions, Artists, Timer, Share, Playlist, Clear }
+private enum class OptionPage { Actions, Artists, Timer, Playlist, Clear }
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
@@ -68,8 +72,7 @@ internal fun PlayerOptionsSheet(
     player: PlayerViewModel,
     isFavoriteProvider: () -> Boolean,
     onFavoriteToggle: () -> Unit,
-    metadata: PlaybackAudioMetadata,
-    lyricsLines: List<String>,
+    onOpenShare: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -120,6 +123,11 @@ internal fun PlayerOptionsSheet(
             contentColor = MaterialTheme.colorScheme.onSurface,
             shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp),
             dragHandle = null,
+            contentWindowInsets = {
+                BottomSheetDefaults.modalWindowInsets.union(
+                    WindowInsets.statusBarsIgnoringVisibility.only(WindowInsetsSides.Top)
+                )
+            },
         ) {
             PlayerDialogBars()
             BackHandler(enabled = page != OptionPage.Actions) { page = OptionPage.Actions }
@@ -139,7 +147,7 @@ internal fun PlayerOptionsSheet(
                 label = "songOptionsPage",
             ) { target ->
                 Column(Modifier.fillMaxWidth()) {
-                    if (target != OptionPage.Actions) {
+                    if (target != OptionPage.Actions && target != OptionPage.Playlist) {
                         val ink = MaterialTheme.colorScheme.primary
                         Row(
                             Modifier.padding(start = 10.dp, top = 6.dp).heightIn(min = 48.dp)
@@ -180,6 +188,7 @@ internal fun PlayerOptionsSheet(
                                         Toast.makeText(context, R.string.toast_playing_next, Toast.LENGTH_SHORT).show()
                                     }
                                 },
+                                onShare = { finish { onOpenShare() } },
                                 onMix = { finish { player.startMixFromSong(song) } },
                             )
                             OptionPage.Artists -> Column(
@@ -198,15 +207,6 @@ internal fun PlayerOptionsSheet(
                                     playlistUiState = playlist.uiState.collectAsStateWithLifecycle().value,
                                     songs = listOf(song), bottomBarHeight = 0.dp, playerViewModel = player,
                                     playlistViewModel = playlist, onDismiss = { finish() },
-                                )
-                            }
-                            OptionPage.Share -> {
-                                val id = metadata.mediaId?.removePrefix("youtube_")
-                                val audio = metadata.takeIf { id == null || id == song.id.removePrefix("youtube_") || id == song.youtubeId }
-                                ShareBottomSheet(
-                                    song = song, onDismiss = { finish() }, onAddToPlaylist = { page = OptionPage.Playlist },
-                                    lyricsLines = lyricsLines, formatTag = audio?.formatTag, playbackMimeType = audio?.mimeType,
-                                    playbackSampleRate = audio?.sampleRate, playbackBitDepth = audio?.bitDepth,
                                 )
                             }
                             OptionPage.Timer -> Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -250,6 +250,7 @@ private fun SongActions(
     onAlbum: () -> Unit,
     onArtist: () -> Unit,
     onPlayNext: () -> Unit,
+    onShare: () -> Unit,
     onMix: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -281,16 +282,20 @@ private fun SongActions(
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             QuickAction(Icons.AutoMirrored.Filled.QueueMusic, R.string.player_play_next, onPlayNext)
             QuickAction(Icons.AutoMirrored.Rounded.PlaylistAdd, R.string.player_save_to_playlist) { onPage(OptionPage.Playlist) }
-            QuickAction(Icons.Rounded.Share, R.string.action_share) { onPage(OptionPage.Share) }
+            QuickAction(Icons.Rounded.Share, R.string.action_share, onShare)
         }
         PlayerMixPill(stringResource(R.string.player_start_mix_from_this), Icons.Rounded.Shuffle, onMix)
+        val timerIsPill = timer != null || endOfTrack
+        val downloadIsPill = downloaded || downloading
         Column(Modifier.clip(RoundedCornerShape(22.dp)), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             ActionRow(Icons.Rounded.Album, stringResource(R.string.player_go_to_album),
                 navigate = true, busy = resolving, onClick = onAlbum)
-            ActionRow(Icons.Rounded.Person, stringResource(R.string.player_go_to_artist), navigate = true, onClick = onArtist)
+            ActionRow(Icons.Rounded.Person, stringResource(R.string.player_go_to_artist),
+                navigate = true, bottomCorner = if (timerIsPill) 22.dp else 6.dp, onClick = onArtist)
             ActionRow(Icons.Rounded.Timer, stringResource(R.string.sleep_timer_ui_title), navigate = true,
-                active = timer != null || endOfTrack,
+                active = timerIsPill,
                 detail = timer ?: if (endOfTrack) stringResource(R.string.sleep_timer_display_eot) else null,
+                bottomCorner = if (downloadIsPill) 22.dp else 6.dp,
             ) { onPage(OptionPage.Timer) }
             ActionRow(
                 if (downloaded) Icons.Rounded.CheckCircle else Icons.Rounded.Download,
@@ -300,6 +305,7 @@ private fun SongActions(
                     else -> R.string.song_info_download_for_offline
                 }),
                 busy = downloading, active = downloaded, enabled = !downloaded,
+                topCorner = if (timerIsPill) 22.dp else 6.dp,
             ) { info.downloadYoutubeSong(song) }
         }
         ActionRow(Icons.Rounded.DeleteForever, stringResource(R.string.player_clear_queue), danger = true) {
@@ -334,6 +340,8 @@ private fun ActionRow(
     busy: Boolean = false,
     active: Boolean = false,
     enabled: Boolean = true,
+    topCorner: androidx.compose.ui.unit.Dp? = null,
+    bottomCorner: androidx.compose.ui.unit.Dp? = null,
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -348,10 +356,18 @@ private fun ActionRow(
         else -> colors.surfaceContainerHigh
     }
     val badge = if (colors.lightOptions && !danger) colors.primaryContainer else ink.copy(alpha = 0.11f)
+    val baseCorner = if (danger) null else 6.dp
     Row(
         Modifier.fillMaxWidth().heightIn(min = 52.dp)
-            .optionPress(ink, restingCorner = if (danger) null else 6.dp,
-                active = active || busy, enabled = enabled && !busy, onClick = onClick)
+            .optionPress(
+                ink,
+                restingCorner = baseCorner,
+                restingTopCorner = topCorner ?: baseCorner,
+                restingBottomCorner = bottomCorner ?: baseCorner,
+                active = active || busy,
+                enabled = enabled && !busy,
+                onClick = onClick
+            )
             .background(card)
             .padding(start = 10.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -421,12 +437,14 @@ private fun Ratings(
                     modifier = Modifier.size(21.dp)
                 )
             }
+            Spacer(Modifier.width(2.dp))
             Box(
                 modifier = Modifier
-                    .width(1.5.dp)
+                    .width(1.dp)
                     .height(22.dp)
                     .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f))
             )
+            Spacer(Modifier.width(2.dp))
             // Dislike Button
             RatingButton(active = isDisliked, ink = MaterialTheme.colorScheme.error,
                 onClick = {
@@ -470,7 +488,8 @@ private fun RatingButton(active: Boolean, ink: Color, onClick: () -> Unit, conte
     )
     Box(
         Modifier.size(44.dp).semantics { selected = active }
-            .optionPress(ink, active = active, onClick = onClick).background(background),
+            .optionPress(ink, restingCorner = 22.dp, active = active, onClick = onClick)
+            .background(background),
         contentAlignment = Alignment.Center,
     ) { content() }
 }

@@ -55,6 +55,7 @@ object SettingsSearchIndex {
         SettingsSearchEntry(SettingsCategory.APPEARANCE, R.string.settings_seeker_animation_title, R.string.settings_seeker_animation_desc),
         SettingsSearchEntry(SettingsCategory.APPEARANCE, R.string.settings_seeker_animation_duration_label, null),
         SettingsSearchEntry(SettingsCategory.APPEARANCE, R.string.customize_home_title, R.string.customize_home_desc),
+        SettingsSearchEntry(SettingsCategory.APPEARANCE, R.string.widget_studio_title, R.string.widget_studio_desc),
         SettingsSearchEntry(SettingsCategory.APPEARANCE, R.string.setcat_navbar_style_label, R.string.setcat_navbar_style_desc),
         SettingsSearchEntry(SettingsCategory.APPEARANCE, R.string.setcat_compact_mode_title, R.string.setcat_compact_mode_subtitle),
         SettingsSearchEntry(SettingsCategory.APPEARANCE, R.string.setcat_navbar_corner_title, R.string.setcat_navbar_corner_subtitle),

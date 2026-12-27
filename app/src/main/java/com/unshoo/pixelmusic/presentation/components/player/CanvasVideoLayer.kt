@@ -50,11 +50,12 @@ internal fun rememberCanvasVideoUrl(song: Song): String? {
     val enabled by viewModel.enabled.collectAsStateWithLifecycle()
     val performanceMode = com.unshoo.pixelmusic.ui.theme.LocalPerformanceModeEnabled.current
     val context = LocalContext.current
+    val mode by viewModel.sourceMode.collectAsStateWithLifecycle()
     val order by viewModel.sourceOrder.collectAsStateWithLifecycle()
-    val url by produceState<String?>(initialValue = null, song.id, enabled, performanceMode, order) {
+    val url by produceState<String?>(initialValue = null, song.id, enabled, performanceMode, mode, order) {
         value = null
         if (enabled && !performanceMode && CanvasDeviceProfile.canPlayVideo(context)) {
-            value = viewModel.canvasUrlFor(song, order)
+            value = viewModel.canvasUrlFor(song, mode, order)
         }
     }
     return url

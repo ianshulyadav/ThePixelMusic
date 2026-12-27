@@ -1257,104 +1257,153 @@ private fun PlaylistFormContent(
             )
 
             if (showCreationModeSelector) {
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = "Visibility",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 24.dp),
-                    fontFamily = GoogleSansRounded,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                
-                Row(
+                Spacer(modifier = Modifier.height(10.dp))
+                Surface(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 22.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    shape = RoundedCornerShape(22.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow
                 ) {
-                    val isLocalSelected = privacyStatus == "LOCAL"
-                    FilterChip(
-                        selected = isLocalSelected,
-                        onClick = { onPrivacyStatusChange("LOCAL") },
-                        label = { Text("Local") },
-                        leadingIcon = {
-                            Icon(
-                                painter = painterResource(id = R.drawable.ic_phonef),
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                    )
-
-                    if (isYoutubeLoggedIn) {
-                        listOf(
-                            "PRIVATE" to "Private",
-                            "UNLISTED" to "Unlisted",
-                            "PUBLIC" to "Public"
-                        ).forEach { (status, label) ->
-                            val isSelected = privacyStatus == status
-                            FilterChip(
-                                selected = isSelected,
-                                onClick = { onPrivacyStatusChange(status) },
-                                label = { Text(label) },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = when(status) {
-                                            "PRIVATE" -> Icons.Rounded.Lock
-                                            "UNLISTED" -> Icons.Rounded.Link
-                                            else -> Icons.Rounded.Public
-                                        },
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                                    selectedLabelColor = MaterialTheme.colorScheme.onTertiaryContainer
-                                )
-                            )
-                        }
-                    } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
                         Text(
-                            text = "Sign in to YT for Cloud sync",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                            modifier = Modifier.align(Alignment.CenterVertically).padding(start = 4.dp),
-                            fontFamily = GoogleSansRounded
+                            text = "Visibility",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontFamily = GoogleSansRounded,
+                            fontWeight = FontWeight.Bold
                         )
+
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            val visibilityOptions = buildList {
+                                add("LOCAL" to "Local")
+                                if (isYoutubeLoggedIn) {
+                                    add("PRIVATE" to "Private")
+                                    add("UNLISTED" to "Unlisted")
+                                    add("PUBLIC" to "Public")
+                                }
+                            }
+                            visibilityOptions.forEach { (status, label) ->
+                                val isSelected = privacyStatus == status
+                                val selectedBg = if (status == "LOCAL") {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.tertiaryContainer
+                                }
+                                val selectedFg = if (status == "LOCAL") {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onTertiaryContainer
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(if (isSelected) selectedBg else MaterialTheme.colorScheme.surfaceContainerHigh)
+                                        .clickable { onPrivacyStatusChange(status) }
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    if (status == "LOCAL") {
+                                        Icon(
+                                            painter = painterResource(id = R.drawable.ic_phonef),
+                                            contentDescription = null,
+                                            tint = if (isSelected) selectedFg else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = when (status) {
+                                                "PRIVATE" -> Icons.Rounded.Lock
+                                                "UNLISTED" -> Icons.Rounded.Link
+                                                else -> Icons.Rounded.Public
+                                            },
+                                            contentDescription = null,
+                                            tint = if (isSelected) selectedFg else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontFamily = GoogleSansRounded,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (isSelected) selectedFg else MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+                            if (!isYoutubeLoggedIn) {
+                                Text(
+                                    text = "Sign in to YT for Cloud sync",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                                    modifier = Modifier.align(Alignment.CenterVertically).padding(start = 4.dp),
+                                    fontFamily = GoogleSansRounded
+                                )
+                            }
+                        }
                     }
                 }
             }
-            
-            Spacer(modifier = Modifier.height(8.dp))
+
+            Spacer(modifier = Modifier.height(10.dp))
 
             if (showCreationModeSelector) {
-                SingleChoiceSegmentedButtonRow(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 22.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    SegmentedButton(
-                        selected = creationMode == PlaylistCreationMode.MANUAL,
-                        onClick = { onCreationModeChange(PlaylistCreationMode.MANUAL) },
-                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2)
-                    ) {
-                        Text(stringResource(R.string.presentation_batch_f_creation_mode_manual))
-                    }
-                    SegmentedButton(
-                        selected = creationMode == PlaylistCreationMode.SMART,
-                        onClick = { onCreationModeChange(PlaylistCreationMode.SMART) },
-                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2)
-                    ) {
-                        Text(stringResource(R.string.presentation_batch_f_creation_mode_smart))
+                    listOf(
+                        PlaylistCreationMode.MANUAL to stringResource(R.string.presentation_batch_f_creation_mode_manual),
+                        PlaylistCreationMode.SMART to stringResource(R.string.presentation_batch_f_creation_mode_smart)
+                    ).forEach { (mode, label) ->
+                        val isSelected = creationMode == mode
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(46.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (isSelected) MaterialTheme.colorScheme.onSurface
+                                    else MaterialTheme.colorScheme.surfaceContainerHigh
+                                )
+                                .clickable { onCreationModeChange(mode) },
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
+                        ) {
+                            if (isSelected) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.surface,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontFamily = GoogleSansRounded,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (isSelected) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
             }

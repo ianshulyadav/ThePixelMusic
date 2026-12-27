@@ -1,6 +1,7 @@
 package com.unshoo.pixelmusic.presentation.components
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -29,6 +30,8 @@ import kotlinx.coroutines.flow.filterIsInstance
 internal fun Modifier.optionPress(
     ink: Color,
     restingCorner: Dp? = null,
+    restingTopCorner: Dp? = restingCorner,
+    restingBottomCorner: Dp? = restingCorner,
     active: Boolean = false,
     enabled: Boolean = true,
     onClick: () -> Unit,
@@ -40,6 +43,18 @@ internal fun Modifier.optionPress(
         if (active) 1f else 0f,
         animationSpec = if (reduced) snap() else tween(220),
         label = "optionSelection",
+    )
+    val hasTopRest = restingTopCorner != null
+    val hasBottomRest = restingBottomCorner != null
+    val animatedTopRest by animateDpAsState(
+        targetValue = restingTopCorner ?: 0.dp,
+        animationSpec = if (reduced) snap() else tween(220),
+        label = "optionTopCorner",
+    )
+    val animatedBottomRest by animateDpAsState(
+        targetValue = restingBottomCorner ?: 0.dp,
+        animationSpec = if (reduced) snap() else tween(220),
+        label = "optionBottomCorner",
     )
     LaunchedEffect(source, reduced, enabled) {
         press.snapTo(0f)
@@ -61,10 +76,18 @@ internal fun Modifier.optionPress(
     return graphicsLayer {
         val half = size.minDimension / 2f
         val soft = half * 0.56f
-        val rest = restingCorner?.toPx()?.coerceAtMost(half) ?: half
-        val target = if (restingCorner == null) soft else half
-        val corner = lerp(lerp(rest, target, selection), target, press.value)
-        shape = RoundedCornerShape(corner)
+        val topStartRest = if (hasTopRest) animatedTopRest.toPx().coerceAtMost(half) else half
+        val bottomStartRest = if (hasBottomRest) animatedBottomRest.toPx().coerceAtMost(half) else half
+        val topTarget = if (hasTopRest) half else soft
+        val bottomTarget = if (hasBottomRest) half else soft
+        val topCorner = lerp(lerp(topStartRest, topTarget, selection), topTarget, press.value)
+        val bottomCorner = lerp(lerp(bottomStartRest, bottomTarget, selection), bottomTarget, press.value)
+        shape = RoundedCornerShape(
+            topStart = topCorner,
+            topEnd = topCorner,
+            bottomEnd = bottomCorner,
+            bottomStart = bottomCorner
+        )
         clip = true
         val shrink = if (size.width < 80.dp.toPx()) 0.055f else 0.018f
         scaleX = 1f - shrink * press.value

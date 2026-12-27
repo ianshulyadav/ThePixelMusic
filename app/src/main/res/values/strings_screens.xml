@@ -530,4 +530,6 @@
     <string name="switch_album_edition">Switch album source</string>
     <string name="album_options_label">Album options</string>
     <string name="album_remove_saved">Remove saved album</string>
+    <string name="widget_studio_title">Widget Studio</string>
+    <string name="widget_studio_desc">Create and pin custom home-screen widgets</string>
 </resources>

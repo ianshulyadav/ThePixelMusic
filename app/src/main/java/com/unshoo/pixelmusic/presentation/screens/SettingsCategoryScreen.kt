@@ -122,6 +122,7 @@ import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material.icons.automirrored.outlined.TrendingUp
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.BatteryChargingFull
 import androidx.compose.material3.AlertDialog
@@ -796,10 +797,11 @@ fun SettingsCategoryScreen(
                                         description = stringResource(R.string.online_lyrics_order_desc),
                                         options = mapOf(
                                             "lrclib" to "LRCLIB → lrc.red",
-                                            "lrc_red" to "lrc.red → LRCLIB"
+                                            "lrc_red" to "lrc.red → LRCLIB",
+                                            "mornye" to "Mornye (Zarz-LRC) → LRCLIB"
                                         ),
-                                        selectedKey = if (uiState.lrcRedFirst) "lrc_red" else "lrclib",
-                                        onSelectionChanged = { settingsViewModel.setLrcRedFirst(it == "lrc_red") },
+                                        selectedKey = uiState.onlineLyricsOrder,
+                                        onSelectionChanged = { settingsViewModel.setOnlineLyricsOrder(it) },
                                         leadingIcon = { Icon(painterResource(R.drawable.rounded_lyrics_24), null, tint = MaterialTheme.colorScheme.secondary) }
                                     )
                                 }
@@ -861,6 +863,13 @@ fun SettingsCategoryScreen(
                                     leadingIcon = { Icon(Icons.Outlined.GridView, null, tint = MaterialTheme.colorScheme.secondary) },
                                     trailingIcon = { Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
                                     onClick = { navController.navigateSafely(Screen.CustomizeHome.route) }
+                                )
+                                SettingsItem(
+                                    title = stringResource(R.string.widget_studio_title),
+                                    subtitle = stringResource(R.string.widget_studio_desc),
+                                    leadingIcon = { Icon(Icons.Outlined.Widgets, null, tint = MaterialTheme.colorScheme.secondary) },
+                                    trailingIcon = { Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                                    onClick = { navController.navigateSafely(Screen.WidgetStudio.route) }
                                 )
                             }
 
@@ -1166,18 +1175,33 @@ fun SettingsCategoryScreen(
                                     leadingIcon = { Icon(Icons.Rounded.MovieFilter, null, tint = MaterialTheme.colorScheme.secondary) }
                                 )
                                 if (animatedCanvasEnabled) {
-                                    val canvasSourceOrder by settingsViewModel.canvasSourceOrder.collectAsStateWithLifecycle()
+                                    val canvasSourceMode by settingsViewModel.canvasSourceMode.collectAsStateWithLifecycle()
                                     ThemeSelectorItem(
-                                        label = stringResource(R.string.setcat_canvas_source_order_label),
-                                        description = stringResource(R.string.setcat_canvas_source_order_desc),
-                                        options = mapOf(
-                                            com.unshoo.pixelmusic.data.preferences.CANVAS_ORDER_APPLE_FIRST to stringResource(R.string.setcat_canvas_order_apple_first),
-                                            com.unshoo.pixelmusic.data.preferences.CANVAS_ORDER_SPOTIFY_FIRST to stringResource(R.string.setcat_canvas_order_spotify_first)
+                                        label = stringResource(R.string.setcat_canvas_source_mode_label),
+                                        description = stringResource(R.string.setcat_canvas_source_mode_desc),
+                                        options = linkedMapOf(
+                                            com.unshoo.pixelmusic.data.preferences.CANVAS_MODE_BOTH to stringResource(R.string.setcat_canvas_mode_both),
+                                            com.unshoo.pixelmusic.data.preferences.CANVAS_MODE_APPLE_ONLY to stringResource(R.string.setcat_canvas_mode_apple_only),
+                                            com.unshoo.pixelmusic.data.preferences.CANVAS_MODE_SPOTIFY_ONLY to stringResource(R.string.setcat_canvas_mode_spotify_only)
                                         ),
-                                        selectedKey = canvasSourceOrder,
-                                        onSelectionChanged = { settingsViewModel.setCanvasSourceOrder(it) },
-                                        leadingIcon = { Icon(Icons.Rounded.SwapVert, null, tint = MaterialTheme.colorScheme.secondary) }
+                                        selectedKey = canvasSourceMode,
+                                        onSelectionChanged = { settingsViewModel.setCanvasSourceMode(it) },
+                                        leadingIcon = { Icon(Icons.Rounded.MovieFilter, null, tint = MaterialTheme.colorScheme.secondary) }
                                     )
+                                    if (canvasSourceMode == com.unshoo.pixelmusic.data.preferences.CANVAS_MODE_BOTH) {
+                                        val canvasSourceOrder by settingsViewModel.canvasSourceOrder.collectAsStateWithLifecycle()
+                                        ThemeSelectorItem(
+                                            label = stringResource(R.string.setcat_canvas_source_order_label),
+                                            description = stringResource(R.string.setcat_canvas_source_order_desc),
+                                            options = linkedMapOf(
+                                                com.unshoo.pixelmusic.data.preferences.CANVAS_ORDER_APPLE_FIRST to stringResource(R.string.setcat_canvas_order_apple_first),
+                                                com.unshoo.pixelmusic.data.preferences.CANVAS_ORDER_SPOTIFY_FIRST to stringResource(R.string.setcat_canvas_order_spotify_first)
+                                            ),
+                                            selectedKey = canvasSourceOrder,
+                                            onSelectionChanged = { settingsViewModel.setCanvasSourceOrder(it) },
+                                            leadingIcon = { Icon(Icons.Rounded.SwapVert, null, tint = MaterialTheme.colorScheme.secondary) }
+                                        )
+                                    }
                                 }
                             }
 

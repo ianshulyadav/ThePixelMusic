@@ -137,7 +137,16 @@ import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import com.unshoo.pixelmusic.utils.shapes.RoundedStarShape
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.rounded.DeleteForever
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.material3.IconButton
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
@@ -502,94 +511,222 @@ fun AlbumDetailScreen(
                     }
 
                     if (showActionsMenu && !isSelectionMode) {
-                        ModalBottomSheet(
-                            onDismissRequest = { showActionsMenu = false },
-                            sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
-                        ) {
-                            Column(
-                                Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-                                    .padding(start = 16.dp, end = 16.dp, bottom = 20.dp)
-                            ) {
-                                Text(album.title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 12.dp))
-                                Text(
-                                    "${album.artist} • ${formatSongCount(songs.size)}",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(start = 12.dp, top = 4.dp, bottom = 16.dp)
+                        val sheetColors = MaterialTheme.colorScheme
+                        val isSheetDark = LocalPixelMusicDarkTheme.current
+                        val hasDownloadableSongs = remember(songs) {
+                            songs.any { !it.youtubeId.isNullOrBlank() || it.id.startsWith("youtube_") }
+                        }
+                        val albumArtistTarget = remember(songs, album) {
+                            val firstSong = songs.firstOrNull()
+                            val isStreamedSong = firstSong?.id?.toLongOrNull() == null
+                            firstSong?.artists?.firstOrNull()?.channelId?.takeIf { it.isNotBlank() }
+                                ?: firstSong?.artists?.firstOrNull()?.name?.takeIf { isStreamedSong && it.isNotBlank() }
+                                ?: firstSong?.artists?.firstOrNull()?.id?.takeIf { it != 0L && it != -1L }?.toString()
+                                ?: firstSong?.artists?.firstOrNull()?.name?.takeIf { it.isNotBlank() }
+                                ?: album.artist.takeIf { it.isNotBlank() && !it.equals("Unknown Artist", ignoreCase = true) }
+                        }
+                        val canRemoveSavedAlbum = isAlbumLiked && viewModel.remoteBrowseId() != null
+
+                        data class AlbumOptionEntry(
+                            val icon: Painter,
+                            val label: String,
+                            val enabled: Boolean = true,
+                            val isDestructive: Boolean = false,
+                            val onClick: () -> Unit
+                        )
+
+                        val primaryGroup = listOf(
+                            AlbumOptionEntry(
+                                icon = rememberVectorPainter(if (isAlbumLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder),
+                                label = if (isAlbumLiked) stringResource(R.string.unlike_album) else stringResource(R.string.like_album),
+                                onClick = {
+                                    showActionsMenu = false
+                                    viewModel.toggleAlbumLikeStatus(album)
+                                }
+                            ),
+                            AlbumOptionEntry(
+                                icon = rememberVectorPainter(Icons.AutoMirrored.Filled.QueueMusic),
+                                label = stringResource(R.string.add_all_to_queue),
+                                enabled = songs.isNotEmpty(),
+                                onClick = {
+                                    showActionsMenu = false
+                                    playerViewModel.addSongsToQueue(songs)
+                                }
+                            ),
+                            AlbumOptionEntry(
+                                icon = rememberVectorPainter(Icons.Rounded.SkipNext),
+                                label = stringResource(R.string.play_next_in_queue),
+                                enabled = songs.isNotEmpty(),
+                                onClick = {
+                                    showActionsMenu = false
+                                    playerViewModel.addSongsNextToQueue(songs)
+                                }
+                            )
+                        ) + if (hasDownloadableSongs) {
+                            listOf(
+                                AlbumOptionEntry(
+                                    icon = rememberVectorPainter(Icons.Rounded.Download),
+                                    label = stringResource(R.string.download_album),
+                                    onClick = {
+                                        showActionsMenu = false
+                                        viewModel.downloadAlbumSongs(album, songs)
+                                    }
                                 )
-                                val actionModifier = Modifier.fillMaxWidth().background(
-                                    MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(8.dp)
-                                )
-                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    DropdownMenuItem(
-                                        modifier = actionModifier,
-                                        text = { Text(stringResource(R.string.download_album)) },
-                                        leadingIcon = { Icon(Icons.Rounded.Download, null) },
-                                        enabled = songs.any { it.youtubeId != null || it.id.startsWith("youtube_") },
+                            )
+                        } else {
+                            emptyList()
+                        }
+
+                        val secondaryGroup = buildList {
+                            if (albumArtistTarget != null) {
+                                add(
+                                    AlbumOptionEntry(
+                                        icon = rememberVectorPainter(Icons.Rounded.Person),
+                                        label = stringResource(R.string.player_go_to_artist),
                                         onClick = {
                                             showActionsMenu = false
-                                            songs.forEach { song ->
-                                                val ytId = song.youtubeId ?: if (song.id.startsWith("youtube_")) song.id.removePrefix("youtube_") else null
-                                                if (ytId != null) {
-                                                    val req = androidx.work.OneTimeWorkRequestBuilder<com.unshoo.pixelmusic.data.remote.youtube.SongDownloadWorker>()
-                                                        .setInputData(androidx.work.workDataOf(com.unshoo.pixelmusic.data.remote.youtube.SongDownloadWorker.SONG_KEY to ytId))
-                                                        .addTag("album_dl")
-                                                        .build()
-                                                    androidx.work.WorkManager.getInstance(context).enqueueUniqueWork("dl_$ytId", androidx.work.ExistingWorkPolicy.KEEP, req)
-                                                }
-                                            }
-                                            android.widget.Toast.makeText(context, context.getString(R.string.toast_downloading_album_songs), android.widget.Toast.LENGTH_SHORT).show()
+                                            navController.navigateSafelyReplacing(
+                                                route = Screen.ArtistDetail.createRoute(albumArtistTarget),
+                                                patternToPop = Screen.ArtistDetail.route
+                                            )
                                         }
                                     )
-                                    DropdownMenuItem(
-                                        modifier = actionModifier,
-                                        text = { Text(stringResource(R.string.add_songs_to_playlist)) },
-                                        leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null) },
+                                )
+                            }
+                            if (canRemoveSavedAlbum) {
+                                add(
+                                    AlbumOptionEntry(
+                                        icon = rememberVectorPainter(Icons.Rounded.DeleteForever),
+                                        label = stringResource(R.string.album_remove_saved),
+                                        isDestructive = true,
+                                        onClick = {
+                                            showActionsMenu = false
+                                            confirmAlbumRemoval = true
+                                        }
+                                    )
+                                )
+                            }
+                        }
+
+                        ModalBottomSheet(
+                            onDismissRequest = { showActionsMenu = false },
+                            sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                            containerColor = sheetColors.surfaceContainerLow,
+                            tonalElevation = 4.dp,
+                            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .verticalScroll(rememberScrollState())
+                                    .navigationBarsPadding()
+                                    .padding(bottom = 18.dp),
+                                verticalArrangement = Arrangement.spacedBy(16.dp)
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 24.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.album_options_label),
+                                        style = MaterialTheme.typography.headlineSmall,
+                                        fontFamily = GoogleSansRounded,
+                                        fontWeight = FontWeight.Bold,
+                                        color = sheetColors.onSurface
+                                    )
+                                    Text(
+                                        text = "${album.title} • ${album.artist} • ${formatSongCount(songs.size)}",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontFamily = GoogleSansRounded,
+                                        color = sheetColors.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    AlbumOptionsQuickAction(
+                                        modifier = Modifier.weight(1f),
+                                        icon = rememberVectorPainter(Icons.Rounded.PlayArrow),
+                                        label = stringResource(R.string.play_playback),
+                                        containerColor = sheetColors.primary,
+                                        contentColor = sheetColors.onPrimary,
+                                        enabled = songs.isNotEmpty(),
+                                        onClick = {
+                                            showActionsMenu = false
+                                            playerViewModel.showAndPlaySong(songs.first(), songs)
+                                        }
+                                    )
+                                    AlbumOptionsQuickAction(
+                                        modifier = Modifier.weight(1f),
+                                        icon = rememberVectorPainter(Icons.Rounded.Shuffle),
+                                        label = stringResource(R.string.shortcut_shuffle_short),
+                                        containerColor = sheetColors.surfaceContainerHigh,
+                                        contentColor = sheetColors.onSurface,
+                                        enabled = songs.isNotEmpty(),
+                                        onClick = {
+                                            showActionsMenu = false
+                                            playerViewModel.playSongsShuffled(songs, album.title)
+                                        }
+                                    )
+                                    AlbumOptionsQuickAction(
+                                        modifier = Modifier.weight(1f),
+                                        icon = rememberVectorPainter(Icons.AutoMirrored.Rounded.PlaylistAdd),
+                                        label = stringResource(R.string.shortcut_playlist_short),
+                                        containerColor = sheetColors.surfaceContainerHigh,
+                                        contentColor = sheetColors.onSurface,
+                                        enabled = songs.isNotEmpty(),
                                         onClick = {
                                             showActionsMenu = false
                                             playlistSheetSongs = songs
                                             showPlaylistBottomSheet = true
                                         }
                                     )
-                                    DropdownMenuItem(
-                                        modifier = actionModifier,
-                                        text = { Text(if (isAlbumLiked) stringResource(R.string.unlike_album) else stringResource(R.string.like_album)) },
-                                        leadingIcon = { Icon(if (isAlbumLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, null) },
-                                        onClick = {
-                                            showActionsMenu = false
-                                            viewModel.toggleAlbumLikeStatus(album)
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        modifier = actionModifier,
-                                        text = { Text(stringResource(R.string.add_all_to_queue)) },
-                                        leadingIcon = { Icon(Icons.Rounded.Queue, null) },
-                                        onClick = {
-                                            showActionsMenu = false
-                                            songs.forEach { playerViewModel.addSongToQueue(it) }
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        modifier = actionModifier,
-                                        text = { Text(stringResource(R.string.play_next_in_queue)) },
-                                        leadingIcon = { Icon(Icons.Rounded.SkipNext, null) },
-                                        onClick = {
-                                            showActionsMenu = false
-                                            songs.reversed().forEach { playerViewModel.addSongNextToQueue(it) }
-                                        }
-                                    )
                                 }
-                                if (isAlbumLiked && viewModel.remoteBrowseId() != null) {
-                                    DropdownMenuItem(
-                                        modifier = Modifier.padding(top = 12.dp).fillMaxWidth()
-                                            .background(MaterialTheme.colorScheme.errorContainer, RoundedCornerShape(16.dp)),
-                                        text = { Text(stringResource(R.string.album_remove_saved), color = MaterialTheme.colorScheme.onErrorContainer) },
-                                        leadingIcon = { Icon(Icons.Rounded.Delete, null, tint = MaterialTheme.colorScheme.onErrorContainer) },
-                                        onClick = {
-                                            showActionsMenu = false
-                                            confirmAlbumRemoval = true
+
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    primaryGroup.forEachIndexed { entryIndex, entry ->
+                                        AlbumActionItem(
+                                            icon = entry.icon,
+                                            label = entry.label,
+                                            shape = albumGroupedRowShape(entryIndex, primaryGroup.size),
+                                            enabled = entry.enabled,
+                                            isDark = isSheetDark,
+                                            onClick = entry.onClick
+                                        )
+                                    }
+                                }
+
+                                if (secondaryGroup.isNotEmpty()) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        secondaryGroup.forEachIndexed { entryIndex, entry ->
+                                            AlbumActionItem(
+                                                icon = entry.icon,
+                                                label = entry.label,
+                                                shape = albumGroupedRowShape(entryIndex, secondaryGroup.size),
+                                                isDestructive = entry.isDestructive,
+                                                isDark = isSheetDark,
+                                                onClick = entry.onClick
+                                            )
                                         }
-                                    )
+                                    }
                                 }
                             }
                         }
@@ -912,6 +1049,134 @@ fun AlbumDetailScreen(
             }
         }
         }
+    }
+}
+
+private fun albumGroupedRowShape(index: Int, count: Int): RoundedCornerShape {
+    val outer = 22.dp
+    val inner = 4.dp
+    return when {
+        count <= 1 -> RoundedCornerShape(outer)
+        index == 0 -> RoundedCornerShape(
+            topStart = outer, topEnd = outer,
+            bottomStart = inner, bottomEnd = inner
+        )
+        index == count - 1 -> RoundedCornerShape(
+            topStart = inner, topEnd = inner,
+            bottomStart = outer, bottomEnd = outer
+        )
+        else -> RoundedCornerShape(inner)
+    }
+}
+
+@Composable
+private fun AlbumOptionsQuickAction(
+    modifier: Modifier = Modifier,
+    icon: Painter,
+    label: String,
+    containerColor: Color,
+    contentColor: Color,
+    enabled: Boolean = true,
+    onClick: () -> Unit
+) {
+    val alpha = if (enabled) 1f else 0.45f
+    Row(
+        modifier = modifier
+            .height(52.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(containerColor.copy(alpha = if (enabled) 1f else 0.5f))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
+    ) {
+        Icon(
+            painter = icon,
+            contentDescription = label,
+            tint = contentColor.copy(alpha = alpha),
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            fontFamily = GoogleSansRounded,
+            fontWeight = FontWeight.SemiBold,
+            color = contentColor.copy(alpha = alpha),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun AlbumActionItem(
+    icon: Painter,
+    label: String,
+    shape: RoundedCornerShape = RoundedCornerShape(18.dp),
+    enabled: Boolean = true,
+    isDestructive: Boolean = false,
+    isDark: Boolean = false,
+    onClick: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    val rowBackground = if (isDestructive) {
+        if (isDark) lerpColor(colors.errorContainer, Color.Black, 0.34f)
+        else colors.errorContainer
+    } else {
+        colors.surfaceContainerHigh
+    }
+    val badgeBackground = if (isDestructive) {
+        colors.error.copy(alpha = if (isDark) 0.28f else 0.16f)
+    } else {
+        colors.primary.copy(alpha = if (enabled) 0.88f else 0.38f)
+    }
+    val iconTint = if (isDestructive) {
+        if (isDark) Color(0xFFFFB4AB) else colors.error
+    } else {
+        colors.onPrimary.copy(alpha = if (enabled) 1f else 0.6f)
+    }
+    val labelColor = if (isDestructive) {
+        if (isDark) Color(0xFFFFDAD6) else colors.onErrorContainer
+    } else {
+        colors.onSurface.copy(alpha = if (enabled) 1f else 0.45f)
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 66.dp)
+            .clip(shape)
+            .background(rowBackground)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(badgeBackground),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                painter = icon,
+                contentDescription = label,
+                tint = iconTint,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        Spacer(modifier = Modifier.width(16.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.titleMedium,
+            fontFamily = GoogleSansRounded,
+            fontWeight = FontWeight.Medium,
+            color = labelColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
     }
 }
 

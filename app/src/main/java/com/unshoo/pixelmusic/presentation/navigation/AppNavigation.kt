@@ -426,6 +426,48 @@ fun AppNavigation(
                 }
             }
             composable(
+                Screen.WidgetStudio.route,
+                enterTransition = { enterTransition() },
+                exitTransition = { exitTransition() },
+                popEnterTransition = { popEnterTransition() },
+                popExitTransition = { popExitTransition() },
+            ) {
+                ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
+                    com.unshoo.pixelmusic.presentation.screens.WidgetStudioScreen(
+                        playerViewModel = playerViewModel,
+                        onBackClick = { navController.popBackStackSafely() },
+                        onAddWidgetClick = {
+                            navController.navigateSafely(Screen.WidgetEditor.createRoute())
+                        },
+                        onEditWidgetClick = { id ->
+                            navController.navigateSafely(Screen.WidgetEditor.createRoute(id))
+                        }
+                    )
+                }
+            }
+            composable(
+                route = Screen.WidgetEditor.route,
+                arguments = listOf(
+                    navArgument("widgetId") {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = null
+                    }
+                ),
+                enterTransition = { enterTransition() },
+                exitTransition = { exitTransition() },
+                popEnterTransition = { popEnterTransition() },
+                popExitTransition = { popExitTransition() },
+            ) { backStackEntry ->
+                ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
+                    com.unshoo.pixelmusic.presentation.screens.WidgetEditorScreen(
+                        widgetId = backStackEntry.arguments?.getString("widgetId"),
+                        playerViewModel = playerViewModel,
+                        onBackClick = { navController.popBackStackSafely() }
+                    )
+                }
+            }
+            composable(
                 Screen.BlurSettings.route,
                 enterTransition = { enterTransition() },
                 exitTransition = { exitTransition() },

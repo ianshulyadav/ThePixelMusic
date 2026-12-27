@@ -124,6 +124,7 @@ import com.unshoo.pixelmusic.data.preferences.CarouselStyle
 import com.unshoo.pixelmusic.data.preferences.FullPlayerLoadingTweaks
 import com.unshoo.pixelmusic.presentation.components.AlbumCarouselSection
 import com.unshoo.pixelmusic.presentation.components.AutoScrollingTextOnDemand
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.unshoo.pixelmusic.presentation.components.LocalMaterialTheme
 import com.unshoo.pixelmusic.presentation.components.LyricsSheet
 import com.unshoo.pixelmusic.presentation.components.scoped.rememberSmoothProgress
@@ -241,12 +242,14 @@ internal fun ClassicFullPlayerContent(
 
     val song = currentSong ?: retainedSong ?: return // Keep the player visible while transitioning
     var showSongInfoBottomSheet by remember { mutableStateOf(false) }
+    var showPlaylistBottomSheet by remember { mutableStateOf(false) }
+    var showShareSheet by remember { mutableStateOf(false) }
     var showLyricsSheet by remember { mutableStateOf(false) }
     var showArtistPicker by rememberSaveable { mutableStateOf(false) }
     var showAudioFormatInfoSheet by rememberSaveable { mutableStateOf(false) }
 
-    val isAnyModalOpen = showLyricsSheet || showSongInfoBottomSheet ||
-        showArtistPicker || showAudioFormatInfoSheet
+    val isAnyModalOpen = showLyricsSheet || showSongInfoBottomSheet || showPlaylistBottomSheet ||
+        showShareSheet || showArtistPicker || showAudioFormatInfoSheet
 
     LaunchedEffect(isAnyModalOpen) {
         playerViewModel.updateFullPlayerModalOpen(isAnyModalOpen)
@@ -262,6 +265,12 @@ internal fun ClassicFullPlayerContent(
     }
     androidx.activity.compose.BackHandler(enabled = showSongInfoBottomSheet) {
         showSongInfoBottomSheet = false
+    }
+    androidx.activity.compose.BackHandler(enabled = showPlaylistBottomSheet) {
+        showPlaylistBottomSheet = false
+    }
+    androidx.activity.compose.BackHandler(enabled = showShareSheet) {
+        showShareSheet = false
     }
     androidx.activity.compose.BackHandler(enabled = showArtistPicker) {
         showArtistPicker = false
@@ -1116,6 +1125,39 @@ internal fun ClassicFullPlayerContent(
         )
     }
 
+    if (showPlaylistBottomSheet) {
+        val playlistViewModel: com.unshoo.pixelmusic.presentation.viewmodel.PlaylistViewModel = hiltViewModel()
+        val playlistUiState by playlistViewModel.uiState.collectAsStateWithLifecycle()
+        com.unshoo.pixelmusic.presentation.components.PlaylistBottomSheet(
+            playlistUiState = playlistUiState,
+            songs = listOf(song),
+            onDismiss = { showPlaylistBottomSheet = false },
+            bottomBarHeight = 0.dp,
+            playerViewModel = playerViewModel
+        )
+    }
+
+    if (showShareSheet) {
+        val mediaIdClean = playbackAudioMetadata.mediaId?.removePrefix("youtube_")
+        val isMetadataForCurrentSong = mediaIdClean == null ||
+            mediaIdClean == song.id.removePrefix("youtube_") ||
+            mediaIdClean == song.youtubeId
+        com.unshoo.pixelmusic.presentation.components.ShareBottomSheet(
+            song = song,
+            onDismiss = { showShareSheet = false },
+            onAddToPlaylist = {
+                showShareSheet = false
+                showPlaylistBottomSheet = true
+            },
+            colorScheme = LocalMaterialTheme.current,
+            lyricsLines = lyricsLines,
+            formatTag = if (isMetadataForCurrentSong) playbackAudioMetadata.formatTag else null,
+            playbackMimeType = if (isMetadataForCurrentSong) playbackAudioMetadata.mimeType else null,
+            playbackSampleRate = if (isMetadataForCurrentSong) playbackAudioMetadata.sampleRate else null,
+            playbackBitDepth = if (isMetadataForCurrentSong) playbackAudioMetadata.bitDepth else null,
+        )
+    }
+
     if (showSongInfoBottomSheet) {
         PlayerOptionsSheet(
             song = song,
@@ -1123,8 +1165,7 @@ internal fun ClassicFullPlayerContent(
             player = playerViewModel,
             isFavoriteProvider = isFavoriteProvider,
             onFavoriteToggle = onFavoriteToggle,
-            metadata = playbackAudioMetadata,
-            lyricsLines = lyricsLines,
+            onOpenShare = { showShareSheet = true },
             onDismiss = { showSongInfoBottomSheet = false },
         )
     }

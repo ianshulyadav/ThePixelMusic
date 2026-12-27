@@ -192,6 +192,11 @@
     <string name="setcat_navbar_height_adjustment">NavBar Height Adjustment</string>
     <string name="setcat_lyrics_screen">Lyrics Screen</string>
     <string name="setcat_animated_canvas_section">Animated artwork</string>
+    <string name="setcat_canvas_source_mode_label">Canvas source</string>
+    <string name="setcat_canvas_source_mode_desc">Choose which service to load animated artwork from.</string>
+    <string name="setcat_canvas_mode_both">Both</string>
+    <string name="setcat_canvas_mode_apple_only">Apple Music only</string>
+    <string name="setcat_canvas_mode_spotify_only">Spotify only</string>
     <string name="setcat_canvas_source_order_label">Source priority</string>
     <string name="setcat_canvas_source_order_desc">Which source to try first.</string>
     <string name="setcat_canvas_order_apple_first">Apple Music first</string>

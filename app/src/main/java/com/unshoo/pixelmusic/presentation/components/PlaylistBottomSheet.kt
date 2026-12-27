@@ -4,12 +4,18 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
@@ -46,13 +52,14 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.media3.common.util.UnstableApi
 import com.unshoo.pixelmusic.data.model.Song
 import com.unshoo.pixelmusic.presentation.components.subcomps.LibraryActionRow
+import com.unshoo.pixelmusic.presentation.screens.CreatePlaylistDialog
 import com.unshoo.pixelmusic.presentation.viewmodel.PlayerViewModel
 import com.unshoo.pixelmusic.presentation.viewmodel.PlaylistUiState
 import com.unshoo.pixelmusic.presentation.viewmodel.PlaylistViewModel
 import com.unshoo.pixelmusic.ui.theme.GoogleSansRounded
 
 @androidx.annotation.OptIn(UnstableApi::class)
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun PlaylistBottomSheet(
     playlistUiState: PlaylistUiState,
@@ -128,7 +135,11 @@ fun PlaylistBottomSheet(
     PlayerChildSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        contentWindowInsets = { BottomSheetDefaults.modalWindowInsets } // Manejo de insets como el teclado
+        contentWindowInsets = {
+            BottomSheetDefaults.modalWindowInsets.union(
+                WindowInsets.statusBarsIgnoringVisibility.only(WindowInsetsSides.Top)
+            )
+        } // Manejo de insets como el teclado
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
 
@@ -136,7 +147,7 @@ fun PlaylistBottomSheet(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 26.dp, vertical = 8.dp),
+                        .padding(start = 26.dp, end = 26.dp, top = 16.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -217,26 +228,46 @@ fun PlaylistBottomSheet(
                     selectedPlaylists = selectedPlaylists
                 )
 
-                if (showCreatePlaylistDialog) {
-                    CreatePlaylistDialogRedesigned(
-                        onDismiss = { showCreatePlaylistDialog = false },
-                        onCreate = { name, privacyStatus ->
-                            // Pass all selected songs to the new playlist
-                            playlistViewModel.createPlaylist(name, songs = songs, privacyStatus = privacyStatus)
-                            showCreatePlaylistDialog = false
-                            onDismiss() // Close sheet after creation + add
-                            playerViewModel.sendToast("Playlist created and songs added")
-                        },
-                        onGenerateClick = {
-                            showCreatePlaylistDialog = false
-                            if (hasActiveAiProviderApiKey) {
-                                playerViewModel.showAiPlaylistSheet()
-                            } else {
-                                playerViewModel.sendToast("Set your Gemini API key first")
-                            }
+                CreatePlaylistDialog(
+                    playerViewModel = playerViewModel,
+                    visible = showCreatePlaylistDialog,
+                    onDismiss = { showCreatePlaylistDialog = false },
+                    onGenerateClick = {
+                        showCreatePlaylistDialog = false
+                        if (hasActiveAiProviderApiKey) {
+                            playerViewModel.showAiPlaylistSheet()
+                        } else {
+                            playerViewModel.sendToast("Set your Gemini API key first")
                         }
-                    )
-                }
+                    },
+                    onCreate = { name, imageUri, color, icon, songIds, cropScale, cropPanX, cropPanY, shapeType, d1, d2, d3, d4, smartRuleKey, privacyStatus ->
+                        playlistViewModel.createPlaylist(
+                            name = name,
+                            coverImageUri = imageUri,
+                            coverColor = color,
+                            coverIcon = icon,
+                            songIds = songIds,
+                            songs = if (smartRuleKey != null) emptyList() else songs,
+                            privacyStatus = privacyStatus,
+                            cropScale = cropScale,
+                            cropPanX = cropPanX,
+                            cropPanY = cropPanY,
+                            isAiGenerated = false,
+                            isQueueGenerated = false,
+                            coverShapeType = shapeType,
+                            coverShapeDetail1 = d1,
+                            coverShapeDetail2 = d2,
+                            coverShapeDetail3 = d3,
+                            coverShapeDetail4 = d4,
+                            smartRuleKey = smartRuleKey
+                        )
+                        showCreatePlaylistDialog = false
+                        onDismiss()
+                        playerViewModel.sendToast(
+                            if (smartRuleKey != null) "Smart playlist created" else "Playlist created and songs added"
+                        )
+                    }
+                )
             }
 
             MediumExtendedFloatingActionButton(

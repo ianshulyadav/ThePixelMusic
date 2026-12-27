@@ -45,6 +45,9 @@ import java.util.Locale
 
 val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
 private val Context.queueHistoryStore: DataStore<Preferences> by preferencesDataStore(name = "queue_history")
+const val CANVAS_MODE_BOTH = "both"
+const val CANVAS_MODE_APPLE_ONLY = "apple_only"
+const val CANVAS_MODE_SPOTIFY_ONLY = "spotify_only"
 const val CANVAS_ORDER_APPLE_FIRST = "apple_first"
 const val CANVAS_ORDER_SPOTIFY_FIRST = "spotify_first"
 
@@ -374,6 +377,7 @@ constructor(
         val LYRICS_SYNC_OFFSETS = stringPreferencesKey("lyrics_sync_offsets_json")
 
         // Lyrics Source Preference
+        val ONLINE_LYRICS_ORDER = stringPreferencesKey("online_lyrics_order")
         val LRC_RED_FIRST = booleanPreferencesKey("lrc_red_first")
         val LYRICS_SOURCE_PREFERENCE = stringPreferencesKey("lyrics_source_preference")
         val AUTO_SCAN_LRC_FILES = booleanPreferencesKey("auto_scan_lrc_files")
@@ -387,6 +391,7 @@ constructor(
         val HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
         val IMMERSIVE_LYRICS_ENABLED = booleanPreferencesKey("immersive_lyrics_enabled")
         val ANIMATED_CANVAS_ENABLED = booleanPreferencesKey("animated_canvas_enabled")
+        val CANVAS_SOURCE_MODE = stringPreferencesKey("canvas_source_mode")
         val CANVAS_SOURCE_ORDER = stringPreferencesKey("canvas_source_order")
         val IMMERSIVE_LYRICS_TIMEOUT = longPreferencesKey("immersive_lyrics_timeout")
         val USE_ANIMATED_LYRICS = booleanPreferencesKey("use_animated_lyrics")
@@ -1114,10 +1119,13 @@ constructor(
 
     // ===== Lyrics Source Preference Settings =====
 
-    val lrcRedFirstFlow = dataStore.data.map { it[PreferencesKeys.LRC_RED_FIRST] ?: false }
+    val onlineLyricsOrderFlow = dataStore.data.map {
+        it[PreferencesKeys.ONLINE_LYRICS_ORDER] ?: if (it[PreferencesKeys.LRC_RED_FIRST] == true) "lrc_red" else "lrclib"
+    }
 
-    suspend fun setLrcRedFirst(enabled: Boolean) {
-        dataStore.edit { it[PreferencesKeys.LRC_RED_FIRST] = enabled }
+    suspend fun setOnlineLyricsOrder(order: String) {
+        require(order in setOf("lrclib", "lrc_red", "mornye"))
+        dataStore.edit { it[PreferencesKeys.ONLINE_LYRICS_ORDER] = order }
     }
 
     val lyricsSourcePreferenceFlow: Flow<LyricsSourcePreference> =
@@ -1147,6 +1155,18 @@ constructor(
             dataStore.data.map { preferences ->
                 preferences[PreferencesKeys.ANIMATED_CANVAS_ENABLED] ?: false
             }
+
+    /** Which animated-artwork service(s) to use: [CANVAS_MODE_BOTH] (default), Apple Music only, or Spotify only. */
+    val canvasSourceModeFlow: Flow<String> =
+            dataStore.data.map { preferences ->
+                preferences[PreferencesKeys.CANVAS_SOURCE_MODE] ?: CANVAS_MODE_BOTH
+            }
+
+    suspend fun setCanvasSourceMode(mode: String) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.CANVAS_SOURCE_MODE] = mode
+        }
+    }
 
     /** Which animated-artwork source to try first: [CANVAS_ORDER_SPOTIFY_FIRST] (default) or Apple Music. */
     val canvasSourceOrderFlow: Flow<String> =

@@ -3,6 +3,9 @@ package com.unshoo.pixelmusic.data.repository
 import android.util.Log
 import android.util.LruCache
 import com.unshoo.pixelmusic.data.network.canvas.CanvasApiService
+import com.unshoo.pixelmusic.data.preferences.CANVAS_MODE_APPLE_ONLY
+import com.unshoo.pixelmusic.data.preferences.CANVAS_MODE_BOTH
+import com.unshoo.pixelmusic.data.preferences.CANVAS_MODE_SPOTIFY_ONLY
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -34,22 +37,26 @@ class CanvasRepository @Inject constructor(
     private var pausedUntilMillis = 0L
 
     /**
-     * @param spotifyFirst try the Spotify Canvas before the Apple Music animated cover. By default
-     * Apple comes first: its covers are square like the cover frame and come in higher quality.
+     * @param mode which source(s) to query: [CANVAS_MODE_BOTH], [CANVAS_MODE_APPLE_ONLY], or
+     * [CANVAS_MODE_SPOTIFY_ONLY].
+     * @param spotifyFirst when [mode] is [CANVAS_MODE_BOTH], try the Spotify Canvas before the
+     * Apple Music animated cover. By default Apple comes first: its covers are square like the
+     * cover frame and come in higher quality.
      */
     suspend fun findCanvasUrl(
         title: String,
         artist: String,
         album: String?,
         durationMillis: Long,
+        mode: String = CANVAS_MODE_BOTH,
         spotifyFirst: Boolean = false
     ): String? {
         val cleanTitle = title.trim()
         val cleanArtist = primaryArtist(artist)
         if (cleanTitle.isEmpty() || cleanArtist.isEmpty()) return null
 
-        // The order is part of the key: changing it in settings must not reuse the other answer.
-        val key = "${cleanTitle.lowercase(Locale.ROOT)}|${cleanArtist.lowercase(Locale.ROOT)}|$spotifyFirst"
+        // Mode and order are part of the key: changing them in settings must not reuse another answer.
+        val key = "${cleanTitle.lowercase(Locale.ROOT)}|${cleanArtist.lowercase(Locale.ROOT)}|$mode|$spotifyFirst"
         cache.get(key)?.let { return (it as? Entry.Found)?.videoUrl }
         if (System.currentTimeMillis() < pausedUntilMillis) return null
 
@@ -70,7 +77,11 @@ class CanvasRepository @Inject constructor(
                     .map { it.videoUrl }
             }
         }
-        val sources = if (spotifyFirst) listOf(spotify, apple) else listOf(apple, spotify)
+        val sources = when (mode) {
+            CANVAS_MODE_APPLE_ONLY -> listOf(apple)
+            CANVAS_MODE_SPOTIFY_ONLY -> listOf(spotify)
+            else -> if (spotifyFirst) listOf(spotify, apple) else listOf(apple, spotify)
+        }
 
         return withContext(Dispatchers.IO) {
             var allNone = true

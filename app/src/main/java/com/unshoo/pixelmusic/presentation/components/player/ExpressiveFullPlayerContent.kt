@@ -136,6 +136,7 @@ import com.unshoo.pixelmusic.presentation.components.LocalMaterialTheme
 import com.unshoo.pixelmusic.presentation.components.LyricsSheet
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.unshoo.pixelmusic.presentation.components.PlaylistBottomSheet
+import com.unshoo.pixelmusic.presentation.components.ShareBottomSheet
 import com.unshoo.pixelmusic.presentation.viewmodel.PlaylistViewModel
 import com.unshoo.pixelmusic.presentation.components.scoped.rememberSmoothProgress
 import com.unshoo.pixelmusic.presentation.components.subcomps.FetchLyricsDialog
@@ -254,13 +255,14 @@ internal fun ExpressiveFullPlayerContent(
     val song = currentSong ?: retainedSong ?: return // Keep the player visible while transitioning
     var showSongInfoBottomSheet by remember { mutableStateOf(false) }
     var showPlaylistBottomSheet by remember { mutableStateOf(false) }
+    var showShareSheet by remember { mutableStateOf(false) }
     var showLyricsSheet by remember { mutableStateOf(false) }
     var showArtistPicker by rememberSaveable { mutableStateOf(false) }
     var showAudioFormatInfoSheet by rememberSaveable { mutableStateOf(false) }
     var showSleepTimerSheet by rememberSaveable { mutableStateOf(false) }
 
     val isAnyModalOpen = showLyricsSheet || showSongInfoBottomSheet || showPlaylistBottomSheet ||
-        showArtistPicker || showAudioFormatInfoSheet ||
+        showShareSheet || showArtistPicker || showAudioFormatInfoSheet ||
         showSleepTimerSheet
 
     LaunchedEffect(isAnyModalOpen) {
@@ -282,6 +284,9 @@ internal fun ExpressiveFullPlayerContent(
     }
     androidx.activity.compose.BackHandler(enabled = showPlaylistBottomSheet) {
         showPlaylistBottomSheet = false
+    }
+    androidx.activity.compose.BackHandler(enabled = showShareSheet) {
+        showShareSheet = false
     }
     androidx.activity.compose.BackHandler(enabled = showArtistPicker) {
         showArtistPicker = false
@@ -1298,6 +1303,27 @@ internal fun ExpressiveFullPlayerContent(
         )
     }
 
+    if (showShareSheet) {
+        val mediaIdClean = playbackAudioMetadata.mediaId?.removePrefix("youtube_")
+        val isMetadataForCurrentSong = mediaIdClean == null ||
+            mediaIdClean == song.id.removePrefix("youtube_") ||
+            mediaIdClean == song.youtubeId
+        ShareBottomSheet(
+            song = song,
+            onDismiss = { showShareSheet = false },
+            onAddToPlaylist = {
+                showShareSheet = false
+                showPlaylistBottomSheet = true
+            },
+            colorScheme = LocalMaterialTheme.current,
+            lyricsLines = lyricsLines,
+            formatTag = if (isMetadataForCurrentSong) playbackAudioMetadata.formatTag else null,
+            playbackMimeType = if (isMetadataForCurrentSong) playbackAudioMetadata.mimeType else null,
+            playbackSampleRate = if (isMetadataForCurrentSong) playbackAudioMetadata.sampleRate else null,
+            playbackBitDepth = if (isMetadataForCurrentSong) playbackAudioMetadata.bitDepth else null,
+        )
+    }
+
     if (showSongInfoBottomSheet) {
         PlayerOptionsSheet(
             song = song,
@@ -1305,8 +1331,7 @@ internal fun ExpressiveFullPlayerContent(
             player = playerViewModel,
             isFavoriteProvider = isFavoriteProvider,
             onFavoriteToggle = onFavoriteToggle,
-            metadata = playbackAudioMetadata,
-            lyricsLines = lyricsLines,
+            onOpenShare = { showShareSheet = true },
             onDismiss = { showSongInfoBottomSheet = false },
         )
     }

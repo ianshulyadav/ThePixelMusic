@@ -146,6 +146,13 @@ class ThemeStateHolder @Inject constructor(
             if (!isPreload && currentSongUriString == uriString && latestRequestedArtUri == uriString) {
                 _currentAlbumArtColorSchemePair.value = schemePair
                 _currentAlbumArtUri.value = uriString
+                if (schemePair != null) {
+                    synchronized(individualSchemesLock) {
+                        individualAlbumColorSchemes
+                            .getOrPut(uriString) { MutableStateFlow(schemePair) }
+                            .value = schemePair
+                    }
+                }
             }
         } catch (e: Exception) {
             if (!isPreload && albumArtUriAsUri != null && currentSongUriString == albumArtUriAsUri.toString()) {
@@ -214,13 +221,25 @@ class ThemeStateHolder @Inject constructor(
                     paletteStyle = currentPaletteStyle,
                     colorAccuracyLevel = currentPaletteAccuracy
                 )
+                if (scheme == null) {
+                    // Retry once bypassing caches in case artwork was not yet ready.
+                    kotlinx.coroutines.delay(500L)
+                    scheme = colorSchemeProcessor.getOrGenerateColorScheme(
+                        albumArtUri = uriString,
+                        paletteStyle = currentPaletteStyle,
+                        colorAccuracyLevel = currentPaletteAccuracy,
+                        forceRefresh = true
+                    )
+                }
             } catch (_: Exception) {
                 // Ignore or log
             } finally {
                 val targets = synchronized(pendingAlbumColorSchemeLock) {
                     pendingAlbumColorSchemeTargets.remove(uriString)?.toList().orEmpty()
                 }
-                targets.forEach { it.value = scheme }
+                if (scheme != null) {
+                    targets.forEach { it.value = scheme }
+                }
             }
         }
     }
@@ -231,14 +250,19 @@ class ThemeStateHolder @Inject constructor(
     ): StateFlow<ColorSchemePair?> {
         if (uriString.isBlank()) return emptyAlbumColorScheme
 
+        val currentMatch = _currentAlbumArtColorSchemePair.value
+            ?.takeIf { _currentAlbumArtUri.value == uriString }
         val (flow, needsGeneration) = synchronized(individualSchemesLock) {
             val existing = individualAlbumColorSchemes[uriString]
             if (existing != null) {
+                if (existing.value == null && currentMatch != null) {
+                    existing.value = currentMatch
+                }
                 existing to (eager && existing.value == null)
             } else {
-                val created = MutableStateFlow<ColorSchemePair?>(null)
+                val created = MutableStateFlow(currentMatch)
                 individualAlbumColorSchemes[uriString] = created
-                created to eager
+                created to (eager && currentMatch == null)
             }
         }
 

@@ -5,11 +5,9 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.ripple.RippleAlpha
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RippleConfiguration
 import androidx.compose.material3.Tab
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -28,22 +26,8 @@ private val TabSmoothMorphEasing = CubicBezierEasing(0.32f, 0f, 0.18f, 1f)
 private val TabColorAnimSpec = tween<Color>(durationMillis = 260, easing = TabSmoothMorphEasing)
 
 /**
- * Balanced Material 3 ripple configuration for Library header controls and tabs:
- * clearly visible on light/dark dynamic palettes without harsh flashes or stutter.
- */
-@OptIn(ExperimentalMaterial3Api::class)
-internal val LibraryTouchRippleConfiguration = RippleConfiguration(
-    rippleAlpha = RippleAlpha(
-        pressedAlpha = 0.16f,
-        focusedAlpha = 0.12f,
-        hoveredAlpha = 0.08f,
-        draggedAlpha = 0.14f,
-    ),
-)
-
-/**
  * Smooth Saurav-style tab transition using calm draw-phase background morphing with zero
- * Animatable bounce or neighbor offset kicks, keeping tab switches silky across Library.
+ * Animatable bounce, neighbor offset kicks, or ripple flashes across Library.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -80,7 +64,7 @@ fun TabAnimation(
         }
     }
 
-    CompositionLocalProvider(LocalRippleConfiguration provides LibraryTouchRippleConfiguration) {
+    CompositionLocalProvider(LocalRippleConfiguration provides null) {
         Tab(
             modifier = modifier
                 .padding(all = 4.dp)

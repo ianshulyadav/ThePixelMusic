@@ -9,6 +9,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.unshoo.pixelmusic.utils.ContentFilterUtils
 import androidx.compose.material3.ContainedLoadingIndicator
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -2031,6 +2035,7 @@ private sealed interface SpeedDialEntry {
     data class AlbumEntry(val album: FeedAlbum, override val card: ExploreCardItem) : SpeedDialEntry
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ExploreTopBar(
     onSettingsClick: () -> Unit,
@@ -2057,6 +2062,7 @@ fun ExploreTopBar(
         tonalElevation = 0.dp
     ) {
         TopAppBar(
+            windowInsets = TopAppBarDefaults.windowInsets.union(WindowInsets.statusBarsIgnoringVisibility),
             title = {
                 val exploreTitle = stringResource(R.string.tab_explore)
                 val titleFontSize = remember(exploreTitle) {

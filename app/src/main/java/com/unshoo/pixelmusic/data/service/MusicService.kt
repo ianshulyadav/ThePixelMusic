@@ -82,6 +82,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
@@ -101,6 +103,7 @@ import com.unshoo.pixelmusic.presentation.viewmodel.ColorSchemeProcessor
 import androidx.compose.ui.graphics.toArgb
 import com.unshoo.pixelmusic.ui.glancewidget.BarWidget4x1
 import com.unshoo.pixelmusic.ui.glancewidget.GridWidget2x2
+import com.unshoo.pixelmusic.ui.glancewidget.StudioGlanceWidget
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import com.unshoo.pixelmusic.data.preferences.ThemePreference
@@ -264,8 +267,16 @@ class MusicService : MediaLibraryService() {
         // JSON+DataStore rewrite on every Media3 event (track transition fires 3-4 listeners
         // within ~200ms) is unnecessary work. 1500ms coalesces those without harming restore.
         private const val PLAYBACK_SNAPSHOT_DEBOUNCE_MS = 1_500L
-        private const val WIDGET_STATE_DEBOUNCE_MS = 250L
+        private const val WIDGET_STATE_DEBOUNCE_MS = 60L
         private const val MEDIA_SESSION_BUTTON_DEBOUNCE_MS = 250L
+
+        @Volatile
+        private var activeInstance: MusicService? = null
+
+        /** Immediately sync live playback state to all widgets when MusicService is alive. */
+        fun requestImmediateWidgetSync() {
+            activeInstance?.syncWidgetsNow()
+        }
 
         /**
          * How often the telemetry watchdog checks that the 1s history/heartbeat loop is alive
@@ -443,6 +454,7 @@ class MusicService : MediaLibraryService() {
     }
 
     override fun onCreate() {
+        activeInstance = this
         // --- CRITICAL LIFECYCLE FIX (adopted from PixelMusic) ---
         // Self-start the service to decouple it from MainActivity's bound lifecycle.
         // This guarantees the OS won't instantly destroy it when the app is swiped
@@ -1910,7 +1922,7 @@ class MusicService : MediaLibraryService() {
             }
             // Push state immediately so the watch can foreground PixelMusic before
             // system media surfaces take over.
-            requestWidgetFullUpdate()
+            requestWidgetFullUpdate(immediate = true)
             mediaSession?.let { refreshMediaSessionUi(it) }
             schedulePlaybackSnapshotPersist(immediate = !isPlaying)
         }
@@ -1931,7 +1943,7 @@ class MusicService : MediaLibraryService() {
                 }
                 else -> clearHeadsetReconnectResume()
             }
-            requestWidgetFullUpdate()
+            requestWidgetFullUpdate(immediate = true)
             mediaSession?.let { refreshMediaSessionUi(it) }
             schedulePlaybackSnapshotPersist()
         }
@@ -2016,8 +2028,8 @@ class MusicService : MediaLibraryService() {
 
         override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) {
             // Some devices/apps deliver title/artist/art after transition callback.
-            // Force an immediate publish for real-time watch metadata.
-            requestWidgetFullUpdate()
+            // Force an immediate publish for real-time watch and widget metadata.
+            requestWidgetFullUpdate(immediate = true)
             mediaSession?.let { refreshMediaSessionUiWithFollowUp(it) }
             grantArtworkPermissionsForCurrentSong()
             // Only recompute RG if the track actually changed â€” onMediaMetadataChanged
@@ -2705,6 +2717,7 @@ class MusicService : MediaLibraryService() {
         if (isServiceDestroyed) null else mediaSession
 
     override fun onDestroy() {
+        if (activeInstance === this) activeInstance = null
         isServiceDestroyed = true
         streamContinuityWatchdogJob?.cancel()
         PlaybackActivityTracker.buffering = false
@@ -3294,16 +3307,32 @@ class MusicService : MediaLibraryService() {
     // Widget and media session updates
     private var debouncedWidgetUpdateJob: Job? = null
     private var followUpWidgetUpdateJob: Job? = null
+    @Volatile
+    private var widgetRefreshDirty: Boolean = false
+    @Volatile
+    private var widgetRefreshImmediate: Boolean = false
     private var followUpMediaSessionUiRefreshJob: Job? = null
     private var mediaSessionButtonRefreshJob: Job? = null
     private var lastAppliedMediaButtonSignature: String? = null
     private val widgetDelivery = WidgetDelivery()
 
-    private fun requestWidgetFullUpdate() {
-        debouncedWidgetUpdateJob?.cancel()
+    private fun syncWidgetsNow() {
+        widgetDelivery.invalidate()
+        requestWidgetFullUpdate(immediate = true)
+    }
+
+    private fun requestWidgetFullUpdate(immediate: Boolean = false) {
+        widgetRefreshDirty = true
+        if (immediate) widgetRefreshImmediate = true
+        if (debouncedWidgetUpdateJob?.isActive == true) return
         debouncedWidgetUpdateJob = serviceScope.launch {
-            delay(WIDGET_STATE_DEBOUNCE_MS)
-            refreshGlanceWidgets()
+            while (widgetRefreshDirty && !isServiceDestroyed) {
+                val skipDelay = widgetRefreshImmediate
+                widgetRefreshDirty = false
+                widgetRefreshImmediate = false
+                if (!skipDelay) delay(WIDGET_STATE_DEBOUNCE_MS)
+                refreshGlanceWidgets()
+            }
         }
     }
 
@@ -3757,7 +3786,7 @@ class MusicService : MediaLibraryService() {
         var complete = true
         val targets = withContext(Dispatchers.IO) {
             val manager = GlanceAppWidgetManager(applicationContext)
-            val widgets = listOf(PixelMusicGlanceWidget(), BarWidget4x1(), ControlWidget4x2(), GridWidget2x2())
+            val widgets = listOf(PixelMusicGlanceWidget(), BarWidget4x1(), ControlWidget4x2(), GridWidget2x2(), StudioGlanceWidget())
             widgets.mapNotNull { widget ->
                 try {
                     val ids = manager.getGlanceIds(widget.javaClass)
@@ -3777,20 +3806,25 @@ class MusicService : MediaLibraryService() {
         widgetDelivery.publish(buildPlayerInfo()) { info ->
             withContext(Dispatchers.IO) {
                 val state = info.toWidgetTransportState()
-                for ((widget, ids) in targets) {
-                    for (id in ids) {
-                        try {
-                            updateAppWidgetState(applicationContext, PlayerInfoStateDefinition, id) { state }
-                            widget.update(applicationContext, id)
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            Timber.tag(TAG).e(e, "Cannot update widget %s", id)
-                            complete = false
+                val allSent = kotlinx.coroutines.coroutineScope {
+                    targets.flatMap { (widget, ids) ->
+                        ids.map { id ->
+                            async {
+                                try {
+                                    updateAppWidgetState(applicationContext, PlayerInfoStateDefinition, id) { state }
+                                    widget.update(applicationContext, id)
+                                    true
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    Timber.tag(TAG).e(e, "Cannot update widget %s", id)
+                                    false
+                                }
+                            }
                         }
-                    }
+                    }.awaitAll().all { it }
                 }
-                complete
+                complete && allSent
             }
         }
     }

@@ -104,6 +104,12 @@ sealed class Screen(val route: String) {
     object EasterEgg : Screen("easter_egg")
     object BlurSettings : Screen("blur_settings")
     object CustomizeHome : Screen("customize_home")
+    object WidgetStudio : Screen("widget_studio")
+    object WidgetEditor : Screen("widget_editor?widgetId={widgetId}") {
+        fun createRoute(widgetId: String? = null): String =
+            if (widgetId.isNullOrBlank()) "widget_editor"
+            else "widget_editor?widgetId=${android.net.Uri.encode(widgetId)}"
+    }
 
     object ArtistSettings : Screen("artist_settings")
     object DelimiterConfig : Screen("delimiter_config")

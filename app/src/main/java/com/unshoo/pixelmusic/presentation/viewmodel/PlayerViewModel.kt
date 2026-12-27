@@ -6764,11 +6764,63 @@ class PlayerViewModel @Inject constructor(
                 }
             }
             withContext(Dispatchers.Main.immediate) {
-                dualPlayerEngine.masterPlayer.addMediaItems(mediaItems)
+                val player = dualPlayerEngine.masterPlayer
+                val wasEmpty = player.mediaItemCount == 0
+                player.addMediaItems(mediaItems)
+                if (wasEmpty && mediaItems.isNotEmpty()) {
+                    player.prepare()
+                    player.play()
+                }
             }
             val n = songs.size
             _toastEvents.emit(
                 context.resources.getQuantityString(R.plurals.n_songs_added_to_queue, n, n),
+            )
+        }
+    }
+
+    /**
+     * Inserts [songs] immediately after the current track in order, in one atomic player call.
+     */
+    fun addSongsNextToQueue(songs: List<Song>) {
+        if (songs.isEmpty()) return
+        val youtubeSongs = songs.filter { it.id.startsWith("youtube_") || it.youtubeId != null }
+        if (youtubeSongs.isNotEmpty()) {
+            viewModelScope.launch(Dispatchers.IO) {
+                saveYoutubeSongsToDb(youtubeSongs)
+            }
+        }
+        viewModelScope.launch {
+            val mediaItems = withContext(Dispatchers.Default) {
+                songs.map { MediaItemBuilder.asManuallyQueued(buildPlaybackMediaItem(it)) }.toMutableList()
+            }
+            withContext(Dispatchers.IO) {
+                mediaItems.take(3).forEachIndexed { idx, item ->
+                    val scheme = item.localConfiguration?.uri?.scheme
+                    if (scheme == "youtube" || scheme == "telegram" || scheme == "gdrive") {
+                        runCatching {
+                            mediaItems[idx] = dualPlayerEngine.preResolveForPlayback(item)
+                        }
+                    }
+                }
+            }
+            withContext(Dispatchers.Main.immediate) {
+                val player = dualPlayerEngine.masterPlayer
+                val wasEmpty = player.mediaItemCount == 0
+                val insertionIndex = if (player.currentMediaItemIndex != C.INDEX_UNSET) {
+                    (player.currentMediaItemIndex + 1).coerceAtMost(player.mediaItemCount)
+                } else {
+                    player.mediaItemCount
+                }
+                player.addMediaItems(insertionIndex, mediaItems)
+                if (wasEmpty && mediaItems.isNotEmpty()) {
+                    player.prepare()
+                    player.play()
+                }
+            }
+            val n = songs.size
+            _toastEvents.emit(
+                context.resources.getQuantityString(R.plurals.n_songs_will_play_next, n, n),
             )
         }
     }

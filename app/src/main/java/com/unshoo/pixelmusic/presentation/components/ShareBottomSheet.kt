@@ -76,7 +76,6 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.LinearWavyProgressIndicator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -131,7 +130,7 @@ object LyricCleaner {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.ui.ExperimentalComposeUiApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun ShareBottomSheet(
     song: Song,
@@ -150,15 +149,24 @@ fun ShareBottomSheet(
         EntryPointAccessors.fromApplication(appContext, ShareBottomSheetEntryPoint::class.java)
     }
     val themeStateHolder = entryPoint.themeStateHolder()
-    val albumColorSchemeState by themeStateHolder.getAlbumColorSchemeFlow(song.albumArtUriString.orEmpty()).collectAsStateWithLifecycle(initialValue = null)
+    val artUri = song.albumArtUriString.orEmpty()
+    val albumColorSchemeFlow = remember(themeStateHolder, artUri) {
+        themeStateHolder.getAlbumColorSchemeFlow(artUri)
+    }
+    val albumColorSchemeState by albumColorSchemeFlow.collectAsStateWithLifecycle()
+    val activePlayerSchemePair by themeStateHolder.currentAlbumArtColorSchemePair.collectAsStateWithLifecycle()
+    val activePlayerArtUri by themeStateHolder.currentAlbumArtUri.collectAsStateWithLifecycle()
+    val resolvedAlbumColorScheme = remember(albumColorSchemeState, activePlayerSchemePair, activePlayerArtUri, artUri) {
+        albumColorSchemeState ?: activePlayerSchemePair?.takeIf { artUri.isNotBlank() && activePlayerArtUri == artUri }
+    }
+    val fallbackDarkScheme = remember(colorScheme) {
+        if (colorScheme.surface.luminance() < 0.5f) colorScheme else DarkColorScheme
+    }
     val userPreferencesRepository = remember(entryPoint) { entryPoint.userPreferencesRepository() }
     val useBlurEffects by userPreferencesRepository.effectiveBlurEffectsFlow.collectAsStateWithLifecycle(initialValue = false)
     val performanceModeEnabled = com.unshoo.pixelmusic.ui.theme.LocalPerformanceModeEnabled.current
     val storyCardBlurEnabled by userPreferencesRepository.storyCardBlurEnabledFlow.collectAsStateWithLifecycle(initialValue = true)
     val isStoryCardBlurActive = !performanceModeEnabled && useBlurEffects && storyCardBlurEnabled
-    val bottomSheetBlurEnabled by userPreferencesRepository.bottomSheetBlurEnabledFlow.collectAsStateWithLifecycle(initialValue = true)
-    val isBottomSheetBlurActive = !LocalPlayerOptionPage.current && !performanceModeEnabled && useBlurEffects && bottomSheetBlurEnabled
-
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -214,7 +222,7 @@ fun ShareBottomSheet(
                 val targetWidth = 1080
                 val targetHeight = 1920
                 val scaledBitmap = if (rawBitmap.width != targetWidth || rawBitmap.height != targetHeight) {
-                    Bitmap.createScaledBitmap(rawBitmap, targetWidth, targetHeight, true)
+                    withContext(Dispatchers.Default) { Bitmap.createScaledBitmap(rawBitmap, targetWidth, targetHeight, true) }
                 } else {
                     rawBitmap
                 }
@@ -246,16 +254,18 @@ fun ShareBottomSheet(
             cornerRadiusBL = 0.dp, smoothnessAsPercentTR = 60
         )
     }
-    val sheetContainerColor = if (isBottomSheetBlurActive) colorScheme.surfaceContainer.copy(alpha = 0.82f) else colorScheme.surfaceContainer
+    val sheetContainerColor = colorScheme.surfaceContainer
     PlayerChildSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = sheetContainerColor,
+        containerColor = sheetContainerColor.copy(alpha = 1f),
         shape = sheetShape,
-        dragHandle = null,
-        contentWindowInsets = { WindowInsets(0, 0, 0, 0) }
+        dragHandle = {
+            Box(Modifier.padding(top = 12.dp, bottom = 4.dp)
+                .size(40.dp, 4.dp).background(colorScheme.onSurfaceVariant.copy(alpha = 0.3f), CircleShape))
+        },
+        contentWindowInsets = { WindowInsets.statusBarsIgnoringVisibility.only(WindowInsetsSides.Top) }
     ) {
-        ApplyBottomSheetWindowBlur(isBottomSheetBlurActive)
         MaterialTheme(
             colorScheme = colorScheme,
             typography = MaterialTheme.typography,
@@ -265,26 +275,9 @@ fun ShareBottomSheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(sheetShape)
-                    .background(sheetContainerColor)
                     .verticalScroll(rememberScrollState())
                     .padding(bottom = 16.dp)
             ) {
-                // Custom Drag Handle inside the Column
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 12.dp, bottom = 4.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .width(40.dp)
-                            .height(4.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f))
-                    )
-                }
                 // ── Header (Title + Light/Dark Mode Switcher) ───────────────
                 Spacer(Modifier.height(8.dp))
                 Row(
@@ -482,17 +475,17 @@ fun ShareBottomSheet(
                     contentAlignment = Alignment.Center
                 ) {
                     AnimatedContent(
-                        targetState = Pair(selectedCardMode, selectedLyrics.toList()),
+                        targetState = selectedCardMode,
                         transitionSpec = {
                             fadeIn(tween(200)) togetherWith fadeOut(tween(150))
                         },
                         label = "cardPreview"
-                    ) { (mode, lyricsList) ->
+                    ) { mode ->
+                        val lyricsSnapshot = if (mode == 1) selectedLyrics.toList() else emptyList()
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth(0.70f)
-                                .shadow(elevation = 16.dp, shape = cardShape, clip = true)
-                                .clip(cardShape)
+                                .shadow(elevation = 4.dp, shape = cardShape, clip = true)
                         ) {
                             ShareableCard(
                                 modifier = Modifier
@@ -500,10 +493,10 @@ fun ShareBottomSheet(
                                     .capturable(captureController),
                                 song = song,
                                 isLyricsMode = mode == 1,
-                                selectedLyrics = lyricsList,
+                                selectedLyrics = lyricsSnapshot,
                                 themeStyle = activeThemeStyle,
                                 colorScheme = colorScheme,
-                                albumColorScheme = albumColorSchemeState,
+                                albumColorScheme = resolvedAlbumColorScheme,
                                 isCardDark = isCardDark,
                                 isBlurEnabled = isStoryCardBlurActive,
                                 formatTag = formatTag,
@@ -560,7 +553,7 @@ fun ShareBottomSheet(
                                     }
                             ) {
                                 // Draw preview inside swatch circle (Always rich dark theme palette)
-                                val darkPalette = albumColorSchemeState?.dark ?: DarkColorScheme
+                                val darkPalette = resolvedAlbumColorScheme?.dark ?: fallbackDarkScheme
                                 when (style) {
                                     ShareThemeStyle.DYNAMIC_PALETTE -> {
                                         Box(
@@ -579,18 +572,7 @@ fun ShareBottomSheet(
                                     }
                                     ShareThemeStyle.BLURRED_ARTWORK -> {
                                         Box(modifier = Modifier.fillMaxSize()) {
-                                            SmartImage(
-                                                model = song.albumArtUriString,
-                                                contentDescription = null,
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier
-                                                    .fillMaxSize()
-                                                    .then(
-                                                        if (!performanceModeEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                                            Modifier.blur(10.dp)
-                                                        } else Modifier
-                                                    )
-                                            )
+                                            ShareBackdrop(song.albumArtUriString, 16, Modifier.fillMaxSize())
                                             Box(
                                                 modifier = Modifier
                                                     .fillMaxSize()
@@ -730,7 +712,7 @@ fun ShareBottomSheet(
                                             "${context.packageName}.fileprovider",
                                             file
                                         )
-                                        val activeDarkScheme = albumColorSchemeState?.dark ?: DarkColorScheme
+                                        val activeDarkScheme = resolvedAlbumColorScheme?.dark ?: fallbackDarkScheme
                                         val topColor = when (activeThemeStyle) {
                                             ShareThemeStyle.DYNAMIC_PALETTE -> activeDarkScheme.primaryContainer
                                             ShareThemeStyle.SOOTHING_GRADIENT -> activeDarkScheme.primary
@@ -897,8 +879,9 @@ private fun ShareableCard(
     playbackBitDepth: Int? = null,
 ) {
     val cardRatio = 9f / 16f
-    val darkScheme = albumColorScheme?.dark ?: DarkColorScheme
-    val lightScheme = albumColorScheme?.light ?: LightColorScheme
+    val isInputDark = colorScheme.surface.luminance() < 0.5f
+    val darkScheme = albumColorScheme?.dark ?: if (isInputDark) colorScheme else DarkColorScheme
+    val lightScheme = albumColorScheme?.light ?: if (!isInputDark) colorScheme else LightColorScheme
 
     // Outer card background is ALWAYS dark & rich for Instagram / Snapchat share cards
     val bgScheme = darkScheme
@@ -962,28 +945,11 @@ private fun ShareableCard(
                         .fillMaxSize()
                         .background(Color.Black)
                 ) {
-                    AsyncImage(
-                        model = ImageRequest.Builder(LocalContext.current)
-                            .data(song.albumArtUriString)
-                            .size(1080, 1920)
-                            .build(),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .graphicsLayer {
-                                scaleX = 1.08f
-                                scaleY = 1.08f
-                                alpha = 0.90f
-                            }
-                            .then(
-                                if (!com.unshoo.pixelmusic.ui.theme.LocalPerformanceModeEnabled.current && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                    Modifier.blur(14.dp)
-                                } else {
-                                    Modifier
-                                }
-                            )
-                    )
+                    ShareBackdrop(song.albumArtUriString, 48, Modifier.fillMaxSize().graphicsLayer {
+                        scaleX = 1.08f
+                        scaleY = 1.08f
+                        alpha = 0.90f
+                    })
                     // Atmospheric subtle depth tint so the artwork is clearly recognizable and visible
                     Box(
                         modifier = Modifier
@@ -1280,27 +1246,21 @@ private fun SongMiniCard(
                 .height(9.dp),
             contentAlignment = Alignment.CenterStart
         ) {
-            LinearWavyProgressIndicator(
-                progress = { progressRatio },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(7.dp),
-                color = albumScheme.primary,
-                trackColor = albumScheme.onPrimaryContainer.copy(alpha = 0.2f),
-                stroke = stroke,
-                trackStroke = stroke,
-                wavelength = 10.dp,
-                amplitude = { 0.35f },
-                waveSpeed = 4.dp
-            )
-
-            // Thumb Indicator dot
-            Canvas(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(9.dp)
-            ) {
-                val thumbRadiusPx = 3.5.dp.toPx()
+            // The share preview has a fixed position. Draw once without a frame clock.
+            Canvas(Modifier.fillMaxSize()) {
+                val y = size.height / 2f
+                val stop = size.width * progressRatio
+                drawLine(albumScheme.onPrimaryContainer.copy(alpha = 0.2f),
+                    Offset(stop, y), Offset(size.width, y), stroke.width, StrokeCap.Round)
+                val wave = Path().apply {
+                    moveTo(0f, y)
+                    val wavelength = 10.dp.toPx()
+                    for (x in 1..stop.toInt()) {
+                        lineTo(x.toFloat(), y + 1.dp.toPx() * kotlin.math.sin(x * 6.283185f / wavelength))
+                    }
+                }
+                drawPath(wave, albumScheme.primary, style = stroke)
+                val thumbRadiusPx = 3.dp.toPx()
                 val thumbX = size.width * progressRatio
                 drawCircle(
                     color = albumScheme.onPrimaryContainer,
@@ -1479,23 +1439,8 @@ private fun BoxScope.MiniCardAtmosphereBackdrop(
                 scaleY = 1.20f
                 alpha = if (isCardDark) 0.65f else 0.45f
             }
-            .then(
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    Modifier.blur(if (isCardDark) 52.dp else 60.dp)
-                } else {
-                    Modifier
-                }
-            )
     ) {
-        AsyncImage(
-            model = ImageRequest.Builder(LocalContext.current)
-                .data(albumArtUri)
-                .size(96, 96)
-                .build(),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
-        )
+        ShareBackdrop(albumArtUri, 16, Modifier.fillMaxSize())
     }
 
     Box(
@@ -1905,4 +1850,26 @@ private fun shareToInstagramStory(
 interface ShareBottomSheetEntryPoint {
     fun themeStateHolder(): ThemeStateHolder
     fun userPreferencesRepository(): UserPreferencesRepository
+}
+
+
+// Cache a tiny softened texture in Coil. Moving the sheet only scales the texture,
+// so the GPU doesn't have to blur the full card and its swatches on every drag.
+@Composable
+private fun ShareBackdrop(uri: String?, side: Int, modifier: Modifier) {
+    val context = LocalContext.current
+    val request = remember(context, uri, side) {
+        ImageRequest.Builder(context).data(uri).size(side * 2, side * 2)
+            .allowHardware(false).crossfade(false)
+            .transformations(object : coil.transform.Transformation {
+                override val cacheKey = "share-soft-v1-" + side
+                override suspend fun transform(input: Bitmap, size: coil.size.Size): Bitmap {
+                    val edge = minOf(input.width, input.height)
+                    val square = Bitmap.createBitmap(input, (input.width - edge) / 2, (input.height - edge) / 2, edge, edge)
+                    val tiny = Bitmap.createScaledBitmap(square, side / 2, side / 2, true)
+                    return Bitmap.createScaledBitmap(tiny, side * 2, side * 2, true)
+                }
+            }).build()
+    }
+    AsyncImage(model = request, contentDescription = null, contentScale = ContentScale.Crop, modifier = modifier)
 }

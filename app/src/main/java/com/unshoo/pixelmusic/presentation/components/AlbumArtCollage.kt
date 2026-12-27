@@ -11,6 +11,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -95,7 +96,7 @@ fun AlbumArtCollage(
                                 targetSize = SmartImageIntermediateTargetSize,
                                 contentDescription = null,
                                 contentScale = ContentScale.Crop,
-                                shape = if (cfg.rot == 0f) cfg.shape else androidx.compose.ui.graphics.RectangleShape,
+                                shape = androidx.compose.ui.graphics.RectangleShape,
                                 modifier = Modifier
                                     .size(cfg.width, cfg.height)
                                     .align(cfg.align)
@@ -108,7 +109,7 @@ fun AlbumArtCollage(
                                                 clip = true
                                             }
                                         } else {
-                                            Modifier
+                                            Modifier.clip(cfg.shape)
                                         }
                                     )
                                     .clickable(
@@ -128,7 +129,7 @@ fun AlbumArtCollage(
                                 targetSize = SmartImageIntermediateTargetSize,
                                 contentDescription = null,
                                 contentScale = ContentScale.Crop,
-                                shape = if (cfg.rot == 0f) cfg.shape else androidx.compose.ui.graphics.RectangleShape,
+                                shape = androidx.compose.ui.graphics.RectangleShape,
                                 modifier = Modifier
                                     .size(cfg.width, cfg.height)
                                     .align(cfg.align)
@@ -141,7 +142,7 @@ fun AlbumArtCollage(
                                                 clip = true
                                             }
                                         } else {
-                                            Modifier
+                                            Modifier.clip(cfg.shape)
                                         }
                                     )
                                     .clickable(

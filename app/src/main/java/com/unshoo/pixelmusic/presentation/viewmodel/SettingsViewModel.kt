@@ -107,7 +107,7 @@ data class SettingsUiState(
     val crossfadeDuration: Int = 2000,
     val persistentShuffleEnabled: Boolean = false,
     val folderBackGestureNavigation: Boolean = true,
-    val lrcRedFirst: Boolean = false,
+    val onlineLyricsOrder: String = "lrclib",
     val lyricsSourcePreference: LyricsSourcePreference = LyricsSourcePreference.API_FIRST,
     val autoScanLrcFiles: Boolean = false,
     val blockedDirectories: Set<String> = emptySet(),
@@ -262,7 +262,7 @@ private sealed interface SettingsUiUpdate {
         val crossfadeDuration: Int,
         val persistentShuffleEnabled: Boolean,
         val folderBackGestureNavigation: Boolean,
-        val lrcRedFirst: Boolean,
+        val onlineLyricsOrder: String,
         val lyricsSourcePreference: LyricsSourcePreference,
         val autoScanLrcFiles: Boolean,
         val blockedDirectories: Set<String>,
@@ -729,7 +729,7 @@ class SettingsViewModel @Inject constructor(
                 userPreferencesRepository.scrobbleMinSongDurationFlow,
                 userPreferencesRepository.scrobbleDelaySecondsFlow,
                 userPreferencesRepository.dynamicIslandEnabledFlow,
-                userPreferencesRepository.lrcRedFirstFlow
+                userPreferencesRepository.onlineLyricsOrderFlow
             ) { values ->
                 SettingsUiUpdate.Group2(
                     keepPlayingInBackground = values[0] as Boolean,
@@ -760,7 +760,7 @@ class SettingsViewModel @Inject constructor(
                     scrobbleMinSongDuration = values[25] as Int,
                     scrobbleDelaySeconds = values[26] as Int,
                     dynamicIslandEnabled = values[27] as Boolean,
-                    lrcRedFirst = values[28] as Boolean
+                    onlineLyricsOrder = values[28] as String
                 )
             }.collect { update ->
                 _uiState.update { state ->
@@ -774,7 +774,7 @@ class SettingsViewModel @Inject constructor(
                         crossfadeDuration = update.crossfadeDuration,
                         persistentShuffleEnabled = update.persistentShuffleEnabled,
                         folderBackGestureNavigation = update.folderBackGestureNavigation,
-                        lrcRedFirst = update.lrcRedFirst,
+                        onlineLyricsOrder = update.onlineLyricsOrder,
                         lyricsSourcePreference = update.lyricsSourcePreference,
                         autoScanLrcFiles = update.autoScanLrcFiles,
                         blockedDirectories = update.blockedDirectories,
@@ -1625,8 +1625,8 @@ fun setBeta05CleanInstallDisclaimerDismissed(dismissed: Boolean) {
         }
     }
 
-    fun setLrcRedFirst(enabled: Boolean) {
-        viewModelScope.launch { userPreferencesRepository.setLrcRedFirst(enabled) }
+    fun setOnlineLyricsOrder(order: String) {
+        viewModelScope.launch { userPreferencesRepository.setOnlineLyricsOrder(order) }
     }
 
     fun setLyricsSourcePreference(preference: LyricsSourcePreference) {
@@ -1866,6 +1866,15 @@ fun setBeta05CleanInstallDisclaimerDismissed(dismissed: Boolean) {
 
     val animatedCanvasEnabled: StateFlow<Boolean> = userPreferencesRepository.animatedCanvasEnabledFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    val canvasSourceMode: StateFlow<String> = userPreferencesRepository.canvasSourceModeFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), com.unshoo.pixelmusic.data.preferences.CANVAS_MODE_BOTH)
+
+    fun setCanvasSourceMode(mode: String) {
+        viewModelScope.launch {
+            userPreferencesRepository.setCanvasSourceMode(mode)
+        }
+    }
 
     val canvasSourceOrder: StateFlow<String> = userPreferencesRepository.canvasSourceOrderFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), com.unshoo.pixelmusic.data.preferences.CANVAS_ORDER_SPOTIFY_FIRST)

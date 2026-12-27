@@ -92,7 +92,7 @@ class LyricsRepositoryImpl @Inject constructor(
     private val lrcLibApiService: LrcLibApiService,
     private val lyricsDao: com.unshoo.pixelmusic.data.database.LyricsDao,
     private val okHttpClient: OkHttpClient,
-    private val lrcRedFirst: Flow<Boolean> = flowOf(false)
+    private val onlineLyricsOrder: Flow<String> = flowOf("lrclib")
 ) : LyricsRepository {
 
 
@@ -445,7 +445,13 @@ class LyricsRepositoryImpl @Inject constructor(
                 runCatching { block() }.getOrNull()
             }
         }
-        val preferLrcRed = lrcRedFirst.first()
+        val order = onlineLyricsOrder.first()
+        val preferLrcRed = order == "lrc_red"
+        val mornye = if (order == "mornye") extra {
+            mornyeLyrics(providerTitle(song), providerArtist(song), song)?.let {
+                ProviderLyrics(it.rawLyrics, it.lyrics, ZarzLyrics.NAME)
+            }
+        } else null
         val betterLyrics = extra { fetchFromBetterLyrics(song) }
         val lrcRedJob = extra {
             lrcRed(providerTitle(song), providerArtist(song), song)?.let {
@@ -459,7 +465,9 @@ class LyricsRepositoryImpl @Inject constructor(
         }
         val netease = extra { fetchFromNetease(song) }
         val kugou = extra { fetchFromKugou(song) }
-        val ranked = if (preferLrcRed) {
+        val ranked = if (mornye != null) {
+            listOf(mornye, lrcLib, betterLyrics, lrcRedJob, netease, kugou)
+        } else if (preferLrcRed) {
             listOf(lrcRedJob, betterLyrics, lrcLib, netease, kugou)
         } else {
             listOf(betterLyrics, lrcLib, lrcRedJob, netease, kugou)
@@ -582,12 +590,14 @@ class LyricsRepositoryImpl @Inject constructor(
         song.displayArtist.trim().replace(Regex("\\(.*?\\)"), "")
             .split(",", "&", " feat.", " ft.", " featuring", " x ").first().trim()
 
-    private fun httpGet(url: String, referer: String? = null): String? {
+    private fun httpGet(url: String, referer: String? = null, timeoutMs: Long? = null): String? {
         val request = Request.Builder().url(url).get()
             .header("User-Agent", "Mozilla/5.0 (Android) PixelMusic")
             .apply { if (referer != null) header("Referer", referer) }
             .build()
-        return okHttpClient.newCall(request).execute().use { response ->
+        val call = okHttpClient.newCall(request)
+        if (timeoutMs != null) call.timeout().timeout(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+        return call.execute().use { response ->
             if (response.isSuccessful) response.body.string() else null
         }
     }
@@ -1614,6 +1624,35 @@ class LyricsRepositoryImpl @Inject constructor(
         }
     }
 
+    private suspend fun mornyeLyrics(title: String, artist: String?, song: Song?): LyricsSearchResult? =
+        withContext(Dispatchers.IO) {
+            if (title.isBlank()) return@withContext null
+            try {
+                val query = enc(listOfNotNull(title, artist).joinToString(" "))
+                val lookup = httpGet("https://itunes.apple.com/search?entity=song&limit=12&term=" + query, timeoutMs = 3000L)
+                    ?: return@withContext null
+                val rows = org.json.JSONObject(lookup).getJSONArray("results")
+                val row = (0 until rows.length()).mapNotNull { rows.optJSONObject(it) }.firstOrNull {
+                    titleMatchScore(title, it.optString("trackName"), RemoteLyricsMatchMode.AUTOMATIC) != null &&
+                        (artist.isNullOrBlank() || artistMatchScore(artist, it.optString("artistName")) != null) &&
+                        (song == null || durationMatches(song, it.optLong("trackTimeMillis"))) &&
+                        it.optLong("trackId") > 0
+                } ?: return@withContext null
+                val id = row.getLong("trackId")
+                val body = httpGet("https://api.zarz.moe/apple-music/lyrics?id=$id&v=1", timeoutMs = 4500L) ?: return@withContext null
+                val raw = ZarzLyrics.parse(org.json.JSONObject(body)) ?: return@withContext null
+                val parsed = parsedProviderLyrics(raw, ZarzLyrics.NAME) ?: return@withContext null
+                val record = LrcLibResponse(-1, row.optString("trackName"), row.optString("artistName"),
+                    row.optString("collectionName"), row.optLong("trackTimeMillis") / 1000.0,
+                    raw.takeUnless { it.startsWith("[") }, raw.takeIf { it.startsWith("[") })
+                LyricsSearchResult(record, parsed.lyrics.copy(provider = ZarzLyrics.NAME), raw)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+        }
+
     private suspend fun orderedSearch(
         title: String,
         artist: String?,
@@ -1621,8 +1660,14 @@ class LyricsRepositoryImpl @Inject constructor(
         searchLrcLib: suspend () -> Result<Pair<String, List<LyricsSearchResult>>>
     ): Result<Pair<String, List<LyricsSearchResult>>> {
         var failure: Throwable? = null
+        val order = onlineLyricsOrder.first()
+        if (order == "mornye") {
+            mornyeLyrics(title, artist, song)?.let {
+                return Result.success(listOfNotNull(title, artist).joinToString(" ") to listOf(it))
+            }
+        }
         val match = firstOnlineMatch(
-            lrcRedFirst = lrcRedFirst.first(),
+            lrcRedFirst = order == "lrc_red",
             lrclib = { searchLrcLib().onFailure { failure = it }.getOrNull() },
             lrcRed = {
                 lrcRed(title, artist, song)?.let {

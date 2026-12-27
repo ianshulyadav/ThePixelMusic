@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 
 package com.unshoo.pixelmusic.presentation.screens
 
@@ -162,8 +162,11 @@ import com.unshoo.pixelmusic.presentation.components.SmartImageCardTargetSize
 import com.unshoo.pixelmusic.presentation.components.SmartImageIntermediateTargetSize
 import com.unshoo.pixelmusic.presentation.components.resolveMainScreenBottomGradientHeight
 import com.unshoo.pixelmusic.presentation.components.resolveNavBarOccupiedHeight
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.ui.res.stringResource
 import com.unshoo.pixelmusic.presentation.components.PlaylistArtCollage
@@ -887,11 +890,12 @@ fun LibraryScreen(
     Scaffold(
         modifier = Modifier.background(brush = gradientBrush),
         topBar = {
-            CompositionLocalProvider(LocalRippleConfiguration provides LibraryTouchRippleConfiguration) {
+            CompositionLocalProvider(LocalRippleConfiguration provides null) {
             Column(
                 modifier = Modifier.background(headerContainerColor)
             ) {
                 TopAppBar(
+                    windowInsets = TopAppBarDefaults.windowInsets.union(WindowInsets.statusBarsIgnoringVisibility),
                     title = {
                         if (isCompactNavigation) {
                             LibraryNavigationPill(
