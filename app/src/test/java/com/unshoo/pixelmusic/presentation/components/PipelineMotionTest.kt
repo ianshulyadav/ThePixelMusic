@@ -49,9 +49,15 @@ class PipelineMotionTest {
     fun waveFollowsOutputAndSettlesBeforeRestart() {
         for (x in listOf(0f, 0.5f, 1.04f)) {
             assertEquals(0f, motion.waterWave(0f, x), 0f)
-            assertTrue(motion.waterWave(1.2f + x * 2.5f, x) > 0f)
-            assertTrue(motion.waterWave(2.25f + x * 2.5f, x) < 0f)
-            assertEquals(0f, motion.waterWave(6f, x), 0f)
+            val peak = 0.9f + x * 2f
+            var previous = motion.waterWave(peak, x)
+            assertEquals(0.32f, previous, 0.0001f)
+            for (step in 1..22) {
+                val value = motion.waterWave(peak + step / 10f, x)
+                assertTrue(value in 0f..previous)
+                previous = value
+            }
+            assertEquals(0f, motion.waterWave(4.4f, x), 0f)
         }
     }
 

@@ -16,10 +16,11 @@ internal object PipelineMotion {
         return if (abs(offset) < REST) offset else REST
     }
 
-    // A depression followed by a smaller returning crest, delayed across the mesh.
+    // A shallow wave returns to rest without overshooting the mesh.
     fun waterWave(distance: Float, x: Float): Float {
-        val t = distance - 1.2f - x * 2.5f
-        return pulse(t / 1.2f) - 0.55f * pulse((t - 1.05f) / 0.95f)
+        val t = distance - 0.9f - x * 2f
+        val duration = if (t < 0f) 0.9f else 1.35f
+        return 0.32f * pulse(t / duration)
     }
 
     private fun pulse(x: Float): Float {
