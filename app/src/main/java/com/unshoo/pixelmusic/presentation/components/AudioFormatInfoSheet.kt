@@ -93,13 +93,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
@@ -119,6 +123,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.graphics.shapes.Morph
+import androidx.graphics.shapes.MutableCubic
 import com.google.android.material.color.utilities.Hct
 import com.unshoo.pixelmusic.R
 import com.unshoo.pixelmusic.data.model.Song
@@ -131,19 +137,15 @@ import com.unshoo.pixelmusic.utils.AudioMetaUtils
 import kotlinx.coroutines.launch
 import java.io.File
 import java.util.Locale
-import kotlin.math.abs
 
 @Immutable
-private data class StreamAccent(
-    val pill: Color,
-    val onPill: Color,
-    val node: Color,
-    val onNode: Color,
+private data class StageColors(
+    val node: MeshColors,
     val signal: Color,
 )
 
 @Immutable
-private data class ButtonFinish(
+private data class MeshColors(
     val base: Color,
     val vivid: Color,
     val accent: Color,
@@ -153,12 +155,12 @@ private data class ButtonFinish(
 
 @Immutable
 private data class StreamPalette(
-    val depth: StreamAccent,
-    val rate: StreamAccent,
-    val bitrate: StreamAccent,
-    val channels: StreamAccent,
-    val size: StreamAccent,
-    val button: ButtonFinish,
+    val source: StageColors,
+    val decoder: StageColors,
+    val resampler: StageColors,
+    val engine: StageColors,
+    val output: StageColors,
+    val button: MeshColors,
 )
 
 @Composable
@@ -169,17 +171,19 @@ private fun rememberStreamPalette(): StreamPalette {
         val primary = Hct.fromInt(colors.primary.toArgb())
         val baseHue = if (primary.chroma < 8.0) 305.0 else primary.hue
 
-        // Keep the dark theme's bright nodes. In light mode rotate the artwork hue,
-        // using fixed Material tones for readable icons even on muted album palettes.
-        fun accent(rotation: Double, darkNode: Color, darkIcon: Color): StreamAccent {
-            if (!light) {
-                val pill = lerp(colors.surfaceContainerLow, darkNode, 0.18f)
-                return StreamAccent(pill, darkNode, darkNode, darkIcon, darkNode)
-            }
-            val hue = (baseHue + rotation + 360.0) % 360.0
-            fun tone(value: Double, chroma: Double = 52.0) = Color(Hct.from(hue, chroma, value).toInt())
-            val ink = tone(27.0)
-            return StreamAccent(tone(90.0, 26.0), ink, tone(81.0, 38.0), ink, tone(48.0))
+        fun accent(rotation: Double, darkNode: Color, darkIcon: Color): StageColors {
+            val hue = if (light) baseHue + rotation else Hct.fromInt(darkNode.toArgb()).hue
+            fun tone(offset: Double, chroma: Double, value: Double) =
+                Color(Hct.from(hue + offset, chroma, value).toInt())
+
+            val node = MeshColors(
+                base = if (light) tone(0.0, 38.0, 81.0) else darkNode,
+                vivid = tone(0.0, 58.0, 72.0),
+                accent = tone(50.0, 50.0, 76.0),
+                highlight = tone(-12.0, 30.0, 91.0),
+                label = if (light) tone(0.0, 52.0, 23.0) else darkIcon,
+            )
+            return StageColors(node, if (light) tone(0.0, 52.0, 48.0) else darkNode)
         }
 
         // A warm primary gives coral and gold. Rotate both together for other
@@ -191,12 +195,12 @@ private fun rememberStreamPalette(): StreamPalette {
         val lift = if (light) 0.0 else 4.0
 
         StreamPalette(
-            depth = accent(0.0, colors.primary, colors.onPrimary),
-            rate = accent(-55.0, colors.tertiary, colors.onTertiary),
-            bitrate = accent(-144.0, colors.secondary, colors.onSecondary),
-            channels = accent(100.0, colors.primary, colors.onPrimary),
-            size = accent(48.0, colors.tertiary, colors.onTertiary),
-            button = ButtonFinish(
+            source = accent(0.0, colors.primary, colors.onPrimary),
+            decoder = accent(-55.0, colors.tertiary, colors.onTertiary),
+            resampler = accent(-144.0, colors.secondary, colors.onSecondary),
+            engine = accent(100.0, colors.primary, colors.onPrimary),
+            output = accent(48.0, colors.tertiary, colors.onTertiary),
+            button = MeshColors(
                 base = finishColor(-4.0, 55.0, 71.0 + lift),
                 vivid = finishColor(0.0, 74.0, 64.0 + lift),
                 accent = finishColor(53.0, 51.0, 62.0 + lift),
@@ -211,7 +215,7 @@ private fun rememberStreamPalette(): StreamPalette {
 private data class StreamSpecPill(
     val icon: ImageVector,
     val text: String,
-    val accent: StreamAccent,
+    val shape: Shape,
 )
 
 @Immutable
@@ -220,9 +224,17 @@ private data class PipelineStage(
     val primaryLine: String,
     val secondaryLine: String?,
     val icon: ImageVector,
-    val shape: Shape,
-    val accent: StreamAccent,
+    val morph: Morph,
+    val accent: StageColors,
 )
+
+private object PipelineMorphs {
+    val source = Morph(MaterialShapes.Cookie9Sided, MaterialShapes.Clover4Leaf)
+    val decoder = Morph(MaterialShapes.SoftBurst, MaterialShapes.Cookie6Sided)
+    val resampler = Morph(MaterialShapes.Clover4Leaf, MaterialShapes.Cookie9Sided)
+    val engine = Morph(MaterialShapes.Cookie12Sided, MaterialShapes.Flower)
+    val output = Morph(MaterialShapes.Flower, MaterialShapes.Cookie9Sided)
+}
 
 @Composable
 fun AudioFormatInfoSheet(
@@ -367,15 +379,18 @@ fun AudioFormatInfoSheet(
         it.startsWith("/") || it.startsWith("file:") || it.startsWith("content:")
     }
 
+    val cookie9 = MaterialShapes.Cookie9Sided.toShape()
+    val clover4 = MaterialShapes.Clover4Leaf.toShape()
+    val cookie12 = MaterialShapes.Cookie12Sided.toShape()
+    val flower = MaterialShapes.Flower.toShape()
+
     val palette = rememberStreamPalette()
-    val specPills = remember(palette, bitDepthText, sampleRateText, bitrateText, channels, trackSizeText) {
-        buildList {
-            bitDepthText?.let { add(StreamSpecPill(Icons.Rounded.HighQuality, it, palette.depth)) }
-            sampleRateText?.let { add(StreamSpecPill(Icons.Rounded.Speed, it, palette.rate)) }
-            bitrateText?.let { add(StreamSpecPill(Icons.Rounded.Equalizer, it, palette.bitrate)) }
-            channels?.let { add(StreamSpecPill(Icons.Rounded.Headphones, it, palette.channels)) }
-            trackSizeText?.let { add(StreamSpecPill(Icons.Rounded.Storage, it, palette.size)) }
-        }
+    val specPills = buildList {
+        bitDepthText?.let { add(StreamSpecPill(Icons.Rounded.HighQuality, it, cookie9)) }
+        sampleRateText?.let { add(StreamSpecPill(Icons.Rounded.Speed, it, CircleShape)) }
+        bitrateText?.let { add(StreamSpecPill(Icons.Rounded.Equalizer, it, flower)) }
+        channels?.let { add(StreamSpecPill(Icons.Rounded.Headphones, it, clover4)) }
+        trackSizeText?.let { add(StreamSpecPill(Icons.Rounded.Storage, it, cookie12)) }
     }
 
     val isRateMatched = sampleRate != null && sampleRate > 0 && nativeSampleRate != null && sampleRate == nativeSampleRate
@@ -387,13 +402,6 @@ fun AudioFormatInfoSheet(
         }
     )
 
-    // Real, non-redundant pipeline stages (no invented specs, codec omitted inside rows).
-    val cookie9 = MaterialShapes.Cookie9Sided.toShape()
-    val softBurst = MaterialShapes.SoftBurst.toShape()
-    val clover4 = MaterialShapes.Clover4Leaf.toShape()
-    val cookie12 = MaterialShapes.Cookie12Sided.toShape()
-    val flower = MaterialShapes.Flower.toShape()
-
     val outputIcon = remember(activeAudioOutput) { outputIconFor(activeAudioOutput) }
     val pipelineStages = remember(
         providerName, trackSizeText, channels,
@@ -401,7 +409,6 @@ fun AudioFormatInfoSheet(
         nativeSampleRate, nativeRateText, isRateMatched,
         hifiStatusLabel, activeAudioOutput, outputIcon,
         palette, localSource,
-        cookie9, softBurst, clover4, cookie12, flower,
     ) {
         buildList {
             val sourceDetail = listOfNotNull(channels, trackSizeText).joinToString(" · ").takeIf { it.isNotBlank() }
@@ -412,8 +419,8 @@ fun AudioFormatInfoSheet(
                         primaryLine = providerName ?: "Stream",
                         secondaryLine = sourceDetail,
                         icon = if (localSource) Icons.Rounded.AudioFile else Icons.Rounded.GraphicEq,
-                        shape = cookie9,
-                        accent = palette.depth,
+                        morph = PipelineMorphs.source,
+                        accent = palette.source,
                     )
                 )
             }
@@ -424,8 +431,8 @@ fun AudioFormatInfoSheet(
                         primaryLine = activeDecoderInfo.name,
                         secondaryLine = if (activeDecoderInfo.isHardware) "Hardware accelerated" else "Software decoder",
                         icon = Icons.Rounded.Memory,
-                        shape = softBurst,
-                        accent = palette.rate,
+                        morph = PipelineMorphs.decoder,
+                        accent = palette.decoder,
                     )
                 )
             }
@@ -441,8 +448,8 @@ fun AudioFormatInfoSheet(
                         primaryLine = resamplerText,
                         secondaryLine = if (isRateMatched) "No sample-rate conversion" else null,
                         icon = Icons.Rounded.Tune,
-                        shape = clover4,
-                        accent = palette.bitrate,
+                        morph = PipelineMorphs.resampler,
+                        accent = palette.resampler,
                     )
                 )
             }
@@ -452,8 +459,8 @@ fun AudioFormatInfoSheet(
                     primaryLine = hifiStatusLabel,
                     secondaryLine = if (isFloatActive) "Float32 processing" else null,
                     icon = Icons.Rounded.AutoAwesome,
-                    shape = cookie12,
-                    accent = palette.channels,
+                    morph = PipelineMorphs.engine,
+                    accent = palette.engine,
                 )
             )
             add(
@@ -462,12 +469,25 @@ fun AudioFormatInfoSheet(
                     primaryLine = activeAudioOutput,
                     secondaryLine = nativeRateText?.let { "System output · $it" },
                     icon = outputIcon,
-                    shape = flower,
-                    accent = palette.size,
+                    morph = PipelineMorphs.output,
+                    accent = palette.output,
                 )
             )
         }
     }
+
+    val transition = if (!isReducedMotion) rememberInfiniteTransition(label = "neuralPipeline") else null
+    val flowPhase: State<Float> = transition?.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 6400, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "neuralFlow",
+    ) ?: remember { mutableFloatStateOf(0.28f) }
+
+    val span = remember(pipelineStages.size) { mutableFloatStateOf(0f) }
 
     val sheet = rememberBottomSheetState(
         initialValue = SheetValue.Hidden,
@@ -690,50 +710,13 @@ fun AudioFormatInfoSheet(
                 }
             }
 
-            // Dynamic compact round spec pills (only real available metrics).
-            if (specPills.isNotEmpty()) {
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    specPills.forEach { pill ->
-                        Surface(
-                            shape = CircleShape,
-                            color = pill.accent.pill,
-                            contentColor = pill.accent.onPill,
-                            shadowElevation = 0.dp,
-                            tonalElevation = 0.dp,
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Icon(
-                                    imageVector = pill.icon,
-                                    contentDescription = null,
-                                    tint = pill.accent.onPill,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Text(
-                                    text = pill.text,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontFamily = GoogleSansRounded,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+            if (specPills.isNotEmpty()) StreamSpecs(specPills)
 
-            // Slow Gemini-inspired neural audio pipeline card.
             NeuralAudioPipelineCard(
                 stages = pipelineStages,
-                isRateMatched = isRateMatched,
+                flowPhase = flowPhase,
+                transition = transition,
+                onSpanMeasured = { span.floatValue = it },
                 isReducedMotion = isReducedMotion,
             )
 
@@ -806,7 +789,11 @@ fun AudioFormatInfoSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 60.dp)
-                        .meshGradient(palette.button)
+                        .meshGradient(palette.button) { radius ->
+                            val length = span.floatValue
+                            if (isReducedMotion || length <= 0f) 0f else
+                                (PipelineMotion.signalY(flowPhase.value, 0f, length, radius) - length) / radius
+                        }
                         .padding(vertical = 10.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -823,8 +810,128 @@ fun AudioFormatInfoSheet(
     }
 }
 
-/** The button clips these soft, overlapping reflections to its animated Material shape. */
-private fun Modifier.meshGradient(finish: ButtonFinish) = drawWithCache {
+@Composable
+private fun StreamSpecs(pills: List<StreamSpecPill>) {
+    val colors = MaterialTheme.colorScheme
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        // Prefer 3 + 2 or 2 + 2, and let longer labels wrap to the next row as a unit.
+        maxItemsInEachRow = if (pills.size == 4) 2 else 3,
+    ) {
+        pills.forEach { pill ->
+            Row(
+                modifier = Modifier
+                    .background(colors.surfaceContainerHigh, CircleShape)
+                    .padding(start = 5.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .background(colors.onSurfaceVariant.copy(alpha = 0.09f), pill.shape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = pill.icon,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                        tint = colors.onSurfaceVariant,
+                    )
+                }
+                Text(
+                    text = pill.text,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontFamily = GoogleSansRounded,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 13.sp,
+                    color = colors.onSurface,
+                )
+            }
+        }
+    }
+}
+
+private data class HalftoneDot(val point: Offset, val radius: Float, val delay: Float)
+
+private fun Modifier.pipelineNode(
+    morph: Morph,
+    color: Color,
+    passage: (radius: Float) -> Float,
+) = drawWithCache {
+    val cubic = MutableCubic()
+    fun Path.buildOutline(progress: Float) {
+        rewind()
+        var first = true
+        morph.forEachCubic(progress, cubic) {
+            if (first) {
+                moveTo(it.anchor0X * size.width, it.anchor0Y * size.height)
+                first = false
+            }
+            cubicTo(
+                it.control0X * size.width, it.control0Y * size.height,
+                it.control1X * size.width, it.control1Y * size.height,
+                it.anchor1X * size.width, it.anchor1Y * size.height,
+            )
+        }
+        close()
+    }
+
+    val dots = mutableListOf<HalftoneDot>()
+    val step = 2.6.dp.toPx()
+    val radius = size.minDimension / 2f
+    val midpoint = Offset(size.width / 2f, size.height / 2f)
+    val maxDot = 0.88.dp.toPx()
+    for (row in 0..(size.height / step).toInt()) {
+        val y = row * step
+        var x = (row % 2) * step / 2f
+        while (x < size.width) {
+            val point = Offset(x, y)
+            val relative = (point - midpoint) / radius
+            val strength = ((relative.getDistance() - 0.45f) / 0.48f).coerceIn(0f, 1f)
+            if (strength > 0f) {
+                dots += HalftoneDot(point, maxDot * strength, PipelineMotion.delay(relative.x, relative.y))
+            }
+            x += step
+        }
+    }
+
+    fun Path.halftone(offset: Float) {
+        rewind()
+        dots.forEach { dot ->
+            val wave = PipelineMotion.ripple(offset, dot.delay)
+            val drift = Offset((dot.point.x - midpoint.x) * 0.12f, radius * 0.08f) * wave
+            addOval(Rect(dot.point + drift, dot.radius * (1f + 0.3f * wave)))
+        }
+    }
+
+    val outline = Path().apply { buildOutline(0f) }
+    val pattern = Path().apply { halftone(PipelineMotion.REST) }
+    var wasMoving = false
+    onDrawWithContent {
+        val offset = passage(radius)
+        val moving = offset != PipelineMotion.REST
+        if (moving || wasMoving) {
+            outline.buildOutline(PipelineMotion.morphProgress(offset))
+            pattern.halftone(offset)
+        }
+        wasMoving = moving
+        clipPath(outline) {
+            this@onDrawWithContent.drawContent()
+            drawPath(pattern, color, alpha = 0.23f)
+        }
+    }
+}
+
+/** Draw the same smooth color fields within the button and each clipped pipeline node. */
+private fun Modifier.meshGradient(
+    finish: MeshColors,
+    waveDistance: ((Float) -> Float)? = null,
+) = drawWithCache {
+    val nodeRadius = PipelineNodeRadius.toPx()
+    val rtl = layoutDirection == LayoutDirection.Rtl
     val base = Brush.horizontalGradient(
         0f to finish.highlight,
         0.38f to finish.base,
@@ -847,8 +954,13 @@ private fun Modifier.meshGradient(finish: ButtonFinish) = drawWithCache {
             radius = radius,
         )
         return {
-            scale(scaleX = 1f, scaleY = ratio, pivot = center) {
-                drawCircle(brush, radius, center)
+            val wave = if (waveDistance == null) 0f else PipelineMotion.waterWave(
+                waveDistance(nodeRadius), if (rtl) 1f - x else x,
+            )
+            translate(left = size.width * wave * (if (rtl) -0.055f else 0.055f), top = size.height * wave * 0.32f) {
+                scale(scaleX = 1f, scaleY = ratio, pivot = center) {
+                    drawCircle(brush, radius, center)
+                }
             }
         }
     }
@@ -868,29 +980,24 @@ private fun Modifier.meshGradient(finish: ButtonFinish) = drawWithCache {
     }
 }
 
-/**
- * Gemini-calm neural signal path card: organic M3 Expressive icon nodes connected by a gradient
- * fiber line with two slow liquid-glowing droplets gliding downward in the draw phase only
- * (zero recompositions per frame, zero drop shadows).
- */
+private val PipelineNodeRadius = 20.dp
+
+/** Read the shared flow phase only while drawing, keeping the labels and icons still. */
 @Composable
 private fun NeuralAudioPipelineCard(
     stages: List<PipelineStage>,
-    isRateMatched: Boolean,
+    flowPhase: State<Float>,
+    transition: androidx.compose.animation.core.InfiniteTransition?,
+    onSpanMeasured: (Float) -> Unit,
     isReducedMotion: Boolean,
 ) {
     val colors = MaterialTheme.colorScheme
-    val transition = if (!isReducedMotion) rememberInfiniteTransition(label = "neuralPipeline") else null
-    // Slow, serene Gemini-paced motion (5.2s flow cycle, 4.4s gentle glow breath).
-    val flowPhase: State<Float> = transition?.animateFloat(
+    val rotation = transition?.animateFloat(
         initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 5200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "neuralFlow",
-    ) ?: remember { mutableFloatStateOf(0.28f) }
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(32000, easing = LinearEasing)),
+        label = "pipelineRotation",
+    )
 
     val breathPhase: State<Float> = transition?.animateFloat(
         initialValue = 0.65f,
@@ -904,7 +1011,6 @@ private fun NeuralAudioPipelineCard(
 
     // Measured Y centers relative to the inner Column so the connecting fiber locks onto real rows.
     val nodeCenters = remember(stages.size) { Array(stages.size) { mutableFloatStateOf(-1f) } }
-    val spinePrimary = stages.first().accent.signal
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -919,56 +1025,15 @@ private fun NeuralAudioPipelineCard(
                 .padding(horizontal = 18.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = "AUDIO PIPELINE",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontFamily = GoogleSansRounded,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.0.sp,
-                    color = colors.onSurfaceVariant,
-                    modifier = Modifier.semantics { heading() },
-                )
-                Surface(
-                    shape = CircleShape,
-                    color = if (isRateMatched) colors.primaryContainer else colors.surfaceContainerHighest,
-                    contentColor = if (isRateMatched) colors.onPrimaryContainer else colors.onSurfaceVariant,
-                    shadowElevation = 0.dp,
-                    tonalElevation = 0.dp,
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .drawBehind {
-                                    val pulse = breathPhase.value
-                                    drawCircle(
-                                        color = spinePrimary.copy(alpha = 0.28f * pulse),
-                                        radius = size.minDimension * 0.95f * pulse,
-                                    )
-                                    drawCircle(
-                                        color = if (isRateMatched) spinePrimary else colors.onSurfaceVariant,
-                                        radius = size.minDimension / 2f,
-                                    )
-                                },
-                        )
-                        Text(
-                            text = if (isRateMatched) "Live · Direct" else "Live",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontFamily = GoogleSansRounded,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                }
-            }
+            Text(
+                text = "AUDIO PIPELINE",
+                style = MaterialTheme.typography.labelMedium,
+                fontFamily = GoogleSansRounded,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.0.sp,
+                color = colors.onSurfaceVariant,
+                modifier = Modifier.semantics { heading() },
+            )
 
             Column(
                 modifier = Modifier
@@ -983,7 +1048,7 @@ private fun NeuralAudioPipelineCard(
                         val spineX = if (layoutDirection == LayoutDirection.Rtl) size.width - inset else inset
                         val lineSpan = endY - startY
                         val strokeWidth = 2.dp.toPx()
-                        val tailLen = (lineSpan * 0.22f).coerceAtLeast(24.dp.toPx())
+                        val radius = PipelineNodeRadius.toPx()
                         val stops = Array(stages.size) { i ->
                             (nodeCenters[i].floatValue - startY) / lineSpan to stages[i].accent.signal
                         }
@@ -998,14 +1063,14 @@ private fun NeuralAudioPipelineCard(
                                 cap = StrokeCap.Round,
                                 alpha = 0.42f,
                             )
-                            repeat(2) { i ->
-                                val t = (flowPhase.value + i * 0.5f) % 1f
-                                val y = startY + t * lineSpan
+                            val y = PipelineMotion.signalY(flowPhase.value, startY, endY, radius)
+                            if (y in startY..endY) {
+                                val t = (y - startY) / lineSpan
                                 val index = stops.indexOfFirst { it.first >= t }.coerceAtLeast(1)
                                 val (from, first) = stops[index - 1]
                                 val (to, last) = stops[index]
                                 val tint = lerp(first, last, (t - from) / (to - from))
-                                drawSignal(spineX, y, (y - tailLen).coerceAtLeast(startY), strokeWidth, tint, breathPhase.value)
+                                drawSignal(spineX, y, (y - radius).coerceAtLeast(startY), strokeWidth, tint, breathPhase.value)
                             }
                         }
                     },
@@ -1018,61 +1083,41 @@ private fun NeuralAudioPipelineCard(
                             .height(IntrinsicSize.Min)
                             .onGloballyPositioned { coords ->
                                 nodeCenters[index].floatValue = coords.positionInParent().y + coords.size.height / 2f
+                                val start = nodeCenters.first().floatValue
+                                val end = nodeCenters.last().floatValue
+                                if (start >= 0f && end > start) onSpanMeasured(end - start)
                             }
                             .semantics(mergeDescendants = true) {},
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
                         Box(
-                            modifier = Modifier
-                                .size(42.dp)
-                                .drawBehind {
-                                    // Soft neural halo gently breathes and brightens as an orb glides past.
-                                    val breath = breathPhase.value
-                                    val startY = nodeCenters.first().floatValue.takeIf { it >= 0f }
-                                    val endY = nodeCenters.last().floatValue.takeIf { it > 0f }
-                                    val myY = nodeCenters[index].floatValue
-                                    val proximity = if (startY != null && endY != null && endY > startY && myY >= 0f) {
-                                        val span = endY - startY
-                                        val myT = (myY - startY) / span
-                                        val p = flowPhase.value
-                                        val d1 = minOf(abs(p - myT), 1f - abs(p - myT))
-                                        val p2 = (p + 0.5f) % 1f
-                                        val d2 = minOf(abs(p2 - myT), 1f - abs(p2 - myT))
-                                        val closest = minOf(d1, d2)
-                                        (1f - (closest / 0.16f)).coerceIn(0f, 1f)
-                                    } else 0f
-                                    val haloAlpha = (0.25f + 0.34f * proximity) * breath
-                                    val haloRadius = size.minDimension * (0.71f + 0.16f * proximity)
-                                    drawCircle(
-                                        brush = Brush.radialGradient(
-                                            colors = listOf(
-                                                stage.accent.signal.copy(alpha = haloAlpha),
-                                                Color.Transparent,
-                                            ),
-                                            center = center,
-                                            radius = haloRadius,
-                                        ),
-                                        radius = haloRadius,
-                                        center = center,
-                                    )
-                                },
+                            modifier = Modifier.size(42.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(stage.shape)
-                                    .background(stage.accent.node),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = stage.icon,
-                                    contentDescription = null,
-                                    tint = stage.accent.onNode,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
+                            Spacer(
+                                Modifier
+                                    .size(PipelineNodeRadius * 2)
+                                    .graphicsLayer {
+                                        rotationZ = (rotation?.value ?: 0f) * (if (index % 2 == 0) 1f else -1f)
+                                    }
+                                    .pipelineNode(stage.morph, stage.accent.node.label) { radius ->
+                                        if (isReducedMotion) PipelineMotion.REST else PipelineMotion.passage(
+                                            flowPhase.value,
+                                            nodeCenters.first().floatValue,
+                                            nodeCenters.last().floatValue,
+                                            nodeCenters[index].floatValue,
+                                            radius,
+                                        )
+                                    }
+                                    .meshGradient(stage.accent.node)
+                            )
+                            Icon(
+                                imageVector = stage.icon,
+                                contentDescription = null,
+                                tint = stage.accent.node.label,
+                                modifier = Modifier.size(20.dp),
+                            )
                         }
 
                         Column(
@@ -1139,7 +1184,7 @@ private fun DrawScope.drawSignal(
             ),
             start = Offset(x, tailY),
             end = Offset(x, y),
-            strokeWidth = strokeWidth * 1.45f,
+            strokeWidth = strokeWidth * 1.2f,
             cap = StrokeCap.Round,
         )
     }
@@ -1153,19 +1198,19 @@ private fun DrawScope.drawSignal(
                 Color.Transparent,
             ),
             center = Offset(x, y),
-            radius = 16.dp.toPx(),
+            radius = 8.dp.toPx(),
         ),
-        radius = 16.dp.toPx(),
+        radius = 8.dp.toPx(),
         center = Offset(x, y),
     )
     drawCircle(
         color = tint.copy(alpha = 0.90f),
-        radius = 4.5.dp.toPx(),
+        radius = 2.7.dp.toPx(),
         center = Offset(x, y),
     )
     drawCircle(
         color = Color.White.copy(alpha = 0.92f),
-        radius = 2.dp.toPx(),
+        radius = 1.1.dp.toPx(),
         center = Offset(x, y),
     )
 }
