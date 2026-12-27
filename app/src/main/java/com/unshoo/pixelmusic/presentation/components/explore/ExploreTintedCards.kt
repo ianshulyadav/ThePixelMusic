@@ -6,7 +6,6 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
@@ -17,7 +16,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -90,6 +88,7 @@ import com.unshoo.pixelmusic.presentation.components.SmartImage
 import com.unshoo.pixelmusic.presentation.components.SmartImageCompactListTargetSize
 import com.unshoo.pixelmusic.presentation.components.SmartImageExploreCardTargetSize
 import com.unshoo.pixelmusic.presentation.components.bounceClick
+import com.unshoo.pixelmusic.presentation.components.cards.ArtworkCardPaletteCache
 import com.unshoo.pixelmusic.presentation.components.cards.CardPlaybackState
 import com.unshoo.pixelmusic.presentation.components.cards.MediaCardData
 import com.unshoo.pixelmusic.presentation.components.cards.MediaTrackRow
@@ -200,14 +199,28 @@ private fun rememberExploreCardColors(artworkUrl: String?): PodcastCardColors {
 }
 
 /**
- * Warms the colour cache for artwork that is about to appear, so cards scrolled into view
- * already have their colour. Extraction runs off the main thread, a few at a time.
+ * Warms both ARGB and full Material [CardPalette] caches off the main thread in small batches,
+ * so cards scrolled into view hit memory synchronously with zero main-thread HCT work.
  */
-suspend fun prefetchExploreCardColors(context: android.content.Context, artworkUrls: List<String>) {
-    kotlinx.coroutines.coroutineScope {
-        artworkUrls.distinct().forEach { url ->
-            if (CardColorExtractor.peekColorArgb(url) == null) {
-                launch { CardColorExtractor.extractColorArgb(context, url) }
+suspend fun prefetchExploreCardColors(
+    context: android.content.Context,
+    artworkUrls: List<String>,
+    paletteStyle: AlbumArtPaletteStyle = AlbumArtPaletteStyle.default,
+    isDark: Boolean = false,
+) {
+    val batches = artworkUrls.distinct().take(96).chunked(3)
+    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+        for (batch in batches) {
+            kotlinx.coroutines.coroutineScope {
+                for (url in batch) {
+                    launch {
+                        val argb = CardColorExtractor.peekColorArgb(url)
+                            ?: CardColorExtractor.extractColorArgb(context, url)
+                        if (argb != null) {
+                            ArtworkCardPaletteCache.resolvePaletteAsync(argb, paletteStyle, isDark)
+                        }
+                    }
+                }
             }
         }
     }
@@ -626,9 +639,10 @@ private fun VinylDisc(
 
 /**
  * Material 3 Expressive multi-browse carousel for Albums, New releases, and From your library:
- * uses official [HorizontalMultiBrowseCarousel] sized so 2 equal full-size cards plus 1 narrow
- * pill-shaped peeking card (48–56dp) fill the container cleanly, with smooth M3 morphing,
- * draw-phase text fade on the pill edge, `multiBrowseFlingBehavior`, and zero shadows.
+ * displays 2 equal full-size cards plus 1 narrow pill-shaped peeking card (48–56dp) using
+ * official [HorizontalMultiBrowseCarousel] defaults (`rememberSplineBasedDecay()` + default
+ * spring settle), draw-phase text fade on the pill edge, no `BoxWithConstraints` subcomposition,
+ * no double clip, and zero shadows.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -644,75 +658,64 @@ fun ExploreTintedTileRail(
     val maxSmallWidth = 56.dp
     val targetSmallWidth = 52.dp
     val itemSpacing = 10.dp
+    val availableWidth = (screenWidth() - 32.dp).coerceAtLeast(180.dp)
+    val tileWidth = ((availableWidth - targetSmallWidth - itemSpacing * 2f) / 2f)
+        .coerceIn(128.dp, 212.dp)
+    if (items.size <= 2) {
+        Row(
+            modifier = modifier
+                .fillMaxWidth()
+                .padding(top = 11.dp, start = 16.dp, end = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(itemSpacing),
+        ) {
+            items.forEachIndexed { index, item ->
+                ExploreTintedTile(
+                    item = item,
+                    modifier = Modifier.width(tileWidth),
+                    onLongClick = onItemLongClick?.let { { it(index) } },
+                    onClick = { onItemClick(index) },
+                )
+            }
+        }
+        return
+    }
     val pillMaskShape = remember { RoundedCornerShape(28.dp) }
+    val tileHeight = tileWidth + maxOf(62.dp, (62f * density.fontScale).dp)
+    val carouselState = rememberCarouselState { items.size }
+    val flingBehavior = CarouselDefaults.multiBrowseFlingBehavior(state = carouselState)
 
-    BoxWithConstraints(
+    HorizontalMultiBrowseCarousel(
+        state = carouselState,
+        preferredItemWidth = tileWidth,
+        itemSpacing = itemSpacing,
+        flingBehavior = flingBehavior,
+        minSmallItemWidth = minSmallWidth,
+        maxSmallItemWidth = maxSmallWidth,
+        contentPadding = RailPadding,
         modifier = modifier
             .fillMaxWidth()
-            .padding(top = 11.dp),
-    ) {
-        val availableWidth = (maxWidth - 32.dp).coerceAtLeast(180.dp)
-        val tileWidth = ((availableWidth - targetSmallWidth - itemSpacing * 2f) / 2f)
-            .coerceIn(128.dp, 212.dp)
-        if (items.size <= 2) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(itemSpacing),
-            ) {
-                items.forEachIndexed { index, item ->
-                    ExploreTintedTile(
-                        item = item,
-                        modifier = Modifier.width(tileWidth),
-                        onLongClick = onItemLongClick?.let { { it(index) } },
-                        onClick = { onItemClick(index) },
-                    )
-                }
-            }
-            return@BoxWithConstraints
-        }
-        val tileHeight = tileWidth + maxOf(62.dp, (62f * density.fontScale).dp)
-        val carouselState = rememberCarouselState { items.size }
-        val flingBehavior = CarouselDefaults.multiBrowseFlingBehavior(
-            state = carouselState,
-            decayAnimationSpec = exponentialDecay(frictionMultiplier = 0.78f),
-            snapAnimationSpec = spring(
-                dampingRatio = Spring.DampingRatioNoBouncy,
-                stiffness = Spring.StiffnessMediumLow,
-            ),
-        )
-        HorizontalMultiBrowseCarousel(
-            state = carouselState,
-            preferredItemWidth = tileWidth,
-            itemSpacing = itemSpacing,
-            flingBehavior = flingBehavior,
-            minSmallItemWidth = minSmallWidth,
-            maxSmallItemWidth = maxSmallWidth,
-            contentPadding = RailPadding,
+            .padding(top = 11.dp)
+            .height(tileHeight),
+    ) { index ->
+        val item = items[index]
+        ExploreTintedTile(
+            item = item,
+            boundedHeight = true,
+            applyOwnClip = false,
             modifier = Modifier
-                .fillMaxWidth()
-                .height(tileHeight),
-        ) { index ->
-            val item = items[index]
-            ExploreTintedTile(
-                item = item,
-                boundedHeight = true,
-                modifier = Modifier
-                    .fillMaxSize()
-                    // 28dp corners render as rounded squares on full cards and full stadium
-                    // pill caps once collapsed to the 48–56dp peeking width.
-                    .maskClip(pillMaskShape),
-                textModifier = Modifier.graphicsLayer {
-                    val info = carouselItemDrawInfo
-                    val max = info.maxSize.coerceAtLeast(1f)
-                    val fraction = ((info.size - max * 0.58f) / (max * 0.24f)).coerceIn(0f, 1f)
-                    alpha = fraction
-                },
-                onLongClick = onItemLongClick?.let { { it(index) } },
-                onClick = { onItemClick(index) },
-            )
-        }
+                .fillMaxSize()
+                // 28dp corners render as rounded squares on full cards and full stadium
+                // pill caps once collapsed to the 48–56dp peeking width.
+                .maskClip(pillMaskShape),
+            textModifier = Modifier.graphicsLayer {
+                val info = carouselItemDrawInfo
+                val max = info.maxSize.coerceAtLeast(1f)
+                val fraction = ((info.size - max * 0.58f) / (max * 0.24f)).coerceIn(0f, 1f)
+                alpha = fraction
+            },
+            onLongClick = onItemLongClick?.let { { it(index) } },
+            onClick = { onItemClick(index) },
+        )
     }
 }
 
@@ -726,6 +729,7 @@ fun ExploreTintedTile(
     modifier: Modifier = Modifier,
     textModifier: Modifier = Modifier,
     boundedHeight: Boolean = false,
+    applyOwnClip: Boolean = true,
     onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
@@ -734,10 +738,10 @@ fun ExploreTintedTile(
     val t = rememberCurrentProgress(item.isCurrent)
     val corner = lerp(26.dp, 30.dp, t)
     val shape = if (item.isCurrent) RoundedCornerShape(corner) else ExploreCardShapes.Card26
+    val surfaceModifier = if (applyOwnClip) modifier.clip(shape) else modifier
 
     Column(
-        modifier = modifier
-            .clip(shape)
+        modifier = surfaceModifier
             .background(colors.container)
             .bounceClick(
                 scaleDown = 0.97f,

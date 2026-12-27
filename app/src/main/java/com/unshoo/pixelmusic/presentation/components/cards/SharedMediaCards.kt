@@ -65,6 +65,9 @@ import com.unshoo.pixelmusic.presentation.viewmodel.ColorSchemePair
 import com.unshoo.pixelmusic.ui.theme.GoogleSansRounded
 import com.unshoo.pixelmusic.ui.theme.LocalPixelMusicDarkTheme
 import com.unshoo.pixelmusic.ui.theme.generateColorSchemeFromSeed
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -156,8 +159,22 @@ object SharedShapeTokens {
 object ArtworkCardPaletteCache {
     private data class PaletteKey(val argb: Int, val styleOrdinal: Int, val isDark: Boolean)
 
-    private val schemeCache = LruCache<Long, ColorSchemePair>(128)
-    private val paletteCache = LruCache<PaletteKey, CardPalette>(160)
+    private val schemeCache = LruCache<Long, ColorSchemePair>(320)
+    private val paletteCache = LruCache<PaletteKey, CardPalette>(384)
+
+    fun peekPalette(argb: Int, style: AlbumArtPaletteStyle, isDark: Boolean): CardPalette? =
+        paletteCache.get(PaletteKey(argb, style.ordinal, isDark))
+
+    suspend fun resolvePaletteAsync(
+        argb: Int,
+        style: AlbumArtPaletteStyle,
+        isDark: Boolean,
+    ): CardPalette {
+        peekPalette(argb, style, isDark)?.let { return it }
+        return withContext(Dispatchers.Default) {
+            paletteFor(argb, style, isDark)
+        }
+    }
 
     fun schemeFor(argb: Int, style: AlbumArtPaletteStyle): ColorSchemePair {
         val key = (argb.toLong() shl 32) or (style.ordinal.toLong() and 0xFFFF_FFFFL)
@@ -182,8 +199,11 @@ object ArtworkCardPaletteCache {
 }
 
 /**
- * Resolves a cached [CardPalette] for [artworkUrl] without per-frame colour animations during scroll.
- * Cached hits compose once with final colours; uncached hits extract off the main thread once.
+ * Resolves a cached [CardPalette] for [artworkUrl] without main-thread colour-scheme generation
+ * or per-frame animations during scroll:
+ * - Warm hits return synchronously on the first frame (zero recomposition, zero LaunchedEffect).
+ * - Cold misses stay on neutral `surfaceContainerHigh`, debounce briefly during fast flings,
+ *   and run both palette extraction (IO) and HCT scheme generation (Default) off the UI thread.
  */
 @Composable
 fun rememberSharedCardPalette(
@@ -193,26 +213,38 @@ fun rememberSharedCardPalette(
     val isDark = LocalPixelMusicDarkTheme.current
     val scheme = MaterialTheme.colorScheme
     val context = LocalContext.current
-    var argb by remember(artworkUrl) { mutableStateOf(CardColorExtractor.peekColorArgb(artworkUrl)) }
-    if (argb == null && !artworkUrl.isNullOrBlank()) {
-        LaunchedEffect(artworkUrl) {
-            argb = CardColorExtractor.extractColorArgb(context, artworkUrl)
+    val fallback = remember(scheme) {
+        CardPalette(
+            container = scheme.surfaceContainerHigh,
+            content = scheme.onSurface,
+            subContent = scheme.onSurfaceVariant,
+            accent = scheme.primary,
+            onAccent = scheme.onPrimary,
+        )
+    }
+    val initialPalette = remember(artworkUrl, style, isDark) {
+        val cachedArgb = CardColorExtractor.peekColorArgb(artworkUrl)
+        if (cachedArgb != null) ArtworkCardPaletteCache.peekPalette(cachedArgb, style, isDark) else null
+    }
+    if (initialPalette != null) return initialPalette
+
+    var resolvedPalette by remember(artworkUrl, style, isDark) { mutableStateOf<CardPalette?>(null) }
+    if (!artworkUrl.isNullOrBlank() && resolvedPalette == null) {
+        LaunchedEffect(artworkUrl, style, isDark) {
+            val cachedArgb = CardColorExtractor.peekColorArgb(artworkUrl)
+            val argb = if (cachedArgb != null) {
+                cachedArgb
+            } else {
+                // Short debounce cancels extraction when the user flings straight past a card.
+                delay(120L)
+                CardColorExtractor.extractColorArgb(context, artworkUrl)
+            }
+            if (argb != null) {
+                resolvedPalette = ArtworkCardPaletteCache.resolvePaletteAsync(argb, style, isDark)
+            }
         }
     }
-    return remember(argb, style, isDark, scheme) {
-        val seed = argb
-        if (seed != null) {
-            ArtworkCardPaletteCache.paletteFor(seed, style, isDark)
-        } else {
-            CardPalette(
-                container = scheme.surfaceContainerHigh,
-                content = scheme.onSurface,
-                subContent = scheme.onSurfaceVariant,
-                accent = scheme.primary,
-                onAccent = scheme.onPrimary,
-            )
-        }
-    }
+    return resolvedPalette ?: fallback
 }
 
 /** Shared pill width-bucket table used by both Quick Picks and Recently Played. */

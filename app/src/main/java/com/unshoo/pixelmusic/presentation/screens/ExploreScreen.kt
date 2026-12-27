@@ -601,9 +601,14 @@ fun ExploreScreen(
     val speedDialSongs = allFeed.speedDial
 
     val ytSpeedDialItems = exploreUiState.preparedSpeedDialItems
-    // Warm the tinted cards' colours in page order, so cards are already coloured when they
-    // scroll in (no per-card colour work while scrolling).
-    val cardArtworkUrls = remember(allFeed, ytSpeedDialItems, mixesToDisplay, artistsForYou, albumsForYou, chartPlaylistsAndAlbums, recentlyAddedToDisplay) {
+    val paletteStyle by playerViewModel.albumArtPaletteStyle.collectAsStateWithLifecycle()
+    val isDarkTheme = com.unshoo.pixelmusic.ui.theme.LocalPixelMusicDarkTheme.current
+    // Warm both ARGB and Material card palettes off the main thread in page order (including the
+    // first YouTube Music shelves) so cards render coloured immediately with zero scroll hitch.
+    val cardArtworkUrls = remember(
+        allFeed, ytSpeedDialItems, mixesToDisplay, artistsForYou, albumsForYou,
+        chartPlaylistsAndAlbums, recentlyAddedToDisplay, otherHomeSections,
+    ) {
         buildList {
             ytSpeedDialItems.forEach { add(it.thumbnail) }
             allFeed.speedDial.forEach { add(it.albumArtUriString) }
@@ -616,10 +621,19 @@ fun ExploreScreen(
             albumsForYou.forEach { add(it.artworkUrl) }
             chartPlaylistsAndAlbums.take(10).forEach { add(it.artworkUrl) }
             allFeed.heavyRotation.forEach { add(it.artworkUrl) }
+            otherHomeSections.take(6).forEach { section ->
+                section.thumbnail?.let(this::add)
+                section.items.take(8).forEach { item -> add(item.thumbnail) }
+            }
         }.filterNotNull().filter { it.isNotBlank() }
     }
-    LaunchedEffect(cardArtworkUrls) {
-        com.unshoo.pixelmusic.presentation.components.explore.prefetchExploreCardColors(context, cardArtworkUrls)
+    LaunchedEffect(cardArtworkUrls, paletteStyle, isDarkTheme) {
+        com.unshoo.pixelmusic.presentation.components.explore.prefetchExploreCardColors(
+            context = context,
+            artworkUrls = cardArtworkUrls,
+            paletteStyle = paletteStyle,
+            isDark = isDarkTheme,
+        )
     }
     val speedDialAlbums = remember(albumsForYou) {
         albumsForYou.filter { !it.browseId.isNullOrBlank() }.take(2)
@@ -878,7 +892,6 @@ fun ExploreScreen(
     val strJumpBackIn = stringResource(R.string.explore_section_jump_back_in)
     val strFavorites = stringResource(R.string.explore_section_favorites_to_revisit)
 
-    val paletteStyle by playerViewModel.albumArtPaletteStyle.collectAsStateWithLifecycle()
     // Explore cards take their colours the way the player does (Settings › palette style).
     androidx.compose.runtime.CompositionLocalProvider(
         com.unshoo.pixelmusic.presentation.components.explore.LocalExplorePaletteStyle provides paletteStyle
@@ -1369,41 +1382,53 @@ fun ExploreScreen(
                                     }
                                 }
                                 YtShelfKind.ARTIST_SPOTLIGHT -> {
-                                    val orderedItems = items.distinctBy { "${it::class.simpleName}:${it.id}" }
-                                    val songFeedTracks = orderedItems.filterIsInstance<SongItem>().map { it.toFeedTrack() }
-                                    val cachedPhoto = com.unshoo.pixelmusic.data.feed.ArtistImageResolver.cached(
-                                        FeedArtist(section.title, section.endpoint?.browseId, section.thumbnail)
-                                    ).artworkUrl
-                                    val artistThumb = section.thumbnail ?: cachedPhoto ?: songFeedTracks.firstOrNull()?.artworkUrl
-                                    val artistId = section.endpoint?.browseId?.takeIf { it.startsWith("UC") }
-                                    val artistSeed = artistId?.let { id ->
-                                        ArtistItem(id = id, title = section.title, thumbnail = artistThumb, shuffleEndpoint = null, radioEndpoint = null)
-                                    }
-                                    val spotlightCards = orderedItems.map { item ->
-                                        when (item) {
-                                            is AlbumItem, is PlaylistItem -> {
-                                                val active = currentSongId != null && (queueName == item.title || queueName == "${item.title} Radio")
-                                                ytCard(item, includeTypeLabel = true).copy(isCurrent = active, isPlaying = active && isPlaying)
-                                            }
-                                            else -> ytCard(item, includeTypeLabel = true)
-                                        }
-                                    }
-                                    val onShelfSeeAll: () -> Unit = {
-                                        if (artistId != null) openBrowseId(artistId)
-                                        else sheetSpec = ExploreSheetSpec(section.title, spotlightCards, false) { i ->
-                                            openYtItem(orderedItems[i], orderedItems, section.title, false)
-                                        }
-                                    }
-                                    val onSpotlightClick: (Int) -> Unit = { i ->
-                                        val target = orderedItems[i]
-                                        if (target is SongItem) {
-                                            val trackIdx = songFeedTracks.indexOfFirst { it.videoId == target.id }.coerceAtLeast(0)
-                                            exploreViewModel.playTracksQueue(songFeedTracks, trackIdx, playerViewModel, section.title)
-                                        } else {
-                                            openYtItem(target, orderedItems, section.title, false)
-                                        }
-                                    }
                                     item(key = key, contentType = "artist_spotlight_shelf") {
+                                        val orderedItems = remember(items) {
+                                            items.distinctBy { "${it::class.simpleName}:${it.id}" }
+                                        }
+                                        val songFeedTracks = remember(orderedItems) {
+                                            orderedItems.filterIsInstance<SongItem>().map { it.toFeedTrack() }
+                                        }
+                                        val artistThumb = remember(section.title, section.endpoint?.browseId, section.thumbnail, songFeedTracks) {
+                                            val cachedPhoto = com.unshoo.pixelmusic.data.feed.ArtistImageResolver.cached(
+                                                FeedArtist(section.title, section.endpoint?.browseId, section.thumbnail)
+                                            ).artworkUrl
+                                            section.thumbnail ?: cachedPhoto ?: songFeedTracks.firstOrNull()?.artworkUrl
+                                        }
+                                        val artistId = remember(section.endpoint?.browseId) {
+                                            section.endpoint?.browseId?.takeIf { it.startsWith("UC") }
+                                        }
+                                        val artistSeed = remember(artistId, section.title, artistThumb) {
+                                            artistId?.let { id ->
+                                                ArtistItem(id = id, title = section.title, thumbnail = artistThumb, shuffleEndpoint = null, radioEndpoint = null)
+                                            }
+                                        }
+                                        val spotlightCards = remember(orderedItems, currentSongId, isPlaying, queueName) {
+                                            orderedItems.map { item ->
+                                                when (item) {
+                                                    is AlbumItem, is PlaylistItem -> {
+                                                        val active = currentSongId != null && (queueName == item.title || queueName == "${item.title} Radio")
+                                                        ytCard(item, includeTypeLabel = true).copy(isCurrent = active, isPlaying = active && isPlaying)
+                                                    }
+                                                    else -> ytCard(item, includeTypeLabel = true)
+                                                }
+                                            }
+                                        }
+                                        val onShelfSeeAll: () -> Unit = {
+                                            if (artistId != null) openBrowseId(artistId)
+                                            else sheetSpec = ExploreSheetSpec(section.title, spotlightCards, false) { i ->
+                                                openYtItem(orderedItems[i], orderedItems, section.title, false)
+                                            }
+                                        }
+                                        val onSpotlightClick: (Int) -> Unit = { i ->
+                                            val target = orderedItems[i]
+                                            if (target is SongItem) {
+                                                val trackIdx = songFeedTracks.indexOfFirst { it.videoId == target.id }.coerceAtLeast(0)
+                                                exploreViewModel.playTracksQueue(songFeedTracks, trackIdx, playerViewModel, section.title)
+                                            } else {
+                                                openYtItem(target, orderedItems, section.title, false)
+                                            }
+                                        }
                                         ExploreSimilarShelfHeader(
                                             strapline = section.label ?: "You might like",
                                             title = section.title,
@@ -1434,30 +1459,46 @@ fun ExploreScreen(
                                     }
                                 }
                                 YtShelfKind.MIX -> {
-                                    val mixCards = items.map { item ->
-                                        val base = ytCard(item)
-                                        val active = currentSongId != null && (queueName == item.title || queueName == "${item.title} Radio")
-                                        base.copy(isCurrent = active, isPlaying = active && isPlaying)
+                                    item(key = key, contentType = "mix_shelf") {
+                                        val mixCards = remember(items, currentSongId, isPlaying, queueName) {
+                                            items.map { item ->
+                                                val base = ytCard(item)
+                                                val active = currentSongId != null && (queueName == item.title || queueName == "${item.title} Radio")
+                                                base.copy(isCurrent = active, isPlaying = active && isPlaying)
+                                            }
+                                        }
+                                        val onMixClick: (Int) -> Unit = { i -> openYtItem(items[i], items, section.title, false) }
+                                        ExploreShelfHeader(
+                                            title = section.title,
+                                            action = ExploreHeaderAction.SeeAll(
+                                                seeAll ?: { sheetSpec = ExploreSheetSpec(section.title, mixCards, false, onClick = onMixClick) }
+                                            ),
+                                        )
+                                        ExploreVinylMixRail(
+                                            items = mixCards,
+                                            onItemClick = onMixClick,
+                                            onItemPlayClick = { i ->
+                                                val target = items[i]
+                                                val active = currentSongId != null && (queueName == target.title || queueName == "${target.title} Radio")
+                                                if (active) playerViewModel.playPause()
+                                                else openYtItem(target, items, section.title, true)
+                                            },
+                                        )
                                     }
-                                    mixShelf(
-                                        key = key,
-                                        title = section.title,
-                                        cards = mixCards,
-                                        onSeeAll = seeAll,
-                                        // Tapping a "Mixed for you" card opens the playlist directly.
-                                        onClick = { i -> openYtItem(items[i], items, section.title, false) },
-                                        // Play/Pause morphing button toggles playback or starts the mix right from the card.
-                                        onPlayClick = { i ->
-                                            val target = items[i]
-                                            val active = currentSongId != null && (queueName == target.title || queueName == "${target.title} Radio")
-                                            if (active) playerViewModel.playPause()
-                                            else openYtItem(target, items, section.title, true)
-                                        },
-                                    )
                                 }
-                                YtShelfKind.TILES -> albumShelf(key, section.title, items.map { ytCard(it) }, seeAll, { i ->
-                                    openYtItem(items[i], items, section.title, false)
-                                })
+                                YtShelfKind.TILES -> {
+                                    item(key = key, contentType = "tile_shelf") {
+                                        val tileCards = remember(items, currentSongId, isPlaying) { items.map { ytCard(it) } }
+                                        val onTileClick: (Int) -> Unit = { i -> openYtItem(items[i], items, section.title, false) }
+                                        ExploreShelfHeader(
+                                            title = section.title,
+                                            action = ExploreHeaderAction.SeeAll(
+                                                seeAll ?: { sheetSpec = ExploreSheetSpec(section.title, tileCards, false, onClick = onTileClick) }
+                                            ),
+                                        )
+                                        ExploreTintedTileRail(items = tileCards, onItemClick = onTileClick)
+                                    }
+                                }
                             }
                         }
 
