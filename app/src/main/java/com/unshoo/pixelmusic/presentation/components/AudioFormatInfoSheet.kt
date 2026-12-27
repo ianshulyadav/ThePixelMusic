@@ -481,7 +481,7 @@ fun AudioFormatInfoSheet(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 6400, easing = LinearEasing),
+            animation = tween(durationMillis = 5700, easing = LinearEasing),
             repeatMode = RepeatMode.Restart,
         ),
         label = "neuralFlow",
