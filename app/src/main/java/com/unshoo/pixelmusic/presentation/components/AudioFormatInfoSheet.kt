@@ -547,6 +547,7 @@ fun AudioFormatInfoSheet(
         tonalElevation = 0.dp,
         shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
     ) {
+        PlayerDialogBars()
         BackHandler(enabled = choosing) { choosing = false }
         Column(
             modifier = Modifier
@@ -1320,5 +1321,32 @@ private fun resolveActiveAudioDevice(context: Context): String {
         "$typeLabel ($prodName)"
     } else {
         typeLabel
+    }
+}
+
+/** Reuse the album-tinted finish and contrast pair of the Stream info Done button. */
+@Composable
+internal fun PlayerMixPill(title: String, icon: ImageVector, onClick: () -> Unit) {
+    val finish = rememberStreamPalette().button
+    // Soften only the mesh, keeping the text, shuffle mark and ripple at full contrast.
+    val wash = if (MaterialTheme.colorScheme.surface.luminance() > 0.5f) {
+        Modifier.background(Color.White.copy(alpha = 0.14f))
+    } else Modifier
+    Row(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp)
+            .optionPress(finish.label, onClick = onClick)
+            .meshGradient(finish).then(wash)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+    ) {
+        Box(
+            modifier = Modifier.size(34.dp).pipelineNode(PipelineMorphs.source, finish.label) { PipelineMotion.REST }
+                .background(finish.highlight.copy(alpha = 0.65f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp), tint = finish.label)
+        }
+        Text(title, color = finish.label, fontFamily = GoogleSansRounded, fontWeight = FontWeight.Bold, fontSize = 15.sp)
     }
 }

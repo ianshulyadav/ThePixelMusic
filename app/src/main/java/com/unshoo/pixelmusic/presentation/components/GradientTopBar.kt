@@ -12,7 +12,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -103,7 +106,7 @@ fun GenreGradientTopBar(
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun HomeGradientTopBar(
     onNavigationIconClick: () -> Unit,
@@ -140,7 +143,7 @@ fun HomeGradientTopBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .statusBarsPadding()
+                .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
                 .padding(horizontal = barHorizontalPadding, vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
@@ -230,6 +233,7 @@ fun HomeGradientTopBar(
             shadowElevation = 0.dp
         ) {
             TopAppBar(
+                windowInsets = androidx.compose.material3.TopAppBarDefaults.windowInsets.union(WindowInsets.statusBarsIgnoringVisibility),
                 modifier = Modifier
                     .background(Color.Transparent)
                     .padding(bottom = 2.dp),

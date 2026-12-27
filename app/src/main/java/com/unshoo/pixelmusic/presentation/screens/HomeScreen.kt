@@ -29,7 +29,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.ui.zIndex
@@ -161,7 +161,7 @@ private data class HomeCollageConfig(
 )
 
 @androidx.annotation.OptIn(UnstableApi::class)
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     navController: NavController,
@@ -485,7 +485,7 @@ fun HomeScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 68.dp)
+                            .height(WindowInsets.statusBarsIgnoringVisibility.asPaddingValues().calculateTopPadding() + 68.dp)
                             .bottomNavigationSmokeBackground(brush = topSmokeBrush)
                     )
                     HomeGradientTopBar(

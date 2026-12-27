@@ -157,7 +157,7 @@ fun ShareBottomSheet(
     val storyCardBlurEnabled by userPreferencesRepository.storyCardBlurEnabledFlow.collectAsStateWithLifecycle(initialValue = true)
     val isStoryCardBlurActive = !performanceModeEnabled && useBlurEffects && storyCardBlurEnabled
     val bottomSheetBlurEnabled by userPreferencesRepository.bottomSheetBlurEnabledFlow.collectAsStateWithLifecycle(initialValue = true)
-    val isBottomSheetBlurActive = !performanceModeEnabled && useBlurEffects && bottomSheetBlurEnabled
+    val isBottomSheetBlurActive = !LocalPlayerOptionPage.current && !performanceModeEnabled && useBlurEffects && bottomSheetBlurEnabled
 
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
@@ -247,7 +247,7 @@ fun ShareBottomSheet(
         )
     }
     val sheetContainerColor = if (isBottomSheetBlurActive) colorScheme.surfaceContainer.copy(alpha = 0.82f) else colorScheme.surfaceContainer
-    ModalBottomSheet(
+    PlayerChildSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = sheetContainerColor,

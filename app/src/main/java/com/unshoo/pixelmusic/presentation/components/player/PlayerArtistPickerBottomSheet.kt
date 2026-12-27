@@ -100,6 +100,7 @@ internal fun PlayerArtistPickerBottomSheet(
         containerColor = colorScheme.surfaceContainerHigh,
         tonalElevation = 8.dp
     ) {
+        com.unshoo.pixelmusic.presentation.components.PlayerDialogBars()
         Column(
             modifier = Modifier
                 .fillMaxWidth()

@@ -470,12 +470,9 @@ fun UnifiedPlayerSheetV2(
 
     val sheetActionHandlers = rememberSheetActionHandlers(
         scope = scope,
-        navController = navController,
         playerViewModel = playerViewModel,
-        sheetMotionController = sheetMotionController,
         queueSheetController = queueSheetController,
         sheetModalOverlayController = sheetModalOverlayController,
-        sheetCollapsedTargetY = sheetCollapsedTargetY
     )
 
     val hapticFeedback = LocalHapticFeedback.current
@@ -583,15 +580,7 @@ fun UnifiedPlayerSheetV2(
         useSmoothCorners = useSmoothCorners,
         isDragging = sheetBackAndDragState.isDragging,
         onAnimateSheet = { targetExpanded, animationSpec, initialVelocity ->
-            if (animationSpec == null) {
-                animatePlayerSheet(targetExpanded = targetExpanded)
-            } else {
-                animatePlayerSheet(
-                    targetExpanded = targetExpanded,
-                    animationSpec = animationSpec,
-                    initialVelocity = initialVelocity
-                )
-            }
+            animatePlayerSheet(targetExpanded, animationSpec, initialVelocity)
         },
         onExpandSheetState = { playerViewModel.expandPlayerSheet() },
         onCollapseSheetState = { playerViewModel.collapsePlayerSheet() },
@@ -633,189 +622,192 @@ fun UnifiedPlayerSheetV2(
 
     if (hideMiniPlayer || !showPlayerContentArea) return
 
-    val playerSheetSemanticsDescription = remember(
-        currentSheetContentState,
-        infrequentPlayerState.currentSong?.title
-    ) {
-        "PixelMusic player sheet ${currentSheetContentState.name.lowercase()} " +
-            (infrequentPlayerState.currentSong?.title ?: "")
-    }
+    PlayerWindow(currentSheetContentState, playerContentExpansionFraction, sheetBackAndDragState.isDraggingPlayerArea) {
 
-    // Portrait: the full-width sheet blocks touches below the mini player's top edge (the
-    // same as the transparent Surface it used to be). Landscape docks a narrow mini player at
-    // the bottom end, so touches beside it must reach the navigation rail and the screen.
-    val sheetBlocksTouchesOutsideCard = collapsedStartPaddingOverride == null && collapsedEndPaddingOverride == null
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .offset { IntOffset(0, visualSheetTranslationYProvider().roundToInt()) }
-            .height(containerHeight)
-            .then(
-                if (sheetBlocksTouchesOutsideCard) {
-                    Modifier.pointerInput(Unit) {}
-                } else {
-                    Modifier
-                }
-            )
-    ) {
+        val playerSheetSemanticsDescription = remember(
+            currentSheetContentState,
+            infrequentPlayerState.currentSong?.title
+        ) {
+            "PixelMusic player sheet ${currentSheetContentState.name.lowercase()} " +
+                (infrequentPlayerState.currentSong?.title ?: "")
+        }
+
+        // Portrait: the full-width sheet blocks touches below the mini player's top edge (the
+        // same as the transparent Surface it used to be). Landscape docks a narrow mini player at
+        // the bottom end, so touches beside it must reach the navigation rail and the screen.
+        val sheetBlocksTouchesOutsideCard = collapsedStartPaddingOverride == null && collapsedEndPaddingOverride == null
         Box(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(bottom = currentBottomPadding)
+                .fillMaxWidth()
+                .offset { IntOffset(0, visualSheetTranslationYProvider().roundToInt()) }
+                .height(containerHeight)
+                .then(
+                    if (sheetBlocksTouchesOutsideCard) {
+                        Modifier.pointerInput(Unit) {}
+                    } else {
+                        Modifier
+                    }
+                )
         ) {
-            Column(modifier = Modifier.fillMaxSize()) {
-                if (showPlayerContentArea) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            // Modifier.layout reads from pixel lambdas during the layout phase —
-                            // this avoids recomposition per drag frame (unlike derivedStateOf).
-                            // Layout still runs per-frame, but composition is skipped entirely.
-                            .layout { measurable, constraints ->
-                                val targetHeightPx = playerContentAreaHeightPxProvider()
-                                    .toInt().coerceAtLeast(0)
-                                val startPaddingPx = currentHorizontalPaddingStartPxProvider()
-                                    .toInt().coerceAtLeast(0)
-                                val endPaddingPx = currentHorizontalPaddingEndPxProvider()
-                                    .toInt().coerceAtLeast(0)
-                                val innerWidth = (constraints.maxWidth - startPaddingPx - endPaddingPx)
-                                    .coerceAtLeast(0)
-                                val placeable = measurable.measure(
-                                    constraints.copy(
-                                        minWidth = innerWidth,
-                                        maxWidth = innerWidth,
-                                        minHeight = targetHeightPx,
-                                        maxHeight = targetHeightPx
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(bottom = currentBottomPadding)
+            ) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    if (showPlayerContentArea) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                // Modifier.layout reads from pixel lambdas during the layout phase —
+                                // this avoids recomposition per drag frame (unlike derivedStateOf).
+                                // Layout still runs per-frame, but composition is skipped entirely.
+                                .layout { measurable, constraints ->
+                                    val targetHeightPx = playerContentAreaHeightPxProvider()
+                                        .toInt().coerceAtLeast(0)
+                                    val startPaddingPx = currentHorizontalPaddingStartPxProvider()
+                                        .toInt().coerceAtLeast(0)
+                                    val endPaddingPx = currentHorizontalPaddingEndPxProvider()
+                                        .toInt().coerceAtLeast(0)
+                                    val innerWidth = (constraints.maxWidth - startPaddingPx - endPaddingPx)
+                                        .coerceAtLeast(0)
+                                    val placeable = measurable.measure(
+                                        constraints.copy(
+                                            minWidth = innerWidth,
+                                            maxWidth = innerWidth,
+                                            minHeight = targetHeightPx,
+                                            maxHeight = targetHeightPx
+                                        )
                                     )
-                                )
-                                layout(constraints.maxWidth, targetHeightPx) {
-                                    placeable.placeRelative(startPaddingPx, 0)
+                                    layout(constraints.maxWidth, targetHeightPx) {
+                                        placeable.placeRelative(startPaddingPx, 0)
+                                    }
                                 }
+                                .miniPlayerDismissHorizontalGesture(
+                                    enabled = currentSheetContentState == PlayerSheetState.COLLAPSED,
+                                    handler = miniDismissGestureHandler
+                                )
+                                .graphicsLayer {
+                                    translationX = offsetAnimatable.value
+                                    alpha = miniReadyAlpha.value
+                                    scaleX = miniAppearScale.value
+                                    scaleY = visualOvershootScaleY.value * miniAppearScale.value
+                                    // Pivot at bottom-center: card tilts as if held at its base.
+                                    transformOrigin = TransformOrigin(0.5f, 1f)
+                                }
+                                .background(
+                                    color = playerAreaBackground,
+                                    shape = dynamicPlayerShape
+                                )
+                                .clip(dynamicPlayerShape)
+                                .semantics {
+                                    contentDescription = playerSheetSemanticsDescription
+                                }
+                                .playerSheetVerticalDragGesture(
+                                    enabled = sheetInteractionState.canDragSheet,
+                                    handler = sheetInteractionState.sheetVerticalDragGestureHandler
+                                )
+                                .clickable(
+                                    enabled = tapBackgroundClosesPlayer || currentSheetContentState == PlayerSheetState.COLLAPSED,
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) {
+                                    playerViewModel.togglePlayerSheetState()
+                                }
+                        ) {
+                            if (playerConfig.useBlurEffects && playerConfig.nowPlayingBlurEnabled && infrequentPlayerState.currentSong != null) {
+                                FullPlayerAtmosphereBackground(
+                                    currentSong = infrequentPlayerState.currentSong,
+                                    albumColorScheme = albumColorScheme,
+                                    isDarkTheme = isDarkTheme,
+                                    expansionFractionProvider = { playerContentExpansionFraction.value },
+                                    modifier = Modifier.fillMaxSize()
+                                )
                             }
-                            .miniPlayerDismissHorizontalGesture(
-                                enabled = currentSheetContentState == PlayerSheetState.COLLAPSED,
-                                handler = miniDismissGestureHandler
-                            )
-                            .graphicsLayer {
-                                translationX = offsetAnimatable.value
-                                alpha = miniReadyAlpha.value
-                                scaleX = miniAppearScale.value
-                                scaleY = visualOvershootScaleY.value * miniAppearScale.value
-                                // Pivot at bottom-center: card tilts as if held at its base.
-                                transformOrigin = TransformOrigin(0.5f, 1f)
-                            }
-                            .background(
-                                color = playerAreaBackground,
-                                shape = dynamicPlayerShape
-                            )
-                            .clip(dynamicPlayerShape)
-                            .semantics {
-                                contentDescription = playerSheetSemanticsDescription
-                            }
-                            .playerSheetVerticalDragGesture(
-                                enabled = sheetInteractionState.canDragSheet,
-                                handler = sheetInteractionState.sheetVerticalDragGestureHandler
-                            )
-                            .clickable(
-                                enabled = tapBackgroundClosesPlayer || currentSheetContentState == PlayerSheetState.COLLAPSED,
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null
-                            ) {
-                                playerViewModel.togglePlayerSheetState()
-                            }
-                    ) {
-                        if (playerConfig.useBlurEffects && playerConfig.nowPlayingBlurEnabled && infrequentPlayerState.currentSong != null) {
-                            FullPlayerAtmosphereBackground(
+
+                            UnifiedPlayerMiniAndFullLayers(
                                 currentSong = infrequentPlayerState.currentSong,
+                                miniPlayerScheme = miniPlayerScheme,
+                                overallSheetTopCornerRadiusProvider = overallSheetTopCornerRadiusProvider,
+                                infrequentPlayerState = infrequentPlayerState,
+                                isCastConnecting = isCastConnecting,
+                                isPreparingPlayback = isPreparingPlayback,
+                                playerContentExpansionFraction = playerContentExpansionFraction,
                                 albumColorScheme = albumColorScheme,
-                                isDarkTheme = isDarkTheme,
-                                expansionFractionProvider = { playerContentExpansionFraction.value },
-                                modifier = Modifier.fillMaxSize()
+                                bottomSheetOpenFraction = bottomSheetOpenFraction,
+                                fullPlayerVisualState = fullPlayerVisualState,
+                                containerHeight = containerHeight,
+                                currentQueueSourceName = currentQueueSourceName,
+                                currentSheetContentState = currentSheetContentState,
+                                carouselStyle = carouselStyle,
+                                fullPlayerLoadingTweaks = fullPlayerLoadingTweaks,
+                                isSheetDragGestureActive = sheetBackAndDragState.isDraggingPlayerArea,
+                                playerViewModel = playerViewModel,
+                                currentPositionProvider = positionToDisplayProvider,
+                                isFavorite = isFavorite,
+                                shouldRenderFullPlayer = shouldRenderFullPlayer,
+                                onShowQueueClicked = sheetActionHandlers.openQueueSheet,
+                                onQueueDragStart = sheetActionHandlers.beginQueueDrag,
+                                onQueueDrag = sheetActionHandlers.dragQueueBy,
+                                onQueueRelease = sheetActionHandlers.endQueueDrag,
+                                onShowCastClicked = castSheetState.openCastSheet
                             )
                         }
-
-                        UnifiedPlayerMiniAndFullLayers(
-                            currentSong = infrequentPlayerState.currentSong,
-                            miniPlayerScheme = miniPlayerScheme,
-                            overallSheetTopCornerRadiusProvider = overallSheetTopCornerRadiusProvider,
-                            infrequentPlayerState = infrequentPlayerState,
-                            isCastConnecting = isCastConnecting,
-                            isPreparingPlayback = isPreparingPlayback,
-                            playerContentExpansionFraction = playerContentExpansionFraction,
-                            albumColorScheme = albumColorScheme,
-                            bottomSheetOpenFraction = bottomSheetOpenFraction,
-                            fullPlayerVisualState = fullPlayerVisualState,
-                            containerHeight = containerHeight,
-                            currentQueueSourceName = currentQueueSourceName,
-                            currentSheetContentState = currentSheetContentState,
-                            carouselStyle = carouselStyle,
-                            fullPlayerLoadingTweaks = fullPlayerLoadingTweaks,
-                            isSheetDragGestureActive = sheetBackAndDragState.isDraggingPlayerArea,
-                            playerViewModel = playerViewModel,
-                            currentPositionProvider = positionToDisplayProvider,
-                            isFavorite = isFavorite,
-                            shouldRenderFullPlayer = shouldRenderFullPlayer,
-                            onShowQueueClicked = sheetActionHandlers.openQueueSheet,
-                            onQueueDragStart = sheetActionHandlers.beginQueueDrag,
-                            onQueueDrag = sheetActionHandlers.dragQueueBy,
-                            onQueueRelease = sheetActionHandlers.endQueueDrag,
-                            onShowCastClicked = castSheetState.openCastSheet
-                        )
                     }
                 }
-            }
 
-            // Priority 1: Top-most Bottom Sheets & Overlays (Song Info, Save Queue)
-            BackHandler(
-                enabled = (selectedSongForInfo != null || pendingSaveQueueOverlay != null) && !internalIsKeyboardVisible
-            ) {
-                if (selectedSongForInfo != null) {
-                    sheetActionHandlers.onSelectedSongForInfoChange(null)
-                } else if (pendingSaveQueueOverlay != null) {
-                    sheetModalOverlayController.dismissSaveQueueOverlay()
+                // Priority 1: Top-most Bottom Sheets & Overlays (Song Info, Save Queue)
+                BackHandler(
+                    enabled = (selectedSongForInfo != null || pendingSaveQueueOverlay != null) && !internalIsKeyboardVisible
+                ) {
+                    if (selectedSongForInfo != null) {
+                        sheetActionHandlers.onSelectedSongForInfoChange(null)
+                    } else if (pendingSaveQueueOverlay != null) {
+                        sheetModalOverlayController.dismissSaveQueueOverlay()
+                    }
                 }
-            }
 
-            // Priority 2: Queue Sheet (closes queue sheet, preserves full player)
-            BackHandler(
-                enabled = showQueueSheet && selectedSongForInfo == null && pendingSaveQueueOverlay == null && !internalIsKeyboardVisible
-            ) {
-                sheetActionHandlers.animateQueueSheet(false)
-            }
+                // Priority 2: Queue Sheet (closes queue sheet, preserves full player)
+                BackHandler(
+                    enabled = showQueueSheet && selectedSongForInfo == null && pendingSaveQueueOverlay == null && !internalIsKeyboardVisible
+                ) {
+                    sheetActionHandlers.animateQueueSheet(false)
+                }
 
-            UnifiedPlayerQueueAndSongInfoHost(
-                albumColorScheme = albumColorScheme,
-                queueScrimAlpha = queueScrimAlpha,
-                showQueueSheet = showQueueSheet,
-                queueSheetOffset = queueSheetOffset,
-                onQueueSheetHeightPxChange = onQueueSheetHeightPxChange,
-                currentQueueSourceName = currentQueueSourceName,
-                infrequentPlayerState = infrequentPlayerState,
-                playerViewModel = playerViewModel,
-                selectedSongForInfo = selectedSongForInfo,
-                onSelectedSongForInfoChange = sheetActionHandlers.onSelectedSongForInfoChange,
-                onAnimateQueueSheet = sheetActionHandlers.animateQueueSheet,
-                onBeginQueueDrag = sheetActionHandlers.beginQueueDrag,
-                onDragQueueBy = sheetActionHandlers.dragQueueBy,
-                onEndQueueDrag = sheetActionHandlers.endQueueDrag,
-                onLaunchSaveQueueOverlay = sheetActionHandlers.onLaunchSaveQueueOverlay,
-                onNavigateToAlbum = sheetActionHandlers.onNavigateToAlbum,
-                onNavigateToArtist = sheetActionHandlers.onNavigateToArtist,
-                onNavigateToGenre = sheetActionHandlers.onNavigateToGenre
-            )
+                UnifiedPlayerQueueAndSongInfoHost(
+                    albumColorScheme = albumColorScheme,
+                    queueScrimAlpha = queueScrimAlpha,
+                    showQueueSheet = showQueueSheet,
+                    queueSheetOffset = queueSheetOffset,
+                    onQueueSheetHeightPxChange = onQueueSheetHeightPxChange,
+                    currentQueueSourceName = currentQueueSourceName,
+                    infrequentPlayerState = infrequentPlayerState,
+                    playerViewModel = playerViewModel,
+                    selectedSongForInfo = selectedSongForInfo,
+                    onSelectedSongForInfoChange = sheetActionHandlers.onSelectedSongForInfoChange,
+                    onAnimateQueueSheet = sheetActionHandlers.animateQueueSheet,
+                    onBeginQueueDrag = sheetActionHandlers.beginQueueDrag,
+                    onDragQueueBy = sheetActionHandlers.dragQueueBy,
+                    onEndQueueDrag = sheetActionHandlers.endQueueDrag,
+                    onLaunchSaveQueueOverlay = sheetActionHandlers.onLaunchSaveQueueOverlay,
+                    onNavigateToAlbum = sheetActionHandlers.onNavigateToAlbum,
+                    onNavigateToArtist = sheetActionHandlers.onNavigateToArtist,
+                    onNavigateToGenre = sheetActionHandlers.onNavigateToGenre
+                )
+            }
         }
+
+        UnifiedPlayerCastLayer(
+            showCastSheet = castSheetState.showCastSheet,
+            internalIsKeyboardVisible = internalIsKeyboardVisible,
+            albumColorScheme = albumColorScheme,
+            playerViewModel = playerViewModel,
+            onDismiss = castSheetState.dismissCastSheet,
+        )
+
+        UnifiedPlayerSaveQueueLayer(
+            pendingOverlay = pendingSaveQueueOverlay,
+            onDismissOverlay = { sheetModalOverlayController.dismissSaveQueueOverlay() }
+        )
     }
-
-    UnifiedPlayerCastLayer(
-        showCastSheet = castSheetState.showCastSheet,
-        internalIsKeyboardVisible = internalIsKeyboardVisible,
-        albumColorScheme = albumColorScheme,
-        playerViewModel = playerViewModel,
-        onDismiss = castSheetState.dismissCastSheet,
-    )
-
-    UnifiedPlayerSaveQueueLayer(
-        pendingOverlay = pendingSaveQueueOverlay,
-        onDismissOverlay = { sheetModalOverlayController.dismissSaveQueueOverlay() }
-    )
 }

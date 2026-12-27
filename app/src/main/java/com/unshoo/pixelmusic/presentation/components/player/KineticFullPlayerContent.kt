@@ -705,7 +705,6 @@ private fun KineticTransport(
     val nextBounds = remember { MorphElementBounds() }
     val rowBounds = remember { MorphElementBounds() }
     val rowGapPx = remember(density) { with(density) { 12.dp.toPx() } }
-    val miniPlayCornerDp = if (isPlaying) MiniPlayerMorphMetrics.PlayCornerPlaying else MiniPlayerMorphMetrics.PlayCornerPaused
     val kineticPlayCorner by animateDpAsState(
         targetValue = if (isPlaying) 24.dp else height / 2,
         animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
@@ -781,7 +780,7 @@ private fun KineticTransport(
                     miniBtnTopPx = miniBtnTopPx,
                     miniEndPadPx = miniEndPadPx,
                     miniGapPx = miniGapPx,
-                    miniCornerDpProvider = { MiniPlayerMorphMetrics.SkipCorner },
+                    miniCornerDpProvider = { MiniPlayerMorphMetrics.ButtonCorner },
                     fullCornerDpProvider = { height / 2 },
                     sourceColor = miniColors?.skipContainer,
                     targetColor = scheme.secondaryContainer,
@@ -845,7 +844,7 @@ private fun KineticTransport(
                     miniBtnTopPx = miniBtnTopPx,
                     miniEndPadPx = miniEndPadPx,
                     miniGapPx = miniGapPx,
-                    miniCornerDpProvider = { miniPlayCornerDp },
+                    miniCornerDpProvider = { MiniPlayerMorphMetrics.ButtonCorner },
                     fullCornerDpProvider = { kineticPlayCorner },
                     sourceColor = miniColors?.playContainer,
                     targetColor = scheme.primary,
@@ -917,7 +916,7 @@ private fun KineticTransport(
                     miniBtnTopPx = miniBtnTopPx,
                     miniEndPadPx = miniEndPadPx,
                     miniGapPx = miniGapPx,
-                    miniCornerDpProvider = { MiniPlayerMorphMetrics.SkipCorner },
+                    miniCornerDpProvider = { MiniPlayerMorphMetrics.ButtonCorner },
                     fullCornerDpProvider = { height / 2 },
                     sourceColor = miniColors?.skipContainer,
                     targetColor = scheme.secondaryContainer,

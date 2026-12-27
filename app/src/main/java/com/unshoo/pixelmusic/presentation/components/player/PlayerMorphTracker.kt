@@ -41,9 +41,7 @@ internal object MiniPlayerMorphMetrics {
     val EndPadding: Dp = 12.dp
     val ButtonGap: Dp = 8.dp
     val IconSize: Dp = 22.dp
-    val PlayCornerPlaying: Dp = 12.dp
-    val PlayCornerPaused: Dp = 18.dp
-    val SkipCorner: Dp = 18.dp
+    val ButtonCorner: Dp = ButtonSize / 2
 }
 
 internal data class MiniPlayerMorphColors(

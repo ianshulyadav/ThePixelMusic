@@ -49,6 +49,7 @@ internal class SheetVerticalDragGestureHandler(
     private var initialFractionOnDragStart = 0f
     private var initialYOnDragStart = 0f
     private var accumulatedDragYSinceStart = 0f
+    private var lastMoveMillis = 0L
     private var dragSnapJob: Job? = null
 
     fun onDragStart() {
@@ -59,6 +60,7 @@ internal class SheetVerticalDragGestureHandler(
         onDraggingChange(true)
         onDraggingPlayerAreaChange(true)
         velocityTracker.resetTracking()
+        lastMoveMillis = 0L
         initialFractionOnDragStart = playerContentExpansionFraction.value
         initialYOnDragStart = currentSheetTranslationY.value
         accumulatedDragYSinceStart = 0f
@@ -66,7 +68,6 @@ internal class SheetVerticalDragGestureHandler(
 
     fun onVerticalDrag(
         uptimeMillis: Long,
-        position: Offset,
         dragAmount: Float
     ) {
         accumulatedDragYSinceStart += dragAmount
@@ -86,7 +87,9 @@ internal class SheetVerticalDragGestureHandler(
                 expansionFractionValue = dragFrame.expansionFraction
             )
         }
-        velocityTracker.addPosition(uptimeMillis, position)
+        // Pointer coordinates move with this sheet. Track finger travel in a stable frame.
+        lastMoveMillis = uptimeMillis
+        velocityTracker.addPosition(uptimeMillis, Offset(0f, accumulatedDragYSinceStart))
     }
 
     fun onDragEnd() {
@@ -95,7 +98,10 @@ internal class SheetVerticalDragGestureHandler(
         onDraggingChange(false)
         onDraggingPlayerAreaChange(false)
 
-        val verticalVelocity = velocityTracker.calculateVelocity().y
+        // Releasing a held sheet should start from rest, not reuse the last fling.
+        val verticalVelocity = if (android.os.SystemClock.uptimeMillis() - lastMoveMillis < 80L) {
+            velocityTracker.calculateVelocity().y
+        } else 0f
         val currentFraction = playerContentExpansionFraction.value
         val minDragThresholdPx = with(densityProvider()) { 5.dp.toPx() }
         val velocityThreshold = 150f
@@ -140,7 +146,6 @@ internal fun Modifier.playerSheetVerticalDragGesture(
                 change.consume()
                 handler.onVerticalDrag(
                     uptimeMillis = change.uptimeMillis,
-                    position = change.position,
                     dragAmount = dragAmount
                 )
             },

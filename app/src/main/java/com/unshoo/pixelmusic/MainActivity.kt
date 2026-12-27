@@ -200,25 +200,25 @@ private data class DismissUndoBarSlice(
  */
 @androidx.annotation.RequiresApi(Build.VERSION_CODES.S)
 private class QuantizedBlurEffectCache {
+    private val effects = mutableMapOf<Float, androidx.compose.ui.graphics.RenderEffect>()
     var radiusPx: Float = -1f
     var effect: androidx.compose.ui.graphics.RenderEffect? = null
 
     fun effectFor(radiusPx: Float): androidx.compose.ui.graphics.RenderEffect? {
-        // Quantize to 8 px steps so the expansion ramp only rebuilds the full-screen
-        // Gaussian blur 2-3 times total instead of stalling frames during open/close.
-        val quantized = ((radiusPx + 4f) / 8f).toInt() * 8f
-        if (quantized <= 2f) {
+        // Small steps near zero avoid dropping a full 8px of blur in one frame.
+        val quantized = ((radiusPx + 1f) / 2f).toInt() * 2f
+        if (quantized <= 0f) {
             this.radiusPx = -1f
             this.effect = null
             return null
         }
         if (quantized != this.radiusPx || effect == null) {
             this.radiusPx = quantized
-            this.effect = android.graphics.RenderEffect.createBlurEffect(
-                quantized,
-                quantized,
-                android.graphics.Shader.TileMode.CLAMP
-            ).asComposeRenderEffect()
+            this.effect = effects.getOrPut(quantized) {
+                android.graphics.RenderEffect.createBlurEffect(
+                    quantized, quantized, android.graphics.Shader.TileMode.CLAMP
+                ).asComposeRenderEffect()
+            }
         }
         return effect
     }

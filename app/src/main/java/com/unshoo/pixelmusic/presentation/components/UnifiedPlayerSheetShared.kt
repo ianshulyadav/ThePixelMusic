@@ -23,14 +23,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -40,7 +35,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -56,6 +50,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.size.Size
 import com.unshoo.pixelmusic.data.model.Song
+import com.unshoo.pixelmusic.presentation.components.player.MiniPlayerMorphMetrics
+import com.unshoo.pixelmusic.presentation.components.player.MorphingPlayPauseIcon
 import com.unshoo.pixelmusic.ui.theme.GoogleSansRounded
 
 internal val LocalMaterialTheme = staticCompositionLocalOf<ColorScheme> { error("No ColorScheme provided") }
@@ -97,23 +93,6 @@ internal fun MiniPlayerContentInternal(
 
     // Album art with clean rounded corners
     val artShape = remember(cornerRadiusAlb) { RoundedCornerShape(cornerRadiusAlb) }
-
-    val performanceModeEnabled = com.unshoo.pixelmusic.ui.theme.LocalPerformanceModeEnabled.current
-    // Hero Play/Pause button shape morphing:
-    // Morphs between squircle (12dp) when playing and circle (18dp) when paused for 36dp button.
-    val playPauseCornerRadius by animateDpAsState(
-        targetValue = if (isPlaying) 12.dp else 18.dp,
-        animationSpec = if (performanceModeEnabled) {
-            androidx.compose.animation.core.snap()
-        } else {
-            spring(
-                dampingRatio = Spring.DampingRatioNoBouncy,
-                stiffness = Spring.StiffnessMediumLow
-            )
-        },
-        label = "miniPlayPauseCorner"
-    )
-    val playPauseShape = remember(playPauseCornerRadius) { RoundedCornerShape(playPauseCornerRadius) }
 
     Row(
         modifier = modifier
@@ -201,7 +180,7 @@ internal fun MiniPlayerContentInternal(
             // Previous Button (Always visible)
             Box(
                 modifier = Modifier
-                    .size(36.dp)
+                    .size(MiniPlayerMorphMetrics.ButtonSize)
                     .clip(CircleShape)
                     .background(LocalMaterialTheme.current.onPrimary)
                     .clickable(
@@ -218,15 +197,15 @@ internal fun MiniPlayerContentInternal(
                     imageVector = Icons.Rounded.SkipPrevious,
                     contentDescription = "Anterior",
                     tint = LocalMaterialTheme.current.primary,
-                    modifier = Modifier.size(22.dp)
+                    modifier = Modifier.size(MiniPlayerMorphMetrics.IconSize)
                 )
             }
 
-            // Primary Hero Play/Pause Button with morphing shape
+            // Keep the hit area and silhouette aligned with the two skip buttons.
             Box(
                 modifier = Modifier
-                    .size(36.dp)
-                    .clip(playPauseShape)
+                    .size(MiniPlayerMorphMetrics.ButtonSize)
+                    .clip(CircleShape)
                     .background(LocalMaterialTheme.current.primary)
                     .clickable(
                         interactionSource = playPauseInteraction,
@@ -244,10 +223,10 @@ internal fun MiniPlayerContentInternal(
                         color = LocalMaterialTheme.current.onPrimary
                     )
                 } else {
-                    com.unshoo.pixelmusic.presentation.components.player.MorphingPlayPauseIcon(
+                    MorphingPlayPauseIcon(
                         isPlaying = isPlaying,
                         tint = LocalMaterialTheme.current.onPrimary,
-                        size = 22.dp
+                        size = MiniPlayerMorphMetrics.IconSize
                     )
                 }
             }
@@ -255,7 +234,7 @@ internal fun MiniPlayerContentInternal(
             // Next Button
             Box(
                 modifier = Modifier
-                    .size(36.dp)
+                    .size(MiniPlayerMorphMetrics.ButtonSize)
                     .clip(CircleShape)
                     .background(LocalMaterialTheme.current.onPrimary)
                     .clickable(
@@ -272,7 +251,7 @@ internal fun MiniPlayerContentInternal(
                     imageVector = Icons.Rounded.SkipNext,
                     contentDescription = "Siguiente",
                     tint = LocalMaterialTheme.current.primary,
-                    modifier = Modifier.size(22.dp)
+                    modifier = Modifier.size(MiniPlayerMorphMetrics.IconSize)
                 )
             }
         }

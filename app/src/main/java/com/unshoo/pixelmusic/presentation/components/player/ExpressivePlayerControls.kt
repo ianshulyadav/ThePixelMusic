@@ -197,7 +197,6 @@ internal fun ExpressivePlayerControls(
                 animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow),
                 label = "playPauseCorner"
             )
-            val miniPlayCornerDp = if (isPlaying) MiniPlayerMorphMetrics.PlayCornerPlaying else MiniPlayerMorphMetrics.PlayCornerPaused
             val playInteraction = remember { MutableInteractionSource() }
             val playPressed by playInteraction.collectIsPressedAsState()
             val playPressScale by animateFloatAsState(
@@ -221,7 +220,7 @@ internal fun ExpressivePlayerControls(
                         miniBtnTopPx = miniBtnTopPx,
                         miniEndPadPx = miniEndPadPx,
                         miniGapPx = miniGapPx,
-                        miniCornerDpProvider = { miniPlayCornerDp },
+                        miniCornerDpProvider = { MiniPlayerMorphMetrics.ButtonCorner },
                         fullCornerDpProvider = { playCorner },
                         sourceColor = miniColors?.playContainer,
                         targetColor = playPauseContainer,
@@ -297,7 +296,7 @@ internal fun ExpressivePlayerControls(
                         miniBtnTopPx = miniBtnTopPx,
                         miniEndPadPx = miniEndPadPx,
                         miniGapPx = miniGapPx,
-                        miniCornerDpProvider = { MiniPlayerMorphMetrics.SkipCorner },
+                        miniCornerDpProvider = { MiniPlayerMorphMetrics.ButtonCorner },
                         fullCornerDpProvider = { transportHeight / 2 },
                         sourceColor = miniColors?.skipContainer,
                         targetColor = skipContainer,
@@ -366,7 +365,7 @@ internal fun ExpressivePlayerControls(
                         miniBtnTopPx = miniBtnTopPx,
                         miniEndPadPx = miniEndPadPx,
                         miniGapPx = miniGapPx,
-                        miniCornerDpProvider = { MiniPlayerMorphMetrics.SkipCorner },
+                        miniCornerDpProvider = { MiniPlayerMorphMetrics.ButtonCorner },
                         fullCornerDpProvider = { transportHeight / 2 },
                         sourceColor = miniColors?.skipContainer,
                         targetColor = skipContainer,

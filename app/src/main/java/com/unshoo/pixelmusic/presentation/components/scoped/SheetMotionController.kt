@@ -24,7 +24,7 @@ internal class SheetMotionController(
     private val expandedY: Float = 0f
 ) {
     private val dockBounceSpec = spring<Float>(
-        dampingRatio = 0.58f,
+        dampingRatio = 0.9f,
         stiffness = 240f,
         visibilityThreshold = 0.002f
     )
@@ -120,7 +120,7 @@ internal class SheetMotionController(
                                     bounce.snapTo(0f)
                                     bounce.animateTo(
                                         targetValue = 0f,
-                                        initialVelocity = 30.5f * intensity,
+                                        initialVelocity = 14f * intensity,
                                         animationSpec = dockBounceSpec
                                     )
                                 }

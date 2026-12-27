@@ -111,7 +111,7 @@ fun TimerOptionsBottomSheet(
         }
     }
 
-    ModalBottomSheet(
+    PlayerChildSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState
     ) {

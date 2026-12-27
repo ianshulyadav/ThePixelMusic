@@ -1,16 +1,16 @@
 package com.unshoo.pixelmusic.presentation.components.scoped
 
-import com.unshoo.pixelmusic.presentation.navigation.navigateSafely
+import android.widget.Toast
+import androidx.compose.ui.platform.LocalContext
+import com.unshoo.pixelmusic.R
+import com.unshoo.pixelmusic.presentation.components.playerAlbumRoute
 
 import androidx.annotation.OptIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.media3.common.util.UnstableApi
-import androidx.navigation.NavHostController
 import com.unshoo.pixelmusic.data.model.Song
-import com.unshoo.pixelmusic.presentation.navigation.Screen
-import com.unshoo.pixelmusic.presentation.navigation.navigateSafelyReplacing
 import com.unshoo.pixelmusic.presentation.viewmodel.PlayerViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -24,7 +24,7 @@ internal data class SheetActionHandlers(
     val onSelectedSongForInfoChange: (Song?) -> Unit,
     val onLaunchSaveQueueOverlay: (List<Song>, String, (String, Set<String>, String) -> Unit) -> Unit,
     val onNavigateToAlbum: (Song) -> Unit,
-    val onNavigateToArtist: (Song) -> Unit,
+    val onNavigateToArtist: (String) -> Unit,
     val onNavigateToGenre: (Song) -> Unit
 )
 
@@ -32,17 +32,12 @@ internal data class SheetActionHandlers(
 @Composable
 internal fun rememberSheetActionHandlers(
     scope: CoroutineScope,
-    navController: NavHostController,
     playerViewModel: PlayerViewModel,
-    sheetMotionController: SheetMotionController,
     queueSheetController: QueueSheetController,
     sheetModalOverlayController: SheetModalOverlayController,
-    sheetCollapsedTargetY: Float
 ): SheetActionHandlers {
     val queueSheetControllerState = rememberUpdatedState(queueSheetController)
     val sheetModalOverlayControllerState = rememberUpdatedState(sheetModalOverlayController)
-    val sheetMotionControllerState = rememberUpdatedState(sheetMotionController)
-    val sheetCollapsedTargetYState = rememberUpdatedState(sheetCollapsedTargetY)
     val playerViewModelState = rememberUpdatedState(playerViewModel)
 
     val openQueueSheet = remember {
@@ -74,37 +69,32 @@ internal fun rememberSheetActionHandlers(
             )
         }
     }
-    val onNavigateToAlbum = remember(scope, navController) {
-        { song: Song ->
+    val context = LocalContext.current
+    // Only leave the queue once the destination is known. Finish its slide before
+    // collapsing the player so neither controller has to snap the other's surface.
+    val onNavigateToAlbum: (Song) -> Unit = remember(scope, context) {
+        { song ->
             scope.launch {
-                sheetMotionControllerState.value.snapCollapsed(sheetCollapsedTargetYState.value)
+                val route = song.playerAlbumRoute(context)
+                if (sheetModalOverlayControllerState.value.selectedSongForInfo?.id != song.id) return@launch
+                if (route == null) {
+                    Toast.makeText(context, R.string.album_not_found, Toast.LENGTH_SHORT).show()
+                    return@launch
+                }
+                sheetModalOverlayControllerState.value.updateSelectedSongForInfo(null)
+                queueSheetControllerState.value.animateTo(false)
+                playerViewModelState.value.triggerAlbumNavigationFromPlayer(route)
             }
-            playerViewModelState.value.collapsePlayerSheet()
-            queueSheetControllerState.value.animate(false)
-            sheetModalOverlayControllerState.value.updateSelectedSongForInfo(null)
-            if (song.albumId != -1L) {
-                navController.navigateSafelyReplacing(
-                    route = Screen.AlbumDetail.createRoute(song.albumId),
-                    patternToPop = Screen.AlbumDetail.route
-                )
-            }
+            Unit
         }
     }
-    val onNavigateToArtist = remember(scope, navController) {
-        { song: Song ->
+    val onNavigateToArtist: (String) -> Unit = remember(scope) {
+        { route ->
             scope.launch {
-                sheetMotionControllerState.value.snapCollapsed(sheetCollapsedTargetYState.value)
+                sheetModalOverlayControllerState.value.updateSelectedSongForInfo(null)
+                queueSheetControllerState.value.animateTo(false)
+                playerViewModelState.value.triggerArtistNavigationFromPlayer(route)
             }
-            playerViewModelState.value.collapsePlayerSheet()
-            queueSheetControllerState.value.animate(false)
-            sheetModalOverlayControllerState.value.updateSelectedSongForInfo(null)
-            val target = song.artists.firstOrNull()?.id?.takeIf { it != 0L && it != -1L }?.toString()
-                ?: song.artists.firstOrNull()?.name
-                ?: song.artist
-            navController.navigateSafelyReplacing(
-                route = Screen.ArtistDetail.createRoute(target),
-                patternToPop = Screen.ArtistDetail.route
-            )
             Unit
         }
     }

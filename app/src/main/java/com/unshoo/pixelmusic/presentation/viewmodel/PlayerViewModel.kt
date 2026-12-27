@@ -4521,7 +4521,7 @@ class PlayerViewModel @Inject constructor(
 
             withTimeoutOrNull(900) {
                 awaitSheetState(PlayerSheetState.COLLAPSED)
-                awaitPlayerCollapse()
+                awaitPlayerCollapse(threshold = 0.001f)
             }
 
             _albumNavigationRequests.emit(albumIdStr)
@@ -4561,7 +4561,7 @@ class PlayerViewModel @Inject constructor(
 
             withTimeoutOrNull(900) {
                 awaitSheetState(PlayerSheetState.COLLAPSED)
-                awaitPlayerCollapse()
+                awaitPlayerCollapse(threshold = 0.001f)
             }
 
             _artistNavigationRequests.emit(android.net.Uri.encode(resolvedId!!))

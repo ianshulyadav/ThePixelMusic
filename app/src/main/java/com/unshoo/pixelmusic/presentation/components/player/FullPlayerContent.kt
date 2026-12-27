@@ -6,11 +6,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -90,45 +85,6 @@ fun FullPlayerContent(
         default = true
     )
 
-    // Full screen mode: hide status + navigation bars while the full player is open.
-    // BUGFIX: this lived only in the Expressive layout, so with the default (Classic) layout the
-    // status bar stayed visible even with "Full screen player" on. Applies to both layouts now.
-    val fullscreenPlayerEnabled by rememberBooleanPreference(
-        context = LocalContext.current,
-        key = UiEffectPreferenceKeys.FULL_PLAYER_FULLSCREEN,
-        default = true
-    )
-    // Drive status-bar visibility with hysteresis so drags, cancelled closes, and rapid
-    // reopen/close gestures never strobe SystemUI's status bar or Live Notification pill.
-    var fullscreenActive by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-    val latestSheetState = rememberUpdatedState(currentSheetState)
-    val latestIsDragging = rememberUpdatedState(isSheetDragGestureActive)
-    androidx.compose.runtime.LaunchedEffect(fullscreenPlayerEnabled) {
-        if (!fullscreenPlayerEnabled) {
-            fullscreenActive = false
-            return@LaunchedEffect
-        }
-        snapshotFlow {
-            val f = expansionFractionProvider()
-            when {
-                f >= 0.985f && latestSheetState.value == PlayerSheetState.EXPANDED && !latestIsDragging.value -> true
-                f <= 0.14f -> false
-                else -> null
-            }
-        }
-            .distinctUntilChanged()
-            .collectLatest { target ->
-                when (target) {
-                    true -> {
-                        kotlinx.coroutines.delay(160)
-                        fullscreenActive = true
-                    }
-                    false -> fullscreenActive = false
-                    null -> Unit
-                }
-            }
-    }
-    com.unshoo.pixelmusic.presentation.components.FullscreenSystemBarsEffect(enabled = fullscreenActive)
     val windowSize = LocalWindowInfo.current.containerSize
     val isLandscape = if (windowSize.width > 0 && windowSize.height > 0) {
         windowSize.width > windowSize.height

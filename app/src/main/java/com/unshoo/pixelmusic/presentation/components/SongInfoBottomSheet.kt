@@ -298,6 +298,7 @@ fun SongInfoBottomSheet(
         containerColor = currentColorScheme.surfaceContainer,
         contentWindowInsets = { WindowInsets(0, 0, 0, 0) }
     ) {
+        PlayerDialogBars()
         MaterialTheme(
             colorScheme = currentColorScheme,
             typography = MaterialTheme.typography,
@@ -907,8 +908,7 @@ fun SongInfoBottomSheet(
                                                         if (song.artists.size > 1) {
                                                             showArtistPicker = true
                                                         } else {
-                                                            val primary = song.primaryArtist
-                                                            onNavigateToArtistById(primary.channelId ?: primary.id.toString())
+                                                            song.playerArtistRoute()?.let(onNavigateToArtistById) ?: onNavigateToArtist()
                                                         }
                                                     },
                                                 )
@@ -1138,7 +1138,7 @@ fun SongInfoBottomSheet(
             onDismiss = { showArtistPicker = false },
             onArtistClick = { artist ->
                                 showArtistPicker = false
-                                onNavigateToArtistById(artist.channelId ?: artist.id.toString())
+                                song.playerArtistRoute(artist)?.let(onNavigateToArtistById) ?: onNavigateToArtist()
                             }
         )
     }

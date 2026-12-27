@@ -87,12 +87,14 @@ fun FullscreenSystemBarsEffect(enabled: Boolean) {
         val window = view.context.findActivity()?.window
         if (!enabled || window == null) return@DisposableEffect onDispose { }
         val controller = WindowCompat.getInsetsController(window, view)
+        val originalBehavior = controller.systemBarsBehavior
         controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         // Status bar only: hiding the navigation bar changes the bottom inset, which resizes
         // the player sheet's container mid-animation and can leave the sheet stuck half-open.
         controller.hide(WindowInsetsCompat.Type.statusBars())
         onDispose {
             controller.show(WindowInsetsCompat.Type.statusBars())
+            controller.systemBarsBehavior = originalBehavior
         }
     }
 }

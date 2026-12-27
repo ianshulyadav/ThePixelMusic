@@ -126,7 +126,7 @@ internal fun UnifiedPlayerSongInfoLayer(
     currentQueueSourceNameProvider: () -> String,
     onDismissSongInfo: () -> Unit,
     onNavigateToAlbum: (Song) -> Unit,
-    onNavigateToArtist: (Song) -> Unit,
+    onNavigateToArtist: (String) -> Unit,
     onNavigateToGenre: (Song) -> Unit
 ) {
     var showPlaylistBottomSheet by remember { mutableStateOf(false) }
@@ -186,7 +186,8 @@ internal fun UnifiedPlayerSongInfoLayer(
                     onDismissSongInfo()
                 },
                 onNavigateToAlbum = { onNavigateToAlbum(liveSong) },
-                onNavigateToArtist = { onNavigateToArtist(liveSong) },
+                onNavigateToArtist = { liveSong.playerArtistRoute()?.let(onNavigateToArtist) },
+                onNavigateToArtistById = onNavigateToArtist,
                 onNavigateToGenre = { onNavigateToGenre(liveSong) },
                 onEditSong = { title, artist, album, albumArtist, composer, genre, lyrics, trackNumber, discNumber, replayGainTrackGainDb, replayGainAlbumGainDb, coverArtUpdate ->
                     playerViewModel.editSongMetadata(
@@ -258,7 +259,7 @@ internal fun UnifiedPlayerQueueAndSongInfoHost(
     onEndQueueDrag: (Float, Float) -> Unit,
     onLaunchSaveQueueOverlay: (List<Song>, String, (String, Set<String>, String) -> Unit) -> Unit,
     onNavigateToAlbum: (Song) -> Unit,
-    onNavigateToArtist: (Song) -> Unit,
+    onNavigateToArtist: (String) -> Unit,
     onNavigateToGenre: (Song) -> Unit
 ) {
     // The queue fills this host. Measure it without composing an invisible

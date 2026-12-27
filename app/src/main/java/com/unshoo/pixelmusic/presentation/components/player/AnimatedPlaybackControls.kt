@@ -4,10 +4,9 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -43,9 +42,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
@@ -55,8 +54,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
-import kotlin.math.hypot
 import com.unshoo.pixelmusic.presentation.components.LocalMaterialTheme
+import com.unshoo.pixelmusic.ui.theme.LocalPerformanceModeEnabled
 import com.unshoo.pixelmusic.ui.theme.fastSpatial
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -267,7 +266,7 @@ internal fun AnimatedPlaybackControls(
                         miniBtnTopPx = miniBtnTopPx,
                         miniEndPadPx = miniEndPadPx,
                         miniGapPx = miniGapPx,
-                        miniCornerDpProvider = { MiniPlayerMorphMetrics.SkipCorner },
+                        miniCornerDpProvider = { MiniPlayerMorphMetrics.ButtonCorner },
                         fullCornerDpProvider = { height / 2 },
                         sourceColor = miniColors?.skipContainer,
                         targetColor = colorPreviousButton,
@@ -325,7 +324,6 @@ internal fun AnimatedPlaybackControls(
                 animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
                 label = "playCorner"
             )
-            val miniPlayCornerDp = if (playPauseVisualState) MiniPlayerMorphMetrics.PlayCornerPlaying else MiniPlayerMorphMetrics.PlayCornerPaused
             // Micro-interaction: press-scale on the hero button (fast spatial spring).
             val playInteractionSource = remember { MutableInteractionSource() }
             val isPlayPressed by playInteractionSource.collectIsPressedAsState()
@@ -348,7 +346,7 @@ internal fun AnimatedPlaybackControls(
                         miniBtnTopPx = miniBtnTopPx,
                         miniEndPadPx = miniEndPadPx,
                         miniGapPx = miniGapPx,
-                        miniCornerDpProvider = { miniPlayCornerDp },
+                        miniCornerDpProvider = { MiniPlayerMorphMetrics.ButtonCorner },
                         fullCornerDpProvider = { playCorner },
                         sourceColor = miniColors?.playContainer,
                         targetColor = colorPlayPause,
@@ -425,7 +423,7 @@ internal fun AnimatedPlaybackControls(
                         miniBtnTopPx = miniBtnTopPx,
                         miniEndPadPx = miniEndPadPx,
                         miniGapPx = miniGapPx,
-                        miniCornerDpProvider = { MiniPlayerMorphMetrics.SkipCorner },
+                        miniCornerDpProvider = { MiniPlayerMorphMetrics.ButtonCorner },
                         fullCornerDpProvider = { height / 2 },
                         sourceColor = miniColors?.skipContainer,
                         targetColor = colorNextButton,
@@ -475,11 +473,7 @@ internal fun AnimatedPlaybackControls(
     }
 }
 
-/**
- * Material 3 Expressive geometric Play ↔ Pause shape morph.
- * Continuously transforms the rounded Play triangle (split seamlessly into two halves)
- * into two vertical rounded Pause bars in draw phase using a spatial spring — zero fade/crossfade.
- */
+/** The mini and expanded controls share one outline so the handoff keeps the same optical centre. */
 @Composable
 internal fun MorphingPlayPauseIcon(
     isPlaying: Boolean,
@@ -489,151 +483,69 @@ internal fun MorphingPlayPauseIcon(
 ) {
     val progress by animateFloatAsState(
         targetValue = if (isPlaying) 1f else 0f,
-        animationSpec = spring(
-            dampingRatio = 0.72f,
-            stiffness = 420f,
-            visibilityThreshold = 0.001f
-        ),
-        label = "playPauseShapeMorph"
+        animationSpec = if (LocalPerformanceModeEnabled.current) snap() else
+            tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        label = "playPauseShapeMorph",
     )
     val path = remember { Path() }
     val desc = if (isPlaying) "Pause" else "Play"
-
-    Canvas(
-        modifier = modifier
-            .size(size)
-            .semantics { contentDescription = desc }
-    ) {
-        val w = this.size.width
-        val h = this.size.height
-        val t = progress.coerceIn(0f, 1f)
-        val minDim = minOf(w, h)
-        // Plush circular-fillet corners on the Play triangle (zero sharp tips or kinks)
-        // morphing into exact semicircular pill ends on the Pause bars (half of 0.18 bar width = 0.09).
-        // Seam corners start sharp (0f) at t = 0 so the two halves fuse with zero notch or hairline gap.
-        val outerR = lerp(0.175f, 0.09f, t) * minDim
-        val seamR = lerp(0f, 0.09f, t) * minDim
-        // Cubic Bezier handle ratio matching an exact circular arc for a 60° corner (0.45)
-        // and a 90° quarter-circle corner (0.552).
-        val handleK = lerp(0.45f, 0.552f, t)
-
-        fun pt(x0: Float, y0: Float, x1: Float, y1: Float) =
-            Offset(lerp(x0, x1, t) * w, lerp(y0, y1, t) * h)
-
+    Canvas(modifier.size(size).semantics { contentDescription = desc }) {
         path.rewind()
-        // Collinear Play triangle: L0=(0.21, 0.14), L3=(0.21, 0.86), apex=(0.90, 0.50), split at x=0.54
-        // Left half of Play triangle -> Left Pause bar
-        addRoundedQuad(
-            path = path,
-            p0 = pt(0.21f, 0.14f, 0.255f, 0.19f),
-            p1 = pt(0.555f, 0.320f, 0.435f, 0.19f),
-            p2 = pt(0.555f, 0.680f, 0.435f, 0.81f),
-            p3 = pt(0.21f, 0.86f, 0.255f, 0.81f),
-            r0 = outerR, r1 = seamR, r2 = seamR, r3 = outerR,
-            handleK = handleK
-        )
-        // Right half (tip) of Play triangle -> Right Pause bar (smooth circular apex at t = 0)
-        addRoundedRightHalf(
-            path = path,
-            p0 = pt(0.525f, 0.304f, 0.565f, 0.19f),
-            p1 = pt(0.90f, 0.50f, 0.745f, 0.19f),
-            p2 = pt(0.90f, 0.50f, 0.745f, 0.81f),
-            p3 = pt(0.525f, 0.696f, 0.565f, 0.81f),
-            seamR = seamR,
-            outerR = outerR,
-            tipR = lerp(0.19f, 0.09f, t) * minDim,
-            handleK = handleK,
-            morphT = t
-        )
-        drawPath(path = path, color = tint)
+        val unit = this.size.minDimension / 24f
+        val t = progress
+        path.addPlayPauseBar(leftPlay, 6f, t, unit)
+        path.addPlayPauseBar(rightPlay, 14f, t, unit)
+        // The tip gains area faster than the stem as the bars separate. Compensate
+        // for the measured centroid drift in viewport units (peak ~0.37 at halfway).
+        val drift = (0.09f + 1.3f * t) * (1f - t)
+        translate(left = -drift * unit) { drawPath(path, tint) }
     }
 }
 
-private fun addRoundedRightHalf(
-    path: Path,
-    p0: Offset, p1: Offset, p2: Offset, p3: Offset,
-    seamR: Float,
-    outerR: Float,
-    tipR: Float,
-    handleK: Float,
-    morphT: Float
-) {
-    fun edgeLen(a: Offset, b: Offset): Float = hypot(b.x - a.x, b.y - a.y)
-    fun towards(from: Offset, to: Offset, dist: Float): Offset {
-        val len = edgeLen(from, to)
-        if (len <= 0.0001f) return from
-        val ratio = (dist / len).coerceIn(0f, 0.48f)
-        return Offset(from.x + (to.x - from.x) * ratio, from.y + (to.y - from.y) * ratio)
-    }
-    fun lerpOffset(a: Offset, b: Offset, t: Float): Offset =
-        Offset(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t)
+// Top contours in a 24-unit viewport. The halves share an edge at x=12 in Play.
+// The triangle sits slightly right of geometric centre to balance its heavier left edge.
+private val leftPlay = floatArrayOf(
+    7.5f, 6.9f,
+    7.5f, 5.5f, 8.7f, 4.8f, 9.9f, 5.5f,
+    12f, 6.7f,
+    12f, 6.7f, 12f, 6.7f, 12f, 6.7f,
+)
+private val rightPlay = floatArrayOf(
+    12f, 6.7f,
+    12f, 6.7f, 12f, 6.7f, 12f, 6.7f,
+    19f, 10.7f,
+    19.5f, 10.986f, 19.75f, 11.45f, 19.75f, 12f,
+)
 
-    val rightEdgeLen = edgeLen(p1, p2)
-    // When the right edge is still pinched into the Play apex, draw a true circular-fillet
-    // cubic arc across p1 -> p2 so the tip is plush and round instead of a pointed cusp.
-    if (rightEdgeLen <= tipR * 1.4f && morphT < 0.45f) {
-        val sR = seamR.coerceIn(0f, minOf(edgeLen(p0, p3), edgeLen(p0, p1)) * 0.46f)
-        val p0Entry = towards(p0, p3, sR)
-        val p0Exit = towards(p0, p1, sR)
-        val apexEntry = towards(p1, p0, tipR.coerceIn(0f, edgeLen(p1, p0) * 0.46f))
-        val apexExit = towards(p2, p3, tipR.coerceIn(0f, edgeLen(p2, p3) * 0.46f))
-        val c1 = lerpOffset(apexEntry, p1, handleK)
-        val c2 = lerpOffset(apexExit, p2, handleK)
-        val p3Entry = towards(p3, p2, sR)
-        val p3Exit = towards(p3, p0, sR)
-
-        path.moveTo(p0Entry.x, p0Entry.y)
-        if (sR > 0.01f) path.quadraticTo(p0.x, p0.y, p0Exit.x, p0Exit.y) else path.lineTo(p0.x, p0.y)
-        path.lineTo(apexEntry.x, apexEntry.y)
-        path.cubicTo(c1.x, c1.y, c2.x, c2.y, apexExit.x, apexExit.y)
-        path.lineTo(p3Entry.x, p3Entry.y)
-        if (sR > 0.01f) path.quadraticTo(p3.x, p3.y, p3Exit.x, p3Exit.y) else path.lineTo(p3.x, p3.y)
-        path.close()
-    } else {
-        addRoundedQuad(
-            path = path,
-            p0 = p0, p1 = p1, p2 = p2, p3 = p3,
-            r0 = seamR, r1 = outerR, r2 = outerR, r3 = seamR,
-            handleK = handleK
-        )
-    }
-}
-
-private fun addRoundedQuad(
-    path: Path,
-    p0: Offset, p1: Offset, p2: Offset, p3: Offset,
-    r0: Float, r1: Float, r2: Float, r3: Float,
-    handleK: Float
-) {
-    val pts = arrayOf(p0, p1, p2, p3)
-    val radii = floatArrayOf(r0, r1, r2, r3)
-
-    fun edgeLen(a: Offset, b: Offset): Float = hypot(b.x - a.x, b.y - a.y)
-    fun towards(from: Offset, to: Offset, dist: Float): Offset {
-        val len = edgeLen(from, to)
-        if (len <= 0.0001f) return from
-        val ratio = (dist / len).coerceIn(0f, 0.48f)
-        return Offset(from.x + (to.x - from.x) * ratio, from.y + (to.y - from.y) * ratio)
-    }
-    fun lerpOffset(a: Offset, b: Offset, t: Float): Offset =
-        Offset(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t)
-
-    for (i in 0..3) {
-        val prev = pts[(i + 3) % 4]
-        val curr = pts[i]
-        val next = pts[(i + 1) % 4]
-        val maxR = minOf(edgeLen(curr, prev), edgeLen(curr, next)) * 0.46f
-        val r = radii[i].coerceIn(0f, maxR)
-        val entry = towards(curr, prev, r)
-        val exit = towards(curr, next, r)
-        if (i == 0) path.moveTo(entry.x, entry.y) else path.lineTo(entry.x, entry.y)
-        if (r > 0.01f) {
-            val c1 = lerpOffset(entry, curr, handleK)
-            val c2 = lerpOffset(exit, curr, handleK)
-            path.cubicTo(c1.x, c1.y, c2.x, c2.y, exit.x, exit.y)
-        } else {
-            path.lineTo(curr.x, curr.y)
-        }
-    }
-    path.close()
+// Two matching cubic curves per cap, mirrored vertically. The tip opens into the
+// right bar without switching paths mid-animation, including when a tap reverses it.
+private fun Path.addPlayPauseBar(play: FloatArray, left: Float, t: Float, unit: Float) {
+    fun x(i: Int, dx: Float) = lerp(play[i], left + dx, t) * unit
+    fun y(i: Int, end: Float) = lerp(play[i], end, t) * unit
+    val height = 24f * unit
+    val x0 = x(0, 0f)
+    val y0 = y(1, 7f)
+    val x1 = x(2, 0f)
+    val y1 = y(3, 5.895f)
+    val x2 = x(4, 0.895f)
+    val y2 = y(5, 5f)
+    val x3 = x(6, 2f)
+    val y3 = y(7, 5f)
+    val x4 = x(8, 2f)
+    val y4 = y(9, 5f)
+    val x5 = x(10, 3.105f)
+    val y5 = y(11, 5f)
+    val x6 = x(12, 4f)
+    val y6 = y(13, 5.895f)
+    val x7 = x(14, 4f)
+    val y7 = y(15, 7f)
+    moveTo(x0, y0)
+    cubicTo(x1, y1, x2, y2, x3, y3)
+    lineTo(x4, y4)
+    cubicTo(x5, y5, x6, y6, x7, y7)
+    lineTo(x7, height - y7)
+    cubicTo(x6, height - y6, x5, height - y5, x4, height - y4)
+    lineTo(x3, height - y3)
+    cubicTo(x2, height - y2, x1, height - y1, x0, height - y0)
+    close()
 }
