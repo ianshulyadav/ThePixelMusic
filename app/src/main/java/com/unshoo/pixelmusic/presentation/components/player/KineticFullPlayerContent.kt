@@ -327,7 +327,7 @@ private fun KineticIconButton(
         modifier = Modifier
             .size(48.dp)
             .clip(CircleShape)
-            .clickable(onClick = onClick),
+            .playerActionClick(tint, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Icon(
@@ -1036,7 +1036,7 @@ private fun KineticToolbarItem(
             .size(width = 56.dp, height = 40.dp)
             .clip(CircleShape)
             .background(container)
-            .clickable(onClick = onClick),
+            .playerActionClick(tint, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         if (vector != null) {

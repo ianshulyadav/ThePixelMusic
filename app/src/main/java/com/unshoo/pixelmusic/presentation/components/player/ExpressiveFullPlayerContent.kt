@@ -114,6 +114,7 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -914,7 +915,7 @@ internal fun ExpressiveFullPlayerContent(
                                     .then(
                                         frostedTopButton
                                     )
-                                    .clickable(enabled = topControlsVisible, onClick = onCollapse),
+                                    .playerActionClick(topButtonContent, topControlsVisible, onCollapse),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
@@ -979,7 +980,7 @@ internal fun ExpressiveFullPlayerContent(
                                     .then(
                                         frostedTopButton
                                     )
-                                    .clickable(enabled = topControlsVisible) { onShowCastClicked() },
+                                    .playerActionClick(topButtonContent, topControlsVisible, onShowCastClicked),
                                 contentAlignment = Alignment.CenterStart
                             ) {
                                 Row(
@@ -1065,9 +1066,7 @@ internal fun ExpressiveFullPlayerContent(
                                     .then(
                                         frostedTopButton
                                     )
-                                    .clickable(enabled = topControlsVisible) {
-                                        onShowQueueClicked()
-                                    },
+                                    .playerActionClick(topButtonContent, topControlsVisible, onShowQueueClicked),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
@@ -2025,89 +2024,14 @@ private fun SongMetadataDisplaySection(
             }
         }
 
-        val lyricsShape = RoundedCornerShape(
-            topStart = 50.dp, topEnd = 6.dp,
-            bottomStart = 50.dp, bottomEnd = 6.dp
-        )
-        val moreShape = RoundedCornerShape(
-            topStart = 6.dp, topEnd = 6.dp,
-            bottomStart = 6.dp, bottomEnd = 6.dp
-        )
-        val queueShape = RoundedCornerShape(
-            topStart = 6.dp, topEnd = 50.dp,
-            bottomStart = 6.dp, bottomEnd = 50.dp
-        )
-
         if (showQueueButton) {
-            // Landscape mode: [Lyrics] [Theme] [⋮] [Queue]
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // Lyrics button
-                Box(
-                    modifier = Modifier
-                        .size(height = 42.dp, width = 44.dp)
-                        .clip(lyricsShape)
-                        .then(
-                            if (isGradientTheme) {
-                                Modifier.background(brush = actionButtonGradientBrush)
-                            } else {
-                                Modifier.background(chipColor)
-                            }
-                        )
-                        .clickable { onClickLyrics() },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.rounded_lyrics_24),
-                        contentDescription = stringResource(R.string.presentation_batch_g_player_cd_lyrics),
-                        tint = chipContentColor
-                    )
-                }
-                // Share / More options button
-                Box(
-                    modifier = Modifier
-                        .size(height = 42.dp, width = 44.dp)
-                        .clip(moreShape)
-                        .then(
-                            if (isGradientTheme) {
-                                Modifier.background(brush = actionButtonGradientBrush)
-                            } else {
-                                Modifier.background(chipColor)
-                            }
-                        )
-                        .clickable { onClickShare() },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.rounded_more_vert_24),
-                        contentDescription = stringResource(R.string.cd_player_more_options),
-                        tint = chipContentColor
-                    )
-                }
-                // Queue button
-                Box(
-                    modifier = Modifier
-                        .size(height = 42.dp, width = 44.dp)
-                        .clip(queueShape)
-                        .then(
-                            if (isGradientTheme) {
-                                Modifier.background(brush = actionButtonGradientBrush)
-                            } else {
-                                Modifier.background(chipColor)
-                            }
-                        )
-                        .clickable { onClickQueue() },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.rounded_queue_music_24),
-                        contentDescription = stringResource(R.string.presentation_batch_g_player_cd_queue),
-                        tint = chipContentColor
-                    )
-                }
-            }
+            PlayerMetadataActions(
+                background = if (isGradientTheme) actionButtonGradientBrush else SolidColor(chipColor),
+                ink = chipContentColor,
+                onLyrics = onClickLyrics,
+                onMore = onClickShare,
+                onQueue = onClickQueue,
+            )
         } else {
             // Portrait Mode: like button (lyrics live in the bottom toolbar, more options in its menu)
             val isFav = isFavoriteProvider()
@@ -2124,7 +2048,7 @@ private fun SongMetadataDisplaySection(
                     }
                     .clip(CircleShape)
                     .background(textColor.copy(alpha = 0.12f))
-                    .clickable(onClick = onFavoriteToggle),
+                    .playerActionClick(textColor, onClick = onFavoriteToggle),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(

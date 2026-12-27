@@ -177,6 +177,22 @@ private data class StreamPalette(
     val button: MeshColors,
 )
 
+private fun buttonMesh(primary: Hct, light: Boolean): MeshColors {
+    // Rotate the color fields together, keeping monochrome themes neutral.
+    fun tone(rotation: Double, chroma: Double, value: Double): Color {
+        val saturation = if (primary.chroma < 8.0) primary.chroma else chroma
+        return Color(Hct.from(primary.hue + rotation, saturation, value).toInt())
+    }
+    val lift = if (light) 0.0 else 4.0
+    return MeshColors(
+        base = tone(-4.0, 55.0, 71.0 + lift),
+        vivid = tone(0.0, 74.0, 64.0 + lift),
+        accent = tone(53.0, 51.0, 62.0 + lift),
+        highlight = tone(-7.0, 34.0, 79.0 + lift),
+        label = tone(0.0, 14.0, 13.0),
+    )
+}
+
 @Composable
 private fun rememberStreamPalette(): StreamPalette {
     val colors = MaterialTheme.colorScheme
@@ -200,27 +216,13 @@ private fun rememberStreamPalette(): StreamPalette {
             return StageColors(node, tone(0.0, 52.0, if (light) 48.0 else 76.0))
         }
 
-        // A warm primary gives coral and gold. Rotate both together for other
-        // album colors and retain neutral tones for monochrome themes.
-        fun finishColor(rotation: Double, chroma: Double, tone: Double): Color {
-            val saturation = if (primary.chroma < 8.0) primary.chroma else chroma
-            return Color(Hct.from(primary.hue + rotation, saturation, tone).toInt())
-        }
-        val lift = if (light) 0.0 else 4.0
-
         StreamPalette(
             source = accent(0.0),
             decoder = accent(-55.0),
             resampler = accent(-144.0),
             engine = accent(100.0),
             output = accent(48.0),
-            button = MeshColors(
-                base = finishColor(-4.0, 55.0, 71.0 + lift),
-                vivid = finishColor(0.0, 74.0, 64.0 + lift),
-                accent = finishColor(53.0, 51.0, 62.0 + lift),
-                highlight = finishColor(-7.0, 34.0, 79.0 + lift),
-                label = finishColor(0.0, 14.0, 13.0),
-            ),
+            button = buttonMesh(primary, light),
         )
     }
 }
@@ -1324,18 +1326,31 @@ private fun resolveActiveAudioDevice(context: Context): String {
     }
 }
 
-/** Reuse the album-tinted finish and contrast pair of the Stream info Done button. */
+internal data class MixButtonStyle(val background: Modifier, val label: Color, val highlight: Color)
+
+/** Shared mesh and contrast colors. Each sheet supplies its own shape and press feedback. */
+@Composable
+internal fun rememberMixButtonStyle(): MixButtonStyle {
+    val scheme = MaterialTheme.colorScheme
+    val light = scheme.surface.luminance() > 0.5f
+    return remember(scheme.primary, light) {
+        val finish = buttonMesh(Hct.fromInt(scheme.primary.toArgb()), light)
+        val mesh = Modifier.meshGradient(finish)
+        MixButtonStyle(
+            background = if (light) mesh.background(Color.White.copy(alpha = 0.14f)) else mesh,
+            label = finish.label,
+            highlight = finish.highlight,
+        )
+    }
+}
+
 @Composable
 internal fun PlayerMixPill(title: String, icon: ImageVector, onClick: () -> Unit) {
-    val finish = rememberStreamPalette().button
-    // Soften only the mesh, keeping the text, shuffle mark and ripple at full contrast.
-    val wash = if (MaterialTheme.colorScheme.surface.luminance() > 0.5f) {
-        Modifier.background(Color.White.copy(alpha = 0.14f))
-    } else Modifier
+    val finish = rememberMixButtonStyle()
     Row(
         modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp)
             .optionPress(finish.label, onClick = onClick)
-            .meshGradient(finish).then(wash)
+            .then(finish.background)
             .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),

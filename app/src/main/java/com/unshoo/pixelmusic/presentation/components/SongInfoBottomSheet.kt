@@ -414,13 +414,16 @@ fun SongInfoBottomSheet(
                                         verticalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
                                         item {
+                                            val mixStyle = rememberMixButtonStyle()
                                             FilledTonalButton(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .heightIn(min = 66.dp),
+                                                    .heightIn(min = 66.dp)
+                                                    .clip(CircleShape)
+                                                    .then(mixStyle.background),
                                                 colors = ButtonDefaults.filledTonalButtonColors(
-                                                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
-                                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                                    containerColor = Color.Transparent,
+                                                    contentColor = mixStyle.label
                                                 ),
                                                 shape = CircleShape,
                                                 onClick = {
@@ -430,7 +433,7 @@ fun SongInfoBottomSheet(
                                             ) {
                                                 Icon(
                                                     imageVector = Icons.Rounded.Shuffle,
-                                                    contentDescription = stringResource(R.string.player_start_mix_from_this),
+                                                    contentDescription = null,
                                                     modifier = Modifier.size(24.dp)
                                                 )
                                                 Spacer(Modifier.width(12.dp))
