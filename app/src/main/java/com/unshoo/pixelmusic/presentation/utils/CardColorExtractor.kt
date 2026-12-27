@@ -59,7 +59,7 @@ object CardColorExtractor {
 
     private val diskMap = LinkedHashMap<String, Int>(MAX_DISK_ENTRIES, 0.75f, true)
     private val diskMutex = Mutex()
-    private val extractionSemaphore = Semaphore(3) // Up to 3 parallel light palette extractions
+    private val extractionSemaphore = Semaphore(2) // Keep background color sampling light so SmartImage wins decode/network
     private val inFlightMap = ConcurrentHashMap<String, Deferred<Int?>>()
 
     @Volatile
@@ -178,8 +178,9 @@ object CardColorExtractor {
             return existing.await()
         }
 
-        val deferred = appScope.async(Dispatchers.IO) {
+        val deferred = appScope.async(Dispatchers.IO, start = kotlinx.coroutines.CoroutineStart.LAZY) {
             extractionSemaphore.withPermit {
+                colorCache.get(imageUrl)?.let { return@withPermit it }
                 try {
                     val ctx = context.applicationContext
                     val loader = ctx.imageLoader
@@ -242,13 +243,18 @@ object CardColorExtractor {
                 } catch (e: Exception) {
                     Timber.d(e, "extractColor failed for $imageUrl")
                     null
-                } finally {
-                    inFlightMap.remove(imageUrl)
                 }
             }
         }
 
-        inFlightMap[imageUrl] = deferred
+        // Publish before starting, even if prefetch and composition miss the cache together.
+        val winner = inFlightMap.putIfAbsent(imageUrl, deferred)
+        if (winner != null) {
+            deferred.cancel()
+            return winner.await()
+        }
+        deferred.invokeOnCompletion { inFlightMap.remove(imageUrl, deferred) }
+        deferred.start()
         return deferred.await()
     }
 
@@ -324,7 +330,8 @@ fun rememberDominantCardColor(
         LaunchedEffect(imageUrl, baseColor, isDarkTheme) {
             // Calm 160ms debounce to prevent thrashing during fast tab switching/scrolling
             delay(160)
-            val argb = CardColorExtractor.extractColorArgb(context, imageUrl)
+            val argb = CardColorExtractor.peekColorArgb(imageUrl)
+                ?: CardColorExtractor.extractColorArgb(context, imageUrl)
             if (argb != null) {
                 val extracted = lerp(baseColor, Color(argb), blendFraction)
                 targetColor = lerp(extracted, whiteSolid, whiteBlendFraction)
@@ -332,15 +339,5 @@ fun rememberDominantCardColor(
         }
     }
 
-    // Fast static return if cached — bypasses animation work to eliminate scroll jank
-    if (initialArgb != null) {
-        return targetColor
-    }
-
-    val animatedColor by animateColorAsState(
-        targetValue = targetColor,
-        animationSpec = tween(durationMillis = 350, easing = FastOutSlowInEasing),
-        label = "card_dominant_color"
-    )
-    return animatedColor
+    return targetColor
 }

@@ -86,13 +86,13 @@ internal data class PodcastCardColors(
 
 @Composable
 internal fun rememberPodcastCardColors(artworkUrl: String?): PodcastCardColors {
-    val scheme = MaterialTheme.colorScheme
-    val isDark = LocalPixelMusicDarkTheme.current
-    val container = rememberArtworkCardColor(artworkUrl, scheme.surfaceContainerHigh, isDark, ::pastelCardContainer)
-    val accent = rememberArtworkCardColor(artworkUrl, scheme.primary, isDark, ::pastelCardAccent)
-    val content = if (container.luminance() > 0.45f) Color(0xFF1B1B1F) else Color(0xFFF6F2FA)
-    val onAccent = if (accent.luminance() > 0.4f) lerp(accent, Color.Black, 0.82f) else Color.White
-    return PodcastCardColors(container, content, content.copy(alpha = 0.78f), accent, onAccent)
+    val palette = com.unshoo.pixelmusic.presentation.components.cards.rememberSharedCardPalette(
+        artworkUrl = artworkUrl,
+        style = com.unshoo.pixelmusic.data.preferences.AlbumArtPaletteStyle.TONAL_SPOT,
+    )
+    return remember(palette) {
+        PodcastCardColors(palette.container, palette.content, palette.subContent, palette.accent, palette.onAccent)
+    }
 }
 
 /** Width / height of artwork seen so far, so a card keeps its shape when it scrolls back in. */

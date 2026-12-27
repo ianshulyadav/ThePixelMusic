@@ -231,9 +231,7 @@ fun EnhancedSongListItem(
     if (isLoading) {
         // Shimmer Placeholder Layout
         Surface(
-            modifier = modifier
-                .fillMaxWidth()
-                .clip(surfaceShape),
+            modifier = modifier.fillMaxWidth(),
             shape = surfaceShape,
             color = containerColorOverride ?: colors.surfaceContainerLow,
         ) {
@@ -291,16 +289,17 @@ fun EnhancedSongListItem(
         Surface(
             modifier = modifier
                 .fillMaxWidth()
-                .graphicsLayer {
-                    val scale = if (isStaticState && !isSelected) {
-                        1f
+                .then(
+                    if (!isStaticState || isSelected) {
+                        Modifier.graphicsLayer {
+                            val scale = lerpFloat(1f, 0.98f, selectionScaleProgressState.value)
+                            scaleX = scale
+                            scaleY = scale
+                        }
                     } else {
-                        lerpFloat(1f, 0.98f, selectionScaleProgressState.value)
+                        Modifier
                     }
-                    scaleX = scale
-                    scaleY = scale
-                }
-                .clip(surfaceShape)
+                )
                 .then(
                     if (showSelectionDecoration) {
                         Modifier.border(

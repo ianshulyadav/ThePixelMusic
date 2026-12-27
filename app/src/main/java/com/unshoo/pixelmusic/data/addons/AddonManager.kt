@@ -12,12 +12,9 @@ import com.unshoo.pixelmusic.data.lossless.constants.AddonsTimeoutMsKey
 import com.unshoo.pixelmusic.data.lossless.constants.AppleMusicSourceEnabledKey
 import com.unshoo.pixelmusic.data.lossless.constants.AudioSourceOrderKey
 import com.unshoo.pixelmusic.data.lossless.constants.AudioSourceType
-import com.unshoo.pixelmusic.data.lossless.constants.DeezerEnabledKey
 import com.unshoo.pixelmusic.data.lossless.constants.LosslessStreamingEnabledKey
 import com.unshoo.pixelmusic.data.lossless.constants.MonochromeEnabledKey
-import com.unshoo.pixelmusic.data.lossless.constants.QobuzEnabledKey
 import com.unshoo.pixelmusic.data.lossless.constants.SongSourceOverrideKey
-import com.unshoo.pixelmusic.data.lossless.constants.TidalEnabledKey
 import com.unshoo.pixelmusic.data.lossless.constants.UnifiedSourceOrderKey
 import com.unshoo.pixelmusic.data.preferences.dataStore
 import kotlinx.coroutines.CancellationException
@@ -52,7 +49,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  *  - Persistence of all installed HTTP Addons, 8SPINE JS modules, and ArchiveTune `.arch` packages
  *    under `<filesDir>/addons/`.
  *  - Bidirectional synchronization of the **Unified Fallback Order** across installed Addons and
- *    built-in providers (`Monochrome`, `Tidal`, `Qobuz`, `Deezer`, `Apple Music`, `JioSaavn`, `YouTube`).
+ *    built-in providers (`Monochrome`, `Apple Music`, `JioSaavn`, `YouTube`).
  *  - Concurrent hedged wave racing so healthy fast addons return streams in ~200–600 ms while
  *    preserving strict priority ordering when higher-ranked sources answer within the grace window.
  */
@@ -258,23 +255,21 @@ object AddonManager {
 
     fun isBuiltInEnabled(type: AudioSourceType, prefs: Preferences): Boolean = when (type) {
         AudioSourceType.MONOCHROME -> prefs[MonochromeEnabledKey] ?: (prefs[LosslessStreamingEnabledKey] == true)
-        AudioSourceType.TIDAL -> prefs[TidalEnabledKey] ?: true
-        AudioSourceType.QOBUZ -> prefs[QobuzEnabledKey] ?: false
-        AudioSourceType.DEEZER -> prefs[DeezerEnabledKey] ?: false
         AudioSourceType.APPLE -> prefs[AppleMusicSourceEnabledKey] ?: true
         AudioSourceType.JIOSAAVN -> prefs[SaavnEnabledPrefKey] ?: false
         AudioSourceType.YOUTUBE -> true
         AudioSourceType.ADDON -> prefs[AddonsEnabledKey] ?: true
-        AudioSourceType.QOBUZ_BACKUP, AudioSourceType.AMAZON -> false
+        AudioSourceType.TIDAL,
+        AudioSourceType.QOBUZ,
+        AudioSourceType.DEEZER,
+        AudioSourceType.QOBUZ_BACKUP,
+        AudioSourceType.AMAZON -> false
     }
 
     suspend fun setBuiltInEnabled(context: Context, type: AudioSourceType, enabled: Boolean) {
         context.dataStore.edit { prefs ->
             when (type) {
                 AudioSourceType.MONOCHROME -> prefs[MonochromeEnabledKey] = enabled
-                AudioSourceType.TIDAL -> prefs[TidalEnabledKey] = enabled
-                AudioSourceType.QOBUZ -> prefs[QobuzEnabledKey] = enabled
-                AudioSourceType.DEEZER -> prefs[DeezerEnabledKey] = enabled
                 AudioSourceType.APPLE -> prefs[AppleMusicSourceEnabledKey] = enabled
                 AudioSourceType.JIOSAAVN -> prefs[SaavnEnabledPrefKey] = enabled
                 else -> {}

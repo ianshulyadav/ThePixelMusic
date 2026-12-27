@@ -128,11 +128,6 @@ fun HomeGradientTopBar(
     }
 
     if (floatingHeaderEnabled) {
-        val pillElevation by animateDpAsState(
-            targetValue = if (isScrolled) 1.5.dp else 0.dp,
-            label = "pill_elevation_anim"
-        )
-
         val isCompactWidth = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 360
         val barHorizontalPadding = if (isCompactWidth) 12.dp else 16.dp
         val actionButtonSize = if (isCompactWidth) 38.dp else 44.dp
@@ -150,33 +145,29 @@ fun HomeGradientTopBar(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                contentColor = MaterialTheme.colorScheme.onSurface,
-                shadowElevation = pillElevation,
-                modifier = Modifier.weight(1f, fill = false)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(if (isCompactWidth) 8.dp else 10.dp),
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape)
+                    .padding(start = pillStartPadding, end = pillEndPadding, top = 9.dp, bottom = 9.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(if (isCompactWidth) 8.dp else 10.dp),
-                    modifier = Modifier.padding(start = pillStartPadding, end = pillEndPadding, top = 9.dp, bottom = 9.dp)
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.pixelmusic_base_monochrome),
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(if (isCompactWidth) 20.dp else 23.dp)
-                    )
-                    Text(
-                        text = stringResource(R.string.home_header_pill_title),
-                        fontFamily = GoogleSansRounded,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.titleMedium.copy(fontSize = pillTitleSize)
-                    )
-                }
+                Icon(
+                    painter = painterResource(R.drawable.pixelmusic_base_monochrome),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(if (isCompactWidth) 20.dp else 23.dp)
+                )
+                Text(
+                    text = stringResource(R.string.home_header_pill_title),
+                    fontFamily = GoogleSansRounded,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    style = MaterialTheme.typography.titleMedium.copy(fontSize = pillTitleSize)
+                )
             }
 
             Spacer(modifier = Modifier.width(if (isCompactWidth) 8.dp else 12.dp))
@@ -185,82 +176,58 @@ fun HomeGradientTopBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(actionButtonSpacing)
             ) {
-                Surface(
-                    shape = CircleShape,
-                    color = Color.Transparent,
-                    shadowElevation = pillElevation
+                FilledIconButton(
+                    colors = IconButtonDefaults.filledIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = MaterialTheme.colorScheme.onSurface
+                    ),
+                    onClick = onTelegramClick,
+                    modifier = Modifier.size(actionButtonSize),
+                    shape = CircleShape
                 ) {
-                    FilledIconButton(
-                        colors = IconButtonDefaults.filledIconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            contentColor = MaterialTheme.colorScheme.onSurface
-                        ),
-                        onClick = onTelegramClick,
-                        modifier = Modifier.size(actionButtonSize),
-                        shape = CircleShape
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Cloud,
-                            contentDescription = stringResource(R.string.presentation_batch_g_topbar_cd_telegram),
-                            modifier = Modifier.size(actionIconSize)
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.Rounded.Cloud,
+                        contentDescription = stringResource(R.string.presentation_batch_g_topbar_cd_telegram),
+                        modifier = Modifier.size(actionIconSize)
+                    )
                 }
 
-                Surface(
-                    shape = CircleShape,
-                    color = Color.Transparent,
-                    shadowElevation = pillElevation
+                FilledIconButton(
+                    colors = IconButtonDefaults.filledIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = MaterialTheme.colorScheme.onSurface
+                    ),
+                    onClick = onAnnouncementsClick,
+                    modifier = Modifier.size(actionButtonSize),
+                    shape = CircleShape
                 ) {
-                    FilledIconButton(
-                        colors = IconButtonDefaults.filledIconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            contentColor = MaterialTheme.colorScheme.onSurface
-                        ),
-                        onClick = onAnnouncementsClick,
-                        modifier = Modifier.size(actionButtonSize),
-                        shape = CircleShape
-                    ) {
-                        AnnouncementsIcon(hasUnread = hasUnreadAnnouncements, size = actionIconSize)
-                    }
+                    AnnouncementsIcon(hasUnread = hasUnreadAnnouncements, size = actionIconSize)
                 }
 
-                Surface(
-                    shape = CircleShape,
-                    color = Color.Transparent,
-                    shadowElevation = pillElevation
+                FilledIconButton(
+                    colors = IconButtonDefaults.filledIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = MaterialTheme.colorScheme.onSurface
+                    ),
+                    onClick = onNavigationIconClick,
+                    modifier = Modifier.size(actionButtonSize),
+                    shape = CircleShape
                 ) {
-                    FilledIconButton(
-                        colors = IconButtonDefaults.filledIconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            contentColor = MaterialTheme.colorScheme.onSurface
-                        ),
-                        onClick = onNavigationIconClick,
-                        modifier = Modifier.size(actionButtonSize),
-                        shape = CircleShape
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.rounded_settings_24),
-                            contentDescription = stringResource(R.string.settings_top_bar_title),
-                            modifier = Modifier.size(actionIconSize)
-                        )
-                    }
+                    Icon(
+                        painter = painterResource(R.drawable.rounded_settings_24),
+                        contentDescription = stringResource(R.string.settings_top_bar_title),
+                        modifier = Modifier.size(actionIconSize)
+                    )
                 }
             }
         }
     } else {
-        val headerElevation by animateDpAsState(
-            targetValue = if (isScrolled) 4.dp else 0.dp,
-            animationSpec = tween(durationMillis = 240, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-            label = "home_top_bar_elevation"
-        )
-
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp),
             color = solidTintedColor,
             contentColor = MaterialTheme.colorScheme.onSurface,
-            shadowElevation = headerElevation
+            shadowElevation = 0.dp
         ) {
             TopAppBar(
                 modifier = Modifier

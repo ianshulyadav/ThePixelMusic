@@ -36,6 +36,7 @@ internal fun rememberSheetVisualState(
     predictiveBackCollapseProgress: State<Float>,
     currentSheetContentState: PlayerSheetState,
     playerContentExpansionFraction: Animatable<Float, AnimationVector1D>,
+    playerSheetDockBounceFraction: Animatable<Float, AnimationVector1D>? = null,
     containerHeight: Dp,
     currentSheetTranslationY: Animatable<Float, AnimationVector1D>,
     sheetCollapsedTargetY: Float,
@@ -70,18 +71,21 @@ internal fun rememberSheetVisualState(
     }
 
     // Lambda provider: read inside .offset { } block (layout phase) — avoids recomposition
-    // at ~60fps during drag gestures. The lambda captures Animatable refs and reads them at
-    // layout time, same pattern as the horizontal padding providers above.
+    // at ~60-120fps during drag gestures.
+    val miniPlayerDockBounceMaxPx = remember(density) { with(density) { 6.dp.toPx() } }
     val visualSheetTranslationYProvider: () -> Float = remember(
         currentSheetTranslationY,
         predictiveBackCollapseProgress,
-        sheetCollapsedTargetY
+        sheetCollapsedTargetY,
+        playerSheetDockBounceFraction,
+        miniPlayerDockBounceMaxPx
     ) {
         {
             val progress = predictiveBackCollapseProgress.value
             val rawY = currentSheetTranslationY.value * (1f - progress) +
                 (sheetCollapsedTargetY * progress)
-            rawY.coerceIn(0f, sheetCollapsedTargetY)
+            val bounceY = (playerSheetDockBounceFraction?.value ?: 0f) * miniPlayerDockBounceMaxPx
+            rawY.coerceIn(0f, sheetCollapsedTargetY) + bounceY
         }
     }
 

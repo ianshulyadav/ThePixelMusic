@@ -261,24 +261,28 @@ internal fun rememberArtworkCardColor(
     retone: (Int, Boolean) -> Color = ::retoneCardColor,
 ): Color {
     val context = androidx.compose.ui.platform.LocalContext.current
-    // Start from the already-extracted colour when we have it: cards scrolling back into
-    // view must not flash the fallback colour and animate again (that animation ran on
-    // every card on every scroll and was the main source of the jank).
+    // Start from the already-extracted colour when we have it: zero flash, zero LaunchedEffect,
+    // zero per-card color tweening during scroll.
     val cached = androidx.compose.runtime.remember(imageUrl, isDark, retone) {
         com.unshoo.pixelmusic.presentation.utils.CardColorExtractor.peekColorArgb(imageUrl)
             ?.let { retone(it, isDark) }
     }
-    var target by androidx.compose.runtime.remember(imageUrl, isDark, retone) {
-        androidx.compose.runtime.mutableStateOf(cached ?: fallback)
-    }
     if (cached != null) return cached
-    androidx.compose.runtime.LaunchedEffect(imageUrl, isDark, retone) {
-        val argb = com.unshoo.pixelmusic.presentation.utils.CardColorExtractor.extractColorArgb(context, imageUrl)
-            ?: return@LaunchedEffect
-        target = retone(argb, isDark)
+
+    var target by androidx.compose.runtime.remember(imageUrl, isDark, retone) {
+        androidx.compose.runtime.mutableStateOf(fallback)
     }
-    val animated by androidx.compose.animation.animateColorAsState(target, label = "artCardColor")
-    return animated
+    if (!imageUrl.isNullOrBlank()) {
+        androidx.compose.runtime.LaunchedEffect(imageUrl, isDark, retone) {
+            // Short debounce cancels extraction when the user flings straight past a card.
+            kotlinx.coroutines.delay(120L)
+            val argb = com.unshoo.pixelmusic.presentation.utils.CardColorExtractor.peekColorArgb(imageUrl)
+                ?: com.unshoo.pixelmusic.presentation.utils.CardColorExtractor.extractColorArgb(context, imageUrl)
+                ?: return@LaunchedEffect
+            target = retone(argb, isDark)
+        }
+    }
+    return target
 }
 
 private fun retoneCardColor(argb: Int, isDark: Boolean): Color {

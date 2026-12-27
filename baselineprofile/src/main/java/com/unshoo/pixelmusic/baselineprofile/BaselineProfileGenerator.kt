@@ -135,6 +135,17 @@ class BaselineProfileGenerator {
     private fun MacrobenchmarkScope.runHomeFlow() {
         clickTab("Home|Inicio")
         waitForUi()
+        // Quick Picks can be hidden by the Home layout or absent on a fresh install.
+        val bounds = device.wait(Until.findObject(By.res("home_quick_picks")), SHORT_WAIT_MS)?.visibleBounds
+        if (bounds != null && bounds.height() > device.displayHeight / 8) {
+            val y = bounds.top + bounds.height() * 2 / 3
+            val left = bounds.left + bounds.width() / 5
+            val right = bounds.right - bounds.width() / 5
+            swipe(right, y, left, y, 35, "scroll Quick Picks")
+            waitForUi()
+            swipe(left, y, right, y, 35, "return Quick Picks")
+            waitForUi()
+        }
         scrollToListBottom(repetitions = 3)
         openOptionalSurface("Daily Mix|Mix Diario") {
             scrollDownAndUp()

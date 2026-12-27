@@ -195,6 +195,8 @@ class LosslessSourcesViewModel @Inject constructor(
 
     val checkResults: StateFlow<Map<AudioSourceType, SourceCheckResult>> = SourceCheckService.results
     val poolCheckResult: StateFlow<SourceCheckResult?> = SourceCheckService.poolResult
+    val monochromeSessionState: StateFlow<com.unshoo.pixelmusic.data.addons.MonochromeSessionUiState> =
+        com.unshoo.pixelmusic.data.addons.MonochromeSessions.shared.state
 
     private val _lastMessage = MutableStateFlow<String?>(null)
     val lastMessage: StateFlow<String?> = _lastMessage.asStateFlow()
@@ -208,9 +210,20 @@ class LosslessSourcesViewModel @Inject constructor(
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
+            runCatching { com.unshoo.pixelmusic.data.addons.MonochromeSessions.shared.refreshState() }
             runCatching { PoolAccountManager.loadCached(context) }
             _poolCounts.value = currentPoolCounts()
             fetchPoolStatus()
+        }
+    }
+
+    fun verifyMonochromeSession() {
+        viewModelScope.launch(Dispatchers.IO) {
+            dataStore.edit { prefs ->
+                prefs[MonochromeEnabledKey] = true
+                prefs[LosslessStreamingEnabledKey] = true
+            }
+            com.unshoo.pixelmusic.data.addons.MonochromeSessions.shared.verifyInteractive()
         }
     }
 
@@ -385,7 +398,7 @@ class LosslessSourcesViewModel @Inject constructor(
     // ── Tidal ─────────────────────────────────────────────────────────────────────────────────
 
     fun setTidalEnabled(enabled: Boolean) {
-        set(TidalEnabledKey, enabled)
+        setBuiltInSource(TidalEnabledKey, enabled)
         if (enabled && PoolAccountManager.isEnabled) refreshPool(force = true)
     }
 
@@ -428,7 +441,7 @@ class LosslessSourcesViewModel @Inject constructor(
     // ── Qobuz ─────────────────────────────────────────────────────────────────────────────────
 
     fun setQobuzEnabled(enabled: Boolean) {
-        set(QobuzEnabledKey, enabled)
+        setBuiltInSource(QobuzEnabledKey, enabled)
         if (enabled && PoolAccountManager.isEnabled) refreshPool(force = true)
     }
 
@@ -480,7 +493,7 @@ class LosslessSourcesViewModel @Inject constructor(
     // ── Deezer ────────────────────────────────────────────────────────────────────────────────
 
     fun setDeezerEnabled(enabled: Boolean) {
-        set(DeezerEnabledKey, enabled)
+        setBuiltInSource(DeezerEnabledKey, enabled)
         if (enabled && PoolAccountManager.isEnabled) refreshPool(force = true)
     }
 

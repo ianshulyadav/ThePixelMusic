@@ -2,10 +2,13 @@ package com.unshoo.pixelmusic.presentation.components.player
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -34,18 +37,26 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.media3.common.Player
 import com.unshoo.pixelmusic.R
 import com.unshoo.pixelmusic.presentation.components.LocalMaterialTheme
@@ -58,7 +69,7 @@ import com.unshoo.pixelmusic.ui.theme.LocalPixelMusicDarkTheme
  */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun ExpressivePlayerControls(
+internal fun ExpressivePlayerControls(
     isPlayingProvider: () -> Boolean,
     isBufferingProvider: () -> Boolean,
     onPlayPause: () -> Unit,
@@ -75,9 +86,70 @@ fun ExpressivePlayerControls(
     skipContainer: Color,
     skipContent: Color,
     isBlurActive: Boolean = false,
+    morphTracker: ArtworkMorphTracker? = null,
+    expansionFractionProvider: (() -> Float)? = null,
+    rootCoordsHolder: LayoutCoordsHolder? = null,
     modifier: Modifier = Modifier
 ) {
     val haptics = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val miniBtnSizePx = remember(density) { with(density) { MiniPlayerMorphMetrics.ButtonSize.toPx() } }
+    val miniBtnTopPx = remember(density) { with(density) { MiniPlayerMorphMetrics.ButtonTop.toPx() } }
+    val miniEndPadPx = remember(density) { with(density) { MiniPlayerMorphMetrics.EndPadding.toPx() } }
+    val miniGapPx = remember(density) { with(density) { MiniPlayerMorphMetrics.ButtonGap.toPx() } }
+    val miniIconSizePx = remember(density) { with(density) { MiniPlayerMorphMetrics.IconSize.toPx() } }
+    val miniColors = LocalMiniPlayerMorphColors.current
+    val playBounds = remember { MorphElementBounds() }
+    val prevBounds = remember { MorphElementBounds() }
+    val nextBounds = remember { MorphElementBounds() }
+    val rowBounds = remember { MorphElementBounds() }
+    val rowGapPx = remember(density) { with(density) { 12.dp.toPx() } }
+
+    // Tap-pulse dynamic weight expansion/compression matching Classic's AnimatedPlaybackControls.
+    var activeSlot by remember { mutableStateOf<MiniTransportSlot?>(null) }
+    var pulseToken by remember { mutableIntStateOf(0) }
+    val playWeightAnim = remember { Animatable(1.75f) }
+    val prevWeightAnim = remember { Animatable(1f) }
+    val nextWeightAnim = remember { Animatable(1f) }
+
+    LaunchedEffect(pulseToken) {
+        if (pulseToken == 0) return@LaunchedEffect
+        val clicked = activeSlot
+        val expandSpec = tween<Float>(durationMillis = 120, easing = FastOutSlowInEasing)
+        val settleSpec = tween<Float>(durationMillis = 220, easing = FastOutSlowInEasing)
+        if (clicked != null) {
+            coroutineScope {
+                launch { playWeightAnim.animateTo(if (clicked == MiniTransportSlot.PLAY_PAUSE) 1.98f else 1.56f, expandSpec) }
+                launch { prevWeightAnim.animateTo(if (clicked == MiniTransportSlot.PREVIOUS) 1.18f else 0.88f, expandSpec) }
+                launch { nextWeightAnim.animateTo(if (clicked == MiniTransportSlot.NEXT) 1.18f else 0.88f, expandSpec) }
+            }
+        }
+        coroutineScope {
+            launch { playWeightAnim.animateTo(1.75f, settleSpec) }
+            launch { prevWeightAnim.animateTo(1f, settleSpec) }
+            launch { nextWeightAnim.animateTo(1f, settleSpec) }
+        }
+        activeSlot = null
+    }
+
+    fun exactSlotWidth(weight: Float, fallbackW: Float): Float {
+        if (!rowBounds.hasBounds || rowBounds.size.width <= 0) return fallbackW
+        val totalW = (playWeightAnim.value + prevWeightAnim.value + nextWeightAnim.value).coerceAtLeast(0.001f)
+        val usableW = (rowBounds.size.width.toFloat() - 2f * rowGapPx).coerceAtLeast(1f)
+        return usableW * (weight / totalW)
+    }
+
+    fun exactSlotLeft(slotIndex: Int, fallbackX: Float): Float {
+        if (!rowBounds.hasBounds || rowBounds.size.width <= 0) return fallbackX
+        val w0 = exactSlotWidth(playWeightAnim.value, 0f)
+        val w1 = exactSlotWidth(prevWeightAnim.value, 0f)
+        return when (slotIndex) {
+            0 -> rowBounds.offset.x
+            1 -> rowBounds.offset.x + w0 + rowGapPx
+            else -> rowBounds.offset.x + w0 + rowGapPx + w1 + rowGapPx
+        }
+    }
+
     val isPlaying = isPlayingProvider()
     val isBuffering = isBufferingProvider()
     val isDark = LocalPixelMusicDarkTheme.current
@@ -115,7 +187,8 @@ fun ExpressivePlayerControls(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(transportHeight),
+                .height(transportHeight)
+                .captureUntransformedBounds(rootCoordsHolder, rowBounds),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             val playCorner by animateDpAsState(
@@ -123,77 +196,235 @@ fun ExpressivePlayerControls(
                 animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow),
                 label = "playPauseCorner"
             )
-            ExpressiveTile(
-                modifier = Modifier.weight(1.75f),
-                shape = RoundedCornerShape(playCorner),
-                color = playPauseContainer,
-                onClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onPlayPause()
-                }
-            ) {
-                if (isBuffering) {
-                    // Same M3 Expressive morphing loader used elsewhere in the app.
-                    androidx.compose.material3.LoadingIndicator(
-                        modifier = Modifier.size(52.dp),
-                        color = playPauseContent
+            val miniPlayCornerDp = if (isPlaying) MiniPlayerMorphMetrics.PlayCornerPlaying else MiniPlayerMorphMetrics.PlayCornerPaused
+            val playInteraction = remember { MutableInteractionSource() }
+            val playPressed by playInteraction.collectIsPressedAsState()
+            val playPressScale by animateFloatAsState(
+                targetValue = if (playPressed) 0.92f else 1f,
+                animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+                label = "playTileScale"
+            )
+            Box(
+                modifier = Modifier
+                    .weight(playWeightAnim.value.coerceAtLeast(0.2f))
+                    .fillMaxHeight()
+                    // Keep the primary Play/Pause pill gliding above Prev as it sweeps left.
+                    .zIndex(1f)
+                    .morphTransportButton(
+                        slot = MiniTransportSlot.PLAY_PAUSE,
+                        bounds = playBounds,
+                        morphTracker = morphTracker,
+                        expansionFractionProvider = expansionFractionProvider,
+                        rootCoordsHolder = rootCoordsHolder,
+                        miniBtnSizePx = miniBtnSizePx,
+                        miniBtnTopPx = miniBtnTopPx,
+                        miniEndPadPx = miniEndPadPx,
+                        miniGapPx = miniGapPx,
+                        miniCornerDpProvider = { miniPlayCornerDp },
+                        fullCornerDpProvider = { playCorner },
+                        sourceColor = miniColors?.playContainer,
+                        targetColor = playPauseContainer,
+                        pressScaleProvider = { playPressScale },
+                        exactWidthProvider = { exactSlotWidth(playWeightAnim.value, it) },
+                        exactLeftProvider = { exactSlotLeft(0, it) }
                     )
-                } else {
-                    AnimatedContent(
-                        targetState = isPlaying,
-                        transitionSpec = {
-                            (fadeIn() + scaleIn(initialScale = 0.7f)) togetherWith
-                                (fadeOut() + scaleOut(targetScale = 0.7f))
-                        },
-                        label = "playPauseIcon"
-                    ) { playing ->
+                    .clickable(interactionSource = playInteraction, indication = null) {
+                        activeSlot = MiniTransportSlot.PLAY_PAUSE
+                        pulseToken += 1
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onPlayPause()
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier.morphTransportIcon(
+                        bounds = playBounds,
+                        morphTracker = morphTracker,
+                        expansionFractionProvider = expansionFractionProvider,
+                        miniBtnSizePx = miniBtnSizePx,
+                        miniIconSizePx = miniIconSizePx,
+                        fullIconSize = 46.dp,
+                        exactWidthProvider = { exactSlotWidth(playWeightAnim.value, it) }
+                    )
+                ) {
+                    if (isBuffering) {
+                        androidx.compose.material3.LoadingIndicator(
+                            modifier = Modifier.size(52.dp),
+                            color = playPauseContent
+                        )
+                    } else {
+                        AnimatedContent(
+                            targetState = isPlaying,
+                            transitionSpec = {
+                                (fadeIn() + scaleIn(initialScale = 0.7f)) togetherWith
+                                    (fadeOut() + scaleOut(targetScale = 0.7f))
+                            },
+                            label = "playPauseIcon"
+                        ) { playing ->
+                            MorphCrossfadeIcon(
+                                morphTracker = morphTracker,
+                                expansionFractionProvider = expansionFractionProvider,
+                                sourceTint = miniColors?.playContent,
+                                targetTint = playPauseContent,
+                                sourceContainerColor = miniColors?.playContainer,
+                                targetContainerColor = playPauseContainer
+                            ) { tint, iconMod ->
+                                Icon(
+                                    imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                    contentDescription = if (playing) "Pause" else "Play",
+                                    tint = tint,
+                                    modifier = iconMod.size(46.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            val prevInteraction = remember { MutableInteractionSource() }
+            val prevPressed by prevInteraction.collectIsPressedAsState()
+            val prevPressScale by animateFloatAsState(
+                targetValue = if (prevPressed) 0.92f else 1f,
+                animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+                label = "prevTileScale"
+            )
+            Box(
+                modifier = Modifier
+                    .weight(prevWeightAnim.value.coerceAtLeast(0.2f))
+                    .fillMaxHeight()
+                    .morphTransportButton(
+                        slot = MiniTransportSlot.PREVIOUS,
+                        bounds = prevBounds,
+                        morphTracker = morphTracker,
+                        expansionFractionProvider = expansionFractionProvider,
+                        rootCoordsHolder = rootCoordsHolder,
+                        miniBtnSizePx = miniBtnSizePx,
+                        miniBtnTopPx = miniBtnTopPx,
+                        miniEndPadPx = miniEndPadPx,
+                        miniGapPx = miniGapPx,
+                        miniCornerDpProvider = { MiniPlayerMorphMetrics.SkipCorner },
+                        fullCornerDpProvider = { transportHeight / 2 },
+                        sourceColor = miniColors?.skipContainer,
+                        targetColor = skipContainer,
+                        pressScaleProvider = { prevPressScale },
+                        exactWidthProvider = { exactSlotWidth(prevWeightAnim.value, it) },
+                        exactLeftProvider = { exactSlotLeft(1, it) }
+                    )
+                    .clickable(interactionSource = prevInteraction, indication = null) {
+                        activeSlot = MiniTransportSlot.PREVIOUS
+                        pulseToken += 1
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onPrevious()
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier.morphTransportIcon(
+                        bounds = prevBounds,
+                        morphTracker = morphTracker,
+                        expansionFractionProvider = expansionFractionProvider,
+                        miniBtnSizePx = miniBtnSizePx,
+                        miniIconSizePx = miniIconSizePx,
+                        fullIconSize = 38.dp,
+                        exactWidthProvider = { exactSlotWidth(prevWeightAnim.value, it) }
+                    )
+                ) {
+                    MorphCrossfadeIcon(
+                        morphTracker = morphTracker,
+                        expansionFractionProvider = expansionFractionProvider,
+                        sourceTint = miniColors?.skipContent,
+                        targetTint = skipContent,
+                        sourceContainerColor = miniColors?.skipContainer,
+                        targetContainerColor = skipContainer
+                    ) { tint, iconMod ->
                         Icon(
-                            imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = if (playing) "Pause" else "Play",
-                            tint = playPauseContent,
-                            modifier = Modifier.size(46.dp)
+                            painter = painterResource(R.drawable.rounded_skip_previous_filled_24),
+                            contentDescription = "Previous",
+                            tint = tint,
+                            modifier = iconMod.size(38.dp)
                         )
                     }
                 }
             }
-            ExpressiveTile(
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(50),
-                color = skipContainer,
-                onClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onPrevious()
-                }
+
+            val nextInteraction = remember { MutableInteractionSource() }
+            val nextPressed by nextInteraction.collectIsPressedAsState()
+            val nextPressScale by animateFloatAsState(
+                targetValue = if (nextPressed) 0.92f else 1f,
+                animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+                label = "nextTileScale"
+            )
+            Box(
+                modifier = Modifier
+                    .weight(nextWeightAnim.value.coerceAtLeast(0.2f))
+                    .fillMaxHeight()
+                    .morphTransportButton(
+                        slot = MiniTransportSlot.NEXT,
+                        bounds = nextBounds,
+                        morphTracker = morphTracker,
+                        expansionFractionProvider = expansionFractionProvider,
+                        rootCoordsHolder = rootCoordsHolder,
+                        miniBtnSizePx = miniBtnSizePx,
+                        miniBtnTopPx = miniBtnTopPx,
+                        miniEndPadPx = miniEndPadPx,
+                        miniGapPx = miniGapPx,
+                        miniCornerDpProvider = { MiniPlayerMorphMetrics.SkipCorner },
+                        fullCornerDpProvider = { transportHeight / 2 },
+                        sourceColor = miniColors?.skipContainer,
+                        targetColor = skipContainer,
+                        pressScaleProvider = { nextPressScale },
+                        exactWidthProvider = { exactSlotWidth(nextWeightAnim.value, it) },
+                        exactLeftProvider = { exactSlotLeft(2, it) }
+                    )
+                    .clickable(interactionSource = nextInteraction, indication = null) {
+                        activeSlot = MiniTransportSlot.NEXT
+                        pulseToken += 1
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onNext()
+                    },
+                contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    painter = painterResource(R.drawable.rounded_skip_previous_filled_24),
-                    contentDescription = "Previous",
-                    tint = skipContent,
-                    modifier = Modifier.size(38.dp)
-                )
-            }
-            ExpressiveTile(
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(50),
-                color = skipContainer,
-                onClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onNext()
+                Box(
+                    modifier = Modifier.morphTransportIcon(
+                        bounds = nextBounds,
+                        morphTracker = morphTracker,
+                        expansionFractionProvider = expansionFractionProvider,
+                        miniBtnSizePx = miniBtnSizePx,
+                        miniIconSizePx = miniIconSizePx,
+                        fullIconSize = 38.dp,
+                        exactWidthProvider = { exactSlotWidth(nextWeightAnim.value, it) }
+                    )
+                ) {
+                    MorphCrossfadeIcon(
+                        morphTracker = morphTracker,
+                        expansionFractionProvider = expansionFractionProvider,
+                        sourceTint = miniColors?.skipContent,
+                        targetTint = skipContent,
+                        sourceContainerColor = miniColors?.skipContainer,
+                        targetContainerColor = skipContainer
+                    ) { tint, iconMod ->
+                        Icon(
+                            painter = painterResource(R.drawable.rounded_skip_next_filled_24),
+                            contentDescription = "Next",
+                            tint = tint,
+                            modifier = iconMod.size(38.dp)
+                        )
+                    }
                 }
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.rounded_skip_next_filled_24),
-                    contentDescription = "Next",
-                    tint = skipContent,
-                    modifier = Modifier.size(38.dp)
-                )
             }
         }
 
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(toolbarHeight),
+                .height(toolbarHeight)
+                .graphicsLayer {
+                    alpha = if (morphTracker != null && expansionFractionProvider != null) {
+                        morphTracker.evaluate(expansionFractionProvider()).nonArtAlpha
+                    } else {
+                        1f
+                    }
+                },
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {

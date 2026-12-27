@@ -203,7 +203,7 @@ fun AddonsSettingsScreen(
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        text = "A module someone sent you as a .zip or .arch. A look works straight from the file. One that plays songs or lyrics still needs its service online.",
+                        text = "A module someone sent you as a .zip or .arch package. A look works straight from the file. One that plays songs or lyrics still needs its service online.",
                         style = MaterialTheme.typography.bodySmall,
                         fontFamily = GoogleSansRounded,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -226,22 +226,6 @@ fun AddonsSettingsScreen(
                         Text("Choose a .zip or .arch", fontFamily = GoogleSansRounded, fontWeight = FontWeight.SemiBold)
                     }
 
-                    Spacer(Modifier.height(4.dp))
-
-                    // From the catalog
-                    Text(
-                        text = "From the catalog",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontFamily = GoogleSansRounded,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text = "Nothing in the catalog yet. Paste a module's link above to add it.",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontFamily = GoogleSansRounded,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
             }
         }
@@ -274,7 +258,7 @@ fun AddonsSettingsScreen(
                             fontWeight = FontWeight.Bold,
                         )
                         Text(
-                            text = "Paste a module URL or choose a .zip / .arch file above.",
+                            text = "Paste a module URL or choose a .zip or .arch file above.",
                             style = MaterialTheme.typography.bodySmall,
                             fontFamily = GoogleSansRounded,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -333,7 +317,7 @@ fun AddonsSettingsScreen(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "Allow installed HTTP audio addons, Spine JS modules, and .arch packages to resolve Hi-Res / Lossless streams.",
+                                text = "Allow installed HTTP addons, Spine JS modules and .arch packages to resolve Hi-Res / Lossless streams.",
                                 style = MaterialTheme.typography.bodySmall,
                                 fontFamily = GoogleSansRounded,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -514,7 +498,8 @@ fun AddonsSettingsScreen(
     catalogDialog?.let { catalog ->
         CatalogPickerDialog(
             catalog = catalog,
-            onDismiss = { /* dismiss */ },
+            onDismiss = viewModel::dismissCatalogDialog,
+            installing = busyTags.any { it.startsWith("catalog_") },
             onInstallOne = { entry -> viewModel.installCatalogItem(entry, catalog.indexUrl) },
             onInstallAll = { entries -> viewModel.installAllCatalogItems(entries, catalog.indexUrl) },
         )
@@ -783,6 +768,7 @@ private fun AddonSubsection(
 private fun CatalogPickerDialog(
     catalog: com.unshoo.pixelmusic.data.addons.AddonDiscoverResult.Catalog,
     onDismiss: () -> Unit,
+    installing: Boolean,
     onInstallOne: (CatalogAddonEntry) -> Unit,
     onInstallAll: (List<CatalogAddonEntry>) -> Unit,
 ) {
@@ -814,7 +800,7 @@ private fun CatalogPickerDialog(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = entry.name,
+                                    text = entry.name + " · " + entry.version,
                                     style = MaterialTheme.typography.titleSmall,
                                     fontFamily = GoogleSansRounded,
                                     fontWeight = FontWeight.SemiBold,
@@ -831,6 +817,7 @@ private fun CatalogPickerDialog(
                             Spacer(Modifier.width(8.dp))
                             FilledTonalButton(
                                 onClick = { onInstallOne(entry) },
+                                enabled = !installing,
                                 shape = RoundedCornerShape(8.dp),
                             ) {
                                 Text("Add", fontFamily = GoogleSansRounded)
@@ -842,6 +829,7 @@ private fun CatalogPickerDialog(
         },
         confirmButton = {
             Button(
+                enabled = !installing,
                 onClick = { onInstallAll(catalog.entries) },
                 shape = RoundedCornerShape(10.dp),
             ) {

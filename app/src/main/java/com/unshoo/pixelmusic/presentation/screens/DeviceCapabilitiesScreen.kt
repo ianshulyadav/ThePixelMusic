@@ -91,7 +91,7 @@ import com.unshoo.pixelmusic.presentation.viewmodel.MemorySummary
 import com.unshoo.pixelmusic.presentation.viewmodel.PlaybackCompatibilitySummary
 import com.unshoo.pixelmusic.presentation.viewmodel.PlayerViewModel
 import kotlinx.coroutines.launch
-import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import kotlin.math.roundToInt
 
 @OptIn(UnstableApi::class)
@@ -280,7 +280,7 @@ private fun PlaybackReadinessCard(
     }
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = AbsoluteSmoothCornerShape(32.dp, 60),
+        shape = RoundedCornerShape(32.dp),
         color = containerColor
     ) {
         Column(
@@ -721,7 +721,7 @@ private fun CapabilityCard(
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = AbsoluteSmoothCornerShape(28.dp, 60),
+        shape = RoundedCornerShape(28.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
         tonalElevation = 0.dp
     ) {
@@ -795,7 +795,7 @@ private fun HeroMetricTile(
         modifier = modifier
             .fillMaxHeight()
             .defaultMinSize(minHeight = 82.dp),
-        shape = AbsoluteSmoothCornerShape(18.dp, 60),
+        shape = RoundedCornerShape(18.dp),
         color = containerColor
     ) {
         Column(
@@ -835,7 +835,7 @@ private fun InfoTile(
         modifier = modifier
             .fillMaxHeight()
             .defaultMinSize(minHeight = 86.dp),
-        shape = AbsoluteSmoothCornerShape(18.dp, 60),
+        shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
         Column(
@@ -903,7 +903,7 @@ private fun FormatSupportTile(
         modifier = modifier
             .fillMaxHeight()
             .defaultMinSize(minHeight = 112.dp),
-        shape = AbsoluteSmoothCornerShape(18.dp, 60),
+        shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
         Column(
@@ -1026,7 +1026,7 @@ private fun OutputRouteRow(
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = AbsoluteSmoothCornerShape(16.dp, 60),
+        shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
         Row(
@@ -1088,7 +1088,7 @@ private fun FindingRow(
 
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = AbsoluteSmoothCornerShape(18.dp, 60),
+        shape = RoundedCornerShape(18.dp),
         color = containerColor
     ) {
         Row(

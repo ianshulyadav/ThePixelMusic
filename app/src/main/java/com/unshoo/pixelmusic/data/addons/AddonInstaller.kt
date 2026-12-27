@@ -70,12 +70,11 @@ class AddonInstaller(
         fun stripManifestSuffix(manifestUrl: String): String {
             val clean = manifestUrl.trim()
             val qIdx = clean.indexOf('?')
-            val pathPart = if (qIdx >= 0) clean.substring(0, qIdx) else clean
-            return if (pathPart.endsWith("/manifest.json", ignoreCase = true)) {
-                pathPart.substring(0, pathPart.length - "/manifest.json".length)
-            } else {
-                pathPart.trimEnd('/')
-            }
+            val pathPart = (if (qIdx >= 0) clean.substring(0, qIdx) else clean).trimEnd('/')
+            val document = pathPart.substringAfterLast('/')
+            return if (document.endsWith(".json", true) && '/' in pathPart.substringAfter("://")) {
+                pathPart.substringBeforeLast('/')
+            } else pathPart
         }
     }
 
@@ -404,6 +403,9 @@ class AddonInstaller(
         indexUrl: String,
         existingById: Map<String, InstalledAddon>,
     ): InstalledAddon {
+        require(json.optString("bitchordAuth").trim().lowercase() !in setOf("true", "1", "yes")) {
+            "This provider requires the official BitChord app. Choose a compatible provider."
+        }
         val explicitEndpoint = json.optString("endpoint").trim()
         val baseUrl = when {
             explicitEndpoint.startsWith("http", ignoreCase = true) -> explicitEndpoint.trimEnd('/')
@@ -412,7 +414,7 @@ class AddonInstaller(
             fetchedUrl.isNotBlank() -> stripManifestSuffix(fetchedUrl)
             else -> ""
         }
-        val manifestUrl = if (fetchedUrl.contains("/manifest.json", ignoreCase = true)) {
+        val manifestUrl = if (fetchedUrl.substringBefore('?').trimEnd('/').endsWith(".json", true)) {
             fetchedUrl
         } else if (baseUrl.isNotBlank()) {
             "$baseUrl/manifest.json"

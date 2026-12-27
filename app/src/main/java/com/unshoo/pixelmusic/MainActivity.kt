@@ -1193,7 +1193,7 @@ class MainActivity : ComponentActivity() {
                                 .distinctUntilChanged()
                         }.collectAsStateWithLifecycle(initialValue = false)
                         val showPlayerContentArea = (currentSongId != null || isPreparing) && !isUndoBarVisibleForNavBar
-                        val navBarElevation = 3.dp
+                        val navBarElevation = if (com.unshoo.pixelmusic.ui.theme.LocalPixelMusicDarkTheme.current) 0.dp else 3.dp
 
                         val animatedNavBarCornerRadius by animateDpAsState(
                             targetValue = navBarCornerRadius.dp,
@@ -1676,7 +1676,7 @@ private class DynamicSmoothCornerShape(
 ) : androidx.compose.ui.graphics.Shape {
     private var cachedTopRadius: androidx.compose.ui.unit.Dp = androidx.compose.ui.unit.Dp.Unspecified
     private var cachedBottomRadius: androidx.compose.ui.unit.Dp = androidx.compose.ui.unit.Dp.Unspecified
-    private var cachedDelegate: AbsoluteSmoothCornerShape? = null
+    private var cachedDelegate: androidx.compose.foundation.shape.RoundedCornerShape? = null
 
     override fun createOutline(
         size: androidx.compose.ui.geometry.Size,
@@ -1687,15 +1687,11 @@ private class DynamicSmoothCornerShape(
         val bottomRadius = bottomRadiusProvider()
         val delegate = cachedDelegate?.takeIf {
             cachedTopRadius == topRadius && cachedBottomRadius == bottomRadius
-        } ?: AbsoluteSmoothCornerShape(
-            cornerRadiusTL = topRadius,
-            smoothnessAsPercentTL = 60,
-            cornerRadiusTR = topRadius,
-            smoothnessAsPercentTR = 60,
-            cornerRadiusBL = bottomRadius,
-            smoothnessAsPercentBL = 60,
-            cornerRadiusBR = bottomRadius,
-            smoothnessAsPercentBR = 60
+        } ?: androidx.compose.foundation.shape.RoundedCornerShape(
+            topStart = topRadius,
+            topEnd = topRadius,
+            bottomStart = bottomRadius,
+            bottomEnd = bottomRadius
         ).also {
             cachedTopRadius = topRadius
             cachedBottomRadius = bottomRadius

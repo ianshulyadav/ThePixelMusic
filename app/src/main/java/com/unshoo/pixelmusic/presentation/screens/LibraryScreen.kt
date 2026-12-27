@@ -58,7 +58,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.CloudDownload
-import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.material.icons.filled.Album
@@ -938,12 +938,12 @@ fun LibraryScreen(
                                 contentColor = MaterialTheme.colorScheme.onTertiaryContainer
                             ),
                             onClick = {
-                                navController.navigateSafely(Screen.SmartMix.route)
+                                navController.navigateSafely(Screen.RecentlyPlayed.route)
                             }
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.AutoAwesome,
-                                contentDescription = "Smart Mix Studio"
+                                imageVector = Icons.Rounded.History,
+                                contentDescription = stringResource(R.string.presentation_batch_b_recently_played_title)
                             )
                         }
                         FilledIconButton(
@@ -1015,15 +1015,9 @@ fun LibraryScreen(
                     .fillMaxSize()
             ) {
                 val librarySheetShape = remember {
-                    AbsoluteSmoothCornerShape(
-                        cornerRadiusTL = 34.dp,
-                        smoothnessAsPercentBL = 60,
-                        cornerRadiusBL = 0.dp,
-                        smoothnessAsPercentBR = 60,
-                        cornerRadiusBR = 0.dp,
-                        smoothnessAsPercentTR = 60,
-                        cornerRadiusTR = 34.dp,
-                        smoothnessAsPercentTL = 60
+                    RoundedCornerShape(
+                        topStart = 34.dp,
+                        topEnd = 34.dp
                     )
                 }
                 Surface(
@@ -2429,15 +2423,11 @@ private fun ImportPlaylistProgressOverlay(
     )
 
     val morphingShape = remember(radiusValue1, radiusValue2, radiusValue3, radiusValue4) {
-        AbsoluteSmoothCornerShape(
-            cornerRadiusTL = radiusValue1.dp,
-            cornerRadiusTR = radiusValue2.dp,
-            cornerRadiusBR = radiusValue3.dp,
-            cornerRadiusBL = radiusValue4.dp,
-            smoothnessAsPercentTL = 60,
-            smoothnessAsPercentTR = 60,
-            smoothnessAsPercentBR = 60,
-            smoothnessAsPercentBL = 60
+        RoundedCornerShape(
+            topStart = radiusValue1.dp,
+            topEnd = radiusValue2.dp,
+            bottomEnd = radiusValue3.dp,
+            bottomStart = radiusValue4.dp
         )
     }
 
@@ -3292,10 +3282,8 @@ private fun LibraryTabGridItem(
     val textColor = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
 
     Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .clickable(onClick = onClick),
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
         shape = shape,
         color = containerColor,
         tonalElevation = if (isSelected) 6.dp else 2.dp
@@ -3627,18 +3615,13 @@ fun LibraryFoldersTab(
                     ) {
                         Box(modifier = Modifier.fillMaxSize()) {
                             val isScrollbarEnabled = LocalShowScrollbar.current
+                            val canScroll by remember(listState) {
+                                derivedStateOf { listState.canScrollForward || listState.canScrollBackward }
+                            }
                             LazyColumn(
                                 modifier = Modifier
-                                    .padding(start = 12.dp, end = if (isScrollbarEnabled && (listState.canScrollForward || listState.canScrollBackward)) 22.dp else 12.dp)
-                                    .fillMaxSize()
-                                    .clip(
-                                        RoundedCornerShape(
-                                            topStart = 26.dp,
-                                            topEnd = 26.dp,
-                                            bottomStart = PlayerSheetCollapsedCornerRadius,
-                                            bottomEnd = PlayerSheetCollapsedCornerRadius
-                                        )
-                                    ),
+                                    .padding(start = 12.dp, end = if (isScrollbarEnabled && canScroll) 22.dp else 12.dp)
+                                    .fillMaxSize(),
                                 state = listState,
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                                 contentPadding = PaddingValues(
@@ -3738,6 +3721,7 @@ fun FolderPlaylistItem(folder: MusicFolder, onClick: () -> Unit) {
         ) {
             PlaylistArtCollage(
                 songs = previewSongs,
+                isThumbnail = true,
                 modifier = Modifier.size(48.dp)
             )
 

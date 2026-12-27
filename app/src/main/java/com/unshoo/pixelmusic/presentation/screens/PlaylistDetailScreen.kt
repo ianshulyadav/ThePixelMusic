@@ -1687,6 +1687,7 @@ private fun CollapsingPlaylistTopBar(
                     playlist = playlist,
                     uri = playlistArtUri,
                     contentDescription = playlist.name,
+                    targetSize = headerImageRequestSize,
                     alpha = expandedContentAlpha,
                     onState = onHeaderArtworkState
                 )

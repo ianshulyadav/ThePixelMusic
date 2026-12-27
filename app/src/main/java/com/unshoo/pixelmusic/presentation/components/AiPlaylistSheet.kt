@@ -84,7 +84,7 @@ import com.unshoo.pixelmusic.data.listenbrainz.MixTrack
 import com.unshoo.pixelmusic.ui.theme.ExpTitleTypography
 import com.unshoo.pixelmusic.ui.theme.GoogleSansRounded
 import com.unshoo.pixelmusic.ui.theme.fastSpatial
-import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -143,31 +143,9 @@ fun AiPlaylistSheet(
         disabledIndicatorColor = Color.Transparent,
     )
 
-    val smoothCornerShape = remember {
-        AbsoluteSmoothCornerShape(
-            cornerRadiusTL = 16.dp,
-            smoothnessAsPercentBL = 60,
-            cornerRadiusTR = 16.dp,
-            smoothnessAsPercentBR = 60,
-            cornerRadiusBL = 16.dp,
-            smoothnessAsPercentTL = 60,
-            cornerRadiusBR = 16.dp,
-            smoothnessAsPercentTR = 60
-        )
-    }
+    val smoothCornerShape = remember { RoundedCornerShape(16.dp) }
 
-    val promptFieldShape = remember {
-        AbsoluteSmoothCornerShape(
-            cornerRadiusTL = 24.dp,
-            smoothnessAsPercentBL = 60,
-            cornerRadiusTR = 24.dp,
-            smoothnessAsPercentBR = 60,
-            cornerRadiusBL = 24.dp,
-            smoothnessAsPercentTL = 60,
-            cornerRadiusBR = 24.dp,
-            smoothnessAsPercentTR = 60
-        )
-    }
+    val promptFieldShape = remember { RoundedCornerShape(24.dp) }
 
     val infiniteTransition = rememberInfiniteTransition(label = "animation")
     val iconRotation by infiniteTransition.animateFloat(
@@ -204,18 +182,7 @@ fun AiPlaylistSheet(
         label = "buttonCorner"
     )
     
-    val buttonShape = remember(buttonCornerRadius) {
-        AbsoluteSmoothCornerShape(
-            cornerRadiusTL = buttonCornerRadius,
-            smoothnessAsPercentBL = 60,
-            cornerRadiusTR = buttonCornerRadius,
-            smoothnessAsPercentBR = 60,
-            cornerRadiusBL = buttonCornerRadius,
-            smoothnessAsPercentTL = 60,
-            cornerRadiusBR = buttonCornerRadius,
-            smoothnessAsPercentTR = 60
-        )
-    }
+    val buttonShape = remember(buttonCornerRadius) { RoundedCornerShape(buttonCornerRadius) }
 
     val isInputReady = when (selectedMode) {
         "similar-tracks" -> seedTrackName.isNotBlank() && seedArtistName.isNotBlank()
@@ -253,15 +220,11 @@ fun AiPlaylistSheet(
                                 .scale(iconScale)
                             else Modifier
                         ),
-                    shape = AbsoluteSmoothCornerShape(
-                        cornerRadiusTL = 10.dp,
-                        smoothnessAsPercentBL = 60,
-                        cornerRadiusTR = 52.dp,
-                        smoothnessAsPercentBR = 60,
-                        cornerRadiusBL = 52.dp,
-                        smoothnessAsPercentTL = 60,
-                        cornerRadiusBR = 52.dp,
-                        smoothnessAsPercentTR = 60
+                    shape = RoundedCornerShape(
+                        topStart = 10.dp,
+                        topEnd = 52.dp,
+                        bottomEnd = 52.dp,
+                        bottomStart = 52.dp
                     ),
                     color = if (isGenerating) colors.primaryContainer else colors.tertiaryContainer,
                     tonalElevation = 2.dp
@@ -337,7 +300,7 @@ fun AiPlaylistSheet(
                         }
 
                         Surface(
-                            shape = AbsoluteSmoothCornerShape(12.dp, 60),
+                            shape = RoundedCornerShape(12.dp),
                             color = colors.primaryContainer
                         ) {
                             Text(
@@ -371,7 +334,7 @@ fun AiPlaylistSheet(
                         listOf(10, 20, 30, 40, 50).forEach { preset ->
                             val isSelected = trackCount == preset
                             Surface(
-                                shape = AbsoluteSmoothCornerShape(8.dp, 60),
+                                shape = RoundedCornerShape(8.dp),
                                 color = if (isSelected) colors.primary else colors.surfaceContainerHigh,
                                 modifier = Modifier.clickable { trackCount = preset }
                             ) {
@@ -434,7 +397,7 @@ fun AiPlaylistSheet(
                     modifier = Modifier
                         .fillMaxWidth(0.85f)
                         .background(colors.surfaceContainerHigh),
-                    shape = AbsoluteSmoothCornerShape(16.dp, 60)
+                    shape = RoundedCornerShape(16.dp)
                 ) {
                     val modesList = listOf(
                         Triple("recommendations", "My Recommendations", Icons.Rounded.AutoAwesome),
@@ -526,7 +489,7 @@ fun AiPlaylistSheet(
                             containerColor = colors.primary,
                             contentColor = colors.onPrimary
                         ),
-                        shape = AbsoluteSmoothCornerShape(12.dp, 60),
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Icon(Icons.Rounded.LibraryMusic, contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(18.dp))
@@ -622,7 +585,7 @@ fun AiPlaylistSheet(
                             containerColor = colors.primary,
                             contentColor = colors.onPrimary
                         ),
-                        shape = AbsoluteSmoothCornerShape(12.dp, 60),
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Icon(Icons.Rounded.People, contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(18.dp))
@@ -938,7 +901,7 @@ private fun SeedSearchResultItem(
     Surface(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
-        shape = AbsoluteSmoothCornerShape(12.dp, 60),
+        shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
     ) {

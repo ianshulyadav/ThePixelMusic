@@ -50,6 +50,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import androidx.core.graphics.ColorUtils
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -61,13 +64,9 @@ import com.unshoo.pixelmusic.presentation.components.SmartImage
 import com.unshoo.pixelmusic.presentation.components.SmartImageCompactListTargetSize
 import com.unshoo.pixelmusic.presentation.components.bounceClick
 import com.unshoo.pixelmusic.presentation.utils.CardColorExtractor
-import com.unshoo.pixelmusic.presentation.viewmodel.ColorSchemePair
 import com.unshoo.pixelmusic.ui.theme.GoogleSansRounded
 import com.unshoo.pixelmusic.ui.theme.LocalPixelMusicDarkTheme
-import com.unshoo.pixelmusic.ui.theme.generateColorSchemeFromSeed
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -153,57 +152,100 @@ object SharedShapeTokens {
 }
 
 /**
- * Memoizes expensive art-seeded Material colour schemes and derived [CardPalette] instances.
- * Shared across Home and Explore so overlapping artwork URLs solve palette derivation once.
+ * Memoizes fast Podcast-style HSL card palettes derived from extracted artwork ARGB values.
+ * Zero HCT / TonalPalette solving, zero full ColorScheme allocations — ~100 ns per cache miss.
  */
 object ArtworkCardPaletteCache {
     private data class PaletteKey(val argb: Int, val styleOrdinal: Int, val isDark: Boolean)
 
-    private val schemeCache = LruCache<Long, ColorSchemePair>(320)
     private val paletteCache = LruCache<PaletteKey, CardPalette>(384)
 
     fun peekPalette(argb: Int, style: AlbumArtPaletteStyle, isDark: Boolean): CardPalette? =
         paletteCache.get(PaletteKey(argb, style.ordinal, isDark))
 
-    suspend fun resolvePaletteAsync(
-        argb: Int,
-        style: AlbumArtPaletteStyle,
-        isDark: Boolean,
-    ): CardPalette {
-        peekPalette(argb, style, isDark)?.let { return it }
-        return withContext(Dispatchers.Default) {
-            paletteFor(argb, style, isDark)
-        }
-    }
-
-    fun schemeFor(argb: Int, style: AlbumArtPaletteStyle): ColorSchemePair {
-        val key = (argb.toLong() shl 32) or (style.ordinal.toLong() and 0xFFFF_FFFFL)
-        return schemeCache.get(key) ?: generateColorSchemeFromSeed(Color(argb), style).also {
-            schemeCache.put(key, it)
-        }
-    }
-
     fun paletteFor(argb: Int, style: AlbumArtPaletteStyle, isDark: Boolean): CardPalette {
         val key = PaletteKey(argb, style.ordinal, isDark)
         paletteCache.get(key)?.let { return it }
-        val pair = schemeFor(argb, style)
-        val scheme = if (isDark) pair.dark else pair.light
+
+        val baseHsl = FloatArray(3)
+        ColorUtils.colorToHSL(argb, baseHsl)
+        val baseHue = baseHsl[0]
+        val baseSat = baseHsl[1]
+
+        val (containerHueShift, accentHueShift, containerSatMin, containerSatMax, accentSatMin, accentSatMax) =
+            when (style) {
+                AlbumArtPaletteStyle.TONAL_SPOT -> PaletteHslTuning(
+                    containerHueShift = 0f,
+                    accentHueShift = 0f,
+                    containerSatMin = 0.12f,
+                    containerSatMax = if (isDark) 0.26f else 0.40f,
+                    accentSatMin = 0.30f,
+                    accentSatMax = 0.55f,
+                )
+                AlbumArtPaletteStyle.VIBRANT -> PaletteHslTuning(
+                    containerHueShift = 0f,
+                    accentHueShift = 0f,
+                    containerSatMin = 0.18f,
+                    containerSatMax = if (isDark) 0.36f else 0.48f,
+                    accentSatMin = 0.42f,
+                    accentSatMax = 0.68f,
+                )
+                AlbumArtPaletteStyle.EXPRESSIVE -> PaletteHslTuning(
+                    containerHueShift = 15f,
+                    accentHueShift = 20f,
+                    containerSatMin = 0.16f,
+                    containerSatMax = if (isDark) 0.34f else 0.46f,
+                    accentSatMin = 0.38f,
+                    accentSatMax = 0.64f,
+                )
+                AlbumArtPaletteStyle.FRUIT_SALAD -> PaletteHslTuning(
+                    containerHueShift = 0f,
+                    accentHueShift = 36f,
+                    containerSatMin = 0.14f,
+                    containerSatMax = if (isDark) 0.30f else 0.44f,
+                    accentSatMin = 0.36f,
+                    accentSatMax = 0.62f,
+                )
+            }
+
+        val workHsl = FloatArray(3)
+        workHsl[0] = (baseHue + containerHueShift) % 360f
+        workHsl[1] = baseSat.coerceIn(containerSatMin, containerSatMax)
+        workHsl[2] = if (isDark) 0.22f else 0.90f
+        val container = Color(ColorUtils.HSLToColor(workHsl))
+
+        workHsl[0] = (baseHue + accentHueShift) % 360f
+        workHsl[1] = baseSat.coerceIn(accentSatMin, accentSatMax)
+        workHsl[2] = if (isDark) 0.80f else 0.40f
+        val accent = Color(ColorUtils.HSLToColor(workHsl))
+
+        val content = if (container.luminance() > 0.45f) Color(0xFF1B1B1F) else Color(0xFFF6F2FA)
+        val onAccent = if (accent.luminance() > 0.4f) lerp(accent, Color.Black, 0.82f) else Color.White
+
         return CardPalette(
-            container = scheme.primaryContainer,
-            content = scheme.onPrimaryContainer,
-            subContent = scheme.onPrimaryContainer.copy(alpha = 0.78f),
-            accent = scheme.primary,
-            onAccent = scheme.onPrimary,
+            container = container,
+            content = content,
+            subContent = content.copy(alpha = 0.78f),
+            accent = accent,
+            onAccent = onAccent,
         ).also { paletteCache.put(key, it) }
     }
+
+    private data class PaletteHslTuning(
+        val containerHueShift: Float,
+        val accentHueShift: Float,
+        val containerSatMin: Float,
+        val containerSatMax: Float,
+        val accentSatMin: Float,
+        val accentSatMax: Float,
+    )
 }
 
 /**
- * Resolves a cached [CardPalette] for [artworkUrl] without main-thread colour-scheme generation
- * or per-frame animations during scroll:
- * - Warm hits return synchronously on the first frame (zero recomposition, zero LaunchedEffect).
+ * Resolves a cached HSL [CardPalette] for [artworkUrl] with zero HCT scheme generation:
+ * - Any cached ARGB hit computes/returns synchronously on the first frame (zero recomposition, zero LaunchedEffect).
  * - Cold misses stay on neutral `surfaceContainerHigh`, debounce briefly during fast flings,
- *   and run both palette extraction (IO) and HCT scheme generation (Default) off the UI thread.
+ *   and extract only the lightweight 24x24 dominant ARGB off the UI thread.
  */
 @Composable
 fun rememberSharedCardPalette(
@@ -224,23 +266,19 @@ fun rememberSharedCardPalette(
     }
     val initialPalette = remember(artworkUrl, style, isDark) {
         val cachedArgb = CardColorExtractor.peekColorArgb(artworkUrl)
-        if (cachedArgb != null) ArtworkCardPaletteCache.peekPalette(cachedArgb, style, isDark) else null
+        if (cachedArgb != null) ArtworkCardPaletteCache.paletteFor(cachedArgb, style, isDark) else null
     }
     if (initialPalette != null) return initialPalette
 
     var resolvedPalette by remember(artworkUrl, style, isDark) { mutableStateOf<CardPalette?>(null) }
     if (!artworkUrl.isNullOrBlank() && resolvedPalette == null) {
         LaunchedEffect(artworkUrl, style, isDark) {
-            val cachedArgb = CardColorExtractor.peekColorArgb(artworkUrl)
-            val argb = if (cachedArgb != null) {
-                cachedArgb
-            } else {
-                // Short debounce cancels extraction when the user flings straight past a card.
-                delay(120L)
-                CardColorExtractor.extractColorArgb(context, artworkUrl)
-            }
+            // Short debounce cancels extraction when the user flings straight past a card.
+            delay(120L)
+            val argb = CardColorExtractor.peekColorArgb(artworkUrl)
+                ?: CardColorExtractor.extractColorArgb(context, artworkUrl)
             if (argb != null) {
-                resolvedPalette = ArtworkCardPaletteCache.resolvePaletteAsync(argb, style, isDark)
+                resolvedPalette = ArtworkCardPaletteCache.paletteFor(argb, style, isDark)
             }
         }
     }
@@ -402,51 +440,42 @@ fun MediaPillCard(
     val contentColor = if (playback.isCurrent) palette.onAccent else palette.content
     val artStartPadding = (SongPillMetrics.Height - SongPillMetrics.ArtSize) / 2
 
-    Card(
+    Row(
         modifier = modifier
             .width(width)
             .height(SongPillMetrics.Height)
-            .clip(shape)
-            .bounceClick(scaleDown = 0.96f, onClick = onClick),
-        shape = shape,
-        colors = CardDefaults.cardColors(containerColor = containerColor, contentColor = contentColor),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+            .background(containerColor, shape)
+            .bounceClick(scaleDown = 0.96f, onClick = onClick)
+            .padding(start = artStartPadding, end = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .fillMaxHeight()
-                .padding(start = artStartPadding, end = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            SmartImage(
-                model = item.artworkUrl,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                shape = CircleShape,
-                targetSize = SmartImageCompactListTargetSize,
-                placeholderResId = 0,
-                errorResId = 0,
-                crossfadeDurationMillis = 0,
-                modifier = Modifier.size(SongPillMetrics.ArtSize),
+        SmartImage(
+            model = item.artworkUrl,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            shape = CircleShape,
+            targetSize = SmartImageCompactListTargetSize,
+            placeholderResId = 0,
+            errorResId = 0,
+            crossfadeDurationMillis = 0,
+            modifier = Modifier.size(SongPillMetrics.ArtSize),
+        )
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+            Text(
+                text = item.title,
+                style = MaterialTheme.typography.titleSmall,
+                color = contentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
-                Text(
-                    text = item.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = contentColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = item.subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = contentColor.copy(alpha = 0.80f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            Text(
+                text = item.subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = contentColor.copy(alpha = 0.80f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -482,8 +511,7 @@ fun MediaTrackRow(
         modifier = modifier
             .fillMaxWidth()
             .height(62.dp)
-            .clip(shape)
-            .background(container)
+            .background(container, shape)
             .bounceClick(onLongClick = onMoreClick, onClick = onClick)
             .padding(start = 8.dp, end = if (onMoreClick != null) 4.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,

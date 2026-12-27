@@ -277,8 +277,8 @@ data class InstalledAddon(
         fun fromJson(obj: JSONObject): InstalledAddon? {
             val id = sanitizeId(obj.optString("id"))
             val name = obj.optString("name").trim().ifBlank { return null }
-            val protocol = runCatching { AddonProtocol.valueOf(obj.optString("protocol")) }
-                .getOrDefault(AddonProtocol.HTTP_ADDON)
+            val protocol = runCatching { AddonProtocol.valueOf(obj.optString("protocol", AddonProtocol.HTTP_ADDON.name)) }
+                .getOrNull() ?: return null
             return InstalledAddon(
                 id = id,
                 protocol = protocol,
@@ -421,7 +421,7 @@ data class AddonCheckReport(
 
 /**
  * Identifiers in the unified fallback order combining installed Addons and built-in sources
- * (Monochrome, Tidal, Qobuz, Deezer, Apple Music, JioSaavn, YouTube).
+ * (Monochrome, Apple Music, JioSaavn, YouTube).
  */
 object UnifiedSourceId {
     const val ADDON_PREFIX = "addon:"
@@ -437,9 +437,6 @@ object UnifiedSourceId {
 
     val DEFAULT_BUILTIN_ORDER: List<String> = listOf(
         MONOCHROME,
-        TIDAL,
-        QOBUZ,
-        DEEZER,
         APPLE,
         JIOSAAVN,
         YOUTUBE,
@@ -473,7 +470,13 @@ object UnifiedSourceId {
             return "$ADDON_PREFIX$id"
         }
         val builtIn = builtInTypeOrNull(trimmed) ?: return null
-        if (builtIn == AudioSourceType.AMAZON || builtIn == AudioSourceType.QOBUZ_BACKUP || builtIn == AudioSourceType.ADDON) {
+        if (builtIn == AudioSourceType.AMAZON ||
+            builtIn == AudioSourceType.QOBUZ_BACKUP ||
+            builtIn == AudioSourceType.ADDON ||
+            builtIn == AudioSourceType.TIDAL ||
+            builtIn == AudioSourceType.QOBUZ ||
+            builtIn == AudioSourceType.DEEZER
+        ) {
             return null
         }
         return forBuiltIn(builtIn)

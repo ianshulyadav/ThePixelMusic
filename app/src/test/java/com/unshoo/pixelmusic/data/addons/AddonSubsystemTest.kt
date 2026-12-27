@@ -50,9 +50,6 @@ class AddonSubsystemTest {
                 "addon:tidomeow",
                 "addon:spine-qobuz",
                 "builtin:MONOCHROME",
-                "builtin:TIDAL",
-                "builtin:QOBUZ",
-                "builtin:DEEZER",
                 "builtin:APPLE",
                 "builtin:JIOSAAVN",
                 "builtin:YOUTUBE",
@@ -60,30 +57,38 @@ class AddonSubsystemTest {
             defaultOrder,
         )
 
-        // User drags Monochrome above Tidomeow, then installs a third addon C -> C prepends while custom order stays intact
+        // User drags Monochrome above Tidomeow, then installs a third addon C -> C prepends while custom order stays intact.
+        // Removed providers (TIDAL, QOBUZ, DEEZER) saved in older orders are dropped cleanly.
         val addonC = InstalledAddon(
             id = "arch-hires",
             protocol = AddonProtocol.ARCH_PACKAGE,
             name = "Arch HiRes",
         )
-        val customSaved = "builtin:MONOCHROME,addon:tidomeow,builtin:QOBUZ,addon:spine-qobuz,builtin:YOUTUBE"
+        val customSaved = "builtin:MONOCHROME,builtin:TIDAL,addon:tidomeow,builtin:QOBUZ,addon:spine-qobuz,builtin:DEEZER,builtin:YOUTUBE"
         val merged = UnifiedSourceId.buildUnifiedOrder(
             savedUnifiedCsv = customSaved,
-            legacyBuiltInCsv = null,
+            legacyBuiltInCsv = "TIDAL,QOBUZ,DEEZER,APPLE,YOUTUBE",
             addons = listOf(addonA, addonB, addonC),
         )
         assertEquals("addon:arch-hires", merged[0])
         assertEquals("builtin:MONOCHROME", merged[1])
         assertEquals("addon:tidomeow", merged[2])
-        assertEquals("builtin:QOBUZ", merged[3])
-        assertEquals("addon:spine-qobuz", merged[4])
+        assertEquals("addon:spine-qobuz", merged[3])
+        assertEquals("builtin:APPLE", merged[4])
+        assertEquals("builtin:JIOSAAVN", merged[5])
         assertEquals("builtin:YOUTUBE", merged.last())
+        assertFalse("builtin:TIDAL" in merged)
+        assertFalse("builtin:QOBUZ" in merged)
+        assertFalse("builtin:DEEZER" in merged)
     }
 
     @Test
     fun unifiedSongSourceOverride_supportsAddonsBuiltInsAndLegacyEntries() {
-        val legacyRaw = "dQw4w9WgXcQ=TIDAL;abc123XYZ=YOUTUBE"
-        assertEquals("builtin:TIDAL", UnifiedSongSourceOverride.get(legacyRaw, "youtube_dQw4w9WgXcQ"))
+        val legacyRaw = "dQw4w9WgXcQ=APPLE;oldTidal=TIDAL;oldQobuz=QOBUZ;oldDeezer=DEEZER;abc123XYZ=YOUTUBE"
+        assertEquals("builtin:APPLE", UnifiedSongSourceOverride.get(legacyRaw, "youtube_dQw4w9WgXcQ"))
+        assertNull(UnifiedSongSourceOverride.get(legacyRaw, "oldTidal"))
+        assertNull(UnifiedSongSourceOverride.get(legacyRaw, "oldQobuz"))
+        assertNull(UnifiedSongSourceOverride.get(legacyRaw, "oldDeezer"))
         assertEquals("builtin:YOUTUBE", UnifiedSongSourceOverride.get(legacyRaw, "youtube://abc123XYZ"))
 
         val updated = UnifiedSongSourceOverride.withOverride(

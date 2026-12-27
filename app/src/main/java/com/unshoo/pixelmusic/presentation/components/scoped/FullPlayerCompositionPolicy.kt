@@ -77,7 +77,7 @@ internal fun rememberFullPlayerCompositionPolicy(
         derivedStateOf {
             currentSongId != null && (
                 currentSheetState == PlayerSheetState.EXPANDED ||
-                    expansionFraction.value > 0.015f ||
+                    expansionFraction.value > 0.004f ||
                     keepFullPlayerComposed
                 )
         }

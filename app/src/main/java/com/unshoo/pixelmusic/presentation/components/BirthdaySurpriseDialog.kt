@@ -89,7 +89,7 @@ import com.unshoo.pixelmusic.presentation.viewmodel.BirthdaySurpriseViewModel
 import com.unshoo.pixelmusic.presentation.viewmodel.WishSendState
 import com.unshoo.pixelmusic.ui.theme.GoogleSansRounded
 import kotlin.random.Random
-import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 
 private enum class BirthdayStep { Main, Wish, Gift, WishSent }
 
@@ -152,7 +152,7 @@ fun BirthdaySurpriseDialog(
         )
     }
 
-    val cardShape = AbsoluteSmoothCornerShape(32.dp, 60)
+    val cardShape = RoundedCornerShape(32.dp)
 
     BasicAlertDialog(
         onDismissRequest = onDismiss,
@@ -312,7 +312,7 @@ private fun WishStep(
     var name by rememberSaveable { mutableStateOf("") }
     var message by rememberSaveable { mutableStateOf("") }
     val sending = wishState == WishSendState.Sending
-    val fieldShape = AbsoluteSmoothCornerShape(18.dp, 60)
+    val fieldShape = RoundedCornerShape(18.dp)
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -387,7 +387,7 @@ private fun WishStep(
         Button(
             onClick = { onSend(name, message) },
             enabled = message.isNotBlank() && !sending,
-            shape = AbsoluteSmoothCornerShape(18.dp, 60),
+            shape = RoundedCornerShape(18.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .height(52.dp),
@@ -491,14 +491,14 @@ private fun WishSentStep(
         )
         Button(
             onClick = onViewWishes,
-            shape = AbsoluteSmoothCornerShape(18.dp, 60),
+            shape = RoundedCornerShape(18.dp),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text(stringResource(R.string.birthday_view_wishes), fontWeight = FontWeight.Bold)
         }
         FilledTonalButton(
             onClick = onGift,
-            shape = AbsoluteSmoothCornerShape(18.dp, 60),
+            shape = RoundedCornerShape(18.dp),
             colors = ButtonDefaults.filledTonalButtonColors(
                 containerColor = MaterialTheme.colorScheme.tertiaryContainer,
                 contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
@@ -571,7 +571,7 @@ private fun ChoiceCard(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick),
-        shape = AbsoluteSmoothCornerShape(24.dp, 60),
+        shape = RoundedCornerShape(24.dp),
         color = container,
     ) {
         Row(
@@ -579,7 +579,7 @@ private fun ChoiceCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Surface(
-                shape = AbsoluteSmoothCornerShape(16.dp, 60),
+                shape = RoundedCornerShape(16.dp),
                 color = accent,
                 modifier = Modifier.size(48.dp),
             ) {
@@ -625,7 +625,7 @@ private fun GiftTile(
 ) {
     Surface(
         modifier = modifier.clickable(onClick = onClick),
-        shape = AbsoluteSmoothCornerShape(22.dp, 60),
+        shape = RoundedCornerShape(22.dp),
         color = container,
     ) {
         Column(

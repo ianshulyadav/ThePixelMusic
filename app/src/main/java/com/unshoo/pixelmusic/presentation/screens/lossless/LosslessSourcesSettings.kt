@@ -46,7 +46,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Login
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.Delete
@@ -55,7 +54,6 @@ import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.HighQuality
-import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SwapVert
@@ -91,7 +89,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -116,14 +113,7 @@ import com.unshoo.pixelmusic.data.lossless.SourceCheckResult
 import com.unshoo.pixelmusic.data.lossless.SourceCheckStatus
 import com.unshoo.pixelmusic.data.lossless.audiosource.AudioSourceConfig
 import com.unshoo.pixelmusic.data.lossless.constants.AudioSourceType
-import com.unshoo.pixelmusic.data.lossless.constants.DeezerAudioQuality
-import com.unshoo.pixelmusic.data.lossless.constants.QobuzAudioQuality
-import com.unshoo.pixelmusic.data.lossless.qobuz.QobuzToken
-import com.unshoo.pixelmusic.data.lossless.constants.TidalAudioQuality
-import com.unshoo.pixelmusic.data.lossless.constants.TidalSubscriptionStatus
 import com.unshoo.pixelmusic.data.lossless.pool.PoolAccountManager
-import com.unshoo.pixelmusic.presentation.navigation.Screen
-import com.unshoo.pixelmusic.presentation.navigation.navigateSafely
 import com.unshoo.pixelmusic.presentation.model.SettingsCategory
 import com.unshoo.pixelmusic.presentation.utils.LocalAppHapticsConfig
 import com.unshoo.pixelmusic.presentation.utils.performAppCompatHapticFeedback
@@ -164,14 +154,12 @@ fun LosslessSourcesSettings(
     val message by viewModel.lastMessage.collectAsStateWithLifecycle()
     val installedAddons by viewModel.installedAddons.collectAsStateWithLifecycle()
     val checkReports by viewModel.checkReports.collectAsStateWithLifecycle()
+    val monochromeSessionState by viewModel.monochromeSessionState.collectAsStateWithLifecycle()
 
     var activeSubScreen by remember { mutableStateOf(LosslessSubScreen.HUB) }
     var configureAddon by remember { mutableStateOf<InstalledAddon?>(null) }
     var showOrderBottomSheet by remember { mutableStateOf(false) }
     var showPoolUrlDialog by remember { mutableStateOf(false) }
-    var showTidalInstancesDialog by remember { mutableStateOf(false) }
-    var showQobuzTokensDialog by remember { mutableStateOf(false) }
-    var showQobuzInstancesDialog by remember { mutableStateOf(false) }
     var showAppleLogin by remember { mutableStateOf(false) }
     var showAppleTokensDialog by remember { mutableStateOf(false) }
     var showMonochromeServersDialog by remember { mutableStateOf(false) }
@@ -228,10 +216,13 @@ fun LosslessSourcesSettings(
                     poolCounts = poolCounts,
                     installedAddons = installedAddons,
                     checkReports = checkReports,
+                    monochromeSessionState = monochromeSessionState,
                     busy = busy,
                     onOpenSubScreen = { activeSubScreen = it },
                     onOpenOrderSheet = { showOrderBottomSheet = true },
                     onToggleLossless = viewModel::setLosslessEnabled,
+                    onToggleMonochrome = viewModel::setMonochromeEnabled,
+                    onVerifyMonochrome = viewModel::verifyMonochromeSession,
                     onToggleAddon = viewModel::setAddonEnabled,
                     onTestAddon = viewModel::testAddon,
                     onRefreshAddon = viewModel::refreshAddon,
@@ -286,29 +277,11 @@ fun LosslessSourcesSettings(
                     poolReport = poolReport,
                     poolCheck = poolCheck,
                     busy = busy,
-                    checkResults = checkResults,
                     onTogglePoolEnabled = viewModel::setPoolEnabled,
                     onSaveApiKey = viewModel::savePoolApiKey,
                     onOpenPoolUrlDialog = { showPoolUrlDialog = true },
                     onCheckFeed = { viewModel.checkPool() },
                     onFetchHealth = { viewModel.fetchPoolStatus() },
-                    onToggleTidal = viewModel::setTidalEnabled,
-                    onSelectTidalQuality = viewModel::setTidalQuality,
-                    onToggleTidalAccountFirst = viewModel::setTidalAccountFirst,
-                    onSignInTidal = { navController.navigateSafely(Screen.TidalLogin.route) },
-                    onSignOutTidal = viewModel::signOutTidal,
-                    onOpenTidalInstances = { showTidalInstancesDialog = true },
-                    onCheckTidal = { viewModel.checkSource(AudioSourceType.TIDAL) },
-                    onToggleQobuz = viewModel::setQobuzEnabled,
-                    onSelectQobuzQuality = viewModel::setQobuzQuality,
-                    onSignInQobuz = { navController.navigateSafely(Screen.QobuzLogin.route) },
-                    onOpenQobuzTokens = { showQobuzTokensDialog = true },
-                    onOpenQobuzInstances = { showQobuzInstancesDialog = true },
-                    onCheckQobuz = { viewModel.checkSource(AudioSourceType.QOBUZ) },
-                    onToggleDeezer = viewModel::setDeezerEnabled,
-                    onSelectDeezerQuality = viewModel::setDeezerQuality,
-                    onSignInDeezer = { navController.navigateSafely(Screen.DeezerLogin.route) },
-                    onCheckDeezer = { viewModel.checkSource(AudioSourceType.DEEZER) }
                 )
             }
 
@@ -349,14 +322,10 @@ fun LosslessSourcesSettings(
     if (showOrderBottomSheet) {
         ProviderOrderBottomSheet(
             state = state,
-            poolCounts = poolCounts,
             installedAddons = installedAddons,
             onDismiss = { showOrderBottomSheet = false },
             onToggleMonochrome = viewModel::setMonochromeEnabled,
             onToggleApple = viewModel::setAppleEnabled,
-            onToggleTidal = viewModel::setTidalEnabled,
-            onToggleQobuz = viewModel::setQobuzEnabled,
-            onToggleDeezer = viewModel::setDeezerEnabled,
             onToggleSaavn = viewModel::setSaavnEnabled,
             onToggleAddon = viewModel::setAddonEnabled,
             onSaveOrder = viewModel::saveUnifiedOrder
@@ -407,31 +376,6 @@ fun LosslessSourcesSettings(
         )
     }
 
-    if (showTidalInstancesDialog) {
-        TidalInstancesSimpleDialog(
-            instances = state.tidalInstances,
-            onDismiss = { showTidalInstancesDialog = false },
-            onSave = { viewModel.setTidalInstances(it); showTidalInstancesDialog = false }
-        )
-    }
-
-    if (showQobuzInstancesDialog) {
-        QobuzInstancesSimpleDialog(
-            instances = state.qobuzInstances,
-            onDismiss = { showQobuzInstancesDialog = false },
-            onSave = { viewModel.setQobuzInstances(it); showQobuzInstancesDialog = false }
-        )
-    }
-
-    if (showQobuzTokensDialog) {
-        QobuzTokensSimpleDialog(
-            tokens = state.qobuzTokens,
-            onDismiss = { showQobuzTokensDialog = false },
-            onAdd = { viewModel.addQobuzTokens(it) },
-            onRemove = { viewModel.removeQobuzToken(it) }
-        )
-    }
-
     if (showAppleTokensDialog) {
         AppleTokensSimpleDialog(
             mediaToken = state.appleMediaUserToken,
@@ -455,10 +399,13 @@ private fun ModulesHubScreen(
     poolCounts: PoolCounts,
     installedAddons: List<InstalledAddon>,
     checkReports: Map<String, AddonCheckReport>,
+    monochromeSessionState: com.unshoo.pixelmusic.data.addons.MonochromeSessionUiState,
     busy: Set<String> = emptySet(),
     onOpenSubScreen: (LosslessSubScreen) -> Unit,
     onOpenOrderSheet: () -> Unit,
     onToggleLossless: (Boolean) -> Unit,
+    onToggleMonochrome: (Boolean) -> Unit,
+    onVerifyMonochrome: () -> Unit,
     onToggleAddon: (String, Boolean) -> Unit,
     onTestAddon: (String) -> Unit,
     onRefreshAddon: (String) -> Unit,
@@ -526,13 +473,15 @@ private fun ModulesHubScreen(
         }
 
         // Provider Fallback Order Card
-        val activeSourcesPreview = remember(state.sourceOrder, state.monochromeEnabled, state.appleEnabled, state.saavnEnabled) {
+        val activeSourcesPreview = remember(
+            state.sourceOrder,
+            state.monochromeEnabled,
+            state.appleEnabled,
+            state.saavnEnabled
+        ) {
             val list = mutableListOf<String>()
             if (state.monochromeEnabled) list.add("Monochrome")
             if (state.appleEnabled) list.add("Apple Music")
-            if (state.poolApiKey.isNotBlank() || state.poolBuildTimeKeyPresent) {
-                list.add("ArchiveTune")
-            }
             if (state.saavnEnabled) list.add("JioSaavn")
             list.add("YouTube")
             list.take(3).joinToString(" -> ") + if (list.size > 3) "..." else ""
@@ -641,6 +590,7 @@ private fun ModulesHubScreen(
             }
         }
 
+
         // Section Title: MODULES
         Text(
             text = "MODULES",
@@ -667,15 +617,37 @@ private fun ModulesHubScreen(
             )
         }
 
-        // 2. Monochrome
-        ModuleCard(
+        // 2. Monochrome (default built-in with live session verification like Test-1343)
+        val monoActive = monochromeSessionState is com.unshoo.pixelmusic.data.addons.MonochromeSessionUiState.Active
+        val monoVerifying = monochromeSessionState is com.unshoo.pixelmusic.data.addons.MonochromeSessionUiState.Verifying ||
+            AudioSourceType.MONOCHROME.name in busy
+        val monoWarning = state.monochromeEnabled && (
+            monochromeSessionState is com.unshoo.pixelmusic.data.addons.MonochromeSessionUiState.Required ||
+                monochromeSessionState is com.unshoo.pixelmusic.data.addons.MonochromeSessionUiState.Failed
+            )
+        val monoStatusText = when {
+            !state.monochromeEnabled -> "FLAC • 16-bit / 44.1 kHz • Turned off"
+            monoVerifying -> "FLAC • Verifying playback session…"
+            monoActive -> "FLAC • 16-bit / 44.1 kHz • Session active"
+            monochromeSessionState is com.unshoo.pixelmusic.data.addons.MonochromeSessionUiState.Required ->
+                "Quick check required for FLAC streaming"
+            monochromeSessionState is com.unshoo.pixelmusic.data.addons.MonochromeSessionUiState.Failed ->
+                "Session check failed • Tap Verify to retry"
+            else -> "FLAC • 16-bit / 44.1 kHz • Tap Verify to activate"
+        }
+        LosslessSourceVerifyCard(
             icon = Icons.Rounded.GraphicEq,
             iconContainerColor = Color(0xFF1E1E1E),
             iconColor = Color.White,
             title = "Monochrome",
-            subtitle = if (state.monochromeEnabled) "Enabled · Automatic FLAC quality" else "Off · No account needed",
-            pillTag = null,
-            versionTag = "Built in · v3.0",
+            providerLabel = "Built-in · v3.0",
+            statusText = monoStatusText,
+            isWarning = monoWarning,
+            enabled = state.monochromeEnabled,
+            isVerifying = monoVerifying,
+            showVerifyButton = state.monochromeEnabled && !monoActive && !monoVerifying,
+            onToggleEnabled = onToggleMonochrome,
+            onVerifyClick = onVerifyMonochrome,
             onClick = { onOpenSubScreen(LosslessSubScreen.MONOCHROME) }
         )
 
@@ -705,12 +677,12 @@ private fun ModulesHubScreen(
             onClick = { onOpenSubScreen(LosslessSubScreen.INNERTUBE_X) }
         )
 
-        // ArchiveTune Pool (Houses Tidal, Qobuz, Deezer, Apple Music)
+        // ArchiveTune Pool (Apple Music pooled accounts)
         val isPoolConfigured = state.poolApiKey.isNotBlank() || state.poolBuildTimeKeyPresent
         val poolSubtitle = if (isPoolConfigured) {
-            "${poolCounts.total} pooled accounts (${poolCounts.apple} Apple, ${poolCounts.tidal} Tidal, ${poolCounts.qobuz} Qobuz, ${poolCounts.deezer} Deezer)"
+            "${poolCounts.apple} pooled Apple Music account(s)"
         } else {
-            "Multi-source pool · Tidal, Qobuz, Deezer, Apple"
+            "Pooled Apple Music accounts"
         }
         ModuleCard(
             icon = Icons.Outlined.Cloud,
@@ -718,7 +690,7 @@ private fun ModulesHubScreen(
             iconColor = MaterialTheme.colorScheme.onPrimaryContainer,
             title = "ArchiveTune Pool",
             subtitle = poolSubtitle,
-            pillTag = "Multi-Source",
+            pillTag = "Pool",
             versionTag = if (isPoolConfigured) "Configured · API v2.0" else "Key required",
             onClick = { onOpenSubScreen(LosslessSubScreen.ARCHIVETUNE_POOL) }
         )
@@ -1004,14 +976,10 @@ private data class OrderItemData(
 @Composable
 private fun ProviderOrderBottomSheet(
     state: LosslessSourcesUiState,
-    poolCounts: PoolCounts,
     installedAddons: List<InstalledAddon>,
     onDismiss: () -> Unit,
     onToggleMonochrome: (Boolean) -> Unit,
     onToggleApple: (Boolean) -> Unit,
-    onToggleTidal: (Boolean) -> Unit,
-    onToggleQobuz: (Boolean) -> Unit,
-    onToggleDeezer: (Boolean) -> Unit,
     onToggleSaavn: (Boolean) -> Unit,
     onToggleAddon: (String, Boolean) -> Unit,
     onSaveOrder: (List<String>) -> Unit
@@ -1019,7 +987,6 @@ private fun ProviderOrderBottomSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val view = LocalView.current
     val haptics = LocalAppHapticsConfig.current
-    val isPoolConfigured = state.poolApiKey.isNotBlank() || state.poolBuildTimeKeyPresent || poolCounts.total > 0
     val primaryContainer = MaterialTheme.colorScheme.primaryContainer
     val onPrimaryContainer = MaterialTheme.colorScheme.onPrimaryContainer
 
@@ -1027,14 +994,7 @@ private fun ProviderOrderBottomSheet(
         installedAddons,
         state.monochromeEnabled,
         state.appleEnabled,
-        state.tidalEnabled,
-        state.qobuzEnabled,
-        state.deezerEnabled,
         state.saavnEnabled,
-        isPoolConfigured,
-        state.tidalSignedIn,
-        state.qobuzTokens,
-        state.deezerSignedIn,
         state.unifiedOrder
     ) {
         val candidates = mutableListOf<OrderItemData>()
@@ -1084,53 +1044,7 @@ private fun ProviderOrderBottomSheet(
             )
         )
 
-        // 4. ArchiveTune Pool sources: ONLY display if pool configured OR personal account signed in
-        if (isPoolConfigured || state.tidalSignedIn) {
-            candidates.add(
-                OrderItemData(
-                    id = UnifiedSourceId.TIDAL,
-                    title = "Tidal",
-                    subtitle = if (state.tidalSignedIn) "Signed In · FLAC / Hi-Res" else "Pooled Account · FLAC",
-                    icon = Icons.Rounded.GraphicEq,
-                    iconBg = Color(0xFF00E5FF),
-                    iconColor = Color.Black,
-                    isEnabled = state.tidalEnabled,
-                    onToggle = onToggleTidal
-                )
-            )
-        }
-
-        if (isPoolConfigured || state.qobuzTokens.isNotEmpty()) {
-            candidates.add(
-                OrderItemData(
-                    id = UnifiedSourceId.QOBUZ,
-                    title = "Qobuz",
-                    subtitle = if (state.qobuzTokens.isNotEmpty()) "Tokens ready · Studio Master" else "Pooled Account · Hi-Res",
-                    icon = Icons.Rounded.GraphicEq,
-                    iconBg = Color(0xFF2B5CE6),
-                    iconColor = Color.White,
-                    isEnabled = state.qobuzEnabled,
-                    onToggle = onToggleQobuz
-                )
-            )
-        }
-
-        if (isPoolConfigured || state.deezerSignedIn) {
-            candidates.add(
-                OrderItemData(
-                    id = UnifiedSourceId.DEEZER,
-                    title = "Deezer",
-                    subtitle = if (state.deezerSignedIn) "ARL ready · CD FLAC" else "Pooled Account · FLAC",
-                    icon = Icons.Rounded.GraphicEq,
-                    iconBg = Color(0xFFA238FF),
-                    iconColor = Color.White,
-                    isEnabled = state.deezerEnabled,
-                    onToggle = onToggleDeezer
-                )
-            )
-        }
-
-        // 5. JioSaavn
+        // 4. JioSaavn
         candidates.add(
             OrderItemData(
                 id = UnifiedSourceId.JIOSAAVN,
@@ -1326,7 +1240,7 @@ private fun ProviderOrderBottomSheet(
 }
 
 // ---------------------------------------------------------------------------------------------
-// 3. ARCHIVETUNE POOL MODULE SCREEN (Houses Tidal, Qobuz, Deezer when API key entered)
+// 3. ARCHIVETUNE POOL MODULE SCREEN
 // ---------------------------------------------------------------------------------------------
 
 @Composable
@@ -1336,29 +1250,11 @@ private fun ArchiveTunePoolScreen(
     poolReport: PoolAccountManager.PoolStatusReport?,
     poolCheck: SourceCheckResult?,
     busy: Set<String>,
-    checkResults: Map<AudioSourceType, SourceCheckResult>,
     onTogglePoolEnabled: (Boolean) -> Unit,
     onSaveApiKey: (String) -> Unit,
     onOpenPoolUrlDialog: () -> Unit,
     onCheckFeed: () -> Unit,
     onFetchHealth: () -> Unit,
-    onToggleTidal: (Boolean) -> Unit,
-    onSelectTidalQuality: (TidalAudioQuality) -> Unit,
-    onToggleTidalAccountFirst: (Boolean) -> Unit,
-    onSignInTidal: () -> Unit,
-    onSignOutTidal: () -> Unit,
-    onOpenTidalInstances: () -> Unit,
-    onCheckTidal: () -> Unit,
-    onToggleQobuz: (Boolean) -> Unit,
-    onSelectQobuzQuality: (QobuzAudioQuality) -> Unit,
-    onSignInQobuz: () -> Unit,
-    onOpenQobuzTokens: () -> Unit,
-    onOpenQobuzInstances: () -> Unit,
-    onCheckQobuz: () -> Unit,
-    onToggleDeezer: (Boolean) -> Unit,
-    onSelectDeezerQuality: (DeezerAudioQuality) -> Unit,
-    onSignInDeezer: () -> Unit,
-    onCheckDeezer: () -> Unit
 ) {
     val isKeyEntered = state.poolApiKey.isNotBlank() || state.poolBuildTimeKeyPresent
 
@@ -1447,7 +1343,7 @@ private fun ArchiveTunePoolScreen(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "${poolCounts.total} pooled accounts (Tidal: ${poolCounts.tidal}, Qobuz: ${poolCounts.qobuz}, Deezer: ${poolCounts.deezer}, Apple: ${poolCounts.apple})",
+                            text = "${poolCounts.apple} pooled Apple Music account(s)",
                             style = MaterialTheme.typography.bodySmall,
                             fontFamily = GoogleSansRounded,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1456,8 +1352,8 @@ private fun ArchiveTunePoolScreen(
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SourceBadge(label = "Multi-Source")
-                    SourceBadge(label = "Tidal · Qobuz · Deezer")
+                    SourceBadge(label = "Pool")
+                    SourceBadge(label = "Apple Music")
                 }
             }
         }
@@ -1536,47 +1432,6 @@ private fun ArchiveTunePoolScreen(
                 modifier = Modifier.padding(start = 4.dp, top = 8.dp)
             )
 
-            // Pooled Tidal Card
-            PooledTidalCard(
-                state = state,
-                poolCount = poolCounts.tidal,
-                isBusy = AudioSourceType.TIDAL.name in busy,
-                checkResult = checkResults[AudioSourceType.TIDAL],
-                onToggleEnabled = onToggleTidal,
-                onSelectQuality = onSelectTidalQuality,
-                onToggleAccountFirst = onToggleTidalAccountFirst,
-                onSignIn = onSignInTidal,
-                onSignOut = onSignOutTidal,
-                onOpenInstances = onOpenTidalInstances,
-                onCheck = onCheckTidal
-            )
-
-            // Pooled Qobuz Card
-            PooledQobuzCard(
-                state = state,
-                poolCount = poolCounts.qobuz,
-                isBusy = AudioSourceType.QOBUZ.name in busy,
-                checkResult = checkResults[AudioSourceType.QOBUZ],
-                onToggleEnabled = onToggleQobuz,
-                onSelectQuality = onSelectQobuzQuality,
-                onSignIn = onSignInQobuz,
-                onOpenTokens = onOpenQobuzTokens,
-                onOpenInstances = onOpenQobuzInstances,
-                onCheck = onCheckQobuz
-            )
-
-            // Pooled Deezer Card
-            PooledDeezerCard(
-                state = state,
-                poolCount = poolCounts.deezer,
-                isBusy = AudioSourceType.DEEZER.name in busy,
-                checkResult = checkResults[AudioSourceType.DEEZER],
-                onToggleEnabled = onToggleDeezer,
-                onSelectQuality = onSelectDeezerQuality,
-                onSignIn = onSignInDeezer,
-                onCheck = onCheckDeezer
-            )
-
             // Pooled Apple Music Summary Card
             Surface(
                 modifier = Modifier.fillMaxWidth(),
@@ -1629,7 +1484,7 @@ private fun ArchiveTunePoolScreen(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Enter your ArchiveTune Pool API key above to unlock Tidal, Qobuz, Deezer, and pooled Apple Music instances. Once unlocked, all source accounts and their quality controls will become fully configurable here.",
+                        text = "Enter your ArchiveTune Pool API key above to unlock pooled Apple Music accounts.",
                         style = MaterialTheme.typography.bodySmall,
                         fontFamily = GoogleSansRounded,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1703,16 +1558,10 @@ private fun PoolHealthAndFeedCard(
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 val services = listOf(
-                    "tidal" to "Tidal",
-                    "qobuz" to "Qobuz",
-                    "deezer" to "Deezer",
                     "apple" to "Apple Music"
                 )
                 services.forEach { (key, name) ->
                     val cachedCount = when (key) {
-                        "tidal" -> poolCounts.tidal
-                        "qobuz" -> poolCounts.qobuz
-                        "deezer" -> poolCounts.deezer
                         "apple" -> poolCounts.apple
                         else -> 0
                     }
@@ -1831,524 +1680,6 @@ private fun PoolHealthAndFeedCard(
                         shape = RoundedCornerShape(12.dp)
                     ) {
                         Text("Details", style = MaterialTheme.typography.labelMedium)
-                    }
-                }
-            }
-        }
-    }
-}
-
-// ---------------------------------------------------------------------------------------------
-// 4. ARCHIVETUNE POOLED SOURCE CARDS (Tidal, Qobuz, Deezer)
-// ---------------------------------------------------------------------------------------------
-
-@Composable
-private fun PooledTidalCard(
-    state: LosslessSourcesUiState,
-    poolCount: Int,
-    isBusy: Boolean = false,
-    checkResult: SourceCheckResult? = null,
-    onToggleEnabled: (Boolean) -> Unit,
-    onSelectQuality: (TidalAudioQuality) -> Unit,
-    onToggleAccountFirst: (Boolean) -> Unit,
-    onSignIn: () -> Unit,
-    onSignOut: () -> Unit,
-    onOpenInstances: () -> Unit,
-    onCheck: () -> Unit
-) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = Color(0xFF00E5FF),
-                    modifier = Modifier.size(44.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.GraphicEq, null, tint = Color.Black, modifier = Modifier.size(24.dp))
-                    }
-                }
-                Spacer(Modifier.width(14.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Tidal",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontFamily = GoogleSansRounded,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "$poolCount pooled account(s) active",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontFamily = GoogleSansRounded,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Switch(
-                    checked = state.tidalEnabled,
-                    onCheckedChange = onToggleEnabled,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                        checkedTrackColor = MaterialTheme.colorScheme.primary
-                    )
-                )
-            }
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-
-            Text(
-                text = "STREAM QUALITY",
-                style = MaterialTheme.typography.labelMedium,
-                fontFamily = GoogleSansRounded,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            QualityOptionsSelector(
-                options = listOf(
-                    QualityOptionItem(TidalAudioQuality.HI_RES_LOSSLESS, "Hi-Res Lossless (up to 24-bit / 192 kHz)", "Highest available studio master stream"),
-                    QualityOptionItem(TidalAudioQuality.FLAC, "Lossless FLAC (16-bit / 44.1 kHz)", "Bit-perfect CD quality audio"),
-                    QualityOptionItem(TidalAudioQuality.AAC_320, "High AAC (320 kbps)", "High quality AAC stream")
-                ),
-                selectedKey = state.tidalQuality,
-                onSelect = onSelectQuality
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Try account before public instances",
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontFamily = GoogleSansRounded,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = "Use your personal signed-in Tidal account first",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Switch(
-                    checked = state.tidalAccountFirst,
-                    onCheckedChange = onToggleAccountFirst,
-                    modifier = Modifier.scale(0.85f)
-                )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                if (state.tidalSignedIn) {
-                    OutlinedButton(onClick = onSignOut, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) {
-                        Text("Sign out", fontFamily = GoogleSansRounded, maxLines = 1)
-                    }
-                } else {
-                    FilledTonalButton(onClick = onSignIn, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) {
-                        Icon(Icons.AutoMirrored.Outlined.Login, null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Sign in", fontFamily = GoogleSansRounded, maxLines = 1)
-                    }
-                }
-
-                OutlinedButton(onClick = onOpenInstances, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) {
-                    Text("Instances", fontFamily = GoogleSansRounded, maxLines = 1)
-                }
-
-                val tidalSpinTransition = rememberInfiniteTransition(label = "tidal_card_spin")
-                val tidalSpinAngle by tidalSpinTransition.animateFloat(
-                    initialValue = 0f,
-                    targetValue = 360f,
-                    animationSpec = infiniteRepeatable(
-                        animation = tween(800, easing = LinearEasing),
-                        repeatMode = RepeatMode.Restart
-                    ),
-                    label = "tidal_card_spin_angle"
-                )
-
-                FilledTonalButton(
-                    onClick = onCheck,
-                    enabled = !isBusy,
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Refresh,
-                        contentDescription = null,
-                        modifier = Modifier
-                            .size(16.dp)
-                            .then(if (isBusy) Modifier.graphicsLayer { rotationZ = tidalSpinAngle } else Modifier)
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text(if (isBusy) "Checking…" else "Check", fontFamily = GoogleSansRounded, maxLines = 1)
-                }
-            }
-
-            if (checkResult != null) {
-                val isOk = checkResult.healthy
-                val bg = if (isOk) Color(0xFF1B5E20).copy(alpha = 0.14f) else MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f)
-                val fg = if (isOk) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = bg,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = if (isOk) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
-                            contentDescription = null,
-                            tint = fg,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = checkResult.summary,
-                            style = MaterialTheme.typography.bodySmall,
-                            fontFamily = GoogleSansRounded,
-                            fontWeight = FontWeight.Medium,
-                            color = fg
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun PooledQobuzCard(
-    state: LosslessSourcesUiState,
-    poolCount: Int,
-    isBusy: Boolean = false,
-    checkResult: SourceCheckResult? = null,
-    onToggleEnabled: (Boolean) -> Unit,
-    onSelectQuality: (QobuzAudioQuality) -> Unit,
-    onSignIn: () -> Unit,
-    onOpenTokens: () -> Unit,
-    onOpenInstances: () -> Unit,
-    onCheck: () -> Unit
-) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = Color(0xFF2B5CE6),
-                    modifier = Modifier.size(44.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.GraphicEq, null, tint = Color.White, modifier = Modifier.size(24.dp))
-                    }
-                }
-                Spacer(Modifier.width(14.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Qobuz",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontFamily = GoogleSansRounded,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "$poolCount pooled account(s) active",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontFamily = GoogleSansRounded,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Switch(
-                    checked = state.qobuzEnabled,
-                    onCheckedChange = onToggleEnabled,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                        checkedTrackColor = MaterialTheme.colorScheme.primary
-                    )
-                )
-            }
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-
-            Text(
-                text = "STREAM QUALITY",
-                style = MaterialTheme.typography.labelMedium,
-                fontFamily = GoogleSansRounded,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            QualityOptionsSelector(
-                options = listOf(
-                    QualityOptionItem(QobuzAudioQuality.MAX, "Max (24-bit / 192 kHz)", "Highest resolution studio master stream"),
-                    QualityOptionItem(QobuzAudioQuality.HI_RES, "Hi-Res (24-bit / 96 kHz)", "High fidelity studio quality FLAC"),
-                    QualityOptionItem(QobuzAudioQuality.FLAC, "Lossless FLAC", "Bit-perfect CD quality (16-bit / 44.1 kHz)")
-                ),
-                selectedKey = state.qobuzQuality,
-                onSelect = onSelectQuality
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FilledTonalButton(onClick = onSignIn, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) {
-                    Icon(Icons.AutoMirrored.Outlined.Login, null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Sign in", fontFamily = GoogleSansRounded, maxLines = 1)
-                }
-
-                OutlinedButton(onClick = onOpenTokens, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) {
-                    Text("Manual", fontFamily = GoogleSansRounded, maxLines = 1)
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedButton(onClick = onOpenInstances, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) {
-                    Text("API Instances", fontFamily = GoogleSansRounded, maxLines = 1)
-                }
-
-                val qobuzSpinTransition = rememberInfiniteTransition(label = "qobuz_card_spin")
-                val qobuzSpinAngle by qobuzSpinTransition.animateFloat(
-                    initialValue = 0f,
-                    targetValue = 360f,
-                    animationSpec = infiniteRepeatable(
-                        animation = tween(800, easing = LinearEasing),
-                        repeatMode = RepeatMode.Restart
-                    ),
-                    label = "qobuz_card_spin_angle"
-                )
-
-                FilledTonalButton(
-                    onClick = onCheck,
-                    enabled = !isBusy,
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Refresh,
-                        contentDescription = null,
-                        modifier = Modifier
-                            .size(16.dp)
-                            .then(if (isBusy) Modifier.graphicsLayer { rotationZ = qobuzSpinAngle } else Modifier)
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text(if (isBusy) "Checking…" else "Check", fontFamily = GoogleSansRounded, maxLines = 1)
-                }
-            }
-
-            if (checkResult != null) {
-                val isOk = checkResult.healthy
-                val bg = if (isOk) Color(0xFF1B5E20).copy(alpha = 0.14f) else MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f)
-                val fg = if (isOk) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = bg,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = if (isOk) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
-                            contentDescription = null,
-                            tint = fg,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = checkResult.summary,
-                            style = MaterialTheme.typography.bodySmall,
-                            fontFamily = GoogleSansRounded,
-                            fontWeight = FontWeight.Medium,
-                            color = fg
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun PooledDeezerCard(
-    state: LosslessSourcesUiState,
-    poolCount: Int,
-    isBusy: Boolean = false,
-    checkResult: SourceCheckResult? = null,
-    onToggleEnabled: (Boolean) -> Unit,
-    onSelectQuality: (DeezerAudioQuality) -> Unit,
-    onSignIn: () -> Unit,
-    onCheck: () -> Unit
-) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = Color(0xFFA238FF),
-                    modifier = Modifier.size(44.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.GraphicEq, null, tint = Color.White, modifier = Modifier.size(24.dp))
-                    }
-                }
-                Spacer(Modifier.width(14.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Deezer",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontFamily = GoogleSansRounded,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "$poolCount pooled account(s) active",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontFamily = GoogleSansRounded,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Switch(
-                    checked = state.deezerEnabled,
-                    onCheckedChange = onToggleEnabled,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                        checkedTrackColor = MaterialTheme.colorScheme.primary
-                    )
-                )
-            }
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-
-            Text(
-                text = "STREAM QUALITY",
-                style = MaterialTheme.typography.labelMedium,
-                fontFamily = GoogleSansRounded,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            QualityOptionsSelector(
-                options = listOf(
-                    QualityOptionItem(DeezerAudioQuality.FLAC, "Lossless FLAC", "16-bit / 44.1 kHz FLAC streaming"),
-                    QualityOptionItem(DeezerAudioQuality.MP3_320, "High (320 kbps)", "320 kbps MP3 high quality stream"),
-                    QualityOptionItem(DeezerAudioQuality.MP3_128, "Standard (128 kbps)", "128 kbps standard stream")
-                ),
-                selectedKey = state.deezerQuality,
-                onSelect = onSelectQuality
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FilledTonalButton(onClick = onSignIn, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) {
-                    Icon(Icons.Outlined.Key, null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(if (state.deezerSignedIn) "Update ARL" else "Sign in / ARL", fontFamily = GoogleSansRounded, maxLines = 1)
-                }
-
-                val deezerSpinTransition = rememberInfiniteTransition(label = "deezer_card_spin")
-                val deezerSpinAngle by deezerSpinTransition.animateFloat(
-                    initialValue = 0f,
-                    targetValue = 360f,
-                    animationSpec = infiniteRepeatable(
-                        animation = tween(800, easing = LinearEasing),
-                        repeatMode = RepeatMode.Restart
-                    ),
-                    label = "deezer_card_spin_angle"
-                )
-
-                FilledTonalButton(
-                    onClick = onCheck,
-                    enabled = !isBusy,
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Refresh,
-                        contentDescription = null,
-                        modifier = Modifier
-                            .size(16.dp)
-                            .then(if (isBusy) Modifier.graphicsLayer { rotationZ = deezerSpinAngle } else Modifier)
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text(if (isBusy) "Checking…" else "Check", fontFamily = GoogleSansRounded, maxLines = 1)
-                }
-            }
-
-            if (checkResult != null) {
-                val isOk = checkResult.healthy
-                val bg = if (isOk) Color(0xFF1B5E20).copy(alpha = 0.14f) else MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f)
-                val fg = if (isOk) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = bg,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = if (isOk) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
-                            contentDescription = null,
-                            tint = fg,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = checkResult.summary,
-                            style = MaterialTheme.typography.bodySmall,
-                            fontFamily = GoogleSansRounded,
-                            fontWeight = FontWeight.Medium,
-                            color = fg
-                        )
                     }
                 }
             }
@@ -2617,6 +1948,139 @@ private fun JioSaavnModuleScreen(
 // ---------------------------------------------------------------------------------------------
 
 @Composable
+private fun LosslessSourceVerifyCard(
+    icon: ImageVector,
+    iconContainerColor: Color,
+    iconColor: Color,
+    title: String,
+    providerLabel: String,
+    statusText: String,
+    isWarning: Boolean,
+    enabled: Boolean,
+    isVerifying: Boolean,
+    showVerifyButton: Boolean,
+    onToggleEnabled: (Boolean) -> Unit,
+    onVerifyClick: () -> Unit,
+    onClick: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(20.dp),
+        color = if (enabled) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainer
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = iconContainerColor,
+                    modifier = Modifier.size(46.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = iconColor,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontFamily = GoogleSansRounded,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        SourceBadge(label = "Built-in")
+                    }
+                    Text(
+                        text = providerLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = GoogleSansRounded,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = statusText,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = GoogleSansRounded,
+                        color = if (isWarning) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Switch(
+                    checked = enabled,
+                    onCheckedChange = onToggleEnabled,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                        checkedTrackColor = MaterialTheme.colorScheme.primary
+                    )
+                )
+            }
+            if (isVerifying) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "Verifying…",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontFamily = GoogleSansRounded,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            } else if (showVerifyButton) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    Button(
+                        onClick = onVerifyClick,
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)
+                    ) {
+                        Text(
+                            text = "Verify",
+                            fontFamily = GoogleSansRounded,
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun ModuleCard(
     icon: ImageVector?,
     iconContainerColor: Color,
@@ -2852,107 +2316,6 @@ private fun PoolUrlSimpleDialog(
         },
         confirmButton = { TextButton(onClick = { onSave(url.trim()) }) { Text("Save") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-        shape = RoundedCornerShape(24.dp)
-    )
-}
-
-@Composable
-private fun TidalInstancesSimpleDialog(
-    instances: String,
-    onDismiss: () -> Unit,
-    onSave: (String) -> Unit
-) {
-    var text by remember { mutableStateOf(instances) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Tidal Public Instances", fontFamily = GoogleSansRounded, fontWeight = FontWeight.Bold) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Enter instance URLs, one per line:", style = MaterialTheme.typography.bodySmall)
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { text = it },
-                    label = { Text("URLs") },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(140.dp)
-                )
-            }
-        },
-        confirmButton = { TextButton(onClick = { onSave(text.trim()) }) { Text("Save") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-        shape = RoundedCornerShape(24.dp)
-    )
-}
-
-@Composable
-private fun QobuzInstancesSimpleDialog(
-    instances: String,
-    onDismiss: () -> Unit,
-    onSave: (String) -> Unit
-) {
-    var text by remember { mutableStateOf(instances) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Qobuz API Instances", fontFamily = GoogleSansRounded, fontWeight = FontWeight.Bold) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Enter instance URLs, one per line:", style = MaterialTheme.typography.bodySmall)
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { text = it },
-                    label = { Text("URLs") },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(140.dp)
-                )
-            }
-        },
-        confirmButton = { TextButton(onClick = { onSave(text.trim()) }) { Text("Save") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-        shape = RoundedCornerShape(24.dp)
-    )
-}
-
-@Composable
-private fun QobuzTokensSimpleDialog(
-    tokens: List<QobuzToken>,
-    onDismiss: () -> Unit,
-    onAdd: (String) -> Unit,
-    onRemove: (QobuzToken) -> Unit
-) {
-    var input by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Qobuz Tokens", fontFamily = GoogleSansRounded, fontWeight = FontWeight.Bold) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                tokens.forEach { token ->
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(token.label.ifBlank { "Token" }, fontFamily = GoogleSansRounded, fontWeight = FontWeight.SemiBold)
-                            Text("${token.token.take(8)}... · app ${token.appId}", style = MaterialTheme.typography.bodySmall)
-                        }
-                        TextButton(onClick = { onRemove(token) }) { Text("Remove") }
-                    }
-                }
-                OutlinedTextField(
-                    value = input,
-                    onValueChange = { input = it },
-                    label = { Text("token,app_id,app_secret[,label]") },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                if (input.isNotBlank()) {
-                    onAdd(input.trim())
-                    input = ""
-                }
-            }) { Text("Add") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
         shape = RoundedCornerShape(24.dp)
     )
 }

@@ -1,5 +1,7 @@
 package com.unshoo.pixelmusic.presentation.components
 
+import android.graphics.Bitmap
+import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -32,21 +34,30 @@ import coil.compose.AsyncImage
 import coil.compose.AsyncImagePainter
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import coil.request.ImageRequest
+import coil.size.Dimension
+import coil.size.Precision
+import coil.size.Size
 import com.unshoo.pixelmusic.data.model.Playlist
 import com.unshoo.pixelmusic.data.model.PlaylistShapeType
 import com.unshoo.pixelmusic.data.model.Song
 import com.unshoo.pixelmusic.utils.resolvePlaylistCoverContentColor
 import com.unshoo.pixelmusic.utils.shapes.RoundedStarShape
-import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 
 @Composable
 fun PlaylistCover(
     playlist: Playlist,
     playlistSongs: List<Song>,
     modifier: Modifier = Modifier,
-    size: Dp = 48.dp
+    size: Dp = 48.dp,
+    onCoverUnavailable: (() -> Unit)? = null
 ) {
+    val density = LocalDensity.current.density
+    val isThumb = size <= 64.dp
+    val coverTargetSize = remember(size, density, isThumb) {
+        smartImageTargetSizeFor(size, density, isThumbnail = isThumb)
+    }
     val shape = remember(playlist.coverShapeType, playlist.coverShapeDetail1, playlist.coverShapeDetail2, playlist.coverShapeDetail3, size) {
         when (playlist.coverShapeType) {
             PlaylistShapeType.Circle.name -> CircleShape
@@ -55,8 +66,7 @@ fun PlaylistCover(
                 val currentSize = size.value
                 val scale = currentSize / referenceSize
                 val r = ((playlist.coverShapeDetail1 ?: 20f) * scale).dp
-                val s = (playlist.coverShapeDetail2 ?: 60f).toInt()
-                AbsoluteSmoothCornerShape(r, s, r, s, r, s, r, s)
+                RoundedCornerShape(r)
             }
             PlaylistShapeType.RotatedPill.name -> {
                 androidx.compose.foundation.shape.GenericShape { size, _ ->
@@ -87,21 +97,38 @@ fun PlaylistCover(
     var unavailable by remember(playlist.id, rawCoverUri, playlist.coverRevision, playlist.offlineCoverPath) {
         mutableStateOf(false)
     }
+    val showCover = rawCoverUri != null && !unavailable
+    val showSolidColor = !showCover && playlist.coverColorArgb != null
+    val needsOuterClip = showCover ||
+        showSolidColor ||
+        playlist.coverShapeType == PlaylistShapeType.Star.name ||
+        playlist.coverShapeType == PlaylistShapeType.RotatedPill.name ||
+        playlist.coverShapeType == PlaylistShapeType.SmoothRect.name ||
+        (playlist.coverShapeType == PlaylistShapeType.Circle.name && playlistSongs.size > 1)
 
     Box(
         modifier = modifier
             .size(size)
             .then(scaleMod)
             .then(shapeMod)
-            .clip(shape)
+            .then(if (needsOuterClip) Modifier.clip(shape) else Modifier)
     ) {
-        if (rawCoverUri != null && !unavailable) {
-            PlaylistArtwork(playlist, rawCoverUri, contentDescription = null, onUnavailable = { unavailable = true })
-        } else if (playlist.coverColorArgb != null) {
+        if (showCover) {
+            PlaylistArtwork(
+                playlist = playlist,
+                uri = rawCoverUri,
+                contentDescription = null,
+                targetSize = coverTargetSize,
+                onUnavailable = {
+                    unavailable = true
+                    onCoverUnavailable?.invoke()
+                }
+            )
+        } else if (showSolidColor) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(playlist.coverColorArgb)),
+                    .background(Color(playlist.coverColorArgb!!)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -117,6 +144,7 @@ fun PlaylistCover(
         } else {
             PlaylistArtCollage(
                 songs = playlistSongs,
+                isThumbnail = isThumb,
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -142,6 +170,7 @@ internal fun PlaylistArtwork(
     playlist: Playlist,
     uri: String,
     contentDescription: String?,
+    targetSize: Size? = null,
     alpha: Float = 1f,
     onState: ((AsyncImagePainter.State) -> Unit)? = null,
     onUnavailable: () -> Unit = {}
@@ -154,7 +183,7 @@ internal fun PlaylistArtwork(
     val fallback = playlist.offlineCoverPath?.takeIf { it.isNotBlank() && it != uri }
     val source = if (offline && fallback != null) fallback else uri
     AsyncImage(
-        model = playlistArtworkModel(source, playlist.coverRevision),
+        model = playlistArtworkModel(source, playlist.coverRevision, targetSize),
         contentDescription = contentDescription,
         modifier = Modifier.fillMaxSize(),
         contentScale = ContentScale.Crop,
@@ -187,17 +216,39 @@ internal fun PlaylistArtwork(
 
 /** A sync can replace the bytes behind a stable, signed URL. Keep the signature intact. */
 @Composable
-private fun playlistArtworkModel(uri: String, revision: Long): Any {
+private fun playlistArtworkModel(uri: String, revision: Long, targetSize: Size?): Any {
     val context = LocalContext.current
-    return remember(uri, revision, context) {
-        when {
-            uri.startsWith("/") -> java.io.File(uri)
-            revision == 0L || !uri.startsWith("https://") -> uri
-            else -> ImageRequest.Builder(context)
-                .data(uri)
+    return remember(uri, revision, targetSize, context) {
+        val data: Any = if (uri.startsWith("/")) java.io.File(uri) else uri
+        val needsRevisionKey = revision != 0L && uri.startsWith("https://")
+        if (targetSize == null && !needsRevisionKey) {
+            data
+        } else {
+            val sizeTag = targetSize?.let {
+                val w = (it.width as? Dimension.Pixels)?.px ?: 0
+                val h = (it.height as? Dimension.Pixels)?.px ?: 0
+                "#${w}x$h"
+            }.orEmpty()
+            val baseKey = if (needsRevisionKey) "$uri#playlist-$revision" else uri
+            ImageRequest.Builder(context)
+                .data(data)
                 .crossfade(false)
-                .diskCacheKey("$uri#playlist-$revision")
-                .memoryCacheKey("$uri#playlist-$revision")
+                .allowHardware(true)
+                .apply {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        bitmapConfig(Bitmap.Config.HARDWARE)
+                    }
+                    if (targetSize != null) {
+                        size(targetSize)
+                        precision(Precision.INEXACT)
+                    }
+                    if (needsRevisionKey) {
+                        diskCacheKey(baseKey)
+                    }
+                    if (needsRevisionKey || sizeTag.isNotEmpty()) {
+                        memoryCacheKey("$baseKey$sizeTag")
+                    }
+                }
                 .build()
         }
     }

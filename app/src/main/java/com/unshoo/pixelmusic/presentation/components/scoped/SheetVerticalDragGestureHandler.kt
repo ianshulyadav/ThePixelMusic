@@ -81,7 +81,7 @@ internal class SheetVerticalDragGestureHandler(
         )
         dragSnapJob?.cancel()
         dragSnapJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            sheetMotionController.snapTo(
+            sheetMotionController.snapFromDrag(
                 translationYValue = dragFrame.translationY,
                 expansionFractionValue = dragFrame.expansionFraction
             )
@@ -109,29 +109,15 @@ internal class SheetVerticalDragGestureHandler(
             currentFraction = currentFraction
         )
 
-        scope.launch {
-            if (targetState == PlayerSheetState.EXPANDED) {
-                launch {
-                    visualOvershootScaleY.snapTo(1f)
-                    onAnimateSheet(true, null, 0f)
-                }
-                onExpandSheetState()
-            } else {
-                launch {
-                    visualOvershootScaleY.snapTo(1f)
-                }
-                launch {
-                    onAnimateSheet(
-                        false,
-                        tween(
-                            durationMillis = 260,
-                            easing = CubicBezierEasing(0.2f, 0.0f, 0.0f, 1.0f)
-                        ),
-                        0f
-                    )
-                }
-                onCollapseSheetState()
-            }
+        val targetExpanded = targetState == PlayerSheetState.EXPANDED
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            visualOvershootScaleY.snapTo(1f)
+            onAnimateSheet(targetExpanded, null, verticalVelocity)
+        }
+        if (targetExpanded) {
+            onExpandSheetState()
+        } else {
+            onCollapseSheetState()
         }
 
         accumulatedDragYSinceStart = 0f

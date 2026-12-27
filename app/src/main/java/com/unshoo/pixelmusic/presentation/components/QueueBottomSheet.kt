@@ -871,15 +871,11 @@ fun QueueBottomSheet(
                             .fillMaxHeight()
                             .aspectRatio(1f),
                         onClick = { isFabExpanded = !isFabExpanded },
-                        shape = AbsoluteSmoothCornerShape(
-                            cornerRadiusTR = 50.dp,
-                            smoothnessAsPercentTR = 60,
-                            cornerRadiusTL = 8.dp,
-                            smoothnessAsPercentTL = 60,
-                            cornerRadiusBR = 50.dp,
-                            smoothnessAsPercentBR = 60,
-                            cornerRadiusBL = 8.dp,
-                            smoothnessAsPercentBL = 60
+                        shape = RoundedCornerShape(
+                            topStart = 8.dp,
+                            topEnd = 50.dp,
+                            bottomStart = 8.dp,
+                            bottomEnd = 50.dp
                         ),
                         containerColor = MaterialTheme.colorScheme.tertiaryContainer,
                         contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
@@ -1027,7 +1023,7 @@ fun QueueBottomSheet(
                     shape = RoundedCornerShape(16.dp),
                     color = colors.inverseSurface,
                     tonalElevation = 6.dp,
-                    shadowElevation = 6.dp
+                    shadowElevation = 0.dp
                 ) {
                     Row(
                         modifier = Modifier.padding(start = 16.dp, top = 4.dp, bottom = 4.dp, end = 4.dp),
@@ -1131,7 +1127,7 @@ private fun QueueToolbarMenuButton(
         shape = RoundedCornerShape(18.dp),
         color = containerColor,
         tonalElevation = 8.dp,
-        shadowElevation = 8.dp
+        shadowElevation = 0.dp
     ) {
         Row(
             modifier = Modifier
@@ -1437,16 +1433,7 @@ fun SaveQueueAsPlaylistSheet(
     val focusRequester = remember { FocusRequester() }
     val animatedAlbumCornerRadius = 60.dp
     val albumShape = remember(animatedAlbumCornerRadius) {
-        AbsoluteSmoothCornerShape(
-            cornerRadiusTL = animatedAlbumCornerRadius,
-            smoothnessAsPercentTR = 60,
-            cornerRadiusTR = animatedAlbumCornerRadius,
-            smoothnessAsPercentBR = 60,
-            cornerRadiusBL = animatedAlbumCornerRadius,
-            smoothnessAsPercentBL = 60,
-            cornerRadiusBR = animatedAlbumCornerRadius,
-            smoothnessAsPercentTL = 60
-        )
+        CircleShape
     }
 
     var playlistName by rememberSaveable(stateSaver = TextFieldValue.Saver) {
@@ -1722,7 +1709,7 @@ fun SaveQueueAsPlaylistSheet(
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
                             tonalElevation = 6.dp,
-                            shadowElevation = 4.dp,
+                            shadowElevation = 0.dp,
                             shape = CircleShape,
                             color = MaterialTheme.colorScheme.secondaryContainer
                         ) {
@@ -2015,7 +2002,6 @@ fun QueuePlaylistSongItem(
                     } else Modifier
                 )
                 .padding(horizontal = 12.dp)
-                .clip(itemShape)
                 .clickable(
                     enabled = currentOffsetPx == 0f
                 ) {
@@ -2024,7 +2010,7 @@ fun QueuePlaylistSongItem(
             shape = itemShape,
             color = backgroundColor,
             tonalElevation = elevation,
-            shadowElevation = elevation
+            shadowElevation = 0.dp
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 16.dp),

@@ -2,11 +2,16 @@ package com.unshoo.pixelmusic.presentation.components.player
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.runtime.mutableIntStateOf
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -54,8 +59,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -113,14 +120,29 @@ internal fun KineticPlayerLayout(
     isFavoriteProvider: () -> Boolean,
     isSleepTimerActive: Boolean,
     progressSection: @Composable () -> Unit,
-    actions: KineticPlayerActions
+    actions: KineticPlayerActions,
+    morphTracker: ArtworkMorphTracker? = null,
+    expansionFractionProvider: (() -> Float)? = null,
+    rootCoordsHolder: LayoutCoordsHolder? = null
 ) {
     val scheme = LocalMaterialTheme.current
     val isPlaying = isPlayingProvider()
     val isFavorite = isFavoriteProvider()
+    val activeMorphTracker = if (!isLandscape) morphTracker else null
+    val activeRootCoords = if (!isLandscape) rootCoordsHolder else null
     // No backdrop of its own: the player sheet's normal colour shows through, so the sheet edges
     // (visible while it expands/collapses) and the player are one colour with no extra tint.
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                if (activeMorphTracker == null && expansionFractionProvider != null) {
+                    alpha = ((expansionFractionProvider() - 0.08f) / 0.45f).coerceIn(0f, 1f)
+                } else {
+                    alpha = 1f
+                }
+            }
+    ) {
         if (isLandscape) {
             Row(
                 modifier = Modifier
@@ -175,7 +197,17 @@ internal fun KineticPlayerLayout(
                     .padding(bottom = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                KineticHeader(queueName = queueName, actions = actions)
+                Box(
+                    modifier = Modifier.graphicsLayer {
+                        alpha = if (activeMorphTracker != null && expansionFractionProvider != null) {
+                            activeMorphTracker.evaluate(expansionFractionProvider()).nonArtAlpha
+                        } else {
+                            1f
+                        }
+                    }
+                ) {
+                    KineticHeader(queueName = queueName, actions = actions)
+                }
                 // Takes the leftover height so short screens shrink the art, not the controls.
                 BoxWithConstraints(
                     modifier = Modifier
@@ -184,7 +216,14 @@ internal fun KineticPlayerLayout(
                     contentAlignment = Alignment.Center
                 ) {
                     val side = min(maxWidth.value, maxHeight.value).dp
-                    KineticArtwork(song = song, isPlaying = isPlaying, modifier = Modifier.size(side))
+                    KineticArtwork(
+                        song = song,
+                        isPlaying = isPlaying,
+                        morphTracker = activeMorphTracker,
+                        expansionFractionProvider = expansionFractionProvider,
+                        rootCoordsHolder = activeRootCoords,
+                        modifier = Modifier.size(side)
+                    )
                 }
                 Spacer(Modifier.height(10.dp))
                 KineticTitle(
@@ -192,7 +231,10 @@ internal fun KineticPlayerLayout(
                     artistsText = artistsText,
                     isFavorite = isFavorite,
                     actions = actions,
-                    compact = false
+                    compact = false,
+                    morphTracker = activeMorphTracker,
+                    expansionFractionProvider = expansionFractionProvider,
+                    rootCoordsHolder = activeRootCoords
                 )
                 Spacer(Modifier.height(12.dp))
                 progressSection()
@@ -201,14 +243,27 @@ internal fun KineticPlayerLayout(
                     isPlaying = isPlaying,
                     isBufferingProvider = isBufferingProvider,
                     actions = actions,
-                    height = 76.dp
+                    height = 76.dp,
+                    morphTracker = activeMorphTracker,
+                    expansionFractionProvider = expansionFractionProvider,
+                    rootCoordsHolder = activeRootCoords
                 )
                 Spacer(Modifier.height(18.dp))
-                KineticToolbar(
-                    isSleepTimerActive = isSleepTimerActive,
-                    actions = actions,
-                    height = 64.dp
-                )
+                Box(
+                    modifier = Modifier.graphicsLayer {
+                        alpha = if (activeMorphTracker != null && expansionFractionProvider != null) {
+                            activeMorphTracker.evaluate(expansionFractionProvider()).nonArtAlpha
+                        } else {
+                            1f
+                        }
+                    }
+                ) {
+                    KineticToolbar(
+                        isSleepTimerActive = isSleepTimerActive,
+                        actions = actions,
+                        height = 64.dp
+                    )
+                }
             }
         }
     }
@@ -289,8 +344,20 @@ private fun KineticIconButton(
  * then the art scales in on top of it.
  */
 @Composable
-private fun KineticArtwork(song: Song, isPlaying: Boolean, modifier: Modifier = Modifier) {
+private fun KineticArtwork(
+    song: Song,
+    isPlaying: Boolean,
+    modifier: Modifier = Modifier,
+    morphTracker: ArtworkMorphTracker? = null,
+    expansionFractionProvider: (() -> Float)? = null,
+    rootCoordsHolder: LayoutCoordsHolder? = null
+) {
     val scheme = LocalMaterialTheme.current
+    val density = LocalDensity.current
+    val miniArtSizePx = remember(density) { with(density) { MiniPlayerMorphMetrics.ArtSize.toPx() } }
+    val miniArtLeftPx = remember(density) { with(density) { MiniPlayerMorphMetrics.ArtLeft.toPx() } }
+    val miniArtTopPx = remember(density) { with(density) { MiniPlayerMorphMetrics.ArtTop.toPx() } }
+    val artBounds = remember { MorphElementBounds() }
     val performanceModeEnabled = com.unshoo.pixelmusic.ui.theme.LocalPerformanceModeEnabled.current
     val shapeColor = scheme.secondaryContainer
     val rotation = remember { Animatable(0f) }
@@ -348,84 +415,135 @@ private fun KineticArtwork(song: Song, isPlaying: Boolean, modifier: Modifier = 
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer { rotationZ = rotation.value }
+                .graphicsLayer {
+                    rotationZ = rotation.value
+                    alpha = if (morphTracker != null && expansionFractionProvider != null) {
+                        morphTracker.evaluate(expansionFractionProvider()).nonArtAlpha
+                    } else {
+                        1f
+                    }
+                }
         ) {
             drawPath(cookiePath(size.width, size.height), shapeColor)
         }
-        if (artFailed && settledArt == null) {
-            Icon(
-                painter = painterResource(R.drawable.ic_music_placeholder),
-                contentDescription = null,
-                tint = scheme.onSecondaryContainer.copy(alpha = 0.6f),
-                modifier = Modifier.fillMaxSize(0.3f)
-            )
-        }
-        val outgoing = settledArt
-        if (outgoing != null && outgoing != currentArt) {
-            // Previous cover, held fully opaque underneath (it is already in the memory cache).
+        Box(
+            modifier = Modifier
+                .fillMaxSize(0.82f)
+                .captureUntransformedBounds(rootCoordsHolder, artBounds)
+                .graphicsLayer {
+                    if (morphTracker == null || expansionFractionProvider == null || !artBounds.hasBounds || size.width <= 0f || size.height <= 0f) {
+                        transformOrigin = TransformOrigin.Center
+                        scaleX = 1f
+                        scaleY = 1f
+                        translationX = 0f
+                        translationY = 0f
+                        clip = false
+                        return@graphicsLayer
+                    }
+                    val s = morphTracker.evaluate(expansionFractionProvider())
+                    if (s.rawFraction >= 0.999f) {
+                        transformOrigin = TransformOrigin.Center
+                        scaleX = 1f
+                        scaleY = 1f
+                        translationX = 0f
+                        translationY = 0f
+                        clip = false
+                        return@graphicsLayer
+                    }
+                    val destX = artBounds.offset.x
+                    val destY = artBounds.offset.y
+                    val curW = androidx.compose.ui.util.lerp(miniArtSizePx, size.width, s.sizeT)
+                    val curH = androidx.compose.ui.util.lerp(miniArtSizePx, size.height, s.sizeT)
+                    val sx = (curW / size.width).coerceAtLeast(0.01f)
+                    val sy = (curH / size.height).coerceAtLeast(0.01f)
+                    transformOrigin = TransformOrigin(0f, 0f)
+                    scaleX = sx
+                    scaleY = sy
+                    translationX = (miniArtLeftPx - destX) * (1f - s.posT)
+                    translationY = (miniArtTopPx - destY) * (1f - s.posT)
+                    val miniCornerPx = miniArtSizePx * 0.5f
+                    val fullCornerPx = 28.dp.toPx().coerceAtMost(minOf(size.width, size.height) * 0.5f)
+                    val targetVisualR = androidx.compose.ui.util.lerp(miniCornerPx, fullCornerPx, s.sizeT)
+                    val rx = (targetVisualR / sx).coerceIn(0f, size.width * 0.5f)
+                    val ry = (targetVisualR / sy).coerceIn(0f, size.height * 0.5f)
+                    clip = true
+                    shape = DynamicMorphRoundedShape(rxPx = rx, ryPx = ry)
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            if (artFailed && settledArt == null) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_music_placeholder),
+                    contentDescription = null,
+                    tint = scheme.onSecondaryContainer.copy(alpha = 0.6f),
+                    modifier = Modifier.fillMaxSize(0.36f)
+                )
+            }
+            val outgoing = settledArt
+            if (outgoing != null && outgoing != currentArt) {
+                // Previous cover, held fully opaque underneath (it is already in the memory cache).
+                SmartImage(
+                    model = outgoing,
+                    contentDescription = null,
+                    shape = artShape,
+                    placeholderResId = 0,
+                    errorResId = 0,
+                    placeHolderBackgroundColor = Color.Transparent,
+                    crossfadeDurationMillis = 0,
+                    targetSize = com.unshoo.pixelmusic.presentation.components.PlayerCoverTargetSize,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            scaleX = playScale
+                            scaleY = playScale
+                            shadowElevation = 18.dp.toPx()
+                            shape = artShape
+                            clip = true
+                        }
+                )
+            }
             SmartImage(
-                model = outgoing,
-                contentDescription = null,
+                model = currentArt,
+                contentDescription = song.title,
                 shape = artShape,
                 placeholderResId = 0,
                 errorResId = 0,
                 placeHolderBackgroundColor = Color.Transparent,
                 crossfadeDurationMillis = 0,
                 targetSize = com.unshoo.pixelmusic.presentation.components.PlayerCoverTargetSize,
+                onState = { state ->
+                    artLoaded = state is AsyncImagePainter.State.Success
+                    artFailed = state is AsyncImagePainter.State.Error
+                },
                 modifier = Modifier
-                    .fillMaxSize(0.82f)
+                    .fillMaxSize()
                     .graphicsLayer {
-                        scaleX = playScale
-                        scaleY = playScale
-                        shadowElevation = 18.dp.toPx()
+                        val reveal = fadeIn.value
+                        val s = if (firstReveal) playScale * (0.86f + 0.14f * reveal) else playScale
+                        scaleX = s
+                        scaleY = s
+                        alpha = reveal
+                        shadowElevation = if (outgoing != null && outgoing != currentArt) 0f else 18.dp.toPx() * reveal
                         shape = artShape
                         clip = true
                     }
             )
-        }
-        SmartImage(
-            model = currentArt,
-            contentDescription = song.title,
-            shape = artShape,
-            placeholderResId = 0,
-            errorResId = 0,
-            placeHolderBackgroundColor = Color.Transparent,
-            crossfadeDurationMillis = 0,
-            targetSize = com.unshoo.pixelmusic.presentation.components.PlayerCoverTargetSize,
-            onState = { state ->
-                artLoaded = state is AsyncImagePainter.State.Success
-                artFailed = state is AsyncImagePainter.State.Error
-            },
-            modifier = Modifier
-                .fillMaxSize(0.82f)
-                .graphicsLayer {
-                    val reveal = fadeIn.value
-                    // Only the very first cover scales in; later covers just cross-fade.
-                    val s = if (firstReveal) playScale * (0.86f + 0.14f * reveal) else playScale
-                    scaleX = s
-                    scaleY = s
-                    alpha = reveal
-                    // Shadow only once there is art, so nothing box-shaped shows while loading.
-                    shadowElevation = if (outgoing != null && outgoing != currentArt) 0f else 18.dp.toPx() * reveal
-                    shape = artShape
-                    clip = true
+            // Experimental canvas video: fades in over the cover, in the same rounded shape.
+            val canvasVideoUrl = rememberCanvasVideoUrl(song)
+            if (canvasVideoUrl != null) {
+                androidx.compose.runtime.key(canvasVideoUrl) {
+                    CanvasVideoLayer(
+                        videoUrl = canvasVideoUrl,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                scaleX = playScale
+                                scaleY = playScale
+                                shape = artShape
+                                clip = true
+                            }
+                    )
                 }
-        )
-        // Experimental canvas video: fades in over the cover, in the same rounded shape.
-        val canvasVideoUrl = rememberCanvasVideoUrl(song)
-        if (canvasVideoUrl != null) {
-            androidx.compose.runtime.key(canvasVideoUrl) {
-                CanvasVideoLayer(
-                    videoUrl = canvasVideoUrl,
-                    modifier = Modifier
-                        .fillMaxSize(0.82f)
-                        .graphicsLayer {
-                            scaleX = playScale
-                            scaleY = playScale
-                            shape = artShape
-                            clip = true
-                        }
-                )
             }
         }
     }
@@ -459,14 +577,42 @@ private fun KineticTitle(
     artistsText: String,
     isFavorite: Boolean,
     actions: KineticPlayerActions,
-    compact: Boolean
+    compact: Boolean,
+    morphTracker: ArtworkMorphTracker? = null,
+    expansionFractionProvider: (() -> Float)? = null,
+    rootCoordsHolder: LayoutCoordsHolder? = null
 ) {
     val scheme = LocalMaterialTheme.current
+    val density = LocalDensity.current
+    val miniSongInfoLeftPx = remember(density) { with(density) { MiniPlayerMorphMetrics.SongInfoLeft.toPx() } }
+    val miniSongInfoTopPx = remember(density) { with(density) { MiniPlayerMorphMetrics.SongInfoTop.toPx() } }
+    val titleBounds = remember { MorphElementBounds() }
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(modifier = Modifier.weight(1f)) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .captureUntransformedBounds(rootCoordsHolder, titleBounds)
+                .graphicsLayer {
+                    if (morphTracker == null || expansionFractionProvider == null || !titleBounds.hasBounds) {
+                        transformOrigin = TransformOrigin.Center
+                        scaleX = 1f
+                        scaleY = 1f
+                        translationX = 0f
+                        translationY = 0f
+                        return@graphicsLayer
+                    }
+                    val s = morphTracker.evaluate(expansionFractionProvider())
+                    val scale = androidx.compose.ui.util.lerp(0.56f, 1f, s.sizeT)
+                    transformOrigin = TransformOrigin(0f, 0f)
+                    scaleX = scale
+                    scaleY = scale
+                    translationX = (miniSongInfoLeftPx - titleBounds.offset.x) * (1f - s.posT)
+                    translationY = (miniSongInfoTopPx - titleBounds.offset.y) * (1f - s.posT)
+                }
+        ) {
             Text(
                 text = song.title,
                 color = scheme.primary,
@@ -509,6 +655,11 @@ private fun KineticTitle(
                 .graphicsLayer {
                     scaleX = likeScale
                     scaleY = likeScale
+                    alpha = if (morphTracker != null && expansionFractionProvider != null) {
+                        morphTracker.evaluate(expansionFractionProvider()).nonArtAlpha
+                    } else {
+                        1f
+                    }
                 }
         ) {
             Box(contentAlignment = Alignment.Center) {
@@ -528,92 +679,275 @@ private fun KineticTransport(
     isPlaying: Boolean,
     isBufferingProvider: () -> Boolean,
     actions: KineticPlayerActions,
-    height: Dp
+    height: Dp,
+    morphTracker: ArtworkMorphTracker? = null,
+    expansionFractionProvider: (() -> Float)? = null,
+    rootCoordsHolder: LayoutCoordsHolder? = null
 ) {
     val scheme = LocalMaterialTheme.current
+    val density = LocalDensity.current
+    val miniBtnSizePx = remember(density) { with(density) { MiniPlayerMorphMetrics.ButtonSize.toPx() } }
+    val miniBtnTopPx = remember(density) { with(density) { MiniPlayerMorphMetrics.ButtonTop.toPx() } }
+    val miniEndPadPx = remember(density) { with(density) { MiniPlayerMorphMetrics.EndPadding.toPx() } }
+    val miniGapPx = remember(density) { with(density) { MiniPlayerMorphMetrics.ButtonGap.toPx() } }
+    val miniIconSizePx = remember(density) { with(density) { MiniPlayerMorphMetrics.IconSize.toPx() } }
+    val miniColors = LocalMiniPlayerMorphColors.current
+    val prevBounds = remember { MorphElementBounds() }
+    val playBounds = remember { MorphElementBounds() }
+    val nextBounds = remember { MorphElementBounds() }
+    val rowBounds = remember { MorphElementBounds() }
+    val rowGapPx = remember(density) { with(density) { 12.dp.toPx() } }
+    val miniPlayCornerDp = if (isPlaying) MiniPlayerMorphMetrics.PlayCornerPlaying else MiniPlayerMorphMetrics.PlayCornerPaused
+    val kineticPlayCorner by animateDpAsState(
+        targetValue = if (isPlaying) 24.dp else height / 2,
+        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        label = "kineticPlayCorner"
+    )
+
+    var activeSlot by remember { mutableStateOf<MiniTransportSlot?>(null) }
+    var pulseToken by remember { mutableIntStateOf(0) }
+    val prevWeightAnim = remember { Animatable(0.8f) }
+    val playWeightAnim = remember { Animatable(1.45f) }
+    val nextWeightAnim = remember { Animatable(0.8f) }
+
+    LaunchedEffect(pulseToken) {
+        if (pulseToken == 0) return@LaunchedEffect
+        val clicked = activeSlot
+        val expandSpec = tween<Float>(durationMillis = 120, easing = FastOutSlowInEasing)
+        val settleSpec = tween<Float>(durationMillis = 220, easing = FastOutSlowInEasing)
+        if (clicked != null) {
+            coroutineScope {
+                launch { prevWeightAnim.animateTo(if (clicked == MiniTransportSlot.PREVIOUS) 1.02f else 0.68f, expandSpec) }
+                launch { playWeightAnim.animateTo(if (clicked == MiniTransportSlot.PLAY_PAUSE) 1.72f else 1.24f, expandSpec) }
+                launch { nextWeightAnim.animateTo(if (clicked == MiniTransportSlot.NEXT) 1.02f else 0.68f, expandSpec) }
+            }
+        }
+        coroutineScope {
+            launch { prevWeightAnim.animateTo(0.8f, settleSpec) }
+            launch { playWeightAnim.animateTo(1.45f, settleSpec) }
+            launch { nextWeightAnim.animateTo(0.8f, settleSpec) }
+        }
+        activeSlot = null
+    }
+
+    fun exactSlotWidth(weight: Float, fallbackW: Float): Float {
+        if (!rowBounds.hasBounds || rowBounds.size.width <= 0) return fallbackW
+        val totalW = (prevWeightAnim.value + playWeightAnim.value + nextWeightAnim.value).coerceAtLeast(0.001f)
+        val usableW = (rowBounds.size.width.toFloat() - 2f * rowGapPx).coerceAtLeast(1f)
+        return usableW * (weight / totalW)
+    }
+
+    fun exactSlotLeft(slotIndex: Int, fallbackX: Float): Float {
+        if (!rowBounds.hasBounds || rowBounds.size.width <= 0) return fallbackX
+        val w0 = exactSlotWidth(prevWeightAnim.value, 0f)
+        val w1 = exactSlotWidth(playWeightAnim.value, 0f)
+        return when (slotIndex) {
+            0 -> rowBounds.offset.x
+            1 -> rowBounds.offset.x + w0 + rowGapPx
+            else -> rowBounds.offset.x + w0 + rowGapPx + w1 + rowGapPx
+        }
+    }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(height),
+            .height(height)
+            .captureUntransformedBounds(rootCoordsHolder, rowBounds),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        KineticTransportButton(
-            onClick = actions.onPrevious,
-            container = scheme.secondaryContainer,
-            shape = RoundedCornerShape(percent = 50),
-            modifier = Modifier.weight(0.8f)
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.FastRewind,
-                contentDescription = "Previous",
-                tint = scheme.primary,
-                modifier = Modifier.size(32.dp)
-            )
-        }
-        KineticTransportButton(
-            onClick = actions.onPlayPause,
-            container = scheme.primary,
-            shape = RoundedCornerShape(28.dp),
-            modifier = Modifier.weight(1.45f)
-        ) {
-            if (isBufferingProvider() && !isPlaying) {
-                CircularProgressIndicator(
-                    color = scheme.onPrimary,
-                    strokeWidth = 3.dp,
-                    modifier = Modifier.size(28.dp)
+        val prevInteraction = remember { MutableInteractionSource() }
+        val prevPressed by prevInteraction.collectIsPressedAsState()
+        val prevScale by animateFloatAsState(if (prevPressed) 0.92f else 1f, tween(120), label = "kineticPrevPress")
+        Box(
+            modifier = Modifier
+                .weight(prevWeightAnim.value.coerceAtLeast(0.2f))
+                .fillMaxHeight()
+                .morphTransportButton(
+                    slot = MiniTransportSlot.PREVIOUS,
+                    bounds = prevBounds,
+                    morphTracker = morphTracker,
+                    expansionFractionProvider = expansionFractionProvider,
+                    rootCoordsHolder = rootCoordsHolder,
+                    miniBtnSizePx = miniBtnSizePx,
+                    miniBtnTopPx = miniBtnTopPx,
+                    miniEndPadPx = miniEndPadPx,
+                    miniGapPx = miniGapPx,
+                    miniCornerDpProvider = { MiniPlayerMorphMetrics.SkipCorner },
+                    fullCornerDpProvider = { height / 2 },
+                    sourceColor = miniColors?.skipContainer,
+                    targetColor = scheme.secondaryContainer,
+                    pressScaleProvider = { prevScale },
+                    exactWidthProvider = { exactSlotWidth(prevWeightAnim.value, it) },
+                    exactLeftProvider = { exactSlotLeft(0, it) }
                 )
-            } else {
-                Icon(
-                    painter = painterResource(
-                        if (isPlaying) R.drawable.rounded_pause_filled_24 else R.drawable.rounded_play_arrow_filled_24
-                    ),
-                    contentDescription = if (isPlaying) "Pause" else "Play",
-                    tint = scheme.onPrimary,
-                    modifier = Modifier.size(34.dp)
+                .clickable(interactionSource = prevInteraction, indication = null) {
+                    activeSlot = MiniTransportSlot.PREVIOUS
+                    pulseToken += 1
+                    actions.onPrevious()
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                modifier = Modifier.morphTransportIcon(
+                    bounds = prevBounds,
+                    morphTracker = morphTracker,
+                    expansionFractionProvider = expansionFractionProvider,
+                    miniBtnSizePx = miniBtnSizePx,
+                    miniIconSizePx = miniIconSizePx,
+                    fullIconSize = 32.dp,
+                    exactWidthProvider = { exactSlotWidth(prevWeightAnim.value, it) }
                 )
+            ) {
+                MorphCrossfadeIcon(
+                    morphTracker = morphTracker,
+                    expansionFractionProvider = expansionFractionProvider,
+                    sourceTint = miniColors?.skipContent,
+                    targetTint = scheme.primary,
+                    sourceContainerColor = miniColors?.skipContainer,
+                    targetContainerColor = scheme.secondaryContainer
+                ) { tint, iconMod ->
+                    Icon(
+                        imageVector = Icons.Rounded.FastRewind,
+                        contentDescription = "Previous",
+                        tint = tint,
+                        modifier = iconMod.size(32.dp)
+                    )
+                }
             }
         }
-        KineticTransportButton(
-            onClick = actions.onNext,
-            container = scheme.secondaryContainer,
-            shape = RoundedCornerShape(percent = 50),
-            modifier = Modifier.weight(0.8f)
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.FastForward,
-                contentDescription = "Next",
-                tint = scheme.primary,
-                modifier = Modifier.size(32.dp)
-            )
-        }
-    }
-}
 
-@Composable
-private fun KineticTransportButton(
-    onClick: () -> Unit,
-    container: Color,
-    shape: androidx.compose.ui.graphics.Shape,
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit
-) {
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) 0.92f else 1f, tween(120), label = "kineticPress")
-    Surface(
-        onClick = onClick,
-        shape = shape,
-        color = container,
-        interactionSource = interaction,
-        modifier = modifier
-            .fillMaxHeight()
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
+        val playInteraction = remember { MutableInteractionSource() }
+        val playPressed by playInteraction.collectIsPressedAsState()
+        val playScale by animateFloatAsState(if (playPressed) 0.92f else 1f, tween(120), label = "kineticPlayPress")
+        Box(
+            modifier = Modifier
+                .weight(playWeightAnim.value.coerceAtLeast(0.2f))
+                .fillMaxHeight()
+                .morphTransportButton(
+                    slot = MiniTransportSlot.PLAY_PAUSE,
+                    bounds = playBounds,
+                    morphTracker = morphTracker,
+                    expansionFractionProvider = expansionFractionProvider,
+                    rootCoordsHolder = rootCoordsHolder,
+                    miniBtnSizePx = miniBtnSizePx,
+                    miniBtnTopPx = miniBtnTopPx,
+                    miniEndPadPx = miniEndPadPx,
+                    miniGapPx = miniGapPx,
+                    miniCornerDpProvider = { miniPlayCornerDp },
+                    fullCornerDpProvider = { kineticPlayCorner },
+                    sourceColor = miniColors?.playContainer,
+                    targetColor = scheme.primary,
+                    pressScaleProvider = { playScale },
+                    exactWidthProvider = { exactSlotWidth(playWeightAnim.value, it) },
+                    exactLeftProvider = { exactSlotLeft(1, it) }
+                )
+                .clickable(interactionSource = playInteraction, indication = null) {
+                    activeSlot = MiniTransportSlot.PLAY_PAUSE
+                    pulseToken += 1
+                    actions.onPlayPause()
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                modifier = Modifier.morphTransportIcon(
+                    bounds = playBounds,
+                    morphTracker = morphTracker,
+                    expansionFractionProvider = expansionFractionProvider,
+                    miniBtnSizePx = miniBtnSizePx,
+                    miniIconSizePx = miniIconSizePx,
+                    fullIconSize = 34.dp,
+                    exactWidthProvider = { exactSlotWidth(playWeightAnim.value, it) }
+                )
+            ) {
+                if (isBufferingProvider() && !isPlaying) {
+                    CircularProgressIndicator(
+                        color = scheme.onPrimary,
+                        strokeWidth = 3.dp,
+                        modifier = Modifier.size(28.dp)
+                    )
+                } else {
+                    MorphCrossfadeIcon(
+                        morphTracker = morphTracker,
+                        expansionFractionProvider = expansionFractionProvider,
+                        sourceTint = miniColors?.playContent,
+                        targetTint = scheme.onPrimary,
+                        sourceContainerColor = miniColors?.playContainer,
+                        targetContainerColor = scheme.primary
+                    ) { tint, iconMod ->
+                        Icon(
+                            painter = painterResource(
+                                if (isPlaying) R.drawable.rounded_pause_filled_24 else R.drawable.rounded_play_arrow_filled_24
+                            ),
+                            contentDescription = if (isPlaying) "Pause" else "Play",
+                            tint = tint,
+                            modifier = iconMod.size(34.dp)
+                        )
+                    }
+                }
             }
-    ) {
-        Box(contentAlignment = Alignment.Center) { content() }
+        }
+
+        val nextInteraction = remember { MutableInteractionSource() }
+        val nextPressed by nextInteraction.collectIsPressedAsState()
+        val nextScale by animateFloatAsState(if (nextPressed) 0.92f else 1f, tween(120), label = "kineticNextPress")
+        Box(
+            modifier = Modifier
+                .weight(nextWeightAnim.value.coerceAtLeast(0.2f))
+                .fillMaxHeight()
+                .morphTransportButton(
+                    slot = MiniTransportSlot.NEXT,
+                    bounds = nextBounds,
+                    morphTracker = morphTracker,
+                    expansionFractionProvider = expansionFractionProvider,
+                    rootCoordsHolder = rootCoordsHolder,
+                    miniBtnSizePx = miniBtnSizePx,
+                    miniBtnTopPx = miniBtnTopPx,
+                    miniEndPadPx = miniEndPadPx,
+                    miniGapPx = miniGapPx,
+                    miniCornerDpProvider = { MiniPlayerMorphMetrics.SkipCorner },
+                    fullCornerDpProvider = { height / 2 },
+                    sourceColor = miniColors?.skipContainer,
+                    targetColor = scheme.secondaryContainer,
+                    pressScaleProvider = { nextScale },
+                    exactWidthProvider = { exactSlotWidth(nextWeightAnim.value, it) },
+                    exactLeftProvider = { exactSlotLeft(2, it) }
+                )
+                .clickable(interactionSource = nextInteraction, indication = null) {
+                    activeSlot = MiniTransportSlot.NEXT
+                    pulseToken += 1
+                    actions.onNext()
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                modifier = Modifier.morphTransportIcon(
+                    bounds = nextBounds,
+                    morphTracker = morphTracker,
+                    expansionFractionProvider = expansionFractionProvider,
+                    miniBtnSizePx = miniBtnSizePx,
+                    miniIconSizePx = miniIconSizePx,
+                    fullIconSize = 32.dp,
+                    exactWidthProvider = { exactSlotWidth(nextWeightAnim.value, it) }
+                )
+            ) {
+                MorphCrossfadeIcon(
+                    morphTracker = morphTracker,
+                    expansionFractionProvider = expansionFractionProvider,
+                    sourceTint = miniColors?.skipContent,
+                    targetTint = scheme.primary,
+                    sourceContainerColor = miniColors?.skipContainer,
+                    targetContainerColor = scheme.secondaryContainer
+                ) { tint, iconMod ->
+                    Icon(
+                        imageVector = Icons.Rounded.FastForward,
+                        contentDescription = "Next",
+                        tint = tint,
+                        modifier = iconMod.size(32.dp)
+                    )
+                }
+            }
+        }
     }
 }
 

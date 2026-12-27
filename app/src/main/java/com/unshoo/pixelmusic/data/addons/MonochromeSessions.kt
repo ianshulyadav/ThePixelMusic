@@ -11,6 +11,9 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONObject
 import java.io.IOException
 import java.util.concurrent.CompletableFuture
@@ -55,6 +58,14 @@ internal class DownloadSessionHint {
     @Volatile var required = false
 }
 
+sealed interface MonochromeSessionUiState {
+    data object Inactive : MonochromeSessionUiState
+    data object Verifying : MonochromeSessionUiState
+    data class Active(val expiresAtSec: Long) : MonochromeSessionUiState
+    data object Required : MonochromeSessionUiState
+    data object Failed : MonochromeSessionUiState
+}
+
 internal class MonochromeSessionManager(
     private val check: () -> String?,
     private val client: OkHttpClient,
@@ -65,9 +76,43 @@ internal class MonochromeSessionManager(
     private class Session(val value: String, val expires: Long)
     private var restored = false
     private var session: Session? = null
+    private val _state = MutableStateFlow<MonochromeSessionUiState>(MonochromeSessionUiState.Inactive)
+    val state: StateFlow<MonochromeSessionUiState> = _state.asStateFlow()
+
     private fun restore(): Session? = runCatching {
         load()?.let { JSONObject(it) }?.let { Session(it.getString("session"), it.getLong("expires")) }
     }.getOrNull()
+
+    fun refreshState() {
+        synchronized(this) {
+            if (!restored) {
+                session = restore()
+                restored = true
+            }
+            val nowSec = System.currentTimeMillis() / 1000
+            val held = session
+            _state.value = when {
+                checking != null -> MonochromeSessionUiState.Verifying
+                held != null && held.expires > nowSec -> MonochromeSessionUiState.Active(held.expires)
+                else -> {
+                    session = null
+                    MonochromeSessionUiState.Inactive
+                }
+            }
+        }
+    }
+
+    /** Triggers an interactive verification run immediately (ignoring backoff) for the Verify button. */
+    fun verifyInteractive() {
+        synchronized(this) {
+            if (!restored) {
+                session = restore()
+                restored = true
+            }
+            if (checking == null) startCheck()
+        }
+    }
+
     val waiting: Boolean get() = synchronized(this) { checking != null && session == null }
     private var checking: CompletableFuture<Session?>? = null
     private var failures = 0
@@ -131,6 +176,7 @@ internal class MonochromeSessionManager(
     private fun startCheck(): CompletableFuture<Session?> {
         val pending = CompletableFuture<Session?>()
         checking = pending
+        _state.value = MonochromeSessionUiState.Verifying
         thread(name = "MonochromeCheck", isDaemon = true) {
             val fresh = runCatching { exchange() }.getOrNull()
             synchronized(this) {
@@ -139,6 +185,7 @@ internal class MonochromeSessionManager(
                     session = fresh
                     failures = 0
                     retryAt = 0L
+                    _state.value = MonochromeSessionUiState.Active(fresh.expires)
                     runCatching {
                         save(JSONObject().put("session", fresh.value).put("expires", fresh.expires).toString())
                     }
@@ -149,6 +196,7 @@ internal class MonochromeSessionManager(
                         else -> 900_000L
                     }
                     retryAt = System.currentTimeMillis() + delay
+                    _state.value = if (failures <= 1) MonochromeSessionUiState.Required else MonochromeSessionUiState.Failed
                 }
             }
             if (fresh != null) {

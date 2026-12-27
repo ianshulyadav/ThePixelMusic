@@ -91,7 +91,7 @@ import com.unshoo.pixelmusic.presentation.viewmodel.ExternalServiceAccount
 import com.unshoo.pixelmusic.presentation.viewmodel.PlaylistViewModel
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
-import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 
 @Composable
 fun AccountsScreen(
@@ -330,7 +330,7 @@ private fun AccountsHeroSection(
     val connectedHeroBody = stringResource(R.string.presentation_batch_b_accounts_connected_hero_body)
     val statActive = stringResource(R.string.presentation_batch_b_accounts_stat_active)
     val statAvailable = stringResource(R.string.presentation_batch_b_accounts_stat_available)
-    val sectionShape = AbsoluteSmoothCornerShape(30.dp, 60)
+    val sectionShape = RoundedCornerShape(30.dp)
     Card(
         shape = sectionShape,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
@@ -378,7 +378,7 @@ private fun HeroStatTile(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        shape = AbsoluteSmoothCornerShape(18.dp, 60),
+        shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = modifier
     ) {
@@ -416,7 +416,7 @@ private fun ConnectedAccountCard(
     val logOut = stringResource(R.string.cd_logout)
     val palette = servicePalette(account.service)
     val isComingSoon = account.service == ExternalServiceAccount.GOOGLE_DRIVE
-    val cardShape = AbsoluteSmoothCornerShape(28.dp, 60)
+    val cardShape = RoundedCornerShape(28.dp)
 
     Card(
         shape = cardShape,
@@ -433,7 +433,7 @@ private fun ConnectedAccountCard(
     verticalAlignment = Alignment.CenterVertically
 ) {
         Surface(
-            shape = AbsoluteSmoothCornerShape(16.dp, 60),
+            shape = RoundedCornerShape(16.dp),
             color = palette.iconContainer
         ) {
             if (painter != null) {
@@ -477,7 +477,7 @@ private fun ConnectedAccountCard(
     }
 
     Surface(
-        shape = AbsoluteSmoothCornerShape(12.dp, 60),
+        shape = RoundedCornerShape(12.dp),
         color = if (isComingSoon) {
             MaterialTheme.colorScheme.secondaryContainer
         } else {
@@ -499,7 +499,7 @@ private fun ConnectedAccountCard(
 }
 
             Surface(
-                shape = AbsoluteSmoothCornerShape(14.dp, 60),
+                shape = RoundedCornerShape(14.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerLow
             ) {
                 Row(
@@ -526,7 +526,7 @@ private fun ConnectedAccountCard(
             FilledTonalButton(
                 onClick = onManage,
                 enabled = !account.isLoggingOut && !isComingSoon,
-                shape = AbsoluteSmoothCornerShape(18.dp, 60),
+                shape = RoundedCornerShape(18.dp),
                 colors = androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(
                     containerColor = palette.primaryActionContainer,
                     contentColor = palette.primaryActionTint,
@@ -549,7 +549,7 @@ private fun ConnectedAccountCard(
             OutlinedButton(
                 onClick = onLogout,
                 enabled = !account.isLoggingOut,
-                shape = AbsoluteSmoothCornerShape(18.dp, 60),
+                shape = RoundedCornerShape(18.dp),
                 border = BorderStroke(1.dp, palette.primaryActionTint.copy(alpha = 0.45f)),
                 modifier = Modifier.fillMaxWidth().height(48.dp)
             ) {
@@ -584,7 +584,7 @@ private fun EmptyAccountsCard(
     val connectTemplate = stringResource(R.string.presentation_batch_b_accounts_connect_service)
     val serviceSoonTemplate = stringResource(R.string.presentation_batch_b_accounts_service_paren_coming_soon)
     Card(
-        shape = AbsoluteSmoothCornerShape(28.dp, 60),
+        shape = RoundedCornerShape(28.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
         modifier = Modifier.fillMaxWidth(),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
@@ -615,7 +615,7 @@ private fun EmptyAccountsCard(
                 FilledTonalButton(
                     onClick = { if (!isComingSoon) onConnect(service) },
                     enabled = !isComingSoon,
-                    shape = AbsoluteSmoothCornerShape(18.dp, 60),
+                    shape = RoundedCornerShape(18.dp),
                     colors = androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(
                         disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                         disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
@@ -776,7 +776,7 @@ private fun YouTubeAccountCard(
     onSync: () -> Unit,
     onLogout: () -> Unit
 ) {
-    val cardShape = AbsoluteSmoothCornerShape(28.dp, 60)
+    val cardShape = RoundedCornerShape(28.dp)
     val isConnected = account != null
     var isExpanded by remember { mutableStateOf(false) }
 
@@ -809,7 +809,7 @@ private fun YouTubeAccountCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Surface(
-                    shape = AbsoluteSmoothCornerShape(16.dp, 60),
+                    shape = RoundedCornerShape(16.dp),
                     color = Color.Transparent
                 ) {
                     Image(
@@ -844,7 +844,7 @@ private fun YouTubeAccountCard(
 
                 if (isConnected) {
                     Surface(
-                        shape = AbsoluteSmoothCornerShape(12.dp, 60),
+                        shape = RoundedCornerShape(12.dp),
                         color = Color.White.copy(alpha = 0.2f)
                     ) {
                         Text(
@@ -914,7 +914,7 @@ private fun YouTubeAccountCard(
                 FilledTonalButton(
                     onClick = onSync,
                     enabled = !isSyncing,
-                    shape = AbsoluteSmoothCornerShape(18.dp, 60),
+                    shape = RoundedCornerShape(18.dp),
                     colors = ButtonDefaults.filledTonalButtonColors(
                         containerColor = Color.White,
                         contentColor = Color(0xFF8C1D24),
@@ -952,7 +952,7 @@ private fun YouTubeAccountCard(
                 OutlinedButton(
                     onClick = onLogout,
                     enabled = !account.isLoggingOut,
-                    shape = AbsoluteSmoothCornerShape(18.dp, 60),
+                    shape = RoundedCornerShape(18.dp),
                     border = BorderStroke(1.dp, Color.White.copy(alpha = 0.4f)),
                     colors = ButtonDefaults.outlinedButtonColors(
                         contentColor = Color.White
@@ -982,7 +982,7 @@ private fun YouTubeAccountCard(
             } else {
                 FilledTonalButton(
                     onClick = onSignIn,
-                    shape = AbsoluteSmoothCornerShape(18.dp, 60),
+                    shape = RoundedCornerShape(18.dp),
                     colors = ButtonDefaults.filledTonalButtonColors(
                         containerColor = Color.White,
                         contentColor = Color(0xFF8C1D24)

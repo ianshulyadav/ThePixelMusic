@@ -45,6 +45,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -59,7 +60,7 @@ private enum class PlaybackButtonType { NONE, PREVIOUS, PLAY_PAUSE, NEXT }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun AnimatedPlaybackControls(
+internal fun AnimatedPlaybackControls(
     isPlayingProvider: () -> Boolean,
     isBufferingProvider: () -> Boolean = { false },
     onPrevious: () -> Unit,
@@ -84,7 +85,23 @@ fun AnimatedPlaybackControls(
     tintNextIcon: Color = tintOtherIcons,
     playPauseIconSize: Dp = 36.dp,
     iconSize: Dp = 32.dp,
+    morphTracker: ArtworkMorphTracker? = null,
+    expansionFractionProvider: (() -> Float)? = null,
+    rootCoordsHolder: LayoutCoordsHolder? = null,
 ) {
+    val density = LocalDensity.current
+    val miniBtnSizePx = remember(density) { with(density) { MiniPlayerMorphMetrics.ButtonSize.toPx() } }
+    val miniBtnTopPx = remember(density) { with(density) { MiniPlayerMorphMetrics.ButtonTop.toPx() } }
+    val miniEndPadPx = remember(density) { with(density) { MiniPlayerMorphMetrics.EndPadding.toPx() } }
+    val miniGapPx = remember(density) { with(density) { MiniPlayerMorphMetrics.ButtonGap.toPx() } }
+    val miniIconSizePx = remember(density) { with(density) { MiniPlayerMorphMetrics.IconSize.toPx() } }
+    val rowGapPx = remember(density) { with(density) { 6.dp.toPx() } }
+    val miniColors = LocalMiniPlayerMorphColors.current
+    val rowBounds = remember { MorphElementBounds() }
+    val prevBounds = remember { MorphElementBounds() }
+    val playBounds = remember { MorphElementBounds() }
+    val nextBounds = remember { MorphElementBounds() }
+
     val isPlaying = isPlayingProvider()
     var activeButton by remember { mutableStateOf<PlaybackButtonType?>(null) }
     var pulseToken by remember { mutableIntStateOf(0) }
@@ -196,8 +213,28 @@ fun AnimatedPlaybackControls(
             .fillMaxWidth()
             .height(height)
     ) {
+        fun exactSlotWidth(weight: Float, fallbackW: Float): Float {
+            if (!rowBounds.hasBounds || rowBounds.size.width <= 0) return fallbackW
+            val totalW = (prevWeightAnim.value + playWeightAnim.value + nextWeightAnim.value).coerceAtLeast(0.001f)
+            val usableW = (rowBounds.size.width.toFloat() - 2f * rowGapPx).coerceAtLeast(1f)
+            return usableW * (weight / totalW)
+        }
+
+        fun exactSlotLeft(slotIndex: Int, fallbackX: Float): Float {
+            if (!rowBounds.hasBounds || rowBounds.size.width <= 0) return fallbackX
+            val w0 = exactSlotWidth(prevWeightAnim.value, 0f)
+            val w1 = exactSlotWidth(playWeightAnim.value, 0f)
+            return when (slotIndex) {
+                0 -> rowBounds.offset.x
+                1 -> rowBounds.offset.x + w0 + rowGapPx
+                else -> rowBounds.offset.x + w0 + rowGapPx + w1 + rowGapPx
+            }
+        }
+
         Row(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .captureUntransformedBounds(rootCoordsHolder, rowBounds),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -213,12 +250,24 @@ fun AnimatedPlaybackControls(
                 modifier = Modifier
                     .weight(prevWeightAnim.value.coerceAtLeast(0.1f))
                     .fillMaxHeight()
-                    .clip(CircleShape)
-                    .background(colorPreviousButton)
-                    .graphicsLayer {
-                        scaleX = prevPressScale
-                        scaleY = prevPressScale
-                    }
+                    .morphTransportButton(
+                        slot = MiniTransportSlot.PREVIOUS,
+                        bounds = prevBounds,
+                        morphTracker = morphTracker,
+                        expansionFractionProvider = expansionFractionProvider,
+                        rootCoordsHolder = rootCoordsHolder,
+                        miniBtnSizePx = miniBtnSizePx,
+                        miniBtnTopPx = miniBtnTopPx,
+                        miniEndPadPx = miniEndPadPx,
+                        miniGapPx = miniGapPx,
+                        miniCornerDpProvider = { MiniPlayerMorphMetrics.SkipCorner },
+                        fullCornerDpProvider = { height / 2 },
+                        sourceColor = miniColors?.skipContainer,
+                        targetColor = colorPreviousButton,
+                        pressScaleProvider = { prevPressScale },
+                        exactWidthProvider = { exactSlotWidth(prevWeightAnim.value, it) },
+                        exactLeftProvider = { exactSlotLeft(0, it) }
+                    )
                     .clickable(
                         interactionSource = prevInteractionSource,
                         indication = LocalIndication.current
@@ -229,12 +278,33 @@ fun AnimatedPlaybackControls(
                     },
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.SkipPrevious,
-                    contentDescription = "Anterior",
-                    tint = tintPreviousIcon,
-                    modifier = Modifier.size(iconSize)
-                )
+                Box(
+                    modifier = Modifier.morphTransportIcon(
+                        bounds = prevBounds,
+                        morphTracker = morphTracker,
+                        expansionFractionProvider = expansionFractionProvider,
+                        miniBtnSizePx = miniBtnSizePx,
+                        miniIconSizePx = miniIconSizePx,
+                        fullIconSize = iconSize,
+                        exactWidthProvider = { exactSlotWidth(prevWeightAnim.value, it) }
+                    )
+                ) {
+                    MorphCrossfadeIcon(
+                        morphTracker = morphTracker,
+                        expansionFractionProvider = expansionFractionProvider,
+                        sourceTint = miniColors?.skipContent,
+                        targetTint = tintPreviousIcon,
+                        sourceContainerColor = miniColors?.skipContainer,
+                        targetContainerColor = colorPreviousButton
+                    ) { tint, iconMod ->
+                        Icon(
+                            imageVector = Icons.Rounded.SkipPrevious,
+                            contentDescription = "Anterior",
+                            tint = tint,
+                            modifier = iconMod.size(iconSize)
+                        )
+                    }
+                }
             }
 
             // Tween (matching the Crossfade duration) instead of a spring with
@@ -248,16 +318,7 @@ fun AnimatedPlaybackControls(
                 animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
                 label = "playCorner"
             )
-            val playShape = AbsoluteSmoothCornerShape(
-                cornerRadiusTL = playCorner,
-                smoothnessAsPercentTR = 60,
-                cornerRadiusBL = playCorner,
-                smoothnessAsPercentTL = 60,
-                cornerRadiusTR = playCorner,
-                smoothnessAsPercentBL = 60,
-                cornerRadiusBR = playCorner,
-                smoothnessAsPercentBR = 60
-            )
+            val miniPlayCornerDp = if (playPauseVisualState) MiniPlayerMorphMetrics.PlayCornerPlaying else MiniPlayerMorphMetrics.PlayCornerPaused
             // Micro-interaction: press-scale on the hero button (fast spatial spring).
             val playInteractionSource = remember { MutableInteractionSource() }
             val isPlayPressed by playInteractionSource.collectIsPressedAsState()
@@ -270,12 +331,24 @@ fun AnimatedPlaybackControls(
                 modifier = Modifier
                     .weight(playWeightAnim.value.coerceAtLeast(0.1f))
                     .fillMaxHeight()
-                    .clip(playShape)
-                    .background(colorPlayPause)
-                    .graphicsLayer {
-                        scaleX = playPressScale
-                        scaleY = playPressScale
-                    }
+                    .morphTransportButton(
+                        slot = MiniTransportSlot.PLAY_PAUSE,
+                        bounds = playBounds,
+                        morphTracker = morphTracker,
+                        expansionFractionProvider = expansionFractionProvider,
+                        rootCoordsHolder = rootCoordsHolder,
+                        miniBtnSizePx = miniBtnSizePx,
+                        miniBtnTopPx = miniBtnTopPx,
+                        miniEndPadPx = miniEndPadPx,
+                        miniGapPx = miniGapPx,
+                        miniCornerDpProvider = { miniPlayCornerDp },
+                        fullCornerDpProvider = { playCorner },
+                        sourceColor = miniColors?.playContainer,
+                        targetColor = colorPlayPause,
+                        pressScaleProvider = { playPressScale },
+                        exactWidthProvider = { exactSlotWidth(playWeightAnim.value, it) },
+                        exactLeftProvider = { exactSlotLeft(1, it) }
+                    )
                     .clickable(
                         interactionSource = playInteractionSource,
                         indication = LocalIndication.current
@@ -286,17 +359,40 @@ fun AnimatedPlaybackControls(
                     },
                 contentAlignment = Alignment.Center
             ) {
-                if (isBufferingProvider() && !isPlaying) {
-                    CircularWavyProgressIndicator(
-                        modifier = Modifier.size(playPauseIconSize),
-                        color = tintPlayPauseIcon
+                Box(
+                    modifier = Modifier.morphTransportIcon(
+                        bounds = playBounds,
+                        morphTracker = morphTracker,
+                        expansionFractionProvider = expansionFractionProvider,
+                        miniBtnSizePx = miniBtnSizePx,
+                        miniIconSizePx = miniIconSizePx,
+                        fullIconSize = playPauseIconSize,
+                        exactWidthProvider = { exactSlotWidth(playWeightAnim.value, it) }
                     )
-                } else {
-                    MorphingPlayPauseIcon(
-                        isPlaying = playPauseVisualState,
-                        tint = tintPlayPauseIcon,
-                        size = playPauseIconSize
-                    )
+                ) {
+                    if (isBufferingProvider() && !isPlaying) {
+                        CircularWavyProgressIndicator(
+                            modifier = Modifier.size(playPauseIconSize),
+                            color = tintPlayPauseIcon
+                        )
+                    } else {
+                        MorphCrossfadeIcon(
+                            morphTracker = morphTracker,
+                            expansionFractionProvider = expansionFractionProvider,
+                            sourceTint = miniColors?.playContent,
+                            targetTint = tintPlayPauseIcon,
+                            sourceContainerColor = miniColors?.playContainer,
+                            targetContainerColor = colorPlayPause
+                        ) { tint, iconMod ->
+                            Box(modifier = iconMod) {
+                                MorphingPlayPauseIcon(
+                                    isPlaying = playPauseVisualState,
+                                    tint = tint,
+                                    size = playPauseIconSize
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -312,12 +408,24 @@ fun AnimatedPlaybackControls(
                 modifier = Modifier
                     .weight(nextWeightAnim.value.coerceAtLeast(0.1f))
                     .fillMaxHeight()
-                    .clip(CircleShape)
-                    .background(colorNextButton)
-                    .graphicsLayer {
-                        scaleX = nextPressScale
-                        scaleY = nextPressScale
-                    }
+                    .morphTransportButton(
+                        slot = MiniTransportSlot.NEXT,
+                        bounds = nextBounds,
+                        morphTracker = morphTracker,
+                        expansionFractionProvider = expansionFractionProvider,
+                        rootCoordsHolder = rootCoordsHolder,
+                        miniBtnSizePx = miniBtnSizePx,
+                        miniBtnTopPx = miniBtnTopPx,
+                        miniEndPadPx = miniEndPadPx,
+                        miniGapPx = miniGapPx,
+                        miniCornerDpProvider = { MiniPlayerMorphMetrics.SkipCorner },
+                        fullCornerDpProvider = { height / 2 },
+                        sourceColor = miniColors?.skipContainer,
+                        targetColor = colorNextButton,
+                        pressScaleProvider = { nextPressScale },
+                        exactWidthProvider = { exactSlotWidth(nextWeightAnim.value, it) },
+                        exactLeftProvider = { exactSlotLeft(2, it) }
+                    )
                     .clickable(
                         interactionSource = nextInteractionSource,
                         indication = LocalIndication.current
@@ -328,12 +436,33 @@ fun AnimatedPlaybackControls(
                     },
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.SkipNext,
-                    contentDescription = "Siguiente",
-                    tint = tintNextIcon,
-                    modifier = Modifier.size(iconSize)
-                )
+                Box(
+                    modifier = Modifier.morphTransportIcon(
+                        bounds = nextBounds,
+                        morphTracker = morphTracker,
+                        expansionFractionProvider = expansionFractionProvider,
+                        miniBtnSizePx = miniBtnSizePx,
+                        miniIconSizePx = miniIconSizePx,
+                        fullIconSize = iconSize,
+                        exactWidthProvider = { exactSlotWidth(nextWeightAnim.value, it) }
+                    )
+                ) {
+                    MorphCrossfadeIcon(
+                        morphTracker = morphTracker,
+                        expansionFractionProvider = expansionFractionProvider,
+                        sourceTint = miniColors?.skipContent,
+                        targetTint = tintNextIcon,
+                        sourceContainerColor = miniColors?.skipContainer,
+                        targetContainerColor = colorNextButton
+                    ) { tint, iconMod ->
+                        Icon(
+                            imageVector = Icons.Rounded.SkipNext,
+                            contentDescription = "Siguiente",
+                            tint = tint,
+                            modifier = iconMod.size(iconSize)
+                        )
+                    }
+                }
             }
         }
     }

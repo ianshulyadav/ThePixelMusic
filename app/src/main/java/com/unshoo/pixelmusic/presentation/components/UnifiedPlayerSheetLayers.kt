@@ -9,7 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.requiredHeight
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
@@ -73,7 +73,22 @@ internal fun BoxScope.UnifiedPlayerMiniAndFullLayers(
     val miniOnTop by remember(playerContentExpansionFraction) {
         derivedStateOf { playerContentExpansionFraction.value < 0.5f }
     }
+    val morphControlsEnabled by rememberBooleanPreference(
+        context = androidx.compose.ui.platform.LocalContext.current,
+        key = UiEffectPreferenceKeys.FULL_PLAYER_MORPH_CONTROLS,
+        default = true
+    )
     currentSong?.let { currentSongNonNull ->
+        val miniMorphColors = remember(miniPlayerScheme) {
+            miniPlayerScheme?.let { scheme ->
+                com.unshoo.pixelmusic.presentation.components.player.MiniPlayerMorphColors(
+                    playContainer = scheme.primary,
+                    playContent = scheme.onPrimary,
+                    skipContainer = scheme.onPrimary,
+                    skipContent = scheme.primary
+                )
+            }
+        }
         miniPlayerScheme?.let { readyScheme ->
             CompositionLocalProvider(
                 LocalMaterialTheme provides readyScheme
@@ -84,12 +99,19 @@ internal fun BoxScope.UnifiedPlayerMiniAndFullLayers(
                         .fillMaxWidth()
                         .height(MiniPlayerHeight)
                         .graphicsLayer {
-                            val exp = playerContentExpansionFraction.value
-                            val rawAlpha = (1f - exp * 3.5f).coerceIn(0f, 1f)
-                            alpha = rawAlpha * rawAlpha
-                            val s = lerp(1f, 0.85f, exp)
-                            scaleX = s
-                            scaleY = s
+                            val f = playerContentExpansionFraction.value
+                            if (morphControlsEnabled) {
+                                // Keep MiniPlayer off-screen during morph so its controls/art never
+                                // double-render behind the flying shared elements in FullPlayer.
+                                val hidden = f > 0.004f
+                                translationY = if (hidden) 10000f else 0f
+                                alpha = if (hidden) 0f else 1f
+                            } else {
+                                // Cross-fade cleanly when shared-element control morph is disabled.
+                                val hidden = f >= 0.22f
+                                translationY = if (hidden) 10000f else 0f
+                                alpha = (1f - f / 0.22f).coerceIn(0f, 1f)
+                            }
                         }
                         .zIndex(if (miniOnTop) 1f else 0f)
                 ) {
@@ -112,7 +134,8 @@ internal fun BoxScope.UnifiedPlayerMiniAndFullLayers(
 
         if (shouldRenderFullPlayer) {
             CompositionLocalProvider(
-                LocalMaterialTheme provides albumColorScheme
+                LocalMaterialTheme provides albumColorScheme,
+                com.unshoo.pixelmusic.presentation.components.player.LocalMiniPlayerMorphColors provides miniMorphColors
             ) {
                 val fullPlayerRuntimePolicy = rememberFullPlayerRuntimePolicy(
                     currentSheetState = currentSheetContentState,
@@ -125,21 +148,27 @@ internal fun BoxScope.UnifiedPlayerMiniAndFullLayers(
 
                 Box(
                     modifier = Modifier
+                        .align(Alignment.TopCenter)
                         .fillMaxWidth()
-                        .requiredHeight(containerHeight)
+                        .wrapContentHeight(align = Alignment.Top, unbounded = true)
+                        .height(containerHeight)
                         .graphicsLayer {
-                            val ca = fullPlayerVisualState.contentAlpha
-                            alpha = ca
-                            translationY = fullPlayerVisualState.translationY
-                            val cs = fullPlayerVisualState.contentScale * lerp(1f, 0.972f, bottomSheetOpenFraction.value)
-                            scaleX = cs
-                            scaleY = cs
+                            val hidden = playerContentExpansionFraction.value <= 0.004f
+                            if (hidden) {
+                                translationY = 10000f
+                                alpha = 0f
+                            } else {
+                                // Keep FullPlayer at alpha = 1f and scale = 1f during expand/collapse
+                                // so shared morph elements align 1:1 with MiniPlayer and avoid a
+                                // full-screen offscreen group layer every animation frame.
+                                alpha = 1f
+                                translationY = 0f
+                                val cs = lerp(1f, 0.972f, bottomSheetOpenFraction.value)
+                                scaleX = cs
+                                scaleY = cs
+                            }
                         }
                         .zIndex(if (miniOnTop) 0f else 1f)
-                        .offset {
-                            if (playerContentExpansionFraction.value <= 0.05f) IntOffset(0, 10000)
-                            else IntOffset.Zero
-                        }
                 ) {
                     val latestInfrequentPlayerState = rememberUpdatedState(infrequentPlayerState)
                     val latestIsFavorite = rememberUpdatedState(isFavorite)

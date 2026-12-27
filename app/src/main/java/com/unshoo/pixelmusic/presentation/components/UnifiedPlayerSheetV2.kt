@@ -4,8 +4,7 @@ import android.widget.Toast
 import com.unshoo.pixelmusic.presentation.components.ExpressiveOfflineDialog
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.MutatorMutex
 import androidx.compose.foundation.background
@@ -34,7 +33,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -254,20 +252,26 @@ fun UnifiedPlayerSheetV2(
     }
 
     val playerContentExpansionFraction = playerViewModel.playerContentExpansionFraction
+    val playerSheetDockBounceFraction = remember { Animatable(0f) }
     val visualOvershootScaleY = remember { Animatable(1f) }
     val initialFullPlayerOffsetY = remember(density) { with(density) { 24.dp.toPx() } }
+    // Match Test's critically-damped physical spring so opens/closes feel immediate,
+    // carry finger fling velocity seamlessly, and glide to rest with zero bounce.
     val sheetExpandAnimationSpec = remember {
-        tween<Float>(
-            durationMillis = 320,
-            easing = CubicBezierEasing(0.2f, 0.0f, 0.0f, 1.0f)
+        spring<Float>(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = 340f,
+            visibilityThreshold = 0.5f
         )
     }
-    val sheetCollapseAnimationSpec = remember {
-        tween<Float>(
-            durationMillis = 260,
-            easing = CubicBezierEasing(0.2f, 0.0f, 0.0f, 1.0f)
+    val sheetFractionAnimationSpec = remember {
+        spring<Float>(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = 340f,
+            visibilityThreshold = 0.001f
         )
     }
+    val sheetCollapseAnimationSpec = sheetExpandAnimationSpec
     val sheetAnimationMutex = remember { MutatorMutex() }
     val sheetExpandedTargetY = 0f
     val initialY =
@@ -277,14 +281,18 @@ fun UnifiedPlayerSheetV2(
     val sheetMotionController = remember(
         currentSheetTranslationY,
         playerContentExpansionFraction,
+        playerSheetDockBounceFraction,
         sheetAnimationMutex,
-        sheetExpandAnimationSpec
+        sheetExpandAnimationSpec,
+        sheetFractionAnimationSpec
     ) {
         SheetMotionController(
             translationY = currentSheetTranslationY,
             expansionFraction = playerContentExpansionFraction,
+            dockBounceFraction = playerSheetDockBounceFraction,
             mutex = sheetAnimationMutex,
             defaultAnimationSpec = sheetExpandAnimationSpec,
+            fractionAnimationSpec = sheetFractionAnimationSpec,
             expandedY = sheetExpandedTargetY
         )
     }
@@ -363,6 +371,7 @@ fun UnifiedPlayerSheetV2(
         predictiveBackCollapseProgress = predictiveBackCollapseProgress,
         currentSheetContentState = currentSheetContentState,
         playerContentExpansionFraction = playerContentExpansionFraction,
+        playerSheetDockBounceFraction = playerSheetDockBounceFraction,
         containerHeight = containerHeight,
         currentSheetTranslationY = currentSheetTranslationY,
         sheetCollapsedTargetY = sheetCollapsedTargetY,
@@ -525,19 +534,6 @@ fun UnifiedPlayerSheetV2(
     val miniReadyAlpha = sheetThemeState.miniReadyAlpha
     val miniAppearScale = sheetThemeState.miniAppearScale
     val playerAreaBackground = sheetThemeState.playerAreaBackground
-    // Elevation is only visible in the mini/collapsed state (expansion < 0.18).
-    // miniReadyAlpha fades the shadow in during the initial song-appear animation.
-    // Elevation is computed in the draw phase (graphicsLayer below). It used to be a
-    // derivedStateOf<Dp> read during composition, which recomposed this whole sheet on every
-    // frame of the first/last 18% of each open/close animation.
-    val shadowElevationPxProvider: androidx.compose.ui.unit.Density.() -> Float =
-        remember(showQueueSheet, miniReadyAlpha, playerContentExpansionFraction) {
-            {
-                val f = playerContentExpansionFraction.value
-                if (showQueueSheet || f > 0.18f) 0f
-                else 3.dp.toPx() * (1f - (f / 0.18f).coerceIn(0f, 1f)) * miniReadyAlpha.value
-            }
-        }
 
     val sheetInteractionState = rememberSheetInteractionState(
         scope = scope,
@@ -571,6 +567,38 @@ fun UnifiedPlayerSheetV2(
         onDraggingChange = sheetBackAndDragState.onDraggingChange,
         onDraggingPlayerAreaChange = sheetBackAndDragState.onDraggingPlayerAreaChange
     )
+
+    // Native hardware rounded-rect outline (zero SW Path Mask rebuilds during corner morphing).
+    // Radii are clamped to half of the shorter side and delegated via RoundedCornerShape to avoid
+    // stale RenderNode outline clipping on Samsung HWUI/Vulkan when combined with sibling transforms.
+    val dynamicPlayerShape = remember(
+        overallSheetTopCornerRadiusProvider,
+        playerContentActualBottomRadiusProvider,
+        playerContentExpansionFraction
+    ) {
+        object : androidx.compose.ui.graphics.Shape {
+            override fun createOutline(
+                size: androidx.compose.ui.geometry.Size,
+                layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+                density: androidx.compose.ui.unit.Density
+            ): androidx.compose.ui.graphics.Outline {
+                val fraction = playerContentExpansionFraction.value.coerceIn(0f, 1f)
+                val maxR = (minOf(size.width, size.height) * 0.5f).coerceAtLeast(0f)
+                val topRadiusPx = with(density) { overallSheetTopCornerRadiusProvider().toPx() }.coerceIn(0f, maxR)
+                val targetBottomPx = with(density) { playerContentActualBottomRadiusProvider().toPx() }.coerceIn(0f, maxR)
+                val bottomRadiusPx = (topRadiusPx + (targetBottomPx - topRadiusPx) * fraction).coerceIn(0f, maxR)
+                return androidx.compose.ui.graphics.Outline.Rounded(
+                    androidx.compose.ui.geometry.RoundRect(
+                        rect = androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height),
+                        topLeft = androidx.compose.ui.geometry.CornerRadius(topRadiusPx, topRadiusPx),
+                        topRight = androidx.compose.ui.geometry.CornerRadius(topRadiusPx, topRadiusPx),
+                        bottomRight = androidx.compose.ui.geometry.CornerRadius(bottomRadiusPx, bottomRadiusPx),
+                        bottomLeft = androidx.compose.ui.geometry.CornerRadius(bottomRadiusPx, bottomRadiusPx)
+                    )
+                )
+            }
+        }
+    }
 
     if (hideMiniPlayer || !showPlayerContentArea) return
 
@@ -642,24 +670,14 @@ fun UnifiedPlayerSheetV2(
                                 alpha = miniReadyAlpha.value
                                 scaleX = miniAppearScale.value
                                 scaleY = visualOvershootScaleY.value * miniAppearScale.value
-                                // Pivot at bottom-center: card tilts as if held at its base
+                                // Pivot at bottom-center: card tilts as if held at its base.
                                 transformOrigin = TransformOrigin(0.5f, 1f)
-                            }
-                            // Always apply Modifier.shadow with the dynamic elevation
-                            // (0.dp renders nothing). Keeping the modifier chain
-                            // structurally stable avoids the costly relayout/redraw
-                            // restructure when the elevation crosses 0.dp during
-                            // expand/collapse or right after play/pause.
-                            .graphicsLayer {
-                                shadowElevation = shadowElevationPxProvider()
-                                shape = sheetInteractionState.playerShadowShape
-                                clip = false
                             }
                             .background(
                                 color = playerAreaBackground,
-                                shape = sheetInteractionState.playerShadowShape
+                                shape = dynamicPlayerShape
                             )
-                            .clip(sheetInteractionState.playerShadowShape)
+                            .clip(dynamicPlayerShape)
                             .semantics {
                                 contentDescription = playerSheetSemanticsDescription
                             }

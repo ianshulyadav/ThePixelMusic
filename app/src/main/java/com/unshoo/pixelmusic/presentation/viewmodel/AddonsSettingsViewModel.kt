@@ -109,9 +109,6 @@ class AddonsSettingsViewModel @Inject constructor(
                 val individualEnabled = AddonManager.isBuiltInEnabled(type, prefs)
                 val requiresLosslessMaster = type in setOf(
                     AudioSourceType.MONOCHROME,
-                    AudioSourceType.TIDAL,
-                    AudioSourceType.QOBUZ,
-                    AudioSourceType.DEEZER,
                     AudioSourceType.APPLE,
                 )
                 val effectiveEnabled = if (requiresLosslessMaster) {
@@ -264,9 +261,6 @@ class AddonsSettingsViewModel @Inject constructor(
             } else if (entry.builtInType != null) {
                 if (enabled && entry.builtInType in setOf(
                         AudioSourceType.MONOCHROME,
-                        AudioSourceType.TIDAL,
-                        AudioSourceType.QOBUZ,
-                        AudioSourceType.DEEZER,
                         AudioSourceType.APPLE,
                     )
                 ) {

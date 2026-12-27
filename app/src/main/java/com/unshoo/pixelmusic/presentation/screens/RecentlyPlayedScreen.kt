@@ -121,7 +121,7 @@ fun RecentlyPlayedScreen(
     val selectedSongForInfo by playerViewModel.selectedSongForInfo.collectAsStateWithLifecycle()
     val playlistUiState by playlistViewModel.uiState.collectAsStateWithLifecycle()
 
-    var selectedRange by rememberSaveable { mutableStateOf(StatsTimeRange.WEEK) }
+    var selectedRange by rememberSaveable { mutableStateOf(StatsTimeRange.ALL) }
     val lazyListState = rememberLazyListState()
     var showSongInfoBottomSheet by remember { mutableStateOf(false) }
     var showPlaylistBottomSheet by remember { mutableStateOf(false) }
@@ -224,7 +224,7 @@ fun RecentlyPlayedScreen(
             .fillMaxSize()
             .background(backgroundBrush)
     ) {
-        val isLoaded = if (YouTube.hasLoginCookie()) ytHistorySongs != null && recentlyPlayedSourceSongs != null else recentlyPlayedSourceSongs != null
+        val isLoaded = recentlyPlayedSourceSongs != null
         if (!isLoaded) {
             Box(
                 modifier = Modifier.fillMaxSize(),

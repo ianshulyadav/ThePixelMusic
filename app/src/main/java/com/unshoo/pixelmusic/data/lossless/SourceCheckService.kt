@@ -180,6 +180,30 @@ object SourceCheckService {
     }
 
     private suspend fun checkTidal(context: Context): SourceCheckResult {
+        // Verification and playback must use the same expiry and refresh policy.
+        val userToken = LosslessStreamResolver.ensureValidTidalToken(context).orEmpty()
+        if (userToken.isNotEmpty()) {
+            val session = runCatching { TidalAccountManager.buildSessionFromBearer(userToken) }.getOrNull()
+            val subscription = session?.userId?.let { userId ->
+                runCatching { TidalAccountManager.fetchSubscription(userToken, userId) }.getOrNull()
+            }
+            if (session != null && subscription == TidalAccountManager.Subscription.PREMIUM) {
+                return SourceCheckResult(
+                    status = SourceCheckStatus.READY,
+                    summary = "Your Tidal account has a premium subscription.",
+                )
+            }
+            if (session != null) {
+                return SourceCheckResult(
+                    status = SourceCheckStatus.DEGRADED,
+                    summary = if (subscription == TidalAccountManager.Subscription.FREE) {
+                        "Signed in to Tidal, but the account only supports previews."
+                    } else {
+                        "Signed in to Tidal, but the subscription could not be verified."
+                    },
+                )
+            }
+        }
         PoolAccountManager.refresh(context, force = false)
         val accounts = PoolAccountManager.tidalAccounts()
         if (accounts.isEmpty()) {
@@ -187,15 +211,12 @@ object SourceCheckService {
             return if (healthyInstances > 0) {
                 SourceCheckResult(
                     status = SourceCheckStatus.DEGRADED,
-                    summary = "No Tidal accounts in the source pool, but $healthyInstances public " +
-                        "instance(s) are reachable — playback works at reduced quality (may serve previews). " +
-                        "For lossless, sign in with your own Tidal account below.",
+                    summary = "$healthyInstances Tidal instance(s) reachable. Quality may be limited to previews.",
                 )
             } else {
                 SourceCheckResult(
                     status = SourceCheckStatus.NOT_CONFIGURED,
-                    summary = "No Tidal accounts in the source pool and no public instance is reachable. " +
-                        "Sign in with your own Tidal account below, or refresh the pool to pull fresh accounts.",
+                    summary = "No Tidal source is available. Check instances or refresh the pool.",
                 )
             }
         }
@@ -214,7 +235,7 @@ object SourceCheckService {
                 subscription == TidalAccountManager.Subscription.FREE -> "valid but FREE (previews only, no lossless)"
                 else -> "valid, subscription tier unknown"
             }
-        val accountPathReady = session != null && subscription != TidalAccountManager.Subscription.FREE
+        val accountPathReady = session != null && subscription == TidalAccountManager.Subscription.PREMIUM
 
         val healthyInstances = runCatching { TidalInstanceHealthManager.healthyUrls(context).size }.getOrDefault(0)
 
@@ -256,13 +277,30 @@ object SourceCheckService {
     }
 
     private suspend fun checkQobuz(context: Context): SourceCheckResult {
+        val prefs = context.dataStore.data.first()
+        val userTokens = QobuzToken.listFromJson(prefs[com.unshoo.pixelmusic.data.lossless.constants.QobuzTokensKey])
+        var previewOnly = false
+        // Web login appends the newest account. An expired older login must not mask it.
+        for (token in userTokens.asReversed()) {
+            val health = QobuzAudioProvider.verifyToken(token, probeTrackId = null, formatId = 5)
+            when (health) {
+                TidalAudioProvider.InstanceHealth.HEALTHY -> return SourceCheckResult(
+                    status = SourceCheckStatus.READY,
+                    summary = "Your Qobuz token is active (lossless available).",
+                )
+                TidalAudioProvider.InstanceHealth.PREVIEW_ONLY -> previewOnly = true
+                else -> Unit
+            }
+        }
+        if (previewOnly) {
+            return SourceCheckResult(SourceCheckStatus.DEGRADED, "Qobuz only confirmed preview access.")
+        }
         PoolAccountManager.refresh(context, force = false)
         val accounts = PoolAccountManager.qobuzAccounts()
         if (accounts.isEmpty()) {
             return SourceCheckResult(
                 status = SourceCheckStatus.NOT_CONFIGURED,
-                summary = "No Qobuz accounts in the source pool. Sign in with your own Qobuz account " +
-                    "(token + app_id + app_secret) below, or refresh the pool to pull fresh accounts.",
+                summary = "No Qobuz source is available. Check instances or refresh the pool.",
             )
         }
         val premium = accounts.count { it.premium }
@@ -333,8 +371,7 @@ object SourceCheckService {
         if (availability.total == 0) {
             return SourceCheckResult(
                 status = SourceCheckStatus.NOT_CONFIGURED,
-                summary = "No Deezer credentials available. Sign in with your own Deezer account below, " +
-                    "or refresh the pool to pick up shared accounts.",
+                summary = "No Deezer source is available. Check the configured pool.",
             )
         }
         val origin =
@@ -351,7 +388,7 @@ object SourceCheckService {
             SourceCheckResult(
                 status = SourceCheckStatus.UNREACHABLE,
                 summary = "Found $origin, but the Deezer gateway rejected the credential it would use " +
-                    "first. Sign in again below, or refresh the pool to pull fresh accounts.",
+                    "first. Check the configured pool.",
             )
         } else {
             val tier = if (info.lossless) "lossless (FLAC) available" else "no lossless — 320kbps MP3 at best"

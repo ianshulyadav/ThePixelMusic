@@ -9,22 +9,16 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.dp
-import coil.size.Size
-import com.unshoo.pixelmusic.R
 import com.unshoo.pixelmusic.data.model.Song
 import kotlin.math.floor
 import kotlin.math.sqrt
@@ -33,13 +27,13 @@ import kotlin.math.sqrt
 fun PlaylistArtCollage(
     songs: List<Song>,
     modifier: Modifier = Modifier,
+    isThumbnail: Boolean = false,
 ) {
     if (songs.isEmpty()) {
         Box(
             modifier = modifier
                 .aspectRatio(1f)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.secondaryContainer),
+                .background(MaterialTheme.colorScheme.secondaryContainer, CircleShape),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -52,24 +46,20 @@ fun PlaylistArtCollage(
             )
         }
     } else {
-        Surface(
-            modifier = modifier
-                .aspectRatio(1f),
-            shape = RoundedCornerShape(0.dp),
-            color = Color.Transparent
-        ) {
-            val imageModifier = Modifier
+        val singleTargetSize = if (isThumbnail) SmartImageListBucket else SmartImageIntermediateBucket
+        val multiTargetSize = if (isThumbnail) SmartImageCompactBucket else SmartImageListBucket
 
+        Box(modifier = modifier.aspectRatio(1f)) {
             when (songs.size) {
                 1 -> {
                     SmartImage(
                         model = songs[0].albumArtUriString,
                         contentDescription = songs[0].title,
                         contentScale = ContentScale.Crop,
-                        targetSize = Size(256, 256),
-                        modifier = imageModifier
-                            .fillMaxSize()
-                            .clip(CircleShape)
+                        targetSize = singleTargetSize,
+                        isThumbnail = isThumbnail,
+                        shape = CircleShape,
+                        modifier = Modifier.fillMaxSize()
                     )
                 }
                 2 -> {
@@ -82,21 +72,23 @@ fun PlaylistArtCollage(
                             model = songs[0].albumArtUriString,
                             contentDescription = songs[0].title,
                             contentScale = ContentScale.Crop,
-                            targetSize = Size(128, 128),
-                            modifier = imageModifier
+                            targetSize = multiTargetSize,
+                            isThumbnail = isThumbnail,
+                            shape = CircleShape,
+                            modifier = Modifier
                                 .weight(1f)
                                 .aspectRatio(1f)
-                                .clip(CircleShape)
                         )
                         SmartImage(
                             model = songs[1].albumArtUriString,
                             contentDescription = songs[1].title,
                             contentScale = ContentScale.Crop,
-                            targetSize = Size(128, 128),
-                            modifier = imageModifier
+                            targetSize = multiTargetSize,
+                            isThumbnail = isThumbnail,
+                            shape = CircleShape,
+                            modifier = Modifier
                                 .weight(1f)
                                 .aspectRatio(1f)
-                                .clip(CircleShape)
                         )
                     }
                 }
@@ -108,8 +100,9 @@ fun PlaylistArtCollage(
                                     model = song.albumArtUriString,
                                     contentDescription = song.title,
                                     contentScale = ContentScale.Crop,
-                                    targetSize = Size(128, 128),
-                                    modifier = imageModifier.clip(CircleShape)
+                                    targetSize = multiTargetSize,
+                                    isThumbnail = isThumbnail,
+                                    shape = CircleShape
                                 )
                             }
                         },
@@ -173,21 +166,23 @@ fun PlaylistArtCollage(
                                 model = songs[0].albumArtUriString,
                                 contentDescription = songs[0].title,
                                 contentScale = ContentScale.Crop,
-                                targetSize = Size(128, 128),
-                                modifier = imageModifier
+                                targetSize = multiTargetSize,
+                                isThumbnail = isThumbnail,
+                                shape = CircleShape,
+                                modifier = Modifier
                                     .weight(1f)
                                     .aspectRatio(1f)
-                                    .clip(CircleShape)
                             )
                             SmartImage(
                                 model = songs[1].albumArtUriString,
                                 contentDescription = songs[1].title,
                                 contentScale = ContentScale.Crop,
-                                targetSize = Size(128, 128),
-                                modifier = imageModifier
+                                targetSize = multiTargetSize,
+                                isThumbnail = isThumbnail,
+                                shape = CircleShape,
+                                modifier = Modifier
                                     .weight(1f)
                                     .aspectRatio(1f)
-                                    .clip(CircleShape)
                             )
                         }
                         Row(
@@ -198,21 +193,23 @@ fun PlaylistArtCollage(
                                 model = songs[2].albumArtUriString,
                                 contentDescription = songs[2].title,
                                 contentScale = ContentScale.Crop,
-                                targetSize = Size(128, 128),
-                                modifier = imageModifier
+                                targetSize = multiTargetSize,
+                                isThumbnail = isThumbnail,
+                                shape = CircleShape,
+                                modifier = Modifier
                                     .weight(1f)
                                     .aspectRatio(1f)
-                                    .clip(CircleShape)
                             )
                             SmartImage(
                                 model = songs[3].albumArtUriString,
                                 contentDescription = songs[3].title,
                                 contentScale = ContentScale.Crop,
-                                targetSize = Size(128, 128),
-                                modifier = imageModifier
+                                targetSize = multiTargetSize,
+                                isThumbnail = isThumbnail,
+                                shape = CircleShape,
+                                modifier = Modifier
                                     .weight(1f)
                                     .aspectRatio(1f)
-                                    .clip(CircleShape)
                             )
                         }
                     }

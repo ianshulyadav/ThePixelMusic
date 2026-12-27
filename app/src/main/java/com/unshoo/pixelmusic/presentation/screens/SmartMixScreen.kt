@@ -54,7 +54,6 @@ import com.unshoo.pixelmusic.presentation.viewmodel.SmartMixUiState
 import com.unshoo.pixelmusic.data.listenbrainz.MixTrack
 import com.unshoo.pixelmusic.presentation.utils.itemsUnique
 import com.unshoo.pixelmusic.ui.theme.GoogleSansRounded
-import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -157,7 +156,7 @@ private fun ListenBrainzLoggedOutState(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        val shape = remember { AbsoluteSmoothCornerShape(24.dp, 60) }
+        val shape = remember { RoundedCornerShape(24.dp) }
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = shape,
@@ -316,7 +315,7 @@ private fun SmartMixConfigurator(
                             if (isSelected) viewModel.setSelectedMode(null)
                             else viewModel.setSelectedMode(mode.id)
                         },
-                        shape = AbsoluteSmoothCornerShape(cardCorner, 60),
+                        shape = RoundedCornerShape(cardCorner),
                         color = cardBgColor,
                         contentColor = tone.onContainer,
                         modifier = Modifier
@@ -346,7 +345,7 @@ private fun SmartMixConfigurator(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier
                                         .size(52.dp)
-                                        .clip(AbsoluteSmoothCornerShape(bubbleCorner, 60))
+                                        .clip(RoundedCornerShape(bubbleCorner))
                                         .background(tone.accent)
                                 ) {
                                     Icon(
@@ -509,7 +508,7 @@ private fun SmartMixConfigurator(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(56.dp),
-                    shape = AbsoluteSmoothCornerShape(28.dp, 60),
+                    shape = RoundedCornerShape(28.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -594,7 +593,7 @@ private fun TrackCountSliderCard(
     count: Int,
     onCountChange: (Int) -> Unit
 ) {
-    val shape = remember { AbsoluteSmoothCornerShape(28.dp, 60) }
+    val shape = remember { RoundedCornerShape(28.dp) }
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = shape,
@@ -623,7 +622,7 @@ private fun TrackCountSliderCard(
                 }
                 
                 Surface(
-                    shape = AbsoluteSmoothCornerShape(12.dp, 60),
+                    shape = RoundedCornerShape(12.dp),
                     color = tone.accent,
                     modifier = Modifier.padding(start = 8.dp)
                 ) {
@@ -704,7 +703,7 @@ private fun PeriodSelectionSection(
                     containerColor = colors.second.copy(alpha = 0.15f),
                     labelColor = colors.second
                 ),
-                shape = AbsoluteSmoothCornerShape(12.dp, 60),
+                shape = RoundedCornerShape(12.dp),
                 border = null
             )
         }
@@ -729,7 +728,7 @@ private fun SimilarTracksInputs(
             placeholder = { Text("Enter track name...", fontFamily = GoogleSansRounded) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
-            shape = AbsoluteSmoothCornerShape(16.dp, 60),
+            shape = RoundedCornerShape(16.dp),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = {
                 keyboardController?.hide()
@@ -763,7 +762,7 @@ private fun SimilarTracksInputs(
             placeholder = { Text("Enter artist name...", fontFamily = GoogleSansRounded) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
-            shape = AbsoluteSmoothCornerShape(16.dp, 60),
+            shape = RoundedCornerShape(16.dp),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = colors.second,
                 unfocusedBorderColor = colors.second.copy(alpha = 0.35f),
@@ -786,7 +785,7 @@ private fun SimilarTracksInputs(
                 containerColor = colors.second,
                 contentColor = colors.first
             ),
-            shape = AbsoluteSmoothCornerShape(16.dp, 60),
+            shape = RoundedCornerShape(16.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             Icon(Icons.Rounded.LibraryMusic, contentDescription = null, tint = colors.first)
@@ -865,7 +864,7 @@ private fun SimilarArtistsInputs(
             placeholder = { Text("Enter artist name...", fontFamily = GoogleSansRounded) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
-            shape = AbsoluteSmoothCornerShape(16.dp, 60),
+            shape = RoundedCornerShape(16.dp),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = {
                 keyboardController?.hide()
@@ -901,7 +900,7 @@ private fun SimilarArtistsInputs(
                 containerColor = colors.second,
                 contentColor = colors.first
             ),
-            shape = AbsoluteSmoothCornerShape(16.dp, 60),
+            shape = RoundedCornerShape(16.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             Icon(Icons.Rounded.People, contentDescription = null, tint = colors.first)
@@ -982,7 +981,7 @@ private fun TagInputs(
             placeholder = { Text("e.g. lofi, rock...", fontFamily = GoogleSansRounded) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
-            shape = AbsoluteSmoothCornerShape(16.dp, 60),
+            shape = RoundedCornerShape(16.dp),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { keyboardController?.hide() }),
             colors = OutlinedTextFieldDefaults.colors(
@@ -1021,7 +1020,7 @@ private fun TagInputs(
                         containerColor = colors.second.copy(alpha = 0.15f),
                         labelColor = colors.second
                     ),
-                    shape = AbsoluteSmoothCornerShape(12.dp, 60),
+                    shape = RoundedCornerShape(12.dp),
                     border = null
                 )
             }
@@ -1039,7 +1038,7 @@ private fun SeedSearchResultItem(
     Surface(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
-        shape = AbsoluteSmoothCornerShape(16.dp, 60),
+        shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
     ) {

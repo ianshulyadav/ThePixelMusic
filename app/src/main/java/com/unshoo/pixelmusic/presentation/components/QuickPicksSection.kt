@@ -105,7 +105,6 @@ import com.unshoo.pixelmusic.data.preferences.QuickPicksDisplayMode
 import com.unshoo.pixelmusic.presentation.utils.CardColorExtractor
 import com.unshoo.pixelmusic.presentation.utils.itemsUnique
 import com.unshoo.pixelmusic.presentation.utils.rememberDominantCardColor
-import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 import com.unshoo.pixelmusic.ui.theme.GoogleSansRounded
 import kotlin.math.absoluteValue
 import kotlinx.coroutines.delay
@@ -155,15 +154,18 @@ fun QuickPicksSection(
 ) {
     if (songs.isEmpty()) return
     val context = LocalContext.current
-    val isPlaybackActive by remember(playerViewModel) {
-        playerViewModel.stablePlayerState.map { it.isPlaying }.distinctUntilChanged()
-    }.collectAsStateWithLifecycle(initialValue = playerViewModel.stablePlayerState.value.isPlaying)
-    val currentPlayingId by remember(playerViewModel) {
-        playerViewModel.stablePlayerState.map { it.currentSong?.id }.distinctUntilChanged()
-    }.collectAsStateWithLifecycle(initialValue = playerViewModel.stablePlayerState.value.currentSong?.id)
-    val activePlayingSongId = if (isPlaybackActive) {
-        currentPlayingId ?: currentSongId
-    } else null
+    // Observe track and playback together so track changes cannot render a stale play state.
+    val playback by remember(playerViewModel) {
+        playerViewModel.stablePlayerState
+            .distinctUntilChanged { old, new ->
+                old.currentSong?.id == new.currentSong?.id && old.isPlaying == new.isPlaying
+            }
+            .map { it.currentSong?.id to it.isPlaying }
+    }.collectAsStateWithLifecycle(initialValue = remember(playerViewModel) {
+        playerViewModel.stablePlayerState.value.let { it.currentSong?.id to it.isPlaying }
+    })
+    val (currentPlayingId, isPlaybackActive) = playback
+    val activePlayingSongId = if (isPlaybackActive) currentPlayingId ?: currentSongId else null
 
     val handlePlayNext: (Song) -> Unit = onPlayNext ?: { song ->
         playerViewModel.addSongNextToQueue(song)
@@ -181,15 +183,6 @@ fun QuickPicksSection(
         }
         Toast.makeText(context, "Download started", Toast.LENGTH_SHORT).show()
     }
-
-    val visible = remember(songs) {
-        val count = (songs.size / 3) * 3
-        songs.take(count.coerceAtMost(QuickPicksLimit))
-    }
-    val actualRowsCount = if (visible.isNotEmpty()) QuickPicksPillsPerColumn else 0
-    val sectionHeight = if (actualRowsCount > 0) {
-        QuickPicksPillHeight * actualRowsCount + QuickPicksPillSpacing * (actualRowsCount - 1)
-    } else 0.dp
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -280,8 +273,7 @@ fun QuickPicksSection(
                                     modifier = Modifier
                                         .padding(12.dp)
                                         .size(40.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.primaryContainer),
+                                        .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     EqualizerAnimation(
@@ -329,21 +321,9 @@ fun QuickPicksSection(
                         isPlaying = song.id == activePlayingSongId,
                         onClick = { onSongClick(song) },
                         modifier = Modifier.graphicsLayer {
-                            val layoutInfo = lazyListState.layoutInfo
-                            val itemInfo = layoutInfo.visibleItemsInfo.firstOrNull { it.key == song.id }
-                            if (itemInfo != null) {
-                                val viewportWidth = layoutInfo.viewportEndOffset - layoutInfo.viewportStartOffset
-                                val itemCenter = itemInfo.offset + itemInfo.size / 2f
-                                val fraction = (itemCenter / viewportWidth.toFloat()).coerceIn(0f, 1f)
-                                val scale = if (fraction > 0.6f) 1f - (fraction - 0.6f) * 0.3f else 1f
-                                scaleX = scale
-                                scaleY = scale
-                                alpha = 0.7f + 0.3f * scale
-                            } else {
-                                scaleX = 0.88f
-                                scaleY = 0.88f
-                                alpha = 0.7f
-                            }
+                            val scale = lazyListState.edgeScaleAt(index)
+                            scaleX = scale
+                            scaleY = scale
                         }
                     )
                 }
@@ -366,7 +346,7 @@ fun QuickPicksSection(
                 }
             }
 
-            // Same snapshotFlow-based fix as CARD mode above
+            // Pause automatic movement during manual scrolling.
             LaunchedEffect(limitSongs) {
                 if (limitSongs.isEmpty()) return@LaunchedEffect
                 while (isActive) {
@@ -410,11 +390,15 @@ fun QuickPicksSection(
                                     if (isReducedMotion) {
                                         scaleX = 1f
                                         scaleY = 1f
-                                        alpha = 1f
                                     } else {
                                         val layoutInfo = lazyListState.layoutInfo
                                         val visibleItems = layoutInfo.visibleItemsInfo
-                                        val itemInfo = visibleItems.firstOrNull { it.key == song.id }
+                                        val firstVisible = visibleItems.firstOrNull()
+                                        val itemInfo = if (firstVisible != null) {
+                                            visibleItems.getOrNull(classicIndex - firstVisible.index)
+                                                ?.takeIf { it.index == classicIndex }
+                                                ?: visibleItems.firstOrNull { it.key == song.id }
+                                        } else null
                                         if (itemInfo != null) {
                                             val focalPoint = layoutInfo.viewportStartOffset + 16.dp.toPx()
                                             val distanceFromStart = (itemInfo.offset.toFloat() - focalPoint).absoluteValue
@@ -423,16 +407,14 @@ fun QuickPicksSection(
                                             val scale = 0.9f + (1f - 0.9f) * (1f - fraction)
                                             scaleX = scale
                                             scaleY = scale
-                                            alpha = 0.8f + (1f - 0.8f) * (1f - fraction)
                                         } else {
                                             scaleX = 0.9f
                                             scaleY = 0.9f
-                                            alpha = 0.8f
                                         }
                                     }
                                 },
                             shape = cardShape,
-                            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
                         ) {
                             Box(modifier = Modifier.fillMaxSize()) {
@@ -496,7 +478,7 @@ fun QuickPicksSection(
         } else if (displayMode == QuickPicksDisplayMode.UNCONTAINED) {
             val limitSongs = remember(songs) { songs.take(20) }
             val lazyListState = rememberLazyListState()
-            val uncontainedCardShape = remember { AbsoluteSmoothCornerShape(24.dp, 80) }
+            val uncontainedCardShape = remember { RoundedCornerShape(24.dp) }
             
             LazyRow(
                 state = lazyListState,
@@ -515,68 +497,49 @@ fun QuickPicksSection(
                             .width(UncontainedCardSize)
                             .clickable { onSongClick(song) }
                     ) {
-                        Card(
+                        // One round-rect layer handles both clipping and the edge zoom.
+                        // Group opacity on the whole card required an intermediate texture.
+                        Box(
                             modifier = Modifier
                                 .size(UncontainedCardSize)
                                 .graphicsLayer {
-                                    val layoutInfo = lazyListState.layoutInfo
-                                    val visibleItems = layoutInfo.visibleItemsInfo
-                                    val itemInfo = visibleItems.firstOrNull { it.key == song.id }
-                                    if (itemInfo != null) {
-                                        val viewportWidth = layoutInfo.viewportEndOffset - layoutInfo.viewportStartOffset
-                                        val itemCenter = itemInfo.offset + itemInfo.size / 2f
-                                        val fraction = (itemCenter / viewportWidth.toFloat()).coerceIn(0f, 1f)
-                                        
-                                        // dynamic Material 3 uncontained scale
-                                        val scale = if (fraction > 0.6f) {
-                                             1f - (fraction - 0.6f) * 0.3f
-                                        } else {
-                                            1f
-                                        }
-                                        scaleX = scale
-                                        scaleY = scale
-                                        alpha = 0.7f + (1f - 0.7f) * scale
-                                    } else {
-                                        scaleX = 0.88f
-                                        scaleY = 0.88f
-                                        alpha = 0.7f
-                                    }
-                                },
-                            shape = uncontainedCardShape,
-                            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+                                    val scale = lazyListState.edgeScaleAt(uncontainedIndex)
+                                    scaleX = scale
+                                    scaleY = scale
+                                    shape = uncontainedCardShape
+                                    clip = true
+                                }
+                                .background(MaterialTheme.colorScheme.surfaceContainerLow)
                         ) {
-                            Box(modifier = Modifier.fillMaxSize()) {
-                                SmartImage(
-                                    model = song.albumArtUriString,
-                                    contentDescription = song.title,
-                                    contentScale = ContentScale.Crop,
-                                    targetSize = SmartImageCardTargetSize,
-                                    crossfadeDurationMillis = 0,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                                
-                                val isPlaying = song.id == activePlayingSongId
-                                if (isPlaying) {
-                                    Box(
+                            SmartImage(
+                                model = song.albumArtUriString,
+                                contentDescription = song.title,
+                                contentScale = ContentScale.Crop,
+                                targetSize = SmartImageExploreCardTargetSize,
+                                crossfadeDurationMillis = 0,
+                                modifier = Modifier.fillMaxSize()
+                            )
+
+                            val isPlaying = song.id == activePlayingSongId
+                            if (isPlaying) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(Color.Black.copy(alpha = 0.4f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    EqualizerAnimation(
                                         modifier = Modifier
-                                            .fillMaxSize()
-                                            .background(Color.Black.copy(alpha = 0.4f)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        EqualizerAnimation(
-                                            modifier = Modifier
-                                                .width(24.dp)
-                                                .height(18.dp),
-                                            isPlaying = true,
-                                            color = Color.White,
-                                            barCount = 3
-                                        )
-                                    }
+                                            .width(24.dp)
+                                            .height(18.dp),
+                                        isPlaying = true,
+                                        color = Color.White,
+                                        barCount = 3
+                                    )
                                 }
                             }
                         }
-                        
+
                         Spacer(modifier = Modifier.height(7.dp))
                         
                         // Metadata details below card
@@ -607,7 +570,12 @@ fun QuickPicksSection(
         } else {
             // Same look as Recently Played: three staggered rows, each pill as wide as its
             // text needs and coloured from its own artwork, scrolled together.
-            val rows = remember(visible) { buildQuickPickRows(visible.take(QuickPicksListLimit)) }
+            val rows = remember(songs) {
+                val count = minOf((songs.size / 3) * 3, QuickPicksLimit, QuickPicksListLimit)
+                buildQuickPickRows(songs.take(count))
+            }
+            val sectionHeight = if (rows.isEmpty()) 0.dp else
+                QuickPicksPillHeight * QuickPicksPillsPerColumn + QuickPicksPillSpacing * (QuickPicksPillsPerColumn - 1)
             val maxRowWidth = remember(rows) { rows.maxOfOrNull { it.contentWidth } ?: 0.dp }
             Box(
                 modifier = Modifier
@@ -660,8 +628,7 @@ private fun SquareQuickPickCard(
     Column(
         modifier = modifier
             .width(artSize + 16.dp)
-            .clip(SharedShapeTokens.SquareCard)
-            .background(palette.container)
+            .background(palette.container, SharedShapeTokens.SquareCard)
             .clickable(onClick = onClick)
             .padding(8.dp)
     ) {
@@ -704,8 +671,7 @@ private fun SquareQuickPickCard(
             Box(
                 modifier = Modifier
                     .size(44.dp)
-                    .clip(CircleShape)
-                    .background(palette.accent)
+                    .background(palette.accent, CircleShape)
                     .clickable(onClick = onClick),
                 contentAlignment = Alignment.Center
             ) {
@@ -723,6 +689,18 @@ private fun SquareQuickPickCard(
     }
 }
 
+private fun androidx.compose.foundation.lazy.LazyListState.edgeScaleAt(index: Int): Float {
+    val layout = layoutInfo
+    val visible = layout.visibleItemsInfo
+    val first = visible.firstOrNull() ?: return 0.88f
+    val item = visible.getOrNull(index - first.index)?.takeIf { it.index == index }
+        ?: visible.firstOrNull { it.index == index }
+        ?: return 0.88f
+    val width = (layout.viewportEndOffset - layout.viewportStartOffset).coerceAtLeast(1)
+    val center = (item.offset + item.size * 0.5f) / width
+    return 1f - (center - 0.6f).coerceIn(0f, 0.4f) * 0.3f
+}
+
 /** Uncontained Quick Picks card size, the same on Home and Explore. */
 private val UncontainedCardSize = 156.dp
 
@@ -733,64 +711,37 @@ internal fun EqualizerAnimation(
     color: Color = MaterialTheme.colorScheme.primary,
     barCount: Int = 3
 ) {
-    if (!isPlaying) {
-        Row(
-            modifier = modifier,
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
-            verticalAlignment = Alignment.Bottom
-        ) {
-            repeat(barCount) { index ->
-                val staticScale = when (index % 3) {
-                    0 -> 0.35f
-                    1 -> 0.55f
-                    else -> 0.35f
-                }
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .graphicsLayer {
-                            scaleY = staticScale
-                            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
-                        }
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(color)
-                )
-            }
-        }
-        return
-    }
-
-    // One shared phase animator drives all bars and is read only inside graphicsLayer so the
-    // equalizer stays fluid on every device with zero per-frame recomposition.
-    val transition = rememberInfiniteTransition(label = "equalizer")
-    val phaseState = transition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2.0 * kotlin.math.PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1250, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "eq_phase"
-    )
-    Row(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
-        verticalAlignment = Alignment.Bottom
-    ) {
+    if (barCount <= 0) return
+    val phase = if (isPlaying) {
+        rememberInfiniteTransition(label = "equalizer").animateFloat(
+            initialValue = 0f,
+            targetValue = (2.0 * kotlin.math.PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1250, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "eq_phase"
+        )
+    } else null
+    // One draw pass for all bars. Reading the phase here invalidates only drawing.
+    androidx.compose.foundation.Canvas(modifier) {
+        val gap = 3.dp.toPx()
+        val width = (size.width - gap * (barCount - 1)) / barCount
+        if (width <= 0f) return@Canvas
+        val angle = phase?.value
+        val radius = 2.dp.toPx()
         repeat(barCount) { index ->
-            val phaseOffset = index * 1.9f
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .graphicsLayer {
-                        val wave = (kotlin.math.sin((phaseState.value + phaseOffset).toDouble()).toFloat() + 1f) * 0.5f
-                        scaleY = 0.22f + 0.78f * wave
-                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
-                    }
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(color)
+            val scale = if (angle == null) {
+                if (index % 3 == 1) 0.55f else 0.35f
+            } else {
+                0.61f + 0.39f * kotlin.math.sin(angle + index * 1.9f)
+            }
+            val height = size.height * scale
+            drawRoundRect(
+                color = color,
+                topLeft = androidx.compose.ui.geometry.Offset(index * (width + gap), size.height - height),
+                size = androidx.compose.ui.geometry.Size(width, height),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(radius, radius * scale)
             )
         }
     }
@@ -803,7 +754,7 @@ internal fun rememberAlbumVibrantColor(
 ): Color {
     val context = LocalContext.current
     val initialArgb = remember(imageUrl) {
-        if (!imageUrl.isNullOrBlank()) CardColorExtractor.colorCache.get(imageUrl) else null
+        if (!imageUrl.isNullOrBlank()) CardColorExtractor.peekColorArgb(imageUrl) else null
     }
     var targetColor by remember(imageUrl, fallbackColor) {
         mutableStateOf(if (initialArgb != null) Color(initialArgb) else fallbackColor)
@@ -812,23 +763,15 @@ internal fun rememberAlbumVibrantColor(
     if (initialArgb == null && !imageUrl.isNullOrBlank()) {
         LaunchedEffect(imageUrl, fallbackColor) {
             delay(150L)
-            val argb = CardColorExtractor.extractColorArgb(context, imageUrl)
+            val argb = CardColorExtractor.peekColorArgb(imageUrl)
+                ?: CardColorExtractor.extractColorArgb(context, imageUrl)
             if (argb != null) {
                 targetColor = Color(argb)
             }
         }
     }
 
-    if (initialArgb != null) {
-        return targetColor
-    }
-
-    val animatedColor by animateColorAsState(
-        targetValue = targetColor,
-        animationSpec = tween(durationMillis = 350, easing = FastOutSlowInEasing),
-        label = "album_vibrant_color"
-    )
-    return animatedColor
+    return targetColor
 }
 
 @Composable

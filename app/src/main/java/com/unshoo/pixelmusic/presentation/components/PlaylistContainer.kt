@@ -295,24 +295,19 @@ fun PlaylistItems(
 
     Box(modifier = Modifier.fillMaxSize()) {
         val isScrollbarEnabled = LocalShowScrollbar.current
+        val canScroll by remember(listState) {
+            derivedStateOf { listState.canScrollForward || listState.canScrollBackward }
+        }
         LazyColumn(
             modifier = Modifier
-                .padding(start = 12.dp, end = if (isScrollbarEnabled && (listState.canScrollForward || listState.canScrollBackward)) 22.dp else 12.dp, bottom = 6.dp)
-                .fillMaxSize()
-                .clip(
-                    RoundedCornerShape(
-                        topStart = 12.dp,
-                        topEnd = 12.dp,
-                        bottomStart = PlayerSheetCollapsedCornerRadius,
-                        bottomEnd = PlayerSheetCollapsedCornerRadius
-                    )
-                ),
+                .padding(start = 12.dp, end = if (isScrollbarEnabled && canScroll) 22.dp else 12.dp, bottom = 6.dp)
+                .fillMaxSize(),
             state = listState,
             verticalArrangement = Arrangement.spacedBy(8.dp),
             contentPadding = PaddingValues(bottom = bottomBarHeight + MiniPlayerHeight + 30.dp)
         ) {
             itemsIndexed(playlistsToRender, key = { _, playlist -> playlist.id }) { _, playlist ->
-                val rememberedOnClick = remember(playlist.id) {
+                val rememberedOnClick: () -> Unit = remember(playlist, isAddingToPlaylist, currentSong, selectedPlaylists, isSelectionMode, navController, onPlaylistSelectionToggle) {
                     {
                         if (isAddingToPlaylist && currentSong != null && selectedPlaylists != null) {
                             val currentSelection = selectedPlaylists[playlist.id] ?: false
@@ -324,19 +319,25 @@ fun PlaylistItems(
                         }
                     }
                 }
+                val rememberedOnLongPress = remember(playlist, onPlaylistLongPress) {
+                    { onPlaylistLongPress(playlist) }
+                }
+                val rememberedOnToggle = remember(playlist, onPlaylistSelectionToggle) {
+                    { onPlaylistSelectionToggle(playlist) }
+                }
                 val selectionIndex = selectedIndexMap[playlist.id] ?: -1
                 PlaylistItem(
                     playlist = playlist,
                     playerViewModel = playerViewModel,
                     syncProgress = playlistSyncProgressMap[playlist.id],
-                    onClick = { rememberedOnClick() },
+                    onClick = rememberedOnClick,
                     isAddingToPlaylist = isAddingToPlaylist,
                     selectedPlaylists = selectedPlaylists,
                     isSelectionMode = isSelectionMode,
                     isSelected = selectionIndex >= 0,
                     selectionIndex = selectionIndex,
-                    onLongPress = { onPlaylistLongPress(playlist) },
-                    onPlaylistSelectionToggle = { onPlaylistSelectionToggle(playlist) }
+                    onLongPress = rememberedOnLongPress,
+                    onPlaylistSelectionToggle = rememberedOnToggle
                 )
             }
 
@@ -373,6 +374,19 @@ fun PlaylistItems(
     }
 }
 
+private object PlaylistPreviewCache {
+    private val cache = android.util.LruCache<String, List<Song>>(128)
+
+    fun key(playlistId: String, songIds: List<String>): String =
+        if (songIds.isEmpty()) playlistId else "$playlistId|${songIds.joinToString(",")}"
+
+    fun get(key: String): List<Song>? = synchronized(cache) { cache.get(key) }
+
+    fun put(key: String, songs: List<Song>) {
+        synchronized(cache) { cache.put(key, songs) }
+    }
+}
+
 @androidx.annotation.OptIn(UnstableApi::class)
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -389,15 +403,31 @@ fun PlaylistItem(
     onLongPress: () -> Unit = {},
     onPlaylistSelectionToggle: () -> Unit = {}
 ) {
-    // Only fetch the 4 preview songs needed for the cover instead of hydrating the entire playlist.
+    // Only fetch the 4 preview songs needed for the collage when no cover image/color is active,
+    // and cache results across scroll recycling so rows never flash empty or re-hit Room.
+    val hasCoverUri = !playlist.coverImageUri.isNullOrBlank() && playlist.coverImageUri != "__REMOVED__"
+    var needsFallbackPreview by remember(playlist.id, playlist.coverImageUri, playlist.coverRevision, playlist.offlineCoverPath, playlist.coverColorArgb) {
+        mutableStateOf(!hasCoverUri && playlist.coverColorArgb == null)
+    }
     val previewSongIds = remember(playlist.id, playlist.songIds) {
         if (playlist.songIds.isEmpty()) emptyList() else playlist.songIds.take(4)
     }
-    var playlistPreview by remember(playlist.id) {
-        mutableStateOf(emptyList<Song>())
+    val previewCacheKey = remember(playlist.id, previewSongIds) {
+        PlaylistPreviewCache.key(playlist.id, previewSongIds)
     }
-    LaunchedEffect(playlist.id, previewSongIds) {
-        playlistPreview = if (previewSongIds.isEmpty()) emptyList() else playerViewModel.getSongs(previewSongIds)
+    var playlistPreview by remember(previewCacheKey) {
+        mutableStateOf(if (previewSongIds.isEmpty()) emptyList() else PlaylistPreviewCache.get(previewCacheKey).orEmpty())
+    }
+    LaunchedEffect(previewCacheKey, needsFallbackPreview) {
+        if (!needsFallbackPreview || previewSongIds.isEmpty()) return@LaunchedEffect
+        val cached = PlaylistPreviewCache.get(previewCacheKey)
+        if (cached != null) {
+            if (playlistPreview !== cached) playlistPreview = cached
+            return@LaunchedEffect
+        }
+        val fetched = playerViewModel.getSongs(previewSongIds)
+        PlaylistPreviewCache.put(previewCacheKey, fetched)
+        playlistPreview = fetched
     }
 
     val isLikedMusicHero = playlist.id == "ytm_liked_music"
@@ -492,7 +522,8 @@ fun PlaylistItem(
             PlaylistCover(
                 playlist = playlist,
                 playlistSongs = playlistPreview,
-                size = if (isLikedMusicHero) 52.dp else 48.dp
+                size = if (isLikedMusicHero) 52.dp else 48.dp,
+                onCoverUnavailable = { needsFallbackPreview = true }
             )
 
             Spacer(modifier = Modifier.width(16.dp))
@@ -591,25 +622,22 @@ fun PlaylistItem(
                 else -> playlist.source?.lowercase()?.replaceFirstChar { if (it.isLowerCase()) it.titlecase(java.util.Locale.ROOT) else it.toString() } ?: "Local"
             }
 
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
-                contentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
-                modifier = Modifier.height(18.dp)
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .height(18.dp)
+                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f), CircleShape)
+                    .padding(horizontal = 7.dp, vertical = 1.dp)
             ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp)
-                ) {
-                    Text(
-                        text = sourceLabel,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 8.sp,
-                            fontWeight = FontWeight.Medium,
-                            fontFamily = GoogleSansRounded
-                        )
+                Text(
+                    text = sourceLabel,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.Medium,
+                        fontFamily = GoogleSansRounded
                     )
-                }
+                )
             }
 
 

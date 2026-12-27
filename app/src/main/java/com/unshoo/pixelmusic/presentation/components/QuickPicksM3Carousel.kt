@@ -50,7 +50,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import coil.size.Size
+import androidx.compose.ui.platform.LocalDensity
 import com.unshoo.pixelmusic.R
 import com.unshoo.pixelmusic.data.model.Song
 import com.unshoo.pixelmusic.ui.theme.GoogleSansRounded
@@ -106,7 +106,7 @@ fun QuickPicksM3Carousel(
                         .fillMaxWidth()
                         .height(framedWidth + QuickPicksFramedFooterHeight),
                 ) { index ->
-                    QuickPicksFramedItem(songs[index], songs[index].id == activePlayingSongId, onSongClick, onPlayNext, onAddToQueue, onDownload)
+                    QuickPicksFramedItem(songs[index], framedWidth - 20.dp, songs[index].id == activePlayingSongId, onSongClick, onPlayNext, onAddToQueue, onDownload)
                 }
             }
 
@@ -126,7 +126,7 @@ fun QuickPicksM3Carousel(
                     .fillMaxWidth()
                     .height(heroSize),
             ) { index ->
-                QuickPicksM3Item(songs[index], songs[index].id == activePlayingSongId, onSongClick, onPlayNext, onAddToQueue, onDownload)
+                QuickPicksM3Item(songs[index], heroSize, songs[index].id == activePlayingSongId, onSongClick, onPlayNext, onAddToQueue, onDownload)
             }
             }
         }
@@ -147,6 +147,7 @@ private val QuickPicksFramedFooterHeight = 76.dp
 @Composable
 private fun CarouselItemScope.QuickPicksFramedItem(
     song: Song,
+    artWidth: Dp,
     isPlaying: Boolean,
     onSongClick: (Song) -> Unit,
     onPlayNext: (Song) -> Unit,
@@ -193,7 +194,7 @@ private fun CarouselItemScope.QuickPicksFramedItem(
             SmartImage(
                 model = song.albumArtUriString,
                 contentDescription = song.title,
-                targetSize = Size(1024, 1024),
+                targetSize = smartImageTargetSizeFor(artWidth, LocalDensity.current.density),
                 isThumbnail = false,
                 modifier = Modifier.fillMaxSize(),
             )
@@ -272,6 +273,7 @@ private fun CarouselItemScope.QuickPicksFramedItem(
 @Composable
 private fun CarouselItemScope.QuickPicksM3Item(
     song: Song,
+    artWidth: Dp,
     isPlaying: Boolean,
     onSongClick: (Song) -> Unit,
     onPlayNext: (Song) -> Unit,
@@ -295,7 +297,7 @@ private fun CarouselItemScope.QuickPicksM3Item(
             contentDescription = song.title,
             // Full-size art: the large item is ~2/3 of the screen wide. This used to request a
             // 128px thumbnail (YouTube mqdefault) and stretch it, which made the cards blurry.
-            targetSize = Size(1024, 1024),
+            targetSize = smartImageTargetSizeFor(artWidth, LocalDensity.current.density),
             isThumbnail = false,
             modifier = Modifier.fillMaxSize(),
         )

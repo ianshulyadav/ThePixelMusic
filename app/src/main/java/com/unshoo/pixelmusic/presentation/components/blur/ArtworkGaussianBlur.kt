@@ -18,6 +18,8 @@ import coil.request.ImageRequest
 import coil.request.SuccessResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
@@ -49,6 +51,9 @@ object ArtworkGaussianBlur {
     // ~16KB per entry (64*64*4); 24 entries covers the queue neighbourhood + lyrics sheet.
     private val cache = LruCache<String, ImageBitmap>(24)
 
+    // Bound lock storage while coalescing concurrent prefetch and display requests.
+    private val loads = Array(32) { Mutex() }
+
     private fun key(model: String, sigma: Float) = "$model#${(sigma * 10).roundToInt()}"
 
     fun cached(model: String?, sigma: Float = DEFAULT_SIGMA): ImageBitmap? =
@@ -62,9 +67,18 @@ object ArtworkGaussianBlur {
      * Decodes [model] small, blurs it and caches the result. Safe to call repeatedly (e.g. to
      * pre-warm the next track); returns the cached bitmap immediately on a hit.
      */
-    @OptIn(coil.annotation.ExperimentalCoilApi::class)
     suspend fun load(context: Context, model: String, sigma: Float = DEFAULT_SIGMA): ImageBitmap? {
-        cache.get(key(model, sigma))?.let { return it }
+        val cacheKey = key(model, sigma)
+        cache.get(cacheKey)?.let { return it }
+        return loads[cacheKey.hashCode().ushr(1) % loads.size].withLock {
+            cache.get(cacheKey) ?: withContext(Dispatchers.IO) {
+                loadUncached(context, model, sigma)
+            }
+        }
+    }
+
+    @OptIn(coil.annotation.ExperimentalCoilApi::class)
+    private suspend fun loadUncached(context: Context, model: String, sigma: Float): ImageBitmap? {
         val appContext = context.applicationContext
         val loader = appContext.imageLoader
         // Prefer an already-cached high/player URL if present on memory/disk so we pay 0 network bytes;

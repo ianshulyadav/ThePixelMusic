@@ -107,9 +107,11 @@ class HttpAddonClient(
         }
 
         internal fun parseSampleRateHz(json: JSONObject, qualityText: String): Int? {
-            if (json.has("sampleRate") && !json.isNull("sampleRate")) {
-                val raw = json.optDouble("sampleRate", 0.0)
-                if (raw > 0) return if (raw < 1000.0) (raw * 1000.0).toInt() else raw.toInt()
+            for (k in listOf("sampleRate", "sample_rate", "actual_sample_rate")) {
+                if (json.has(k) && !json.isNull(k)) {
+                    val raw = json.optDouble(k, 0.0)
+                    if (raw > 0) return if (raw < 1000.0) (raw * 1000.0).toInt() else raw.toInt()
+                }
             }
             if (json.has("sampleRateHz") && !json.isNull("sampleRateHz")) {
                 val raw = json.optInt("sampleRateHz", 0)
@@ -124,7 +126,7 @@ class HttpAddonClient(
         }
 
         internal fun parseBitDepth(json: JSONObject, qualityText: String): Int? {
-            for (k in listOf("bitDepth", "bits", "bitsPerSample")) {
+            for (k in listOf("bitDepth", "bit_depth", "actual_bit_depth", "bits", "bitsPerSample")) {
                 if (json.has(k) && !json.isNull(k)) {
                     val v = json.optInt(k, 0)
                     if (v in 8..64) return v
@@ -178,6 +180,7 @@ class HttpAddonClient(
             isLossless: Boolean,
         ): String {
             if (isAtmos) return "Dolby Atmos"
+            if (codec == "unknown") return "Unknown format"
             if (rawQuality.isNotBlank() && !rawQuality.equals("HIRES", true) && !rawQuality.equals("LOSSLESS", true) && !rawQuality.equals("HIGH", true)) {
                 return rawQuality
             }
@@ -189,7 +192,7 @@ class HttpAddonClient(
                     parts.add(khz)
                 }
                 parts.add(codec.uppercase(Locale.ROOT))
-                return if (parts.size > 1) parts.joinToString(" / ") else if (isHiRes) "Hi-Res FLAC" else "FLAC"
+                return if (parts.size == 1 && isHiRes) "Hi-Res " + parts.first() else parts.joinToString(" / ")
             }
             val kbps = if (bitrateBps > 0) "${bitrateBps / 1000}kbps " else ""
             return "$kbps${codec.uppercase(Locale.ROOT)}".trim()
@@ -201,6 +204,8 @@ class HttpAddonClient(
         query: String,
         isMeteredNetwork: Boolean = false,
         preferLossless: Boolean = true,
+        title: String = "",
+        artist: String = "",
     ): List<AddonTrackCandidate> = withContext(Dispatchers.IO) {
         val base = addon.sourceUrl.trim().trimEnd('/')
         if (base.isEmpty()) return@withContext emptyList()
@@ -212,6 +217,8 @@ class HttpAddonClient(
             .addQueryParameter("q", query)
         appendNegotiatedSettings(urlBuilder, addon, isMeteredNetwork, preferLossless)
 
+        if (title.isNotBlank()) urlBuilder.setQueryParameter("title", title.trim())
+        if (artist.isNotBlank()) urlBuilder.setQueryParameter("artist", artist.trim())
         val body = executeJsonGet(addon.unifiedSourceId, urlBuilder.build().toString()) ?: return@withContext emptyList()
         parseTracksPayload(body)
     }
@@ -260,10 +267,11 @@ class HttpAddonClient(
         appendNegotiatedSettings(streamUrlBuilder, addon, isMeteredNetwork, preferLossless)
 
         val startedAt = System.currentTimeMillis()
+        var missingRoute = false
         val rawBody = executeJsonGet(
             sourceId = addon.unifiedSourceId,
             url = streamUrlBuilder.build().toString(),
-            treat404AsSoftMiss = true,
+            onMissingRoute = { missingRoute = true },
         )
 
         val streamJson = rawBody?.let { runCatching { JSONObject(it) }.getOrNull() }
@@ -279,6 +287,7 @@ class HttpAddonClient(
             }
         }
 
+        if (!missingRoute) return@withContext null
         // Fallback: use the search row's own direct `streamURL` when `/stream/{id}` is absent/404s
         val fallbackDirect = candidate.directStreamUrl?.trim()?.takeIf { it.isNotEmpty() }
         if (fallbackDirect != null && !isMalformedStreamUrl(fallbackDirect)) {
@@ -316,7 +325,7 @@ class HttpAddonClient(
 
         val candidates = isrcCandidates.ifEmpty {
             val query = AddonTrackMatcher.buildSearchQuery(title, artists)
-            searchTracks(addon, query, isMeteredNetwork, preferLossless)
+            searchTracks(addon, query, isMeteredNetwork, preferLossless, title, artists.firstOrNull().orEmpty())
         }
 
         if (candidates.isEmpty()) return@withContext null
@@ -372,8 +381,7 @@ class HttpAddonClient(
         } else if ("quality" !in resolved) {
             resolved["quality"] = when {
                 !preferLossless -> "HIGH"
-                isMeteredNetwork -> "LOSSLESS"
-                else -> "HIRES"
+                else -> "LOSSLESS"
             }
         }
 
@@ -408,7 +416,8 @@ class HttpAddonClient(
         return when {
             !preferLossless -> matchOption("high", "320", "aac", "mp3") ?: options.last().value
             isMeteredNetwork -> matchOption("lossless", "16", "cd", "flac") ?: options.first().value
-            else -> matchOption("hires", "hi-res", "hi_res", "max", "24", "master", "lossless", "flac")
+            else -> matchOption("hires", "hi-res", "hi_res", "max", "24-bit", "24bit", "master")
+                ?: matchOption("lossless", "flac", "alac")
                 ?: options.first().value
         }
     }
@@ -416,7 +425,7 @@ class HttpAddonClient(
     private fun executeJsonGet(
         sourceId: String,
         url: String,
-        treat404AsSoftMiss: Boolean = false,
+        onMissingRoute: (() -> Unit)? = null,
     ): String? {
         val req = Request.Builder()
             .url(url)
@@ -436,7 +445,8 @@ class HttpAddonClient(
                     AddonHealthTracker.recordFailure(sourceId, "Deployment disabled / payment required (HTTP 402)", permanentHint = true)
                     return null
                 }
-                if (resp.code == 404 && treat404AsSoftMiss) {
+                if (resp.code == 404 && onMissingRoute != null) {
+                    onMissingRoute()
                     return null
                 }
                 if (!resp.isSuccessful) {
@@ -486,11 +496,12 @@ class HttpAddonClient(
                 val album = when (val alb = item.opt("album")) {
                     is JSONObject -> alb.optString("title").ifBlank { alb.optString("name") }
                     is String -> alb
-                    else -> item.optString("albumTitle")
+                    else -> item.optString("albumTitle").ifBlank { item.optString("album_name") }
                 }.trim().ifBlank { null }
 
                 val rawDur = when {
                     item.has("durationMs") && !item.isNull("durationMs") -> item.optLong("durationMs", 0L)
+                    item.has("duration_ms") && !item.isNull("duration_ms") -> item.optLong("duration_ms", 0L)
                     item.has("duration") && !item.isNull("duration") -> {
                         val d = item.optDouble("duration", 0.0)
                         if (d > 10_000) d.toLong() else (d * 1000.0).toLong()
@@ -530,6 +541,14 @@ class HttpAddonClient(
                         artworkUrl = item.optString("artworkURL")
                             .ifBlank { item.optString("albumArtworkURL") }
                             .ifBlank { item.optString("cover") }
+                            .ifBlank {
+                                when (val imgs = item.opt("images")) {
+                                    is String -> imgs
+                                    is JSONArray -> imgs.optString(0).ifBlank { imgs.optJSONObject(0)?.optString("url").orEmpty() }
+                                    is JSONObject -> imgs.optString("url")
+                                    else -> ""
+                                }
+                            }
                             .trim()
                             .ifBlank { null },
                         formatHint = item.optString("format").trim().ifBlank { null },
@@ -548,7 +567,7 @@ class HttpAddonClient(
         candidate: AddonTrackCandidate,
         json: JSONObject,
     ): AddonResolvedStream? {
-        if (json.optBoolean("encrypted", false)) {
+        if (json.optBoolean("encrypted", false) || json.optInt("encrypted") == 1) {
             Timber.tag(TAG).w("%s: rejecting encrypted stream for %s", addon.name, candidate.id)
             return null
         }
@@ -618,7 +637,6 @@ class HttpAddonClient(
             json.optString("format"),
             json.optString("container"),
             json.optString("containerFormat"),
-            candidate.formatHint.orEmpty(),
         ).map { it.trim().lowercase(Locale.ROOT) }
             .firstOrNull { it in AUDIO_CODECS }
 
@@ -636,13 +654,14 @@ class HttpAddonClient(
         val codec = when {
             statedCodec != null -> statedCodec
             isAtmos -> "eac3-joc"
-            qualityText.contains("FLAC", ignoreCase = true) ||
-                qualityText.contains("LOSSLESS", ignoreCase = true) ||
-                qualityText.contains("HI-RES", ignoreCase = true) ||
-                qualityText.contains("HIRES", ignoreCase = true) -> "flac"
-            qualityText.contains("ALAC", ignoreCase = true) -> "alac"
+            rawMime.equals("audio/flac", true) -> "flac"
+            rawMime.equals("audio/alac", true) -> "alac"
+            rawMime.equals("audio/mpeg", true) -> "mp3"
+            rawMime.equals("audio/aac", true) -> "aac"
             urlExt in AUDIO_CODECS -> urlExt
-            else -> "flac"
+            qualityText.contains("ALAC", true) -> "alac"
+            qualityText.contains("FLAC", true) -> "flac"
+            else -> "unknown"
         }
 
         val audioMime = when (codec) {
@@ -655,7 +674,7 @@ class HttpAddonClient(
             "opus", "webm" -> "audio/webm"
             "ogg", "vorbis" -> "audio/ogg"
             "eac3-joc", "ec3-joc", "eac3" -> "audio/eac3-joc"
-            else -> if (rawMime.startsWith("audio/")) rawMime else "audio/flac"
+            else -> if (rawMime.startsWith("audio/")) rawMime else "application/octet-stream"
         }
 
         val sampleRate = parseSampleRateHz(json, qualityText)

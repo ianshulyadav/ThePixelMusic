@@ -51,7 +51,9 @@ internal fun ImmersiveCoverBackdrop(
     /** How far below the top edge the artwork starts (it still fills the full width). */
     topOffset: androidx.compose.ui.unit.Dp = 0.dp,
     /** Optional looping canvas video drawn over the cover once its first frame is ready. */
-    canvasVideoUrl: String? = null
+    canvasVideoUrl: String? = null,
+    morphTracker: ArtworkMorphTracker? = null,
+    expansionFractionProvider: (() -> Float)? = null
 ) {
     val context = LocalContext.current
     val targetSize = remember(albumArtQuality) {
@@ -81,27 +83,45 @@ internal fun ImmersiveCoverBackdrop(
         modifier = modifier
             .graphicsLayer {
                 alpha = if (visibleProvider()) 1f else 0f
-                // Offscreen so the DstIn gradient below masks only the artwork.
-                compositingStrategy = CompositingStrategy.Offscreen
+                val fadeAlpha = if (morphTracker != null && expansionFractionProvider != null) {
+                    morphTracker.evaluate(expansionFractionProvider()).nonArtAlpha
+                } else {
+                    1f
+                }
+                // Offscreen only while the DstOut edge mask is actively fading artwork.
+                // Skips a full-screen offscreen layer during the fast circle-to-poster fly phase.
+                compositingStrategy = if (fadeAlpha > 0.001f) {
+                    CompositingStrategy.Offscreen
+                } else {
+                    CompositingStrategy.Auto
+                }
             }
             .drawWithCache {
                 // Full-bleed cover, nudged down by [topOffset]: fade it in from the top so the
                 // poster's upper edge sits clear of the status bar / top buttons, and keep the
-                // soft fade into the title at the bottom.
+                // soft fade into the title at the bottom. Uses DstOut so mask strength scales
+                // smoothly from 0 (crisp mini-player circle) to 1 (identical settled edge fade).
                 val h = size.height.coerceAtLeast(1f)
                 val topStart = (topOffset.toPx() * 0.35f / h).coerceIn(0f, 0.3f)
                 val topEnd = ((topOffset.toPx() + 28.dp.toPx()) / h).coerceIn(topStart, 0.4f)
-                val mask = Brush.verticalGradient(
-                    0f to Color.Transparent,
-                    topStart to Color.Black.copy(alpha = 0.35f),
-                    topEnd to Color.Black,
-                    0.72f.coerceAtLeast(topEnd) to Color.Black,
-                    0.86f.coerceAtLeast(topEnd) to Color.Black.copy(alpha = 0.55f),
-                    1f to Color.Transparent
+                val inverseMask = Brush.verticalGradient(
+                    0f to Color.Black,
+                    topStart to Color.Black.copy(alpha = 0.65f),
+                    topEnd to Color.Transparent,
+                    0.72f.coerceAtLeast(topEnd) to Color.Transparent,
+                    0.86f.coerceAtLeast(topEnd) to Color.Black.copy(alpha = 0.45f),
+                    1f to Color.Black
                 )
                 onDrawWithContent {
                     drawContent()
-                    drawRect(brush = mask, blendMode = BlendMode.DstIn)
+                    val fadeAlpha = if (morphTracker != null && expansionFractionProvider != null) {
+                        morphTracker.evaluate(expansionFractionProvider()).nonArtAlpha
+                    } else {
+                        1f
+                    }
+                    if (fadeAlpha > 0.001f) {
+                        drawRect(brush = inverseMask, blendMode = BlendMode.DstOut, alpha = fadeAlpha)
+                    }
                 }
             }
     ) {
@@ -160,6 +180,13 @@ internal fun ImmersiveCoverBackdrop(
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
                 .height(140.dp)
+                .graphicsLayer {
+                    alpha = if (morphTracker != null && expansionFractionProvider != null) {
+                        morphTracker.evaluate(expansionFractionProvider()).nonArtAlpha
+                    } else {
+                        1f
+                    }
+                }
                 .background(
                     Brush.verticalGradient(
                         listOf(Color.Black.copy(alpha = 0.22f), Color.Transparent)

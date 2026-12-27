@@ -76,6 +76,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -636,6 +639,10 @@ fun HomeScreen(
                                                 contentType = "quick_picks_section"
                                             ) {
                                                 QuickPicksSection(
+                                                    modifier = if (isBenchmarkMode) {
+                                                        Modifier.semantics { testTagsAsResourceId = true }
+                                                            .testTag("home_quick_picks")
+                                                    } else Modifier,
                                                     songs = quickPicks,
                                                     onSongClick = { song ->
                                                         playerViewModel.showAndPlaySong(song, quickPicks, "Quick Picks")
@@ -940,30 +947,8 @@ private fun YourMixEmptyPlaceholder(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            val surfaceShape = remember {
-                AbsoluteSmoothCornerShape(
-                    cornerRadiusTL = 28.dp,
-                    smoothnessAsPercentTR = 60,
-                    cornerRadiusBR = 28.dp,
-                    smoothnessAsPercentTL = 60,
-                    cornerRadiusBL = 28.dp,
-                    smoothnessAsPercentBR = 60,
-                    cornerRadiusTR = 28.dp,
-                    smoothnessAsPercentBL = 60,
-                )
-            }
-            val buttonShape = remember {
-                AbsoluteSmoothCornerShape(
-                    cornerRadiusTL = 22.dp,
-                    smoothnessAsPercentTR = 60,
-                    cornerRadiusBR = 22.dp,
-                    smoothnessAsPercentTL = 60,
-                    cornerRadiusBL = 22.dp,
-                    smoothnessAsPercentBR = 60,
-                    cornerRadiusTR = 22.dp,
-                    smoothnessAsPercentBL = 60,
-                )
-            }
+            val surfaceShape = remember { RoundedCornerShape(28.dp) }
+            val buttonShape = remember { RoundedCornerShape(22.dp) }
 
             Surface(
                 modifier = Modifier.size(76.dp),
@@ -1066,6 +1051,12 @@ fun YourMixHeader(
             onClick = onPlayShuffled,
             containerColor = if (isShuffleEnabled) colors.primary else colors.tertiaryContainer,
             contentColor = if (isShuffleEnabled) colors.onPrimary else colors.onTertiaryContainer,
+            elevation = androidx.compose.material3.FloatingActionButtonDefaults.elevation(
+                defaultElevation = 0.dp,
+                pressedElevation = 0.dp,
+                hoveredElevation = 0.dp,
+                focusedElevation = 0.dp
+            ),
             shape = androidx.compose.foundation.shape.CircleShape
         ) {
             Icon(

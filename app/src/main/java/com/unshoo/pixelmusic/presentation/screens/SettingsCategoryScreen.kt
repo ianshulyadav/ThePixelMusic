@@ -992,6 +992,23 @@ fun SettingsCategoryScreen(
                                         },
                                         leadingIcon = { Icon(Icons.Outlined.Layers, null, tint = MaterialTheme.colorScheme.secondary) }
                                     )
+                                    val morphControls by com.unshoo.pixelmusic.presentation.components.rememberBooleanPreference(
+                                        ctx, com.unshoo.pixelmusic.presentation.components.UiEffectPreferenceKeys.FULL_PLAYER_MORPH_CONTROLS, true
+                                    )
+                                    SwitchSettingItem(
+                                        title = "Animate controls on open",
+                                        subtitle = "Smoothly morph album art, title, and playback controls from the mini player",
+                                        checked = morphControls,
+                                        onCheckedChange = { enabled ->
+                                            prefScope.launch {
+                                                ctx.applicationContext.setBooleanPreference(
+                                                    com.unshoo.pixelmusic.presentation.components.UiEffectPreferenceKeys.FULL_PLAYER_MORPH_CONTROLS,
+                                                    enabled
+                                                )
+                                            }
+                                        },
+                                        leadingIcon = { Icon(Icons.Rounded.GraphicEq, null, tint = MaterialTheme.colorScheme.secondary) }
+                                    )
                                 }
                                 ThemeSelectorItem(
                                     label = stringResource(R.string.setcat_player_theme_label),

@@ -200,18 +200,9 @@ private fun DailyMixCard(
         (withArt + songs).distinctBy { it.id }.take(3).toImmutableList()
     }
     val visibleSongs = songs.take(4).toImmutableList()
-    val cornerRadius = 30.dp
+    val cardShape = remember { RoundedCornerShape(30.dp) }
     Card(
-        shape = AbsoluteSmoothCornerShape(
-            cornerRadiusBR = cornerRadius,
-            smoothnessAsPercentTL = 60,
-            cornerRadiusTR = cornerRadius,
-            smoothnessAsPercentTR = 60,
-            cornerRadiusBL = cornerRadius,
-            smoothnessAsPercentBL = 60,
-            cornerRadiusTL = cornerRadius,
-            smoothnessAsPercentBR = 60
-        ),
+        shape = cardShape,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
         elevation = CardDefaults.elevatedCardElevation(0.dp),
         modifier = Modifier.fillMaxWidth()
@@ -327,24 +318,17 @@ fun DailyMixHeader(
 }
 
 @Composable
-fun threeShapeSwitch(index: Int, thirdShapeCornerRadius: Dp = 16.dp): Shape { // Ensure the function returns a Shape
-    return when (index) { // Return the result of the when expression
-        0 -> RoundedStarShape(
-            sides = 6,
-            rotation = 10f
-        )
-        1 -> CircleShape
-        2 -> AbsoluteSmoothCornerShape(
-            cornerRadiusBL = thirdShapeCornerRadius,
-            cornerRadiusTR = thirdShapeCornerRadius,
-            smoothnessAsPercentBL = 60,
-            smoothnessAsPercentTR = 60,
-            cornerRadiusTL = thirdShapeCornerRadius,
-            cornerRadiusBR = thirdShapeCornerRadius,
-            smoothnessAsPercentTL = 60,
-            smoothnessAsPercentBR = 60
-        )
-        else -> CircleShape // It's good practice to have a default case
+fun threeShapeSwitch(index: Int, thirdShapeCornerRadius: Dp = 16.dp): Shape {
+    return remember(index, thirdShapeCornerRadius) {
+        when (index) {
+            0 -> RoundedStarShape(
+                sides = 6,
+                rotation = 10f
+            )
+            1 -> CircleShape
+            2 -> RoundedCornerShape(thirdShapeCornerRadius)
+            else -> CircleShape
+        }
     }
 }
 
@@ -365,21 +349,31 @@ private fun DailyMixSongList(
     }.collectAsStateWithLifecycle(initialValue = playerViewModel.stablePlayerState.value.currentSong?.id)
     val itemContainerColor = MaterialTheme.colorScheme.surfaceContainerLow
 
+    val topRowShape = remember { RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = 10.dp, bottomEnd = 10.dp) }
+    val middleRowShape = remember { RoundedCornerShape(10.dp) }
+    val bottomRowShape = remember { RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp, bottomStart = 24.dp, bottomEnd = 24.dp) }
+    val singleRowShape = remember { RoundedCornerShape(24.dp) }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 8.dp, start = 8.dp, end = 8.dp)
-            .clip(RoundedCornerShape(24.dp)),
+            .padding(top = 8.dp, start = 8.dp, end = 8.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
-        songs.forEach { song ->
+        songs.forEachIndexed { index, song ->
+            val rowShape = when {
+                songs.size == 1 -> singleRowShape
+                index == 0 -> topRowShape
+                index == songs.lastIndex -> bottomRowShape
+                else -> middleRowShape
+            }
             EnhancedSongListItem(
                 song = song,
                 isCurrentSong = currentSongId == song.id,
                 isPlaying = isPlaying && currentSongId == song.id,
                 containerColorOverride = itemContainerColor,
                 onMoreOptionsClick = onMoreOptionsClick,
-                customShape = RoundedCornerShape(10.dp),
+                customShape = rowShape,
                 showAlbumArt = true,
                 onClick = {
                     playerViewModel.showAndPlaySong(
@@ -407,17 +401,14 @@ private fun ViewAllDailyMixButton(
         colors = ButtonDefaults.filledTonalButtonColors(
             containerColor = Color.Transparent
         ),
-        shape = AbsoluteSmoothCornerShape(
-            cornerRadiusTL = 10.dp,
-            cornerRadiusTR = 10.dp,
-            smoothnessAsPercentTL = 70,
-            smoothnessAsPercentTR = 70,
-            cornerRadiusBL = 60.dp,
-            cornerRadiusBR = 60.dp,
-            smoothnessAsPercentBL = 70,
-            smoothnessAsPercentBR = 70
-
-        )
+        shape = remember {
+            RoundedCornerShape(
+                topStart = 10.dp,
+                topEnd = 10.dp,
+                bottomStart = 30.dp,
+                bottomEnd = 30.dp
+            )
+        }
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),

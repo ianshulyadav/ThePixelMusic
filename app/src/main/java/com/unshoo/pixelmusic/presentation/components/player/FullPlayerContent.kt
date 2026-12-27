@@ -80,6 +80,11 @@ fun FullPlayerContent(
         key = UiEffectPreferenceKeys.NOW_PLAYING_KINETIC_LAYOUT,
         default = false
     )
+    val morphControlsEnabled by rememberBooleanPreference(
+        context = LocalContext.current,
+        key = UiEffectPreferenceKeys.FULL_PLAYER_MORPH_CONTROLS,
+        default = true
+    )
 
     // Full screen mode: hide status + navigation bars while the full player is open.
     // BUGFIX: this lived only in the Expressive layout, so with the default (Classic) layout the
@@ -112,6 +117,7 @@ fun FullPlayerContent(
         ExpressiveFullPlayerContent(
             isLandscape = isLandscape,
             kineticStyle = useKineticLayout,
+            animateControlsOnOpen = morphControlsEnabled,
             currentSong = currentSong,
             currentPlaybackQueue = currentPlaybackQueue,
             currentQueueSourceName = currentQueueSourceName,
@@ -152,6 +158,7 @@ fun FullPlayerContent(
     } else {
         ClassicFullPlayerContent(
             isLandscape = isLandscape,
+            animateControlsOnOpen = morphControlsEnabled,
             currentSong = currentSong,
             currentPlaybackQueue = currentPlaybackQueue,
             currentQueueSourceName = currentQueueSourceName,

@@ -78,7 +78,6 @@ import com.unshoo.pixelmusic.data.model.update.AppReleaseInfo
 import com.unshoo.pixelmusic.data.update.AppUpdateDownloadManager
 import com.unshoo.pixelmusic.data.update.UpdateDownloadState
 import com.unshoo.pixelmusic.ui.theme.GoogleSansRounded
-import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 import java.io.File
 import java.util.Locale
 
@@ -176,7 +175,7 @@ fun AppUpdateBottomSheet(
             // Hero Update Card
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = AbsoluteSmoothCornerShape(24.dp, 60),
+                shape = RoundedCornerShape(24.dp),
                 color = MaterialTheme.colorScheme.surfaceContainer,
                 tonalElevation = 2.dp
             ) {
@@ -187,7 +186,7 @@ fun AppUpdateBottomSheet(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Surface(
-                        shape = AbsoluteSmoothCornerShape(18.dp, 60),
+                        shape = RoundedCornerShape(18.dp),
                         color = MaterialTheme.colorScheme.primaryContainer,
                         modifier = Modifier.size(60.dp)
                     ) {
@@ -271,7 +270,7 @@ fun AppUpdateBottomSheet(
 
                 // Card 1: Architecture
                 Surface(
-                    shape = AbsoluteSmoothCornerShape(16.dp, 60),
+                    shape = RoundedCornerShape(16.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     modifier = Modifier
                         .weight(1f)
@@ -309,7 +308,7 @@ fun AppUpdateBottomSheet(
 
                 // Card 2: Package Size
                 Surface(
-                    shape = AbsoluteSmoothCornerShape(16.dp, 60),
+                    shape = RoundedCornerShape(16.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     modifier = Modifier
                         .weight(1f)
@@ -346,7 +345,7 @@ fun AppUpdateBottomSheet(
 
                 // Card 3: Source / Verification
                 Surface(
-                    shape = AbsoluteSmoothCornerShape(16.dp, 60),
+                    shape = RoundedCornerShape(16.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     modifier = Modifier
                         .weight(1f)
@@ -385,7 +384,7 @@ fun AppUpdateBottomSheet(
             // Changelog / What's New Card
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = AbsoluteSmoothCornerShape(20.dp, 60),
+                shape = RoundedCornerShape(20.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh
             ) {
                 Column(
@@ -509,7 +508,7 @@ fun AppUpdateBottomSheet(
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Surface(
-                                shape = AbsoluteSmoothCornerShape(20.dp, 60),
+                                shape = RoundedCornerShape(20.dp),
                                 color = MaterialTheme.colorScheme.surfaceContainerHighest,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
@@ -645,7 +644,7 @@ fun AppUpdateBottomSheet(
                                 OutlinedButton(
                                     onClick = openGitHub,
                                     modifier = Modifier.height(52.dp),
-                                    shape = AbsoluteSmoothCornerShape(16.dp, 60),
+                                    shape = RoundedCornerShape(16.dp),
                                     contentPadding = PaddingValues(horizontal = 14.dp)
                                 ) {
                                     Icon(
@@ -667,7 +666,7 @@ fun AppUpdateBottomSheet(
                                     modifier = Modifier
                                         .weight(1f)
                                         .height(52.dp),
-                                    shape = AbsoluteSmoothCornerShape(16.dp, 60),
+                                    shape = RoundedCornerShape(16.dp),
                                     contentPadding = PaddingValues(horizontal = 14.dp),
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = MaterialTheme.colorScheme.primary,
@@ -716,7 +715,7 @@ fun AppUpdateBottomSheet(
                                 OutlinedButton(
                                     onClick = openGitHub,
                                     modifier = Modifier.height(50.dp),
-                                    shape = AbsoluteSmoothCornerShape(16.dp, 60),
+                                    shape = RoundedCornerShape(16.dp),
                                     contentPadding = PaddingValues(horizontal = 14.dp)
                                 ) {
                                     Icon(
@@ -744,7 +743,7 @@ fun AppUpdateBottomSheet(
                                     modifier = Modifier
                                         .weight(1f)
                                         .height(50.dp),
-                                    shape = AbsoluteSmoothCornerShape(16.dp, 60),
+                                    shape = RoundedCornerShape(16.dp),
                                     contentPadding = PaddingValues(horizontal = 14.dp)
                                 ) {
                                     Icon(
@@ -773,7 +772,7 @@ fun AppUpdateBottomSheet(
                             OutlinedButton(
                                 onClick = openGitHub,
                                 modifier = Modifier.height(52.dp),
-                                shape = AbsoluteSmoothCornerShape(16.dp, 60),
+                                shape = RoundedCornerShape(16.dp),
                                 contentPadding = PaddingValues(horizontal = 14.dp)
                             ) {
                                 Icon(
@@ -806,7 +805,7 @@ fun AppUpdateBottomSheet(
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(52.dp),
-                                shape = AbsoluteSmoothCornerShape(16.dp, 60),
+                                shape = RoundedCornerShape(16.dp),
                                 contentPadding = PaddingValues(horizontal = 14.dp),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = MaterialTheme.colorScheme.primary,
