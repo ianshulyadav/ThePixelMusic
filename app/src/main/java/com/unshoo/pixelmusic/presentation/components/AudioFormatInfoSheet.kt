@@ -49,6 +49,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BluetoothAudio
@@ -85,6 +86,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -125,6 +127,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.graphics.shapes.Morph
 import androidx.graphics.shapes.MutableCubic
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.android.material.color.utilities.Hct
 import com.unshoo.pixelmusic.R
 import com.unshoo.pixelmusic.data.model.Song
@@ -132,7 +135,9 @@ import com.unshoo.pixelmusic.data.service.player.ActiveDecoderInfo
 import com.unshoo.pixelmusic.data.service.player.HiFiCapabilityChecker
 import com.unshoo.pixelmusic.presentation.screens.lossless.AppleMusicIcon
 import com.unshoo.pixelmusic.presentation.viewmodel.LOCAL_STORAGE_SOURCE
+import com.unshoo.pixelmusic.presentation.viewmodel.ThemeStateHolder
 import com.unshoo.pixelmusic.ui.theme.GoogleSansRounded
+import com.unshoo.pixelmusic.ui.theme.LocalPixelMusicDarkTheme
 import com.unshoo.pixelmusic.utils.AudioMetaUtils
 import kotlinx.coroutines.launch
 import java.io.File
@@ -171,19 +176,19 @@ private fun rememberStreamPalette(): StreamPalette {
         val primary = Hct.fromInt(colors.primary.toArgb())
         val baseHue = if (primary.chroma < 8.0) 305.0 else primary.hue
 
-        fun accent(rotation: Double, darkNode: Color, darkIcon: Color): StageColors {
-            val hue = if (light) baseHue + rotation else Hct.fromInt(darkNode.toArgb()).hue
+        fun accent(rotation: Double): StageColors {
+            val hue = baseHue + rotation
             fun tone(offset: Double, chroma: Double, value: Double) =
                 Color(Hct.from(hue + offset, chroma, value).toInt())
 
             val node = MeshColors(
-                base = if (light) tone(0.0, 38.0, 81.0) else darkNode,
+                base = tone(0.0, 38.0, if (light) 81.0 else 84.0),
                 vivid = tone(0.0, 58.0, 72.0),
                 accent = tone(50.0, 50.0, 76.0),
                 highlight = tone(-12.0, 30.0, 91.0),
-                label = if (light) tone(0.0, 52.0, 23.0) else darkIcon,
+                label = tone(0.0, 52.0, if (light) 23.0 else 19.0),
             )
-            return StageColors(node, if (light) tone(0.0, 52.0, 48.0) else darkNode)
+            return StageColors(node, tone(0.0, 52.0, if (light) 48.0 else 76.0))
         }
 
         // A warm primary gives coral and gold. Rotate both together for other
@@ -195,11 +200,11 @@ private fun rememberStreamPalette(): StreamPalette {
         val lift = if (light) 0.0 else 4.0
 
         StreamPalette(
-            source = accent(0.0, colors.primary, colors.onPrimary),
-            decoder = accent(-55.0, colors.tertiary, colors.onTertiary),
-            resampler = accent(-144.0, colors.secondary, colors.onSecondary),
-            engine = accent(100.0, colors.primary, colors.onPrimary),
-            output = accent(48.0, colors.tertiary, colors.onTertiary),
+            source = accent(0.0),
+            decoder = accent(-55.0),
+            resampler = accent(-144.0),
+            engine = accent(100.0),
+            output = accent(48.0),
             button = MeshColors(
                 base = finishColor(-4.0, 55.0, 71.0 + lift),
                 vivid = finishColor(0.0, 74.0, 64.0 + lift),
@@ -237,7 +242,25 @@ private object PipelineMorphs {
 }
 
 @Composable
+private fun StreamInfoTheme(
+    artwork: String?,
+    themeStateHolder: ThemeStateHolder,
+    content: @Composable () -> Unit,
+) {
+    // Scope collection to this artwork so a song change cannot reuse the previous cover's colors.
+    val palette = key(artwork) {
+        val schemes = remember(themeStateHolder, artwork) {
+            themeStateHolder.getAlbumColorSchemeFlow(artwork.orEmpty())
+        }
+        schemes.collectAsStateWithLifecycle().value
+    }
+    val scheme = if (LocalPixelMusicDarkTheme.current) palette?.dark else palette?.light
+    MaterialTheme(colorScheme = scheme ?: MaterialTheme.colorScheme, content = content)
+}
+
+@Composable
 fun AudioFormatInfoSheet(
+    themeStateHolder: ThemeStateHolder,
     song: Song?,
     mimeType: String?,
     bitrate: Int?,
@@ -251,7 +274,7 @@ fun AudioFormatInfoSheet(
     hiFiModeEnabled: Boolean = false,
     onSwitchSource: (() -> Unit)? = null,
     onDismiss: () -> Unit
-) {
+) = StreamInfoTheme(song?.albumArtUriString, themeStateHolder) {
     val context = LocalContext.current
     val scrollState = rememberScrollState()
     val colors = MaterialTheme.colorScheme
@@ -266,10 +289,11 @@ fun AudioFormatInfoSheet(
         }.getOrDefault(false)
     }
 
-    // Derive codec once for the single header badge (never repeated across rows).
     val codecName = remember(mimeType, filePath, formatTag) {
         val pathLower = filePath?.lowercase(Locale.ROOT).orEmpty()
         when {
+            mimeType?.contains("opus", ignoreCase = true) == true ||
+                formatTag?.contains("opus", ignoreCase = true) == true -> "Opus"
             pathLower.endsWith(".flac") -> "FLAC"
             pathLower.endsWith(".alac") -> "ALAC"
             pathLower.endsWith(".wav") -> "WAV"
@@ -283,7 +307,6 @@ fun AudioFormatInfoSheet(
             formatTag?.contains("WAV", ignoreCase = true) == true -> "WAV"
             mimeType?.contains("flac", ignoreCase = true) == true -> "FLAC"
             mimeType?.contains("alac", ignoreCase = true) == true -> "ALAC"
-            mimeType?.contains("opus", ignoreCase = true) == true -> "Opus"
             mimeType != null -> {
                 val clean = AudioMetaUtils.mimeTypeToFormat(mimeType)
                 clean.takeIf { it != "-" }?.uppercase(Locale.ROOT)
@@ -336,6 +359,8 @@ fun AudioFormatInfoSheet(
         when {
             song?.isLocal == true -> LOCAL_STORAGE_SOURCE
             !provider.isNullOrBlank() -> provider
+            song?.id?.startsWith("monochrome_") == true ||
+                song?.contentUriString?.startsWith("monochrome://") == true -> "Monochrome"
             formatTag?.contains("QOBUZ", ignoreCase = true) == true -> "Qobuz MAX"
             formatTag?.contains("TIDAL", ignoreCase = true) == true -> "Tidal HiFi"
             formatTag?.contains("DEEZER", ignoreCase = true) == true -> "Deezer HiFi"
@@ -344,17 +369,8 @@ fun AudioFormatInfoSheet(
             else -> null
         }
     }
-    val localSource = resolvedProvider == LOCAL_STORAGE_SOURCE
-    val providerName = resolvedProvider?.let { raw ->
-        when (raw.uppercase(Locale.ROOT)) {
-            "LOCAL STORAGE" -> "Local"
-            "APPLE", "APPLE MUSIC" -> "Apple Music"
-            "MONOCHROME" -> "Monochrome"
-            "JIOSAAVN" -> "JioSaavn"
-            "YOUTUBE" -> "YouTube"
-            else -> raw
-        }
-    }
+    val source = remember(resolvedProvider) { StreamProvider.from(resolvedProvider) }
+    val providerName = source?.displayName ?: resolvedProvider
 
     val trackSizeText = remember(song, filePath, bitrate) {
         val path = filePath ?: song?.path
@@ -386,6 +402,9 @@ fun AudioFormatInfoSheet(
 
     val palette = rememberStreamPalette()
     val specPills = buildList {
+        codecName?.takeIf { it.isNotBlank() }?.let {
+            add(StreamSpecPill(Icons.Rounded.GraphicEq, it, MaterialShapes.SoftBurst.toShape()))
+        }
         bitDepthText?.let { add(StreamSpecPill(Icons.Rounded.HighQuality, it, cookie9)) }
         sampleRateText?.let { add(StreamSpecPill(Icons.Rounded.Speed, it, CircleShape)) }
         bitrateText?.let { add(StreamSpecPill(Icons.Rounded.Equalizer, it, flower)) }
@@ -408,7 +427,7 @@ fun AudioFormatInfoSheet(
         activeDecoderInfo, sampleRate, sampleRateText,
         nativeSampleRate, nativeRateText, isRateMatched,
         hifiStatusLabel, activeAudioOutput, outputIcon,
-        palette, localSource,
+        palette, source,
     ) {
         buildList {
             val sourceDetail = listOfNotNull(channels, trackSizeText).joinToString(" · ").takeIf { it.isNotBlank() }
@@ -418,7 +437,7 @@ fun AudioFormatInfoSheet(
                         label = "SOURCE",
                         primaryLine = providerName ?: "Stream",
                         secondaryLine = sourceDetail,
-                        icon = if (localSource) Icons.Rounded.AudioFile else Icons.Rounded.GraphicEq,
+                        icon = if (source == StreamProvider.LOCAL) Icons.Rounded.AudioFile else Icons.Rounded.GraphicEq,
                         morph = PipelineMorphs.source,
                         accent = palette.source,
                     )
@@ -509,7 +528,6 @@ fun AudioFormatInfoSheet(
                 .padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            // Header: title + single codec pill badge + close button (zero shadows).
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -517,41 +535,12 @@ fun AudioFormatInfoSheet(
             ) {
                 Text(
                     text = stringResource(R.string.stream_info_title),
-                    modifier = Modifier.semantics { heading() },
+                    modifier = Modifier.weight(1f).semantics { heading() },
                     style = MaterialTheme.typography.headlineSmall,
                     fontFamily = GoogleSansRounded,
                     fontWeight = FontWeight.Bold,
                     color = colors.onSurface,
                 )
-                if (!codecName.isNullOrBlank()) {
-                    Surface(
-                        shape = CircleShape,
-                        color = colors.tertiaryContainer,
-                        contentColor = colors.onTertiaryContainer,
-                        shadowElevation = 0.dp,
-                        tonalElevation = 0.dp,
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.GraphicEq,
-                                contentDescription = null,
-                                modifier = Modifier.size(14.dp),
-                            )
-                            Text(
-                                text = codecName,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontFamily = GoogleSansRounded,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                            )
-                        }
-                    }
-                }
-                Spacer(Modifier.weight(1f))
                 FilledTonalIconButton(
                     onClick = {
                         scope.launch {
@@ -574,140 +563,24 @@ fun AudioFormatInfoSheet(
                 }
             }
 
-            // Unified M3 Expressive Track + Source card with small rounded icon container & small pill button.
-            if (song != null || providerName != null) {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(28.dp),
-                    color = colors.secondaryContainer,
-                    contentColor = colors.onSecondaryContainer,
-                    shadowElevation = 0.dp,
-                    tonalElevation = 0.dp,
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        if (song != null) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                SmartImage(
-                                    model = song.albumArtUriString,
-                                    contentDescription = null,
-                                    shape = RoundedCornerShape(16.dp),
-                                    modifier = Modifier.size(50.dp),
-                                    contentScale = ContentScale.Crop,
-                                )
-                                Column(Modifier.weight(1f)) {
-                                    Text(
-                                        text = song.title,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontFamily = GoogleSansRounded,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = song.artist,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        fontFamily = GoogleSansRounded,
-                                        color = colors.onSecondaryContainer.copy(alpha = 0.78f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
+            if (song != null || providerName != null || onSwitchSource != null) {
+                StreamTrackCard(
+                    song = song,
+                    providerName = providerName,
+                    provider = source,
+                    accent = palette.source.node,
+                    onSwitch = onSwitchSource?.let { switch ->
+                        {
+                            scope.launch {
+                                sheet.hide()
+                                if (!sheet.isVisible) {
+                                    onDismiss()
+                                    switch()
                                 }
                             }
                         }
-                        if (song != null && (providerName != null || onSwitchSource != null)) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(1.dp)
-                                    .background(colors.onSecondaryContainer.copy(alpha = 0.10f)),
-                            )
-                        }
-                        if (providerName != null || onSwitchSource != null) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = colors.surface,
-                                    shadowElevation = 0.dp,
-                                    tonalElevation = 0.dp,
-                                    modifier = Modifier.size(40.dp),
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        ProviderMark(
-                                            name = providerName.orEmpty(),
-                                            local = localSource,
-                                        )
-                                    }
-                                }
-                                Column(Modifier.weight(1f)) {
-                                    Text(
-                                        text = stringResource(R.string.stream_provider),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontFamily = GoogleSansRounded,
-                                        color = colors.onSecondaryContainer.copy(alpha = 0.72f),
-                                    )
-                                    Text(
-                                        text = providerName ?: "Stream",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontFamily = GoogleSansRounded,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                if (onSwitchSource != null) {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = colors.primary,
-                                        contentColor = colors.onPrimary,
-                                        shadowElevation = 0.dp,
-                                        tonalElevation = 0.dp,
-                                        modifier = Modifier
-                                            .heightIn(min = 36.dp)
-                                            .clip(CircleShape)
-                                            .bounceClick(scaleDown = 0.94f) {
-                                                scope.launch {
-                                                    sheet.hide()
-                                                    if (!sheet.isVisible) {
-                                                        onDismiss()
-                                                        onSwitchSource()
-                                                    }
-                                                }
-                                            },
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.SwapHoriz,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(16.dp),
-                                            )
-                                            Text(
-                                                text = stringResource(R.string.stream_change_source),
-                                                style = MaterialTheme.typography.labelMedium,
-                                                fontFamily = GoogleSansRounded,
-                                                fontWeight = FontWeight.SemiBold,
-                                                maxLines = 1,
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+                    },
+                )
             }
 
             if (specPills.isNotEmpty()) StreamSpecs(specPills)
@@ -811,22 +684,155 @@ fun AudioFormatInfoSheet(
 }
 
 @Composable
+private fun StreamTrackCard(
+    song: Song?,
+    providerName: String?,
+    provider: StreamProvider?,
+    accent: MeshColors,
+    onSwitch: (() -> Unit)?,
+) {
+    val colors = MaterialTheme.colorScheme
+    val rowShape = RoundedCornerShape(6.dp)
+    // The cover and provider mark share the pipeline's icon axis and text inset.
+    Column(
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (song != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(lerp(colors.surfaceContainerHigh, colors.primaryContainer, 0.22f), rowShape)
+                    .padding(start = 13.dp, end = 18.dp, top = 13.dp, bottom = 13.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SmartImage(
+                    model = song.albumArtUriString,
+                    contentDescription = null,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.size(52.dp),
+                    contentScale = ContentScale.Crop,
+                )
+                Column(Modifier.weight(1f).padding(start = 9.dp)) {
+                    Text(
+                        text = song.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontFamily = GoogleSansRounded,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = song.artist,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = GoogleSansRounded,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+        if (providerName != null || onSwitch != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(colors.surfaceContainerHigh, rowShape)
+                    .padding(start = 18.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)
+                    .heightIn(min = 48.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .background(
+                            lerp(colors.surfaceContainerHighest, colors.primary, 0.10f),
+                            MaterialShapes.Cookie12Sided.toShape(),
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    ProviderMark(provider, Modifier.size(26.dp), colors.onSurface)
+                }
+                Column(Modifier.weight(1f).padding(start = 14.dp, end = 6.dp)) {
+                    Text(
+                        text = stringResource(R.string.stream_provider).uppercase(Locale.getDefault()),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = GoogleSansRounded,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp,
+                        color = colors.onSurfaceVariant,
+                    )
+                    Text(
+                        text = providerName ?: "Stream",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontFamily = GoogleSansRounded,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (onSwitch != null) SwitchSourceButton(accent, onSwitch)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SwitchSourceButton(accent: MeshColors, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Button(
+        onClick = onClick,
+        shapes = ButtonDefaults.shapes(),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = colors.primaryContainer,
+            contentColor = colors.onPrimaryContainer,
+        ),
+        contentPadding = PaddingValues(start = 5.dp, top = 5.dp, end = 14.dp, bottom = 5.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .pipelineNode(PipelineMorphs.source, accent.label) { PipelineMotion.REST }
+                .meshGradient(accent),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.SwapHoriz,
+                contentDescription = null,
+                tint = accent.label,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = stringResource(R.string.stream_change_source),
+            style = MaterialTheme.typography.labelLarge,
+            fontFamily = GoogleSansRounded,
+            fontWeight = FontWeight.SemiBold,
+        )
+    }
+}
+
+@Composable
 private fun StreamSpecs(pills: List<StreamSpecPill>) {
     val colors = MaterialTheme.colorScheme
+    val compact = pills.size == 6
     FlowRow(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
         verticalArrangement = Arrangement.spacedBy(6.dp),
-        // Prefer 3 + 2 or 2 + 2, and let longer labels wrap to the next row as a unit.
+        // Keep each icon and value together when the available width requires wrapping.
         maxItemsInEachRow = if (pills.size == 4) 2 else 3,
     ) {
         pills.forEach { pill ->
             Row(
                 modifier = Modifier
                     .background(colors.surfaceContainerHigh, CircleShape)
-                    .padding(start = 5.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
+                    .padding(start = 5.dp, end = if (compact) 9.dp else 12.dp, top = 5.dp, bottom = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 7.dp),
             ) {
                 Box(
                     modifier = Modifier
@@ -846,7 +852,7 @@ private fun StreamSpecs(pills: List<StreamSpecPill>) {
                     style = MaterialTheme.typography.labelMedium,
                     fontFamily = GoogleSansRounded,
                     fontWeight = FontWeight.Medium,
-                    fontSize = 13.sp,
+                    fontSize = 12.sp,
                     color = colors.onSurface,
                 )
             }
@@ -980,7 +986,7 @@ private fun Modifier.meshGradient(
     }
 }
 
-private val PipelineNodeRadius = 20.dp
+private val PipelineNodeRadius = 19.dp
 
 /** Read the shared flow phase only while drawing, keeping the labels and icons still. */
 @Composable
@@ -1138,6 +1144,7 @@ private fun NeuralAudioPipelineCard(
                             Text(
                                 text = stage.primaryLine,
                                 style = MaterialTheme.typography.bodyMedium,
+                                fontSize = 13.sp,
                                 fontFamily = GoogleSansRounded,
                                 fontWeight = FontWeight.SemiBold,
                                 color = colors.onSurface,
@@ -1148,6 +1155,7 @@ private fun NeuralAudioPipelineCard(
                                 Text(
                                     text = stage.secondaryLine,
                                     style = MaterialTheme.typography.bodySmall,
+                                    fontSize = 11.5.sp,
                                     fontFamily = GoogleSansRounded,
                                     color = colors.onSurfaceVariant,
                                     maxLines = 1,
@@ -1216,18 +1224,14 @@ private fun DrawScope.drawSignal(
 }
 
 @Composable
-private fun ProviderMark(name: String, local: Boolean) {
-    val size = Modifier.size(26.dp)
-    when {
-        name.contains("Apple Music", true) -> AppleMusicIcon(size)
-        name.contains("Saavn", true) -> Image(painterResource(R.drawable.ic_jiosaavn), null, size)
-        name.contains("YouTube", true) -> Image(painterResource(R.drawable.ic_youtube_music), null, size)
-        else -> Icon(
-            imageVector = if (local) Icons.Rounded.AudioFile else Icons.Rounded.GraphicEq,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(22.dp),
-        )
+private fun ProviderMark(provider: StreamProvider?, modifier: Modifier, tint: Color) {
+    when (provider) {
+        StreamProvider.APPLE -> AppleMusicIcon(modifier)
+        StreamProvider.SAAVN -> Image(painterResource(R.drawable.ic_jiosaavn), null, modifier)
+        StreamProvider.YOUTUBE -> Image(painterResource(R.drawable.ic_youtube_music), null, modifier)
+        StreamProvider.MONOCHROME -> Icon(painterResource(R.drawable.ic_monochrome_provider), null, modifier, tint)
+        StreamProvider.LOCAL -> Icon(Icons.Rounded.LibraryMusic, null, modifier, tint)
+        null -> Icon(Icons.Rounded.GraphicEq, null, modifier, tint)
     }
 }
 

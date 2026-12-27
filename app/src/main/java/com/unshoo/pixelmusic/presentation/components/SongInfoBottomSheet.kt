@@ -1093,6 +1093,7 @@ fun SongInfoBottomSheet(
 
     if (showAudioFormatInfoSheet) {
         AudioFormatInfoSheet(
+            themeStateHolder = playerViewModel.themeStateHolder,
             song = song,
             mimeType = audioMeta?.mimeType ?: song.mimeType,
             bitrate = audioMeta?.bitrate ?: song.bitrate,

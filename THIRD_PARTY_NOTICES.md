@@ -110,3 +110,8 @@ The Vision profile selection order in `VisionClient.kt` is adapted from
 [LastWave Native](https://github.com/Clash-Projects/LastWave-Native/tree/e226878/app/src/main/java/com/lastwave/app/data/music)
 by Clash Projects and contributors (GPL-3.0), revision `e226878`.
 Pixel Music uses the published InnerTubeX profiles and its own playback budget and fallback handling.
+
+## Monochrome provider icon
+
+The Stream info sheet uses the [Monochrome site icon](https://monochrome.tf/assets/96.png)
+to identify Monochrome as the audio provider. The icon is bundled as `ic_monochrome_provider.png`.

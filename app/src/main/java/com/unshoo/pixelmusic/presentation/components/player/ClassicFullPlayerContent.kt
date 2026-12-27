@@ -1138,6 +1138,7 @@ internal fun ClassicFullPlayerContent(
             mediaIdClean == song.youtubeId
 
         AudioFormatInfoSheet(
+            themeStateHolder = playerViewModel.themeStateHolder,
             song = song,
             channelCount = playbackAudioMetadata.channelCount.takeIf { isMetadataForCurrentSong },
             mimeType = if (isMetadataForCurrentSong) playbackAudioMetadata.mimeType ?: song.mimeType else song.mimeType,

@@ -59,7 +59,7 @@
     <string name="stream_info_title">Stream info</string>
     <string name="stream_close">Close stream info</string>
     <string name="stream_provider">Provider</string>
-    <string name="stream_change_source">Change source</string>
+    <string name="stream_change_source">Switch</string>
     <string name="stream_format">Audio format</string>
     <string name="stream_depth">Bit depth</string>
     <string name="stream_rate">Sample rate</string>
