@@ -889,13 +889,11 @@ private fun KineticTransport(
                         sourceContainerColor = miniColors?.playContainer,
                         targetContainerColor = scheme.primary
                     ) { tint, iconMod ->
-                        Icon(
-                            painter = painterResource(
-                                if (isPlaying) R.drawable.rounded_pause_filled_24 else R.drawable.rounded_play_arrow_filled_24
-                            ),
-                            contentDescription = if (isPlaying) "Pause" else "Play",
+                        MorphingPlayPauseIcon(
+                            isPlaying = isPlaying,
                             tint = tint,
-                            modifier = iconMod.size(34.dp)
+                            size = 34.dp,
+                            modifier = iconMod
                         )
                     }
                 }

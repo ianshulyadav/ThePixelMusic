@@ -181,8 +181,9 @@ private fun screenWidth(): Dp = LocalConfiguration.current.screenWidthDp.dp
 val LocalExplorePaletteStyle = staticCompositionLocalOf { AlbumArtPaletteStyle.default }
 
 /**
- * Card colours from the artwork via fast Podcast-style HSL math (shared across Home & Explore
- * with zero HCT solving and instant first-frame hits when the ARGB color is already cached).
+ * Card colours from the artwork, built off-thread via the shared Material HCT
+ * [com.unshoo.pixelmusic.presentation.components.cards.ArtworkCardPaletteCache] so Home,
+ * Explore, Library, and Podcasts stay rich and vibrant without main-thread scheme solving.
  */
 @Composable
 private fun rememberExploreCardColors(artworkUrl: String?): PodcastCardColors {

@@ -244,11 +244,10 @@ internal fun MiniPlayerContentInternal(
                         color = LocalMaterialTheme.current.onPrimary
                     )
                 } else {
-                    Icon(
-                        imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = if (isPlaying) "Pausar" else "Reproducir",
+                    com.unshoo.pixelmusic.presentation.components.player.MorphingPlayPauseIcon(
+                        isPlaying = isPlaying,
                         tint = LocalMaterialTheme.current.onPrimary,
-                        modifier = Modifier.size(22.dp)
+                        size = 22.dp
                     )
                 }
             }

@@ -4,9 +4,12 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -21,8 +24,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.CircularWavyProgressIndicator
@@ -42,13 +43,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
+import kotlin.math.hypot
 import com.unshoo.pixelmusic.presentation.components.LocalMaterialTheme
 import com.unshoo.pixelmusic.ui.theme.fastSpatial
 import kotlinx.coroutines.coroutineScope
@@ -468,22 +475,100 @@ internal fun AnimatedPlaybackControls(
     }
 }
 
+/**
+ * Material 3 Expressive geometric Play ↔ Pause shape morph.
+ * Continuously transforms the rounded Play triangle (split seamlessly into two halves)
+ * into two vertical rounded Pause bars in draw phase using a spatial spring — zero fade/crossfade.
+ */
 @Composable
-private fun MorphingPlayPauseIcon(
+internal fun MorphingPlayPauseIcon(
     isPlaying: Boolean,
     tint: Color,
     size: Dp,
+    modifier: Modifier = Modifier,
 ) {
-    Crossfade(
-        targetState = isPlaying,
-        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
-        label = "playPauseCrossfade"
-    ) { playing ->
-        Icon(
-            imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-            contentDescription = if (playing) "Pausar" else "Reproducir",
-            tint = tint,
-            modifier = Modifier.size(size)
+    val progress by animateFloatAsState(
+        targetValue = if (isPlaying) 1f else 0f,
+        animationSpec = spring(
+            dampingRatio = 0.72f,
+            stiffness = 420f,
+            visibilityThreshold = 0.001f
+        ),
+        label = "playPauseShapeMorph"
+    )
+    val path = remember { Path() }
+    val desc = if (isPlaying) "Pause" else "Play"
+
+    Canvas(
+        modifier = modifier
+            .size(size)
+            .semantics { contentDescription = desc }
+    ) {
+        val w = this.size.width
+        val h = this.size.height
+        val t = progress.coerceIn(0f, 1f)
+        val minDim = minOf(w, h)
+        // Outer corners stay softly rounded on the triangle and evolve into full pill ends on the bars.
+        // Seam corners start sharp (0f) at t = 0 so the two halves fuse with zero notch or hairline gap.
+        val outerR = lerp(0.06f, 0.088f, t) * minDim
+        val seamR = lerp(0f, 0.088f, t) * minDim
+
+        fun pt(x0: Float, y0: Float, x1: Float, y1: Float) =
+            Offset(lerp(x0, x1, t) * w, lerp(y0, y1, t) * h)
+
+        path.rewind()
+        // Left half of Play triangle -> Left Pause bar
+        addRoundedQuad(
+            path = path,
+            p0 = pt(0.24f, 0.17f, 0.255f, 0.19f),
+            p1 = pt(0.54f, 0.34f, 0.435f, 0.19f),
+            p2 = pt(0.54f, 0.66f, 0.435f, 0.81f),
+            p3 = pt(0.24f, 0.83f, 0.255f, 0.81f),
+            r0 = outerR, r1 = seamR, r2 = seamR, r3 = outerR
         )
+        // Right half (tip) of Play triangle -> Right Pause bar
+        addRoundedQuad(
+            path = path,
+            p0 = pt(0.525f, 0.335f, 0.565f, 0.19f),
+            p1 = pt(0.83f, 0.495f, 0.745f, 0.19f),
+            p2 = pt(0.83f, 0.505f, 0.745f, 0.81f),
+            p3 = pt(0.525f, 0.665f, 0.565f, 0.81f),
+            r0 = seamR, r1 = outerR, r2 = outerR, r3 = seamR
+        )
+        drawPath(path = path, color = tint)
     }
+}
+
+private fun addRoundedQuad(
+    path: Path,
+    p0: Offset, p1: Offset, p2: Offset, p3: Offset,
+    r0: Float, r1: Float, r2: Float, r3: Float
+) {
+    val pts = arrayOf(p0, p1, p2, p3)
+    val radii = floatArrayOf(r0, r1, r2, r3)
+
+    fun edgeLen(a: Offset, b: Offset): Float = hypot(b.x - a.x, b.y - a.y)
+    fun towards(from: Offset, to: Offset, dist: Float): Offset {
+        val len = edgeLen(from, to)
+        if (len <= 0.0001f) return from
+        val ratio = (dist / len).coerceIn(0f, 0.48f)
+        return Offset(from.x + (to.x - from.x) * ratio, from.y + (to.y - from.y) * ratio)
+    }
+
+    for (i in 0..3) {
+        val prev = pts[(i + 3) % 4]
+        val curr = pts[i]
+        val next = pts[(i + 1) % 4]
+        val maxR = minOf(edgeLen(curr, prev), edgeLen(curr, next)) * 0.46f
+        val r = radii[i].coerceIn(0f, maxR)
+        val entry = towards(curr, prev, r)
+        val exit = towards(curr, next, r)
+        if (i == 0) path.moveTo(entry.x, entry.y) else path.lineTo(entry.x, entry.y)
+        if (r > 0.01f) {
+            path.quadraticTo(curr.x, curr.y, exit.x, exit.y)
+        } else {
+            path.lineTo(curr.x, curr.y)
+        }
+    }
+    path.close()
 }

@@ -257,29 +257,20 @@ internal fun ExpressivePlayerControls(
                             color = playPauseContent
                         )
                     } else {
-                        AnimatedContent(
-                            targetState = isPlaying,
-                            transitionSpec = {
-                                (fadeIn() + scaleIn(initialScale = 0.7f)) togetherWith
-                                    (fadeOut() + scaleOut(targetScale = 0.7f))
-                            },
-                            label = "playPauseIcon"
-                        ) { playing ->
-                            MorphCrossfadeIcon(
-                                morphTracker = morphTracker,
-                                expansionFractionProvider = expansionFractionProvider,
-                                sourceTint = miniColors?.playContent,
-                                targetTint = playPauseContent,
-                                sourceContainerColor = miniColors?.playContainer,
-                                targetContainerColor = playPauseContainer
-                            ) { tint, iconMod ->
-                                Icon(
-                                    imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                    contentDescription = if (playing) "Pause" else "Play",
-                                    tint = tint,
-                                    modifier = iconMod.size(46.dp)
-                                )
-                            }
+                        MorphCrossfadeIcon(
+                            morphTracker = morphTracker,
+                            expansionFractionProvider = expansionFractionProvider,
+                            sourceTint = miniColors?.playContent,
+                            targetTint = playPauseContent,
+                            sourceContainerColor = miniColors?.playContainer,
+                            targetContainerColor = playPauseContainer
+                        ) { tint, iconMod ->
+                            MorphingPlayPauseIcon(
+                                isPlaying = isPlaying,
+                                tint = tint,
+                                size = 46.dp,
+                                modifier = iconMod
+                            )
                         }
                     }
                 }

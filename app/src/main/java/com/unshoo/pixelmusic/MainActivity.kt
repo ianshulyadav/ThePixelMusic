@@ -3,7 +3,8 @@ package com.unshoo.pixelmusic
 import com.unshoo.pixelmusic.presentation.navigation.navigateSafely
 import com.unshoo.pixelmusic.presentation.navigation.navigateToTopLevelSafely
 
-// import androidx.core.view.WindowInsetsCompat // No longer needed for this
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -278,6 +279,17 @@ class MainActivity : ComponentActivity() {
             window.isNavigationBarContrastEnforced = false
         }
         super.onCreate(savedInstanceState)
+        // Pin statusBars insets to their physical (ignoring-visibility) height so hiding/showing
+        // the status bar in "Full screen player" only hides the system bar icons with zero
+        // vertical jump or re-layout across Home, Explore, Library, Settings, or the player header.
+        val contentRoot = window.decorView.findViewById<android.view.View>(android.R.id.content)
+        ViewCompat.setOnApplyWindowInsetsListener(contentRoot) { view, insets ->
+            val stableStatusBar = insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.statusBars())
+            val patched = WindowInsetsCompat.Builder(insets)
+                .setInsets(WindowInsetsCompat.Type.statusBars(), stableStatusBar)
+                .build()
+            ViewCompat.onApplyWindowInsets(view, patched)
+        }
         com.unshoo.pixelmusic.data.discord.DiscordPresence.onActivityCreated(this)
         lifecycle.addObserver(AdaptiveRefreshRateManager(this, userPreferencesRepository))
 
