@@ -132,10 +132,8 @@ object LyricCleaner {
 
 @OptIn(ExperimentalMaterial3Api::class, androidx.compose.ui.ExperimentalComposeUiApi::class, ExperimentalLayoutApi::class)
 @Composable
-fun ShareBottomSheet(
+internal fun ShareCardContent(
     song: Song,
-    onDismiss: () -> Unit,
-    onAddToPlaylist: () -> Unit,
     colorScheme: ColorScheme = MaterialTheme.colorScheme,
     lyricsLines: List<String> = emptyList(),
     formatTag: String? = null,
@@ -169,7 +167,6 @@ fun ShareBottomSheet(
     val isStoryCardBlurActive = !performanceModeEnabled && useBlurEffects && storyCardBlurEnabled
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     // Card mode: 0 = Song Card, 1 = Lyrics Card
     var selectedCardMode by remember { mutableStateOf(0) }
@@ -196,8 +193,12 @@ fun ShareBottomSheet(
     var isCapturing by remember { mutableStateOf(false) }
     val captureController = rememberCaptureController()
 
-    val snapchatInstalled = remember { isPackageInstalled(context, SNAPCHAT_PACKAGE) }
-    val instagramInstalled = remember { isPackageInstalled(context, INSTAGRAM_PACKAGE) }
+    val installedApps by produceState(initialValue = false to false, appContext) {
+        value = withContext(Dispatchers.IO) {
+            isPackageInstalled(appContext, SNAPCHAT_PACKAGE) to isPackageInstalled(appContext, INSTAGRAM_PACKAGE)
+        }
+    }
+    val (snapchatInstalled, instagramInstalled) = installedApps
 
     // Primary player theme colors
     val primaryColor = colorScheme.primary
@@ -246,26 +247,7 @@ fun ShareBottomSheet(
         file
     }
 
-    val sheetShape = remember {
-        AbsoluteSmoothCornerShape(
-            cornerRadiusTR = 28.dp, smoothnessAsPercentBR = 60,
-            cornerRadiusBR = 0.dp, smoothnessAsPercentTL = 60,
-            cornerRadiusTL = 28.dp, smoothnessAsPercentBL = 60,
-            cornerRadiusBL = 0.dp, smoothnessAsPercentTR = 60
-        )
-    }
-    val sheetContainerColor = colorScheme.surfaceContainer
-    PlayerChildSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = sheetContainerColor.copy(alpha = 1f),
-        shape = sheetShape,
-        dragHandle = {
-            Box(Modifier.padding(top = 12.dp, bottom = 4.dp)
-                .size(40.dp, 4.dp).background(colorScheme.onSurfaceVariant.copy(alpha = 0.3f), CircleShape))
-        },
-        contentWindowInsets = { WindowInsets.statusBarsIgnoringVisibility.only(WindowInsetsSides.Top) }
-    ) {
+    Box(Modifier.fillMaxWidth()) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = MaterialTheme.typography,

@@ -243,13 +243,12 @@ internal fun ClassicFullPlayerContent(
     val song = currentSong ?: retainedSong ?: return // Keep the player visible while transitioning
     var showSongInfoBottomSheet by remember { mutableStateOf(false) }
     var showPlaylistBottomSheet by remember { mutableStateOf(false) }
-    var showShareSheet by remember { mutableStateOf(false) }
     var showLyricsSheet by remember { mutableStateOf(false) }
     var showArtistPicker by rememberSaveable { mutableStateOf(false) }
     var showAudioFormatInfoSheet by rememberSaveable { mutableStateOf(false) }
 
     val isAnyModalOpen = showLyricsSheet || showSongInfoBottomSheet || showPlaylistBottomSheet ||
-        showShareSheet || showArtistPicker || showAudioFormatInfoSheet
+        showArtistPicker || showAudioFormatInfoSheet
 
     LaunchedEffect(isAnyModalOpen) {
         playerViewModel.updateFullPlayerModalOpen(isAnyModalOpen)
@@ -268,9 +267,6 @@ internal fun ClassicFullPlayerContent(
     }
     androidx.activity.compose.BackHandler(enabled = showPlaylistBottomSheet) {
         showPlaylistBottomSheet = false
-    }
-    androidx.activity.compose.BackHandler(enabled = showShareSheet) {
-        showShareSheet = false
     }
     androidx.activity.compose.BackHandler(enabled = showArtistPicker) {
         showArtistPicker = false
@@ -1137,27 +1133,6 @@ internal fun ClassicFullPlayerContent(
         )
     }
 
-    if (showShareSheet) {
-        val mediaIdClean = playbackAudioMetadata.mediaId?.removePrefix("youtube_")
-        val isMetadataForCurrentSong = mediaIdClean == null ||
-            mediaIdClean == song.id.removePrefix("youtube_") ||
-            mediaIdClean == song.youtubeId
-        com.unshoo.pixelmusic.presentation.components.ShareBottomSheet(
-            song = song,
-            onDismiss = { showShareSheet = false },
-            onAddToPlaylist = {
-                showShareSheet = false
-                showPlaylistBottomSheet = true
-            },
-            colorScheme = LocalMaterialTheme.current,
-            lyricsLines = lyricsLines,
-            formatTag = if (isMetadataForCurrentSong) playbackAudioMetadata.formatTag else null,
-            playbackMimeType = if (isMetadataForCurrentSong) playbackAudioMetadata.mimeType else null,
-            playbackSampleRate = if (isMetadataForCurrentSong) playbackAudioMetadata.sampleRate else null,
-            playbackBitDepth = if (isMetadataForCurrentSong) playbackAudioMetadata.bitDepth else null,
-        )
-    }
-
     if (showSongInfoBottomSheet) {
         PlayerOptionsSheet(
             song = song,
@@ -1165,7 +1140,21 @@ internal fun ClassicFullPlayerContent(
             player = playerViewModel,
             isFavoriteProvider = isFavoriteProvider,
             onFavoriteToggle = onFavoriteToggle,
-            onOpenShare = { showShareSheet = true },
+            shareContent = {
+                val mediaIdClean = playbackAudioMetadata.mediaId?.removePrefix("youtube_")
+                val isMetadataForCurrentSong = mediaIdClean == null ||
+                    mediaIdClean == song.id.removePrefix("youtube_") ||
+                    mediaIdClean == song.youtubeId
+                com.unshoo.pixelmusic.presentation.components.ShareCardContent(
+                    song = song,
+                    colorScheme = LocalMaterialTheme.current,
+                    lyricsLines = lyricsLines,
+                    formatTag = if (isMetadataForCurrentSong) playbackAudioMetadata.formatTag else null,
+                    playbackMimeType = if (isMetadataForCurrentSong) playbackAudioMetadata.mimeType else null,
+                    playbackSampleRate = if (isMetadataForCurrentSong) playbackAudioMetadata.sampleRate else null,
+                    playbackBitDepth = if (isMetadataForCurrentSong) playbackAudioMetadata.bitDepth else null,
+                )
+            },
             onDismiss = { showSongInfoBottomSheet = false },
         )
     }

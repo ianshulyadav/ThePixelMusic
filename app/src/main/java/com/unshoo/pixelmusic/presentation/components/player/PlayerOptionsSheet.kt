@@ -72,7 +72,7 @@ internal fun PlayerOptionsSheet(
     player: PlayerViewModel,
     isFavoriteProvider: () -> Boolean,
     onFavoriteToggle: () -> Unit,
-    onOpenShare: () -> Unit,
+    shareContent: @Composable () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -80,6 +80,7 @@ internal fun PlayerOptionsSheet(
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val info: SongInfoBottomSheetViewModel = hiltViewModel()
     var page by remember(song.id) { mutableStateOf(OptionPage.Actions) }
+    var sharing by remember(song.id) { mutableStateOf(false) }
     var closing by remember { mutableStateOf(false) }
     var resolving by remember(song.id) { mutableStateOf(false) }
     val currentId by rememberUpdatedState(song.id)
@@ -119,10 +120,12 @@ internal fun PlayerOptionsSheet(
             sheetState = sheet,
             onDismissRequest = onDismiss,
             properties = ModalBottomSheetProperties(shouldDismissOnBackPress = page == OptionPage.Actions),
-            containerColor = MaterialTheme.colorScheme.optionSheet,
+            containerColor = if (sharing) MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 1f) else MaterialTheme.colorScheme.optionSheet,
             contentColor = MaterialTheme.colorScheme.onSurface,
             shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp),
-            dragHandle = null,
+            dragHandle = if (sharing) {
+                { BottomSheetDefaults.DragHandle(modifier = Modifier.padding(vertical = 0.dp)) }
+            } else null,
             contentWindowInsets = {
                 BottomSheetDefaults.modalWindowInsets.union(
                     WindowInsets.statusBarsIgnoringVisibility.only(WindowInsetsSides.Top)
@@ -131,7 +134,10 @@ internal fun PlayerOptionsSheet(
         ) {
             PlayerDialogBars()
             BackHandler(enabled = page != OptionPage.Actions) { page = OptionPage.Actions }
-            AnimatedContent(
+            // Keep the same modal window and drag state. Share owns no second modal or size transition.
+            if (sharing) {
+                shareContent()
+            } else AnimatedContent(
                 targetState = page,
                 modifier = Modifier.fillMaxWidth(),
                 contentAlignment = Alignment.BottomCenter,
@@ -188,7 +194,7 @@ internal fun PlayerOptionsSheet(
                                         Toast.makeText(context, R.string.toast_playing_next, Toast.LENGTH_SHORT).show()
                                     }
                                 },
-                                onShare = { finish { onOpenShare() } },
+                                onShare = { sharing = true },
                                 onMix = { finish { player.startMixFromSong(song) } },
                             )
                             OptionPage.Artists -> Column(
