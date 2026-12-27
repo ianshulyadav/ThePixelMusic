@@ -1255,8 +1255,11 @@ fun ExploreScreen(
                             when (ytShelfKind(section, items)) {
                                 YtShelfKind.STACK -> {
                                     val tracks = items.filterIsInstance<SongItem>().map { it.toFeedTrack() }
+                                    val isDailyDiscover = section.title.contains("daily discover", ignoreCase = true) ||
+                                        HomeShelfClassifier.classify(section) == HomeShelfClassifier.Kind.DAILY_DISCOVER
                                     val style = when {
                                         section.title.contains("video", ignoreCase = true) -> SongShelfStyle.VIDEO
+                                        isDailyDiscover -> SongShelfStyle.SQUARE
                                         else -> null
                                     }
                                     stackShelf(
@@ -1415,35 +1418,9 @@ fun ExploreScreen(
                                         ExploreArtistFeatureRail(
                                             items = spotlightCards,
                                             onItemClick = onSpotlightClick,
-                                            onItemPlayClick = { i ->
-                                                when (val target = orderedItems[i]) {
-                                                    is SongItem -> {
-                                                        if (currentSongId == "youtube_${target.id}") {
-                                                            playerViewModel.playPause()
-                                                        } else {
-                                                            val trackIdx = songFeedTracks.indexOfFirst { it.videoId == target.id }.coerceAtLeast(0)
-                                                            exploreViewModel.playTracksQueue(songFeedTracks, trackIdx, playerViewModel, section.title)
-                                                        }
-                                                    }
-                                                    is PlaylistItem -> {
-                                                        val active = currentSongId != null && (queueName == target.title || queueName == "${target.title} Radio")
-                                                        if (active) playerViewModel.playPause()
-                                                        else playerViewModel.playRadio(
-                                                            target.playEndpoint ?: unshoo.ianshulyadav.pixelmusic.innertube.models.WatchEndpoint(playlistId = target.id),
-                                                            target.title,
-                                                        )
-                                                    }
-                                                    is AlbumItem -> {
-                                                        val active = currentSongId != null && (queueName == target.title || queueName == "${target.title} Radio")
-                                                        if (active) playerViewModel.playPause()
-                                                        else playerViewModel.playRadio(
-                                                            unshoo.ianshulyadav.pixelmusic.innertube.models.WatchEndpoint(playlistId = target.playlistId),
-                                                            target.title,
-                                                        )
-                                                    }
-                                                    is ArtistItem -> playYtArtistRadio(target, target.title, target.thumbnail)
-                                                }
-                                            },
+                                            onShuffleClick = if (songFeedTracks.isNotEmpty()) {
+                                                { playerViewModel.playSongsShuffled(songFeedTracks.map { it.toSong() }, queueName = section.title) }
+                                            } else null,
                                             isItemLongClickable = { i -> orderedItems.getOrNull(i) is SongItem },
                                             onItemLongClick = { i ->
                                                 val target = orderedItems.getOrNull(i) as? SongItem
@@ -2005,6 +1982,8 @@ private fun ytShelfKind(section: HomePage.Section, items: List<YTItem>): YtShelf
     val t = section.title.lowercase(Locale.ROOT)
     return when {
         artists == items.size -> YtShelfKind.ARTISTS
+        (t.contains("daily discover") || HomeShelfClassifier.classify(section) == HomeShelfClassifier.Kind.DAILY_DISCOVER) && songs > 0 ->
+            YtShelfKind.STACK
         HomeShelfClassifier.isSimilarToShelf(section) || (artists > 0 && artists < items.size) -> YtShelfKind.MIXED
         HomeShelfClassifier.isArtistSpotlightShelf(section) -> YtShelfKind.ARTIST_SPOTLIGHT
         songs * 2 >= items.size -> YtShelfKind.STACK

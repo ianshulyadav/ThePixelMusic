@@ -213,4 +213,16 @@ class HomeShelfClassifierTest {
         )
         assertFalse(HomeShelfClassifier.isArtistSpotlightShelf(listenAgain))
     }
+
+    @Test
+    fun `daily discover is never classified as artist spotlight or similar to`() {
+        val dailyDiscoverWithUc = section(
+            title = "Your daily discover",
+            items = listOf(song("d1"), song("d2"), album("a1")),
+            moreBrowseId = "UCmyOwnChannelId"
+        )
+        assertEquals(Kind.DAILY_DISCOVER, HomeShelfClassifier.classify(dailyDiscoverWithUc))
+        assertFalse(HomeShelfClassifier.isArtistSpotlightShelf(dailyDiscoverWithUc))
+        assertFalse(HomeShelfClassifier.isSimilarToShelf(dailyDiscoverWithUc))
+    }
 }

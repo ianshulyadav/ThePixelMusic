@@ -17,6 +17,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -53,7 +54,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.carousel.CarouselDefaults
-import androidx.compose.material3.carousel.HorizontalUncontainedCarousel
+import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
 import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.material3.toShape
 import androidx.compose.material3.MaterialTheme
@@ -75,6 +76,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -623,10 +625,10 @@ private fun VinylDisc(
 // ---------------------------------------------------------------------------------------------
 
 /**
- * Material 3 Expressive uncontained carousel for Albums, New releases, and From your library.
- * Keeps 2 equal full-sized cards plus 1 smoothly mask-clipped peeking card on phone widths,
- * uses free-flowing `noSnapFlingBehavior()` for effortless scrolling, full-bleed artwork,
- * uniform 26dp rounded corners, draw-phase label fade on the masked edge, and zero shadows.
+ * Material 3 Expressive multi-browse carousel for Albums, New releases, and From your library:
+ * uses official [HorizontalMultiBrowseCarousel] sized so 2 equal full-size cards plus 1 narrow
+ * pill-shaped peeking card (48–56dp) fill the container cleanly, with smooth M3 morphing,
+ * draw-phase text fade on the pill edge, `multiBrowseFlingBehavior`, and zero shadows.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -637,53 +639,80 @@ fun ExploreTintedTileRail(
     modifier: Modifier = Modifier,
 ) {
     if (items.isEmpty()) return
-    // 16dp start padding + 10dp gap (1-2) + 10dp gap (2-3) + ~32dp peek = 68dp
-    val tileWidth = ((screenWidth() - 68.dp) / 2f).coerceIn(148.dp, 212.dp)
-    if (items.size == 1) {
-        Box(modifier = modifier.padding(top = 11.dp, start = 16.dp, end = 16.dp)) {
-            ExploreTintedTile(
-                item = items[0],
-                modifier = Modifier.width(tileWidth),
-                onLongClick = onItemLongClick?.let { { it(0) } },
-                onClick = { onItemClick(0) },
-            )
-        }
-        return
-    }
-    val carouselState = rememberCarouselState { items.size }
-    val flingBehavior = CarouselDefaults.multiBrowseFlingBehavior(
-        state = carouselState,
-        decayAnimationSpec = exponentialDecay(frictionMultiplier = 0.78f),
-        snapAnimationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMediumLow,
-        ),
-    )
-    HorizontalUncontainedCarousel(
-        state = carouselState,
-        itemWidth = tileWidth,
-        itemSpacing = 10.dp,
-        flingBehavior = flingBehavior,
-        contentPadding = RailPadding,
+    val density = LocalDensity.current
+    val minSmallWidth = 48.dp
+    val maxSmallWidth = 56.dp
+    val targetSmallWidth = 52.dp
+    val itemSpacing = 10.dp
+    val pillMaskShape = remember { RoundedCornerShape(28.dp) }
+
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .padding(top = 11.dp),
-    ) { index ->
-        val item = items[index]
-        ExploreTintedTile(
-            item = item,
+    ) {
+        val availableWidth = (maxWidth - 32.dp).coerceAtLeast(180.dp)
+        val tileWidth = ((availableWidth - targetSmallWidth - itemSpacing * 2f) / 2f)
+            .coerceIn(128.dp, 212.dp)
+        if (items.size <= 2) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(itemSpacing),
+            ) {
+                items.forEachIndexed { index, item ->
+                    ExploreTintedTile(
+                        item = item,
+                        modifier = Modifier.width(tileWidth),
+                        onLongClick = onItemLongClick?.let { { it(index) } },
+                        onClick = { onItemClick(index) },
+                    )
+                }
+            }
+            return@BoxWithConstraints
+        }
+        val tileHeight = tileWidth + maxOf(62.dp, (62f * density.fontScale).dp)
+        val carouselState = rememberCarouselState { items.size }
+        val flingBehavior = CarouselDefaults.multiBrowseFlingBehavior(
+            state = carouselState,
+            decayAnimationSpec = exponentialDecay(frictionMultiplier = 0.78f),
+            snapAnimationSpec = spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMediumLow,
+            ),
+        )
+        HorizontalMultiBrowseCarousel(
+            state = carouselState,
+            preferredItemWidth = tileWidth,
+            itemSpacing = itemSpacing,
+            flingBehavior = flingBehavior,
+            minSmallItemWidth = minSmallWidth,
+            maxSmallItemWidth = maxSmallWidth,
+            contentPadding = RailPadding,
             modifier = Modifier
                 .fillMaxWidth()
-                .maskClip(ExploreCardShapes.Card26),
-            textModifier = Modifier.graphicsLayer {
-                val info = carouselItemDrawInfo
-                val max = info.maxSize.coerceAtLeast(1f)
-                val fraction = ((info.size - max * 0.45f) / (max * 0.30f)).coerceIn(0f, 1f)
-                alpha = fraction
-            },
-            onLongClick = onItemLongClick?.let { { it(index) } },
-            onClick = { onItemClick(index) },
-        )
+                .height(tileHeight),
+        ) { index ->
+            val item = items[index]
+            ExploreTintedTile(
+                item = item,
+                boundedHeight = true,
+                modifier = Modifier
+                    .fillMaxSize()
+                    // 28dp corners render as rounded squares on full cards and full stadium
+                    // pill caps once collapsed to the 48–56dp peeking width.
+                    .maskClip(pillMaskShape),
+                textModifier = Modifier.graphicsLayer {
+                    val info = carouselItemDrawInfo
+                    val max = info.maxSize.coerceAtLeast(1f)
+                    val fraction = ((info.size - max * 0.58f) / (max * 0.24f)).coerceIn(0f, 1f)
+                    alpha = fraction
+                },
+                onLongClick = onItemLongClick?.let { { it(index) } },
+                onClick = { onItemClick(index) },
+            )
+        }
     }
 }
 
@@ -696,6 +725,7 @@ fun ExploreTintedTile(
     item: ExploreCardItem,
     modifier: Modifier = Modifier,
     textModifier: Modifier = Modifier,
+    boundedHeight: Boolean = false,
     onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
@@ -723,7 +753,12 @@ fun ExploreTintedTile(
                 },
             ),
     ) {
-        Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
+        val artworkBoxModifier = if (boundedHeight) {
+            Modifier.fillMaxWidth().weight(1f)
+        } else {
+            Modifier.fillMaxWidth().aspectRatio(1f)
+        }
+        Box(artworkBoxModifier) {
             Artwork(
                 url = item.artworkUrl,
                 title = item.title,
@@ -1447,23 +1482,25 @@ fun ExploreArtistShowcaseRail(
 }
 
 /**
- * Hybrid horizontal rail for artist spotlight shelves ("You might like · {artist}"): renders
- * songs, albums, and playlists in their original YouTube Music order as uniform full-bleed
- * rounded cards with no duplicate artist hero card or controls (the shelf header already owns
- * the artist avatar, Radio, and Shuffle actions). Zero shadows.
+ * Grouped showcase rail for artist spotlight shelves ("You might like · {artist}") matching the
+ * exact Speed Dial / Artists for You layout: chunks items in their original YouTube Music order
+ * into groups of 4 (tinted hero card on the left + up to 3 segmented tonal rows on the right),
+ * with no duplicate artist hero card/controls (owned by the shelf header) and a standalone tinted
+ * hero tile if a single trailing item remains (never a sparse stretched box). Zero shadows.
  */
 @Composable
 fun ExploreArtistFeatureRail(
     items: List<ExploreCardItem>,
     onItemClick: (Int) -> Unit,
-    onItemPlayClick: ((Int) -> Unit)? = null,
+    onShuffleClick: (() -> Unit)? = null,
     onItemLongClick: ((Int) -> Unit)? = null,
     isItemLongClickable: ((Int) -> Boolean)? = null,
     modifier: Modifier = Modifier,
 ) {
     if (items.isEmpty()) return
-    val cardWidth = (screenWidth() * 0.43f).coerceIn(156.dp, 198.dp)
-    val cardHeight = 224.dp
+    val groups = remember(items) { items.withIndex().chunked(4) }
+    val cardWidth = minOf(screenWidth() * 0.87f, 368.dp)
+    val soloWidth = (cardWidth * 0.42f).coerceIn(146.dp, 168.dp)
 
     LazyRow(
         modifier = modifier.padding(top = 12.dp),
@@ -1471,21 +1508,151 @@ fun ExploreArtistFeatureRail(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         itemsIndexed(
-            items,
-            key = { index, it -> "spotlight_${index}_${it.key}" },
-            contentType = { _, _ -> "spotlight_card" },
-        ) { index, item ->
-            val longClickAction = if (onItemLongClick != null && (isItemLongClickable?.invoke(index) != false)) {
-                { onItemLongClick(index) }
+            groups,
+            key = { _, group -> "spotlight_group_${group.first().index}_${group.first().value.key}" },
+            contentType = { _, group -> if (group.size == 1) "spotlight_solo" else "spotlight_group" },
+        ) { groupIndex, group ->
+            val heroEntry = group.first()
+            val rowEntries = group.drop(1)
+            val isLastGroup = groupIndex == groups.lastIndex
+            val heroLongClick = if (onItemLongClick != null && (isItemLongClickable?.invoke(heroEntry.index) != false)) {
+                { onItemLongClick(heroEntry.index) }
             } else {
                 null
             }
-            ExploreSimilarMediaCard(
-                item = item,
-                modifier = Modifier.width(cardWidth).height(cardHeight),
-                onClick = { onItemClick(index) },
-                onPlayClick = onItemPlayClick?.let { handler -> { handler(index) } },
-                onLongClick = longClickAction,
+            if (rowEntries.isEmpty()) {
+                ExploreShowcaseSoloCard(
+                    item = heroEntry.value,
+                    modifier = Modifier.width(soloWidth).height(196.dp),
+                    onClick = { onItemClick(heroEntry.index) },
+                    onLongClick = heroLongClick,
+                )
+            } else {
+                ExploreGroupedShowcaseCard(
+                    hero = heroEntry.value,
+                    rows = rowEntries.map { it.value },
+                    showHeroSubtitle = true,
+                    isLoadingRows = false,
+                    trailingShuffleClick = if (isLastGroup && rowEntries.size < 3) onShuffleClick else null,
+                    modifier = Modifier.width(cardWidth),
+                    onHeroClick = { onItemClick(heroEntry.index) },
+                    onHeroLongClick = heroLongClick,
+                    onRowClick = { rowIdx -> onItemClick(rowEntries[rowIdx].index) },
+                    onRowLongClick = onItemLongClick?.let { handler ->
+                        { rowIdx: Int ->
+                            val itemIdx = rowEntries[rowIdx].index
+                            if (isItemLongClickable?.invoke(itemIdx) != false) {
+                                handler(itemIdx)
+                            }
+                        }
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExploreShowcaseSoloCard(
+    item: ExploreCardItem,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+) {
+    val haptics = LocalHapticFeedback.current
+    val colors = rememberExploreCardColors(item.artworkUrl)
+    val progress = rememberCurrentProgress(item.isCurrent)
+    val cardShape = if (progress == 0f) ExploreCardShapes.Card26 else RoundedCornerShape(lerp(26.dp, 30.dp, progress))
+    val artShape = when {
+        progress == 0f -> ExploreCardShapes.Art18
+        progress == 1f -> CircleShape
+        else -> RoundedCornerShape(lerp(18.dp, 68.dp, progress))
+    }
+
+    Column(
+        modifier = modifier
+            .clip(cardShape)
+            .background(colors.container)
+            .bounceClick(
+                scaleDown = 0.97f,
+                onLongClick = onLongClick?.let { action ->
+                    {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        action()
+                    }
+                },
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onClick()
+                },
+            )
+            .padding(10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(modifier = Modifier.fillMaxWidth().aspectRatio(1f)) {
+            if (item.artworkUrl.isNullOrBlank()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(artShape)
+                        .background(colors.accent.copy(alpha = 0.22f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = item.title.take(1).uppercase(),
+                        fontFamily = GoogleSansRounded,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 36.sp,
+                        color = colors.content,
+                    )
+                }
+            } else {
+                Artwork(
+                    url = item.artworkUrl,
+                    title = item.title,
+                    shape = artShape,
+                    colors = colors,
+                    large = true,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            if (item.isCurrent) {
+                SharedEqualizerIcon(
+                    isPlaying = item.isPlaying,
+                    color = colors.accent,
+                    modifier = Modifier.size(width = 13.dp, height = 11.dp),
+                )
+            }
+            Text(
+                text = item.title,
+                color = colors.content,
+                fontFamily = GoogleSansRounded,
+                fontWeight = FontWeight.Bold,
+                fontSize = 14.5.sp,
+                lineHeight = 16.sp,
+                letterSpacing = (-0.2).sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
+        }
+        if (item.subtitle.isNotBlank()) {
+            Spacer(Modifier.height(1.dp))
+            Text(
+                text = item.subtitle,
+                color = colors.subContent,
+                fontFamily = GoogleSansRounded,
+                fontSize = 11.5.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
             )
         }
     }
@@ -1507,6 +1674,7 @@ private fun ExploreGroupedShowcaseCard(
     trailingShuffleClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     onHeroClick: () -> Unit,
+    onHeroLongClick: (() -> Unit)? = null,
     onRowClick: (Int) -> Unit,
     onRowLongClick: ((Int) -> Unit)? = null,
 ) {
@@ -1545,7 +1713,15 @@ private fun ExploreGroupedShowcaseCard(
                 .fillMaxHeight()
                 .clip(heroCardShape)
                 .background(colors.container)
-                .bounceClick(scaleDown = 0.97f) {
+                .bounceClick(
+                    scaleDown = 0.97f,
+                    onLongClick = onHeroLongClick?.let { action ->
+                        {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            action()
+                        }
+                    },
+                ) {
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onHeroClick()
                 }

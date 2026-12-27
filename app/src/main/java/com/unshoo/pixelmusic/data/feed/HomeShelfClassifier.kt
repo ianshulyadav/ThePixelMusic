@@ -45,6 +45,7 @@ object HomeShelfClassifier {
     private fun isNonArtistDiscoveryShelf(title: String, label: String): Boolean {
         val combined = "$title $label"
         return combined.contains("recap") ||
+            combined.contains("daily discover") ||
             combined.contains("from your library") ||
             combined.contains("your library") ||
             combined.contains("listen again") ||
