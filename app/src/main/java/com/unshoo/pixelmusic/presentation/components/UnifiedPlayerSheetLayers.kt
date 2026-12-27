@@ -106,11 +106,16 @@ internal fun BoxScope.UnifiedPlayerMiniAndFullLayers(
                                 val hidden = f > 0.004f
                                 translationY = if (hidden) 10000f else 0f
                                 alpha = if (hidden) 0f else 1f
+                                scaleX = 1f
+                                scaleY = 1f
                             } else {
-                                // Cross-fade cleanly when shared-element control morph is disabled.
-                                val hidden = f >= 0.22f
-                                translationY = if (hidden) 10000f else 0f
-                                alpha = (1f - f / 0.22f).coerceIn(0f, 1f)
+                                // Restore classic expansion fade + shrink when shared-element morph is off.
+                                val rawAlpha = (1f - f * 3.5f).coerceIn(0f, 1f)
+                                alpha = rawAlpha * rawAlpha
+                                val s = lerp(1f, 0.85f, f)
+                                scaleX = s
+                                scaleY = s
+                                translationY = if (f >= 0.30f) 10000f else 0f
                             }
                         }
                         .zIndex(if (miniOnTop) 1f else 0f)
@@ -153,19 +158,34 @@ internal fun BoxScope.UnifiedPlayerMiniAndFullLayers(
                         .wrapContentHeight(align = Alignment.Top, unbounded = true)
                         .height(containerHeight)
                         .graphicsLayer {
-                            val hidden = playerContentExpansionFraction.value <= 0.004f
-                            if (hidden) {
-                                translationY = 10000f
-                                alpha = 0f
+                            val f = playerContentExpansionFraction.value
+                            if (morphControlsEnabled) {
+                                if (f <= 0.004f) {
+                                    translationY = 10000f
+                                    alpha = 0f
+                                } else {
+                                    // Keep FullPlayer at alpha = 1f and scale = 1f during expand/collapse
+                                    // so shared morph elements align 1:1 with MiniPlayer and avoid a
+                                    // full-screen offscreen group layer every animation frame.
+                                    alpha = 1f
+                                    translationY = 0f
+                                    val cs = lerp(1f, 0.972f, bottomSheetOpenFraction.value)
+                                    scaleX = cs
+                                    scaleY = cs
+                                }
                             } else {
-                                // Keep FullPlayer at alpha = 1f and scale = 1f during expand/collapse
-                                // so shared morph elements align 1:1 with MiniPlayer and avoid a
-                                // full-screen offscreen group layer every animation frame.
-                                alpha = 1f
-                                translationY = 0f
-                                val cs = lerp(1f, 0.972f, bottomSheetOpenFraction.value)
-                                scaleX = cs
-                                scaleY = cs
+                                // Restore classic zoom (0.88 -> 1.0), slide-up, and delayed fade
+                                // so FullPlayer never bleeds behind the MiniPlayer on open.
+                                if (f <= 0.05f) {
+                                    translationY = 10000f
+                                    alpha = 0f
+                                } else {
+                                    alpha = fullPlayerVisualState.contentAlpha
+                                    translationY = fullPlayerVisualState.translationY
+                                    val cs = fullPlayerVisualState.contentScale * lerp(1f, 0.972f, bottomSheetOpenFraction.value)
+                                    scaleX = cs
+                                    scaleY = cs
+                                }
                             }
                         }
                         .zIndex(if (miniOnTop) 0f else 1f)

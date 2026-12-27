@@ -4,8 +4,10 @@ import android.widget.Toast
 import com.unshoo.pixelmusic.presentation.components.ExpressiveOfflineDialog
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.MutatorMutex
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -251,27 +253,56 @@ fun UnifiedPlayerSheetV2(
         }
     }
 
+    val morphControlsEnabled by rememberBooleanPreference(
+        context = LocalContext.current,
+        key = UiEffectPreferenceKeys.FULL_PLAYER_MORPH_CONTROLS,
+        default = true
+    )
     val playerContentExpansionFraction = playerViewModel.playerContentExpansionFraction
     val playerSheetDockBounceFraction = remember { Animatable(0f) }
     val visualOvershootScaleY = remember { Animatable(1f) }
     val initialFullPlayerOffsetY = remember(density) { with(density) { 24.dp.toPx() } }
-    // Match Test's critically-damped physical spring so opens/closes feel immediate,
-    // carry finger fling velocity seamlessly, and glide to rest with zero bounce.
-    val sheetExpandAnimationSpec = remember {
-        spring<Float>(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = 340f,
-            visibilityThreshold = 0.5f
-        )
+    // When morph is on, use the critically-damped physical spring so shared elements glide 1:1.
+    // When morph is off, restore the classic Emphasized Decelerate curves (320ms open / 260ms close).
+    val sheetExpandAnimationSpec = remember(morphControlsEnabled) {
+        if (morphControlsEnabled) {
+            spring<Float>(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = 340f,
+                visibilityThreshold = 0.5f
+            )
+        } else {
+            tween<Float>(
+                durationMillis = 320,
+                easing = CubicBezierEasing(0.2f, 0.0f, 0.0f, 1.0f)
+            )
+        }
     }
-    val sheetFractionAnimationSpec = remember {
-        spring<Float>(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = 340f,
-            visibilityThreshold = 0.001f
-        )
+    val sheetFractionAnimationSpec = remember(morphControlsEnabled) {
+        if (morphControlsEnabled) {
+            spring<Float>(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = 340f,
+                visibilityThreshold = 0.001f
+            )
+        } else {
+            tween<Float>(
+                durationMillis = 320,
+                easing = CubicBezierEasing(0.2f, 0.0f, 0.0f, 1.0f)
+            )
+        }
     }
-    val sheetCollapseAnimationSpec = sheetExpandAnimationSpec
+    val sheetCollapseAnimationSpec = remember(morphControlsEnabled, sheetExpandAnimationSpec) {
+        if (morphControlsEnabled) {
+            sheetExpandAnimationSpec
+        } else {
+            tween<Float>(
+                durationMillis = 260,
+                easing = CubicBezierEasing(0.2f, 0.0f, 0.0f, 1.0f)
+            )
+        }
+    }
+    val activeDockBounceFraction = if (morphControlsEnabled) playerSheetDockBounceFraction else null
     val sheetAnimationMutex = remember { MutatorMutex() }
     val sheetExpandedTargetY = 0f
     val initialY =
@@ -281,7 +312,7 @@ fun UnifiedPlayerSheetV2(
     val sheetMotionController = remember(
         currentSheetTranslationY,
         playerContentExpansionFraction,
-        playerSheetDockBounceFraction,
+        activeDockBounceFraction,
         sheetAnimationMutex,
         sheetExpandAnimationSpec,
         sheetFractionAnimationSpec
@@ -289,7 +320,7 @@ fun UnifiedPlayerSheetV2(
         SheetMotionController(
             translationY = currentSheetTranslationY,
             expansionFraction = playerContentExpansionFraction,
-            dockBounceFraction = playerSheetDockBounceFraction,
+            dockBounceFraction = activeDockBounceFraction,
             mutex = sheetAnimationMutex,
             defaultAnimationSpec = sheetExpandAnimationSpec,
             fractionAnimationSpec = sheetFractionAnimationSpec,
@@ -371,7 +402,7 @@ fun UnifiedPlayerSheetV2(
         predictiveBackCollapseProgress = predictiveBackCollapseProgress,
         currentSheetContentState = currentSheetContentState,
         playerContentExpansionFraction = playerContentExpansionFraction,
-        playerSheetDockBounceFraction = playerSheetDockBounceFraction,
+        playerSheetDockBounceFraction = activeDockBounceFraction,
         containerHeight = containerHeight,
         currentSheetTranslationY = currentSheetTranslationY,
         sheetCollapsedTargetY = sheetCollapsedTargetY,

@@ -7,7 +7,6 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -30,6 +29,7 @@ import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -270,7 +270,7 @@ internal fun AnimatedPlaybackControls(
                     )
                     .clickable(
                         interactionSource = prevInteractionSource,
-                        indication = LocalIndication.current
+                        indication = remember(tintPreviousIcon) { ripple(bounded = true, color = tintPreviousIcon) }
                     ) {
                         triggerPulse(PlaybackButtonType.PREVIOUS)
                         hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -351,7 +351,7 @@ internal fun AnimatedPlaybackControls(
                     )
                     .clickable(
                         interactionSource = playInteractionSource,
-                        indication = LocalIndication.current
+                        indication = remember(tintPlayPauseIcon) { ripple(bounded = true, color = tintPlayPauseIcon) }
                     ) {
                         triggerPulse(PlaybackButtonType.PLAY_PAUSE)
                         hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -428,7 +428,7 @@ internal fun AnimatedPlaybackControls(
                     )
                     .clickable(
                         interactionSource = nextInteractionSource,
-                        indication = LocalIndication.current
+                        indication = remember(tintNextIcon) { ripple(bounded = true, color = tintNextIcon) }
                     ) {
                         triggerPulse(PlaybackButtonType.NEXT)
                         hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)

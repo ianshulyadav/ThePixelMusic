@@ -10,6 +10,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
@@ -114,6 +115,9 @@ internal data class ArtworkMorphSample(
  * fades cleanly while art, title/artist, and transport buttons stay fully opaque in flight.
  */
 internal class ArtworkMorphTracker {
+    /** Shared untransformed bounds of the full-player artwork so title morphing always clears it. */
+    val artBounds = MorphElementBounds()
+
     fun evaluate(rawFraction: Float): ArtworkMorphSample {
         val f = rawFraction.coerceIn(0f, 1f)
         val smooth = f * f * (3f - 2f * f)
@@ -129,6 +133,82 @@ internal class ArtworkMorphTracker {
             posT = posT,
             nonArtAlpha = nonArtAlpha
         )
+    }
+
+    /**
+     * Live bottom Y edge of the morphing artwork in FullPlayer root coordinates,
+     * used to keep the title/artist strictly below the expanding artwork at every frame.
+     */
+    fun currentArtBottomPx(
+        s: ArtworkMorphSample,
+        miniArtTopPx: Float,
+        miniArtSizePx: Float
+    ): Float? {
+        if (!artBounds.hasBounds || artBounds.size.height <= 0) return null
+        val curTop = lerp(miniArtTopPx, artBounds.offset.y, s.posT)
+        val curH = lerp(miniArtSizePx, artBounds.size.height.toFloat(), s.sizeT)
+        return curTop + curH
+    }
+
+    /**
+     * Applies a collision-free title/artist morph directly in graphicsLayer:
+     * - f in [0.00, 0.04]: cleanly fades out at MiniPlayer's slot before artwork reaches x = 66.dp.
+     * - f in (0.04, 0.16): invisible while expanding artwork sweeps past the mini title slot.
+     * - f in [0.16, 1.00): emerges flush-left strictly below the live artwork bottom edge and settles smoothly.
+     */
+    fun applyTitleMorph(
+        scope: GraphicsLayerScope,
+        fraction: Float,
+        titleBounds: MorphElementBounds,
+        miniSongInfoLeftPx: Float,
+        miniSongInfoTopPx: Float,
+        miniArtTopPx: Float,
+        miniArtSizePx: Float,
+        artGapPx: Float,
+        miniScale: Float
+    ) {
+        val s = evaluate(fraction)
+        if (s.rawFraction >= 0.999f) {
+            scope.transformOrigin = TransformOrigin.Center
+            scope.scaleX = 1f
+            scope.scaleY = 1f
+            scope.translationX = 0f
+            scope.translationY = 0f
+            scope.alpha = 1f
+            return
+        }
+        val destX = titleBounds.offset.x
+        val destY = titleBounds.offset.y
+        if (s.rawFraction <= 0.04f) {
+            scope.transformOrigin = TransformOrigin(0f, 0f)
+            scope.scaleX = miniScale
+            scope.scaleY = miniScale
+            scope.translationX = miniSongInfoLeftPx - destX
+            scope.translationY = miniSongInfoTopPx - destY
+            scope.alpha = 1f - (s.rawFraction / 0.04f)
+            return
+        }
+        if (s.rawFraction < 0.16f) {
+            scope.transformOrigin = TransformOrigin(0f, 0f)
+            scope.scaleX = 0.86f
+            scope.scaleY = 0.86f
+            scope.translationX = 0f
+            scope.translationY = 0f
+            scope.alpha = 0f
+            return
+        }
+        val emerge = ((s.rawFraction - 0.16f) / 0.24f).coerceIn(0f, 1f)
+        val smoothEmerge = emerge * emerge * (3f - 2f * emerge)
+        val scale = lerp(0.86f, 1f, smoothEmerge)
+        val rawY = lerp(miniSongInfoTopPx, destY, s.posT)
+        val artBottom = currentArtBottomPx(s, miniArtTopPx, miniArtSizePx)
+        val targetY = if (artBottom != null && s.rawFraction < 0.95f) maxOf(rawY, artBottom + artGapPx) else rawY
+        scope.transformOrigin = TransformOrigin(0f, 0f)
+        scope.scaleX = scale
+        scope.scaleY = scale
+        scope.translationX = 0f
+        scope.translationY = targetY - destY
+        scope.alpha = smoothEmerge
     }
 }
 

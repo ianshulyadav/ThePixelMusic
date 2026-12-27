@@ -46,6 +46,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -357,7 +358,7 @@ private fun KineticArtwork(
     val miniArtSizePx = remember(density) { with(density) { MiniPlayerMorphMetrics.ArtSize.toPx() } }
     val miniArtLeftPx = remember(density) { with(density) { MiniPlayerMorphMetrics.ArtLeft.toPx() } }
     val miniArtTopPx = remember(density) { with(density) { MiniPlayerMorphMetrics.ArtTop.toPx() } }
-    val artBounds = remember { MorphElementBounds() }
+    val artBounds = remember(morphTracker) { morphTracker?.artBounds ?: MorphElementBounds() }
     val performanceModeEnabled = com.unshoo.pixelmusic.ui.theme.LocalPerformanceModeEnabled.current
     val shapeColor = scheme.secondaryContainer
     val rotation = remember { Animatable(0f) }
@@ -586,6 +587,9 @@ private fun KineticTitle(
     val density = LocalDensity.current
     val miniSongInfoLeftPx = remember(density) { with(density) { MiniPlayerMorphMetrics.SongInfoLeft.toPx() } }
     val miniSongInfoTopPx = remember(density) { with(density) { MiniPlayerMorphMetrics.SongInfoTop.toPx() } }
+    val miniArtTopPx = remember(density) { with(density) { MiniPlayerMorphMetrics.ArtTop.toPx() } }
+    val miniArtSizePx = remember(density) { with(density) { MiniPlayerMorphMetrics.ArtSize.toPx() } }
+    val titleArtGapPx = remember(density) { with(density) { 12.dp.toPx() } }
     val titleBounds = remember { MorphElementBounds() }
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -604,13 +608,17 @@ private fun KineticTitle(
                         translationY = 0f
                         return@graphicsLayer
                     }
-                    val s = morphTracker.evaluate(expansionFractionProvider())
-                    val scale = androidx.compose.ui.util.lerp(0.56f, 1f, s.sizeT)
-                    transformOrigin = TransformOrigin(0f, 0f)
-                    scaleX = scale
-                    scaleY = scale
-                    translationX = (miniSongInfoLeftPx - titleBounds.offset.x) * (1f - s.posT)
-                    translationY = (miniSongInfoTopPx - titleBounds.offset.y) * (1f - s.posT)
+                    morphTracker.applyTitleMorph(
+                        scope = this,
+                        fraction = expansionFractionProvider(),
+                        titleBounds = titleBounds,
+                        miniSongInfoLeftPx = miniSongInfoLeftPx,
+                        miniSongInfoTopPx = miniSongInfoTopPx,
+                        miniArtTopPx = miniArtTopPx,
+                        miniArtSizePx = miniArtSizePx,
+                        artGapPx = titleArtGapPx,
+                        miniScale = 0.56f
+                    )
                 }
         ) {
             Text(
@@ -781,7 +789,10 @@ private fun KineticTransport(
                     exactWidthProvider = { exactSlotWidth(prevWeightAnim.value, it) },
                     exactLeftProvider = { exactSlotLeft(0, it) }
                 )
-                .clickable(interactionSource = prevInteraction, indication = null) {
+                .clickable(
+                    interactionSource = prevInteraction,
+                    indication = remember(scheme.primary) { ripple(bounded = true, color = scheme.primary) }
+                ) {
                     activeSlot = MiniTransportSlot.PREVIOUS
                     pulseToken += 1
                     actions.onPrevious()
@@ -842,7 +853,10 @@ private fun KineticTransport(
                     exactWidthProvider = { exactSlotWidth(playWeightAnim.value, it) },
                     exactLeftProvider = { exactSlotLeft(1, it) }
                 )
-                .clickable(interactionSource = playInteraction, indication = null) {
+                .clickable(
+                    interactionSource = playInteraction,
+                    indication = remember(scheme.onPrimary) { ripple(bounded = true, color = scheme.onPrimary) }
+                ) {
                     activeSlot = MiniTransportSlot.PLAY_PAUSE
                     pulseToken += 1
                     actions.onPlayPause()
@@ -913,7 +927,10 @@ private fun KineticTransport(
                     exactWidthProvider = { exactSlotWidth(nextWeightAnim.value, it) },
                     exactLeftProvider = { exactSlotLeft(2, it) }
                 )
-                .clickable(interactionSource = nextInteraction, indication = null) {
+                .clickable(
+                    interactionSource = nextInteraction,
+                    indication = remember(scheme.primary) { ripple(bounded = true, color = scheme.primary) }
+                ) {
                     activeSlot = MiniTransportSlot.NEXT
                     pulseToken += 1
                     actions.onNext()

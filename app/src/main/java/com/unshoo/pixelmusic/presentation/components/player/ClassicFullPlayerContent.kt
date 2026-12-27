@@ -1759,7 +1759,7 @@ private fun FullPlayerAlbumCoverSection(
     val miniArtSizePx = remember(density) { with(density) { MiniPlayerMorphMetrics.ArtSize.toPx() } }
     val miniArtLeftPx = remember(density) { with(density) { MiniPlayerMorphMetrics.ArtLeft.toPx() } }
     val miniArtTopPx = remember(density) { with(density) { MiniPlayerMorphMetrics.ArtTop.toPx() } }
-    val artBounds = remember { MorphElementBounds() }
+    val artBounds = remember(morphTracker) { morphTracker?.artBounds ?: MorphElementBounds() }
     val shouldDelay = if (morphTracker != null) false else (loadingTweaks.delayAll || loadingTweaks.delayAlbumCarousel)
     val shouldApplyPausedScale = !isPlayingProvider() && !playWhenReadyProvider()
     // Use a short deterministic tween instead of spring(StiffnessLow). The original
@@ -3021,6 +3021,9 @@ private fun PlayerSongInfo(
     val density = LocalDensity.current
     val miniSongInfoLeftPx = remember(density) { with(density) { MiniPlayerMorphMetrics.SongInfoLeft.toPx() } }
     val miniSongInfoTopPx = remember(density) { with(density) { (MiniPlayerMorphMetrics.SongInfoTop - 4.dp).toPx() } }
+    val miniArtTopPx = remember(density) { with(density) { MiniPlayerMorphMetrics.ArtTop.toPx() } }
+    val miniArtSizePx = remember(density) { with(density) { MiniPlayerMorphMetrics.ArtSize.toPx() } }
+    val titleArtGapPx = remember(density) { with(density) { 12.dp.toPx() } }
     val songInfoBounds = remember { MorphElementBounds() }
     var isNavigatingToArtist by remember { mutableStateOf(false) }
     val resolvedArtistId by remember(artists, artistId) {
@@ -3054,16 +3057,17 @@ private fun PlayerSongInfo(
                     translationY = (1f - fraction) * 24f
                     return@graphicsLayer
                 }
-                val s = morphTracker.evaluate(fraction)
-                val destX = songInfoBounds.offset.x
-                val destY = songInfoBounds.offset.y
-                val scale = androidx.compose.ui.util.lerp(0.625f, 1f, s.sizeT)
-                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0f)
-                scaleX = scale
-                scaleY = scale
-                translationX = (miniSongInfoLeftPx - destX) * (1f - s.posT)
-                translationY = (miniSongInfoTopPx - destY) * (1f - s.posT)
-                alpha = 1f
+                morphTracker.applyTitleMorph(
+                    scope = this,
+                    fraction = fraction,
+                    titleBounds = songInfoBounds,
+                    miniSongInfoLeftPx = miniSongInfoLeftPx,
+                    miniSongInfoTopPx = miniSongInfoTopPx,
+                    miniArtTopPx = miniArtTopPx,
+                    miniArtSizePx = miniArtSizePx,
+                    artGapPx = titleArtGapPx,
+                    miniScale = 0.625f
+                )
             }
     ) {
         // We pass 1f to AutoScrollingTextOnDemand because the alpha/translation is now handled by the parent Column graphicsLayer

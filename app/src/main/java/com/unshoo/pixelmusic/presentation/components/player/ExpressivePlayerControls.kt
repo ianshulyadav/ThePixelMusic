@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -228,7 +229,10 @@ internal fun ExpressivePlayerControls(
                         exactWidthProvider = { exactSlotWidth(playWeightAnim.value, it) },
                         exactLeftProvider = { exactSlotLeft(0, it) }
                     )
-                    .clickable(interactionSource = playInteraction, indication = null) {
+                    .clickable(
+                        interactionSource = playInteraction,
+                        indication = remember(playPauseContent) { ripple(bounded = true, color = playPauseContent) }
+                    ) {
                         activeSlot = MiniTransportSlot.PLAY_PAUSE
                         pulseToken += 1
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -310,7 +314,10 @@ internal fun ExpressivePlayerControls(
                         exactWidthProvider = { exactSlotWidth(prevWeightAnim.value, it) },
                         exactLeftProvider = { exactSlotLeft(1, it) }
                     )
-                    .clickable(interactionSource = prevInteraction, indication = null) {
+                    .clickable(
+                        interactionSource = prevInteraction,
+                        indication = remember(skipContent) { ripple(bounded = true, color = skipContent) }
+                    ) {
                         activeSlot = MiniTransportSlot.PREVIOUS
                         pulseToken += 1
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -376,7 +383,10 @@ internal fun ExpressivePlayerControls(
                         exactWidthProvider = { exactSlotWidth(nextWeightAnim.value, it) },
                         exactLeftProvider = { exactSlotLeft(2, it) }
                     )
-                    .clickable(interactionSource = nextInteraction, indication = null) {
+                    .clickable(
+                        interactionSource = nextInteraction,
+                        indication = remember(skipContent) { ripple(bounded = true, color = skipContent) }
+                    ) {
                         activeSlot = MiniTransportSlot.NEXT
                         pulseToken += 1
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -477,6 +487,7 @@ internal fun ExpressivePlayerControls(
                     .aspectRatio(1f),
                 shape = CircleShape,
                 color = toolbarContainer,
+                rippleColor = segmentInactiveContent,
                 onClick = {
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onAddToPlaylistClick()
@@ -499,6 +510,7 @@ private fun ExpressiveTile(
     modifier: Modifier,
     shape: androidx.compose.ui.graphics.Shape,
     color: Color,
+    rippleColor: Color = Color.Unspecified,
     onClick: () -> Unit,
     content: @Composable () -> Unit
 ) {
@@ -518,7 +530,11 @@ private fun ExpressiveTile(
             }
             .clip(shape)
             .background(color)
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+            .clickable(
+                interactionSource = interaction,
+                indication = remember(rippleColor) { ripple(bounded = true, color = rippleColor) },
+                onClick = onClick
+            ),
         contentAlignment = Alignment.Center
     ) {
         content()
@@ -558,6 +574,7 @@ private fun RowScope.ToolbarSegment(
             topEnd = endCorner, bottomEnd = endCorner
         ),
         color = bg,
+        rippleColor = fg,
         onClick = {
             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             onClick()
