@@ -288,11 +288,10 @@ internal fun ExpressiveFullPlayerContent(
     var showShareSheet by remember { mutableStateOf(false) }
     var showArtistPicker by rememberSaveable { mutableStateOf(false) }
     var showAudioFormatInfoSheet by rememberSaveable { mutableStateOf(false) }
-    var showPlayFromSourceSheet by rememberSaveable { mutableStateOf(false) }
     var showSleepTimerSheet by rememberSaveable { mutableStateOf(false) }
 
     val isAnyModalOpen = showLyricsSheet || showSongInfoBottomSheet || showPlaylistBottomSheet ||
-        showShareSheet || showArtistPicker || showAudioFormatInfoSheet || showPlayFromSourceSheet ||
+        showShareSheet || showArtistPicker || showAudioFormatInfoSheet ||
         showSleepTimerSheet
 
     LaunchedEffect(isAnyModalOpen) {
@@ -323,9 +322,6 @@ internal fun ExpressiveFullPlayerContent(
     }
     androidx.activity.compose.BackHandler(enabled = showAudioFormatInfoSheet) {
         showAudioFormatInfoSheet = false
-    }
-    androidx.activity.compose.BackHandler(enabled = showPlayFromSourceSheet) {
-        showPlayFromSourceSheet = false
     }
     
     val lyricsSearchUiState by playerViewModel.lyricsSearchUiState.collectAsStateWithLifecycle()
@@ -1263,23 +1259,10 @@ internal fun ExpressiveFullPlayerContent(
             filePath = if (song.isLocal) song.contentUriString else null,
             activeDecoderInfo = activeDecoderInfo,
             hiFiModeEnabled = isHiFiEnabled,
-            onSwitchSource = if (!song.isLocal) {
-                { showPlayFromSourceSheet = true }
-            } else null,
-            onDismiss = { showAudioFormatInfoSheet = false }
-        )
-    }
-
-    if (showPlayFromSourceSheet && !song.isLocal) {
-        com.unshoo.pixelmusic.presentation.components.PlayFromSourceSheet(
-            song = song,
-            activeSourceName = playbackAudioMetadata.sourceName,
-            colorScheme = LocalMaterialTheme.current,
-            onDismiss = { showPlayFromSourceSheet = false },
-            onSelectSource = { unifiedSourceId ->
-                showPlayFromSourceSheet = false
+            onSelectSource = if (song.isLocal) null else { unifiedSourceId ->
                 playerViewModel.switchSongSource(song, unifiedSourceId)
-            }
+            },
+            onDismiss = { showAudioFormatInfoSheet = false }
         )
     }
 

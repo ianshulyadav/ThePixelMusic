@@ -18,6 +18,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -49,6 +50,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -66,6 +69,7 @@ import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Usb
+import androidx.compose.material.ripple.RippleAlpha
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -73,15 +77,19 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalBottomSheetProperties
+import androidx.compose.material3.RippleConfiguration
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.State
@@ -89,6 +97,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -255,7 +264,20 @@ private fun StreamInfoTheme(
         schemes.collectAsStateWithLifecycle().value
     }
     val scheme = if (LocalPixelMusicDarkTheme.current) palette?.dark else palette?.light
-    MaterialTheme(colorScheme = scheme ?: MaterialTheme.colorScheme, content = content)
+    // Keep the native touch origin and clipping. Each button supplies its own contrasting ink.
+    val touchRipple = remember {
+        RippleConfiguration(
+            rippleAlpha = RippleAlpha(
+                pressedAlpha = 0.20f,
+                focusedAlpha = 0.12f,
+                hoveredAlpha = 0.08f,
+                draggedAlpha = 0.16f,
+            ),
+        )
+    }
+    MaterialTheme(colorScheme = scheme ?: MaterialTheme.colorScheme) {
+        CompositionLocalProvider(LocalRippleConfiguration provides touchRipple, content = content)
+    }
 }
 
 @Composable
@@ -272,11 +294,14 @@ fun AudioFormatInfoSheet(
     filePath: String? = null,
     activeDecoderInfo: ActiveDecoderInfo? = null,
     hiFiModeEnabled: Boolean = false,
-    onSwitchSource: (() -> Unit)? = null,
+    onSelectSource: ((String?) -> Unit)? = null,
     onDismiss: () -> Unit
 ) = StreamInfoTheme(song?.albumArtUriString, themeStateHolder) {
     val context = LocalContext.current
     val scrollState = rememberScrollState()
+    val mediaId = song?.takeUnless { it.isLocal }?.streamSourceMediaId()?.takeIf { it.isNotBlank() }
+    val canSwitch = mediaId != null && onSelectSource != null
+    var choosing by remember(song?.id, mediaId, canSwitch) { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
 
     val isReducedMotion = remember(context) {
@@ -517,10 +542,12 @@ fun AudioFormatInfoSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheet,
+        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = !choosing),
         containerColor = colors.surfaceContainerLow,
         tonalElevation = 0.dp,
         shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
     ) {
+        BackHandler(enabled = choosing) { choosing = false }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -563,35 +590,44 @@ fun AudioFormatInfoSheet(
                 }
             }
 
-            if (song != null || providerName != null || onSwitchSource != null) {
+            if (song != null || providerName != null) {
                 StreamTrackCard(
                     song = song,
                     providerName = providerName,
                     provider = source,
                     accent = palette.source.node,
-                    onSwitch = onSwitchSource?.let { switch ->
-                        {
-                            scope.launch {
-                                sheet.hide()
-                                if (!sheet.isVisible) {
-                                    onDismiss()
-                                    switch()
-                                }
-                            }
-                        }
-                    },
+                    choosing = choosing,
+                    onSwitch = if (canSwitch) ({ choosing = !choosing }) else null,
                 )
             }
 
             if (specPills.isNotEmpty()) StreamSpecs(specPills)
 
-            NeuralAudioPipelineCard(
-                stages = pipelineStages,
-                flowPhase = flowPhase,
-                transition = transition,
-                onSpanMeasured = { span.floatValue = it },
-                isReducedMotion = isReducedMotion,
-            )
+            StreamSourceCard(
+                mediaId = mediaId,
+                activeName = providerName,
+                choosing = choosing,
+                reducedMotion = isReducedMotion,
+                onCancel = { choosing = false },
+                onSelect = { id ->
+                    if (choosing) {
+                        choosing = false
+                        onSelectSource?.invoke(id)
+                    }
+                },
+                badge = { option, index, passage ->
+                    val stage = pipelineStages[index % pipelineStages.size]
+                    SourceOptionBadge(option, stage, passage)
+                },
+            ) {
+                NeuralAudioPipelineCard(
+                    stages = pipelineStages,
+                    flowPhase = flowPhase,
+                    transition = transition,
+                    onSpanMeasured = { span.floatValue = it },
+                    isReducedMotion = isReducedMotion,
+                )
+            }
 
             // Copyable local/content URI path pill when present.
             if (localPath != null) {
@@ -689,13 +725,14 @@ private fun StreamTrackCard(
     providerName: String?,
     provider: StreamProvider?,
     accent: MeshColors,
+    choosing: Boolean,
     onSwitch: (() -> Unit)?,
 ) {
     val colors = MaterialTheme.colorScheme
     val rowShape = RoundedCornerShape(6.dp)
     // The cover and provider mark share the pipeline's icon axis and text inset.
     Column(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)),
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         if (song != null) {
@@ -703,17 +740,17 @@ private fun StreamTrackCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(lerp(colors.surfaceContainerHigh, colors.primaryContainer, 0.22f), rowShape)
-                    .padding(start = 13.dp, end = 18.dp, top = 13.dp, bottom = 13.dp),
+                    .padding(start = 17.dp, end = 18.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 SmartImage(
                     model = song.albumArtUriString,
                     contentDescription = null,
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.size(52.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.size(44.dp),
                     contentScale = ContentScale.Crop,
                 )
-                Column(Modifier.weight(1f).padding(start = 9.dp)) {
+                Column(Modifier.weight(1f).padding(start = 13.dp)) {
                     Text(
                         text = song.title,
                         style = MaterialTheme.typography.titleMedium,
@@ -739,22 +776,22 @@ private fun StreamTrackCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(colors.surfaceContainerHigh, rowShape)
-                    .padding(start = 18.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)
+                    .padding(start = 20.dp, end = 12.dp, top = 4.dp, bottom = 4.dp)
                     .heightIn(min = 48.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
                     modifier = Modifier
-                        .size(42.dp)
+                        .size(38.dp)
                         .background(
                             lerp(colors.surfaceContainerHighest, colors.primary, 0.10f),
                             MaterialShapes.Cookie12Sided.toShape(),
                         ),
                     contentAlignment = Alignment.Center,
                 ) {
-                    ProviderMark(provider, Modifier.size(26.dp), colors.onSurface)
+                    ProviderMark(provider, Modifier.size(24.dp), colors.onSurface)
                 }
-                Column(Modifier.weight(1f).padding(start = 14.dp, end = 6.dp)) {
+                Column(Modifier.weight(1f).padding(start = 16.dp, end = 6.dp)) {
                     Text(
                         text = stringResource(R.string.stream_provider).uppercase(Locale.getDefault()),
                         style = MaterialTheme.typography.labelSmall,
@@ -773,14 +810,14 @@ private fun StreamTrackCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                if (onSwitch != null) SwitchSourceButton(accent, onSwitch)
+                if (onSwitch != null) SwitchSourceButton(accent, choosing, onSwitch)
             }
         }
     }
 }
 
 @Composable
-private fun SwitchSourceButton(accent: MeshColors, onClick: () -> Unit) {
+private fun SwitchSourceButton(accent: MeshColors, choosing: Boolean, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Button(
         onClick = onClick,
@@ -793,21 +830,21 @@ private fun SwitchSourceButton(accent: MeshColors, onClick: () -> Unit) {
     ) {
         Box(
             modifier = Modifier
-                .size(34.dp)
+                .size(30.dp)
                 .pipelineNode(PipelineMorphs.source, accent.label) { PipelineMotion.REST }
                 .meshGradient(accent),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = Icons.Rounded.SwapHoriz,
+                imageVector = if (choosing) Icons.AutoMirrored.Rounded.ArrowBack else Icons.Rounded.SwapHoriz,
                 contentDescription = null,
                 tint = accent.label,
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(18.dp),
             )
         }
         Spacer(Modifier.width(8.dp))
         Text(
-            text = stringResource(R.string.stream_change_source),
+            text = stringResource(if (choosing) R.string.stream_back else R.string.stream_change_source),
             style = MaterialTheme.typography.labelLarge,
             fontFamily = GoogleSansRounded,
             fontWeight = FontWeight.SemiBold,
@@ -822,7 +859,7 @@ private fun StreamSpecs(pills: List<StreamSpecPill>) {
     FlowRow(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
         // Keep each icon and value together when the available width requires wrapping.
         maxItemsInEachRow = if (pills.size == 4) 2 else 3,
     ) {
@@ -830,20 +867,20 @@ private fun StreamSpecs(pills: List<StreamSpecPill>) {
             Row(
                 modifier = Modifier
                     .background(colors.surfaceContainerHigh, CircleShape)
-                    .padding(start = 5.dp, end = if (compact) 9.dp else 12.dp, top = 5.dp, bottom = 5.dp),
+                    .padding(start = 4.dp, end = if (compact) 9.dp else 12.dp, top = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 7.dp),
             ) {
                 Box(
                     modifier = Modifier
-                        .size(28.dp)
+                        .size(24.dp)
                         .background(colors.onSurfaceVariant.copy(alpha = 0.09f), pill.shape),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = pill.icon,
                         contentDescription = null,
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(15.dp),
                         tint = colors.onSurfaceVariant,
                     )
                 }
@@ -1018,150 +1055,142 @@ private fun NeuralAudioPipelineCard(
     // Measured Y centers relative to the inner Column so the connecting fiber locks onto real rows.
     val nodeCenters = remember(stages.size) { Array(stages.size) { mutableFloatStateOf(-1f) } }
 
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(28.dp),
-        color = colors.surfaceContainerHigh,
-        shadowElevation = 0.dp,
-        tonalElevation = 0.dp,
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 18.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+        Text(
+            text = "AUDIO PIPELINE",
+            style = MaterialTheme.typography.labelMedium,
+            fontFamily = GoogleSansRounded,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 1.0.sp,
+            color = colors.onSurfaceVariant,
+            modifier = Modifier.semantics { heading() },
+        )
+
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+                .drawWithCache {
+                    val startY = nodeCenters.first().floatValue
+                    val endY = nodeCenters.last().floatValue
+                    if (endY <= startY || nodeCenters.any { it.floatValue < 0f }) {
+                        return@drawWithCache onDrawBehind {}
+                    }
+                    val inset = 21.dp.toPx()
+                    val spineX = if (layoutDirection == LayoutDirection.Rtl) size.width - inset else inset
+                    val lineSpan = endY - startY
+                    val strokeWidth = 2.dp.toPx()
+                    val radius = PipelineNodeRadius.toPx()
+                    val stops = Array(stages.size) { i ->
+                        (nodeCenters[i].floatValue - startY) / lineSpan to stages[i].accent.signal
+                    }
+                    val spine = Brush.verticalGradient(*stops, startY = startY, endY = endY)
+
+                    onDrawBehind {
+                        drawLine(
+                            brush = spine,
+                            start = Offset(spineX, startY),
+                            end = Offset(spineX, endY),
+                            strokeWidth = strokeWidth,
+                            cap = StrokeCap.Round,
+                            alpha = 0.42f,
+                        )
+                        val y = PipelineMotion.signalY(flowPhase.value, startY, endY, radius)
+                        if (y in startY..endY) {
+                            val t = (y - startY) / lineSpan
+                            val index = stops.indexOfFirst { it.first >= t }.coerceAtLeast(1)
+                            val (from, first) = stops[index - 1]
+                            val (to, last) = stops[index]
+                            val tint = lerp(first, last, (t - from) / (to - from))
+                            drawSignal(spineX, y, (y - radius).coerceAtLeast(startY), strokeWidth, tint, breathPhase.value)
+                        }
+                    }
+                },
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Text(
-                text = "AUDIO PIPELINE",
-                style = MaterialTheme.typography.labelMedium,
-                fontFamily = GoogleSansRounded,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.0.sp,
-                color = colors.onSurfaceVariant,
-                modifier = Modifier.semantics { heading() },
-            )
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .drawWithCache {
-                        val startY = nodeCenters.first().floatValue
-                        val endY = nodeCenters.last().floatValue
-                        if (endY <= startY || nodeCenters.any { it.floatValue < 0f }) {
-                            return@drawWithCache onDrawBehind {}
+            stages.forEachIndexed { index, stage ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Min)
+                        .onGloballyPositioned { coords ->
+                            nodeCenters[index].floatValue = coords.positionInParent().y + coords.size.height / 2f
+                            val start = nodeCenters.first().floatValue
+                            val end = nodeCenters.last().floatValue
+                            if (start >= 0f && end > start) onSpanMeasured(end - start)
                         }
-                        val inset = 21.dp.toPx()
-                        val spineX = if (layoutDirection == LayoutDirection.Rtl) size.width - inset else inset
-                        val lineSpan = endY - startY
-                        val strokeWidth = 2.dp.toPx()
-                        val radius = PipelineNodeRadius.toPx()
-                        val stops = Array(stages.size) { i ->
-                            (nodeCenters[i].floatValue - startY) / lineSpan to stages[i].accent.signal
-                        }
-                        val spine = Brush.verticalGradient(*stops, startY = startY, endY = endY)
-
-                        onDrawBehind {
-                            drawLine(
-                                brush = spine,
-                                start = Offset(spineX, startY),
-                                end = Offset(spineX, endY),
-                                strokeWidth = strokeWidth,
-                                cap = StrokeCap.Round,
-                                alpha = 0.42f,
-                            )
-                            val y = PipelineMotion.signalY(flowPhase.value, startY, endY, radius)
-                            if (y in startY..endY) {
-                                val t = (y - startY) / lineSpan
-                                val index = stops.indexOfFirst { it.first >= t }.coerceAtLeast(1)
-                                val (from, first) = stops[index - 1]
-                                val (to, last) = stops[index]
-                                val tint = lerp(first, last, (t - from) / (to - from))
-                                drawSignal(spineX, y, (y - radius).coerceAtLeast(startY), strokeWidth, tint, breathPhase.value)
-                            }
-                        }
-                    },
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                stages.forEachIndexed { index, stage ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(IntrinsicSize.Min)
-                            .onGloballyPositioned { coords ->
-                                nodeCenters[index].floatValue = coords.positionInParent().y + coords.size.height / 2f
-                                val start = nodeCenters.first().floatValue
-                                val end = nodeCenters.last().floatValue
-                                if (start >= 0f && end > start) onSpanMeasured(end - start)
-                            }
-                            .semantics(mergeDescendants = true) {},
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        .semantics(mergeDescendants = true) {},
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Box(
+                        modifier = Modifier.size(42.dp),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Box(
-                            modifier = Modifier.size(42.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Spacer(
-                                Modifier
-                                    .size(PipelineNodeRadius * 2)
-                                    .graphicsLayer {
-                                        rotationZ = (rotation?.value ?: 0f) * (if (index % 2 == 0) 1f else -1f)
-                                    }
-                                    .pipelineNode(stage.morph, stage.accent.node.label) { radius ->
-                                        if (isReducedMotion) PipelineMotion.REST else PipelineMotion.passage(
-                                            flowPhase.value,
-                                            nodeCenters.first().floatValue,
-                                            nodeCenters.last().floatValue,
-                                            nodeCenters[index].floatValue,
-                                            radius,
-                                        )
-                                    }
-                                    .meshGradient(stage.accent.node)
-                            )
-                            Icon(
-                                imageVector = stage.icon,
-                                contentDescription = null,
-                                tint = stage.accent.node.label,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
+                        Spacer(
+                            Modifier
+                                .size(PipelineNodeRadius * 2)
+                                .graphicsLayer {
+                                    rotationZ = (rotation?.value ?: 0f) * (if (index % 2 == 0) 1f else -1f)
+                                }
+                                .pipelineNode(stage.morph, stage.accent.node.label) { radius ->
+                                    if (isReducedMotion) PipelineMotion.REST else PipelineMotion.passage(
+                                        flowPhase.value,
+                                        nodeCenters.first().floatValue,
+                                        nodeCenters.last().floatValue,
+                                        nodeCenters[index].floatValue,
+                                        radius,
+                                    )
+                                }
+                                .meshGradient(stage.accent.node)
+                        )
+                        Icon(
+                            imageVector = stage.icon,
+                            contentDescription = null,
+                            tint = stage.accent.node.label,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
 
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight(),
-                            verticalArrangement = Arrangement.Center,
-                        ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Text(
+                            text = stage.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = GoogleSansRounded,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.8.sp,
+                            color = colors.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(1.dp))
+                        Text(
+                            text = stage.primaryLine,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontSize = 13.sp,
+                            fontFamily = GoogleSansRounded,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (!stage.secondaryLine.isNullOrBlank()) {
                             Text(
-                                text = stage.label,
-                                style = MaterialTheme.typography.labelSmall,
+                                text = stage.secondaryLine,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontSize = 11.5.sp,
                                 fontFamily = GoogleSansRounded,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.8.sp,
                                 color = colors.onSurfaceVariant,
-                            )
-                            Spacer(Modifier.height(1.dp))
-                            Text(
-                                text = stage.primaryLine,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontSize = 13.sp,
-                                fontFamily = GoogleSansRounded,
-                                fontWeight = FontWeight.SemiBold,
-                                color = colors.onSurface,
-                                maxLines = 2,
+                                maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            if (!stage.secondaryLine.isNullOrBlank()) {
-                                Text(
-                                    text = stage.secondaryLine,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontSize = 11.5.sp,
-                                    fontFamily = GoogleSansRounded,
-                                    color = colors.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
                         }
                     }
                 }
@@ -1221,6 +1250,31 @@ private fun DrawScope.drawSignal(
         radius = 1.1.dp.toPx(),
         center = Offset(x, y),
     )
+}
+
+@Composable
+private fun SourceOptionBadge(option: StreamSourceOption, stage: PipelineStage, passage: State<Float>) {
+    val dark = LocalPixelMusicDarkTheme.current
+    val pitch = Color(0xFF19191B)
+    val fill = if (dark) pitch else Color.White
+    val ink = if (dark) Color.White else pitch
+    Box(
+        modifier = Modifier.size(PipelineNodeRadius * 2)
+            .pipelineNode(stage.morph, ink.copy(alpha = 0.35f)) { passage.value }
+            .background(fill),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (option.provider != null) {
+            ProviderMark(option.provider, Modifier.size(22.dp), ink)
+        } else {
+            Icon(
+                imageVector = if (option.id == null) Icons.Rounded.AutoAwesome else Icons.Rounded.Extension,
+                contentDescription = null,
+                tint = ink,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
 }
 
 @Composable

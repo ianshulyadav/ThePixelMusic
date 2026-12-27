@@ -163,7 +163,6 @@ fun SongInfoBottomSheet(
     var showEditSheet by remember { mutableStateOf(false) }
     var showArtistPicker by remember { mutableStateOf(false) }
     var showAudioFormatInfoSheet by remember { mutableStateOf(false) }
-    var showPlayFromSourceSheet by remember { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
     val hostActivity = remember(context) { context.findComponentActivity() }
     val activityPlayerViewModel: com.unshoo.pixelmusic.presentation.viewmodel.PlayerViewModel? =
@@ -1092,57 +1091,41 @@ fun SongInfoBottomSheet(
     )
 
     if (showAudioFormatInfoSheet) {
+        val player = activityPlayerViewModel ?: playerViewModel
+        val playback by player.playbackAudioMetadata.collectAsStateWithLifecycle()
+        // A switch keeps this sheet open. Use the confirmed stream as soon as the player
+        // reports it, even when resolution took longer than the library metadata refresh.
+        val live = playback.takeIf { metadata ->
+            val mediaId = metadata.mediaId?.removePrefix("youtube_")
+            !song.isLocal && metadata.isConfirmed && !mediaId.isNullOrBlank() &&
+                (mediaId == song.id.removePrefix("youtube_") || mediaId == song.streamSourceMediaId())
+        }
         AudioFormatInfoSheet(
-            themeStateHolder = playerViewModel.themeStateHolder,
+            themeStateHolder = player.themeStateHolder,
             song = song,
-            mimeType = audioMeta?.mimeType ?: song.mimeType,
-            bitrate = audioMeta?.bitrate ?: song.bitrate,
-            sampleRate = audioMeta?.sampleRate ?: song.sampleRate,
-            bitDepth = audioMeta?.bitDepth,
-            formatTag = audioMeta?.formatLabel,
-            provider = songLocationInfo.provider,
-            filePath = songLocationInfo.filePath ?: song.path.takeIf { !it.isNullOrBlank() } ?: if (song.isLocal) song.contentUriString else null,
-            onSwitchSource = if (!song.isLocal) {
-                { showPlayFromSourceSheet = true }
+            mimeType = live?.mimeType ?: audioMeta?.mimeType ?: song.mimeType,
+            bitrate = if (live != null) live.bitrate else audioMeta?.bitrate ?: song.bitrate,
+            sampleRate = if (live != null) live.sampleRate else audioMeta?.sampleRate ?: song.sampleRate,
+            bitDepth = if (live != null) live.bitDepth else audioMeta?.bitDepth,
+            channelCount = live?.channelCount,
+            formatTag = if (live != null) live.formatTag else audioMeta?.formatLabel,
+            provider = live?.sourceName ?: songLocationInfo.provider,
+            filePath = if (live == null || StreamProvider.from(live.sourceName) == StreamProvider.LOCAL) {
+                songLocationInfo.filePath ?: song.path.takeIf { it.isNotBlank() }
+                    ?: song.contentUriString.takeIf { song.isLocal }
             } else null,
-            onDismiss = { showAudioFormatInfoSheet = false }
-        )
-    }
-
-    if (showPlayFromSourceSheet && !song.isLocal) {
-        PlayFromSourceSheet(
-            song = song,
-            activeSourceName = songLocationInfo.provider?.substringBefore(" (")?.trim()?.takeIf { it.isNotEmpty() },
-            onDismiss = { showPlayFromSourceSheet = false },
-            onSelectSource = { unifiedSourceId ->
-                showPlayFromSourceSheet = false
-                if (activityPlayerViewModel != null) {
-                    activityPlayerViewModel.switchSongSource(
-                        song = song,
-                        unifiedSourceId = unifiedSourceId,
-                        onPlayIfNotActive = onPlaySong,
-                    )
-                    coroutineScope.launch {
-                        kotlinx.coroutines.delay(900)
-                        songInfoViewModel.loadAudioMeta(song)
-                    }
-                } else {
-                    coroutineScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                        val videoId = song.youtubeId?.takeIf { it.isNotBlank() }
-                            ?: song.contentUriString.substringAfter("youtube://").takeIf { it.isNotBlank() }
-                            ?: song.id.removePrefix("youtube_")
-                        if (videoId.isNotBlank()) {
-                            com.unshoo.pixelmusic.data.lossless.LosslessStreamResolver.setUnifiedSongSourceOverride(
-                                context,
-                                videoId,
-                                unifiedSourceId,
-                            )
-                            com.unshoo.pixelmusic.data.lossless.LosslessStreamResolver.clearResolved(videoId)
-                        }
-                        songInfoViewModel.loadAudioMeta(song)
-                    }
+            onSelectSource = if (song.isLocal) null else { unifiedSourceId ->
+                player.switchSongSource(
+                    song = song,
+                    unifiedSourceId = unifiedSourceId,
+                    onPlayIfNotActive = onPlaySong,
+                )
+                coroutineScope.launch {
+                    kotlinx.coroutines.delay(900)
+                    songInfoViewModel.loadAudioMeta(song)
                 }
-            }
+            },
+            onDismiss = { showAudioFormatInfoSheet = false }
         )
     }
 
