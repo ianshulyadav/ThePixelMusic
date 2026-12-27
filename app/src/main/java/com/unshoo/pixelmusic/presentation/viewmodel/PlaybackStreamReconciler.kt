@@ -2,6 +2,14 @@ package com.unshoo.pixelmusic.presentation.viewmodel
 
 import com.unshoo.pixelmusic.utils.AudioFamily
 
+internal const val LOCAL_STORAGE_SOURCE = "Local Storage"
+
+// A YouTube queue ID can play a library match or download. Some streaming providers also
+// demux to a temporary file, so keep the provider when it owns this exact URI.
+internal fun isLocalPlayback(uri: String?, resolverUri: String? = null): Boolean =
+    !uri.isNullOrBlank() && uri != resolverUri &&
+        (uri.startsWith("/") || uri.startsWith("file:", true) || uri.startsWith("content:", true))
+
 data class PlaybackAudioMetadata(
     val mediaId: String? = null,
     val mimeType: String? = null,
@@ -92,20 +100,24 @@ object PlaybackStreamReconciler {
         confirmed: ConfirmedAudioFormat,
         offered: OfferedStream?,
         previous: PlaybackAudioMetadata?,
+        localPlayback: Boolean = false,
     ): PlaybackAudioMetadata {
+        // A source switch can keep both the media ID and codec. Don't mix the two files' specs.
+        val stream = offered?.takeUnless { localPlayback }
+        val sameSource = previous?.takeIf { (it.sourceName == LOCAL_STORAGE_SOURCE) == localPlayback }
         val confirmedFamily = AudioFamily.of(confirmed.mimeType)
-        val offeredFamily = offered?.let { AudioFamily.of(it.mimeType) }
+        val offeredFamily = stream?.let { AudioFamily.of(it.mimeType) }
 
         val family = when {
-            offered != null && offeredFamily?.isLossless == true && !confirmedFamily.isDefinitelyLossy -> offeredFamily
+            stream != null && offeredFamily?.isLossless == true && !confirmedFamily.isDefinitelyLossy -> offeredFamily
             confirmedFamily != AudioFamily.OTHER -> confirmedFamily
             offeredFamily != null && offeredFamily != AudioFamily.OTHER -> offeredFamily
             else -> confirmedFamily
         }
         val lossless = family.isLossless
 
-        val offer = offered?.takeIf { AudioFamily.of(it.mimeType) == family }
-        val prior = previous?.takeIf { AudioFamily.of(it.mimeType) == family }
+        val offer = stream?.takeIf { AudioFamily.of(it.mimeType) == family }
+        val prior = sameSource?.takeIf { AudioFamily.of(it.mimeType) == family }
 
         val confirmedBitrate = confirmed.bitrate?.takeIf { it > 0 }
         val confirmedSampleRate = confirmed.sampleRate?.takeIf { it > 0 }
@@ -167,10 +179,13 @@ object PlaybackStreamReconciler {
             else -> TAG_LOSSLESS
         }
 
-        val sourceName = offer?.sourceName
-            ?: prior?.sourceName
-            ?: previous?.sourceName?.takeIf { it in NON_RESOLVER_SOURCES }
-            ?: "YouTube"
+        val sourceName = if (localPlayback) {
+            LOCAL_STORAGE_SOURCE
+        } else {
+            offer?.sourceName ?: prior?.sourceName
+                ?: sameSource?.sourceName?.takeIf { it in NON_RESOLVER_SOURCES }
+                ?: "YouTube"
+        }
 
         return PlaybackAudioMetadata(
             mediaId = mediaId,
@@ -186,5 +201,5 @@ object PlaybackStreamReconciler {
     }
 
     /** Source names that are not lossless resolver providers, so they cannot go stale on a codec change. */
-    private val NON_RESOLVER_SOURCES = setOf("Local Storage", "JioSaavn", "YouTube")
+    private val NON_RESOLVER_SOURCES = setOf("JioSaavn", "YouTube")
 }

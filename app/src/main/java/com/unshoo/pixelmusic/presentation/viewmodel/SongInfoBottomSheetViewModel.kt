@@ -1,6 +1,9 @@
 package com.unshoo.pixelmusic.presentation.viewmodel
 
 import android.content.Context
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import android.os.Build
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.work.WorkInfo
@@ -14,10 +17,11 @@ import com.unshoo.pixelmusic.data.repository.MusicRepository
 import com.unshoo.pixelmusic.data.telegram.TelegramRepository
 import com.unshoo.pixelmusic.utils.AudioMeta
 import com.unshoo.pixelmusic.utils.AudioMetaUtils
+import com.unshoo.pixelmusic.utils.MediaMetadataRetrieverPool
+import com.unshoo.pixelmusic.utils.OfflineAudioResolver
 import unshoo.ianshulyadav.pixelmusic.innertube.YouTube
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
-import java.io.File
 import javax.inject.Inject
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -115,36 +119,50 @@ class SongInfoBottomSheetViewModel @Inject constructor(
     }
 
     private fun getLocalFilePath(song: Song): String? {
-        return when {
-            song.path.isNotBlank() && File(song.path).exists() -> song.path
-            else -> null
-        }
+        OfflineAudioResolver.readableAudioPath(context, song.path)?.let { return it }
+        OfflineAudioResolver.readableAudioPath(context, song.contentUriString)?.let { return it }
+        val id = song.youtubeId ?: song.id.takeIf { it.startsWith("youtube_") }?.removePrefix("youtube_")
+            ?: song.contentUriString.takeIf { it.startsWith("youtube://") }?.removePrefix("youtube://")
+            ?: return null
+        val downloaded = OfflineAudioResolver.getDownloadedAudioUri(context, id)
+        return OfflineAudioResolver.readableAudioPath(context, downloaded?.toString())
     }
 
     fun loadAudioMeta(song: Song) {
         _songLocationInfo.value = getSongLocationInfo(song)
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            // A readable local copy wins even when its queue entry still has a YouTube ID.
             val localPath = getLocalFilePath(song)
-            val isLocalFile = song.path.isNotBlank() && File(song.path).exists() ||
-                song.contentUriString.startsWith("content://") ||
-                song.contentUriString.startsWith("file://")
-            val isPureLocal = isLocalFile &&
-                !song.id.startsWith("youtube_") && song.youtubeId == null &&
-                getCloudProviderLabel(song.contentUriString) == null
-
-            if (isPureLocal && localPath != null) {
-                val meta = AudioMetaUtils.getAudioMetadata(
-                    musicDao = musicDao,
-                    id = song.id.toLongOrNull() ?: -1L,
-                    filePath = localPath,
-                    deepScan = true
-                )
-                _audioMeta.value = meta.copy(provider = "Local Storage")
+            if (localPath != null) {
+                val meta = if (localPath.startsWith("content://")) {
+                    MediaMetadataRetrieverPool.withRetriever { retriever ->
+                        retriever.setDataSource(context, Uri.parse(localPath))
+                        val supportsHiRes = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                        AudioMeta(
+                            mimeType = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE) ?: song.mimeType,
+                            bitrate = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toIntOrNull() ?: song.bitrate,
+                            sampleRate = if (supportsHiRes) {
+                                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_SAMPLERATE)?.toIntOrNull() ?: song.sampleRate
+                            } else song.sampleRate,
+                            bitDepth = if (supportsHiRes) {
+                                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITS_PER_SAMPLE)?.toIntOrNull()
+                            } else null,
+                        )
+                    } ?: AudioMeta(song.mimeType, song.bitrate, song.sampleRate)
+                } else {
+                    AudioMetaUtils.getAudioMetadata(
+                        musicDao = musicDao,
+                        id = song.id.toLongOrNull() ?: -1L,
+                        filePath = localPath,
+                        deepScan = true
+                    )
+                }
+                _audioMeta.value = meta.copy(provider = LOCAL_STORAGE_SOURCE)
                 _songLocationInfo.value = SongLocationInfo(
                     label = "Path",
                     value = localPath,
                     isCloud = false,
-                    provider = "Local Storage",
+                    provider = LOCAL_STORAGE_SOURCE,
                     filePath = localPath
                 )
                 return@launch
@@ -172,8 +190,7 @@ class SongInfoBottomSheetViewModel @Inject constructor(
                     label = "Provider",
                     value = providerStr,
                     isCloud = true,
-                    provider = providerStr,
-                    filePath = localPath
+                    provider = providerStr
                 )
                 return@launch
             }
@@ -212,8 +229,7 @@ class SongInfoBottomSheetViewModel @Inject constructor(
                             label = "Provider",
                             value = providerStr,
                             isCloud = true,
-                            provider = providerStr,
-                            filePath = localPath
+                            provider = providerStr
                         )
                         _isResolvingAudioMeta.value = false
                         return@launch
@@ -225,28 +241,7 @@ class SongInfoBottomSheetViewModel @Inject constructor(
                 }
             }
 
-            // 3. Lossless not found or disabled: if local file exists on disk, read its actual metadata!
-            if (localPath != null) {
-                val meta = AudioMetaUtils.getAudioMetadata(
-                    musicDao = musicDao,
-                    id = song.id.toLongOrNull() ?: -1L,
-                    filePath = localPath,
-                    deepScan = true
-                )
-                val fallbackProvider = getCloudProviderLabel(song.contentUriString)
-                    ?: if (song.youtubeId != null || song.id.startsWith("youtube_")) "YouTube Music" else "Local Storage"
-                _audioMeta.value = meta.copy(provider = fallbackProvider)
-                _songLocationInfo.value = SongLocationInfo(
-                    label = "Path",
-                    value = localPath,
-                    isCloud = false,
-                    provider = fallbackProvider,
-                    filePath = localPath
-                )
-                return@launch
-            }
-
-            // 4. Pure online streaming fallback: check actual YouTube / JioSaavn stream info
+            // 3. Pure online streaming fallback: check actual YouTube / JioSaavn stream info
             val ytBitrate = YoutubeHelper.streamBitrateLruCache.get("${videoId}_high")
                 ?: YoutubeHelper.streamBitrateLruCache.get("${videoId}_low")
                 ?: YoutubeHelper.streamBitrateLruCache.snapshot().entries.find { it.key.startsWith("${videoId}_") }?.value
@@ -284,26 +279,18 @@ class SongInfoBottomSheetViewModel @Inject constructor(
         val cachedLossless = LosslessStreamResolver.resultFor(videoId)
             ?: LosslessStreamResolver.resultFor(song.id)
 
-        val localPath = getLocalFilePath(song)
-        val cloudProvider = getCloudProviderLabel(song.contentUriString)
-            ?: if (song.youtubeId != null || song.id.startsWith("youtube_")) "YouTube Music" else null
-
         val providerName = when {
+            song.isLocal || isLocalPlayback(song.contentUriString) -> LOCAL_STORAGE_SOURCE
             cachedLossless != null -> formatResolvedProvider(cachedLossless)
-            cloudProvider != null -> cloudProvider
-            localPath != null -> "Local Storage"
-            else -> "YouTube Music"
+            else -> getCloudProviderLabel(song.contentUriString) ?: "YouTube Music"
         }
 
         return SongLocationInfo(
-            label = if (localPath != null && cachedLossless == null) "Path" else "Provider",
-            value = if (localPath != null && cachedLossless == null) localPath else providerName,
-            isCloud = localPath == null || cachedLossless != null,
+            value = providerName,
+            isCloud = providerName != LOCAL_STORAGE_SOURCE,
             provider = providerName,
-            filePath = localPath,
         )
     }
-
 
     fun loadDownloadState(song: Song) {
         _isSongDownloaded.value = false

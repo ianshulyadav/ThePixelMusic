@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -93,10 +94,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -109,13 +116,16 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.google.android.material.color.utilities.Hct
 import com.unshoo.pixelmusic.R
 import com.unshoo.pixelmusic.data.model.Song
 import com.unshoo.pixelmusic.data.service.player.ActiveDecoderInfo
 import com.unshoo.pixelmusic.data.service.player.HiFiCapabilityChecker
 import com.unshoo.pixelmusic.presentation.screens.lossless.AppleMusicIcon
+import com.unshoo.pixelmusic.presentation.viewmodel.LOCAL_STORAGE_SOURCE
 import com.unshoo.pixelmusic.ui.theme.GoogleSansRounded
 import com.unshoo.pixelmusic.utils.AudioMetaUtils
 import kotlinx.coroutines.launch
@@ -124,9 +134,84 @@ import java.util.Locale
 import kotlin.math.abs
 
 @Immutable
+private data class StreamAccent(
+    val pill: Color,
+    val onPill: Color,
+    val node: Color,
+    val onNode: Color,
+    val signal: Color,
+)
+
+@Immutable
+private data class ButtonFinish(
+    val base: Color,
+    val vivid: Color,
+    val accent: Color,
+    val highlight: Color,
+    val label: Color,
+)
+
+@Immutable
+private data class StreamPalette(
+    val depth: StreamAccent,
+    val rate: StreamAccent,
+    val bitrate: StreamAccent,
+    val channels: StreamAccent,
+    val size: StreamAccent,
+    val button: ButtonFinish,
+)
+
+@Composable
+private fun rememberStreamPalette(): StreamPalette {
+    val colors = MaterialTheme.colorScheme
+    return remember(colors) {
+        val light = colors.surface.luminance() > 0.5f
+        val primary = Hct.fromInt(colors.primary.toArgb())
+        val baseHue = if (primary.chroma < 8.0) 305.0 else primary.hue
+
+        // Keep the dark theme's bright nodes. In light mode rotate the artwork hue,
+        // using fixed Material tones for readable icons even on muted album palettes.
+        fun accent(rotation: Double, darkNode: Color, darkIcon: Color): StreamAccent {
+            if (!light) {
+                val pill = lerp(colors.surfaceContainerLow, darkNode, 0.18f)
+                return StreamAccent(pill, darkNode, darkNode, darkIcon, darkNode)
+            }
+            val hue = (baseHue + rotation + 360.0) % 360.0
+            fun tone(value: Double, chroma: Double = 52.0) = Color(Hct.from(hue, chroma, value).toInt())
+            val ink = tone(27.0)
+            return StreamAccent(tone(90.0, 26.0), ink, tone(81.0, 38.0), ink, tone(48.0))
+        }
+
+        // A warm primary gives coral and gold. Rotate both together for other
+        // album colors and retain neutral tones for monochrome themes.
+        fun finishColor(rotation: Double, chroma: Double, tone: Double): Color {
+            val saturation = if (primary.chroma < 8.0) primary.chroma else chroma
+            return Color(Hct.from(primary.hue + rotation, saturation, tone).toInt())
+        }
+        val lift = if (light) 0.0 else 4.0
+
+        StreamPalette(
+            depth = accent(0.0, colors.primary, colors.onPrimary),
+            rate = accent(-55.0, colors.tertiary, colors.onTertiary),
+            bitrate = accent(-144.0, colors.secondary, colors.onSecondary),
+            channels = accent(100.0, colors.primary, colors.onPrimary),
+            size = accent(48.0, colors.tertiary, colors.onTertiary),
+            button = ButtonFinish(
+                base = finishColor(-4.0, 55.0, 71.0 + lift),
+                vivid = finishColor(0.0, 74.0, 64.0 + lift),
+                accent = finishColor(53.0, 51.0, 62.0 + lift),
+                highlight = finishColor(-7.0, 34.0, 79.0 + lift),
+                label = finishColor(0.0, 14.0, 13.0),
+            ),
+        )
+    }
+}
+
+@Immutable
 private data class StreamSpecPill(
     val icon: ImageVector,
     val text: String,
+    val accent: StreamAccent,
 )
 
 @Immutable
@@ -136,8 +221,7 @@ private data class PipelineStage(
     val secondaryLine: String?,
     val icon: ImageVector,
     val shape: Shape,
-    val nodeColor: Color,
-    val iconColor: Color,
+    val accent: StreamAccent,
 )
 
 @Composable
@@ -238,18 +322,20 @@ fun AudioFormatInfoSheet(
 
     val resolvedProvider = remember(provider, song, formatTag) {
         when {
+            song?.isLocal == true -> LOCAL_STORAGE_SOURCE
             !provider.isNullOrBlank() -> provider
             formatTag?.contains("QOBUZ", ignoreCase = true) == true -> "Qobuz MAX"
             formatTag?.contains("TIDAL", ignoreCase = true) == true -> "Tidal HiFi"
             formatTag?.contains("DEEZER", ignoreCase = true) == true -> "Deezer HiFi"
-            song?.isLocal == true -> "Local Storage"
             song?.id?.startsWith("saavn_") == true -> "JioSaavn"
             song?.youtubeId != null || song?.id?.startsWith("youtube_") == true -> "YouTube Music"
             else -> null
         }
     }
+    val localSource = resolvedProvider == LOCAL_STORAGE_SOURCE
     val providerName = resolvedProvider?.let { raw ->
         when (raw.uppercase(Locale.ROOT)) {
+            "LOCAL STORAGE" -> "Local"
             "APPLE", "APPLE MUSIC" -> "Apple Music"
             "MONOCHROME" -> "Monochrome"
             "JIOSAAVN" -> "JioSaavn"
@@ -281,13 +367,14 @@ fun AudioFormatInfoSheet(
         it.startsWith("/") || it.startsWith("file:") || it.startsWith("content:")
     }
 
-    val specPills = remember(bitDepthText, sampleRateText, bitrateText, channels, trackSizeText) {
+    val palette = rememberStreamPalette()
+    val specPills = remember(palette, bitDepthText, sampleRateText, bitrateText, channels, trackSizeText) {
         buildList {
-            bitDepthText?.let { add(StreamSpecPill(Icons.Rounded.HighQuality, it)) }
-            sampleRateText?.let { add(StreamSpecPill(Icons.Rounded.Speed, it)) }
-            bitrateText?.let { add(StreamSpecPill(Icons.Rounded.Equalizer, it)) }
-            channels?.let { add(StreamSpecPill(Icons.Rounded.Headphones, it)) }
-            trackSizeText?.let { add(StreamSpecPill(Icons.Rounded.Storage, it)) }
+            bitDepthText?.let { add(StreamSpecPill(Icons.Rounded.HighQuality, it, palette.depth)) }
+            sampleRateText?.let { add(StreamSpecPill(Icons.Rounded.Speed, it, palette.rate)) }
+            bitrateText?.let { add(StreamSpecPill(Icons.Rounded.Equalizer, it, palette.bitrate)) }
+            channels?.let { add(StreamSpecPill(Icons.Rounded.Headphones, it, palette.channels)) }
+            trackSizeText?.let { add(StreamSpecPill(Icons.Rounded.Storage, it, palette.size)) }
         }
     }
 
@@ -313,9 +400,7 @@ fun AudioFormatInfoSheet(
         activeDecoderInfo, sampleRate, sampleRateText,
         nativeSampleRate, nativeRateText, isRateMatched,
         hifiStatusLabel, activeAudioOutput, outputIcon,
-        colors.primary, colors.onPrimary,
-        colors.tertiary, colors.onTertiary,
-        colors.secondary, colors.onSecondary,
+        palette, localSource,
         cookie9, softBurst, clover4, cookie12, flower,
     ) {
         buildList {
@@ -326,10 +411,9 @@ fun AudioFormatInfoSheet(
                         label = "SOURCE",
                         primaryLine = providerName ?: "Stream",
                         secondaryLine = sourceDetail,
-                        icon = if (providerName?.contains("Local", true) == true) Icons.Rounded.AudioFile else Icons.Rounded.GraphicEq,
+                        icon = if (localSource) Icons.Rounded.AudioFile else Icons.Rounded.GraphicEq,
                         shape = cookie9,
-                        nodeColor = colors.primary,
-                        iconColor = colors.onPrimary,
+                        accent = palette.depth,
                     )
                 )
             }
@@ -341,8 +425,7 @@ fun AudioFormatInfoSheet(
                         secondaryLine = if (activeDecoderInfo.isHardware) "Hardware accelerated" else "Software decoder",
                         icon = Icons.Rounded.Memory,
                         shape = softBurst,
-                        nodeColor = colors.tertiary,
-                        iconColor = colors.onTertiary,
+                        accent = palette.rate,
                     )
                 )
             }
@@ -359,8 +442,7 @@ fun AudioFormatInfoSheet(
                         secondaryLine = if (isRateMatched) "No sample-rate conversion" else null,
                         icon = Icons.Rounded.Tune,
                         shape = clover4,
-                        nodeColor = colors.secondary,
-                        iconColor = colors.onSecondary,
+                        accent = palette.bitrate,
                     )
                 )
             }
@@ -371,8 +453,7 @@ fun AudioFormatInfoSheet(
                     secondaryLine = if (isFloatActive) "Float32 processing" else null,
                     icon = Icons.Rounded.AutoAwesome,
                     shape = cookie12,
-                    nodeColor = colors.primary,
-                    iconColor = colors.onPrimary,
+                    accent = palette.channels,
                 )
             )
             add(
@@ -382,8 +463,7 @@ fun AudioFormatInfoSheet(
                     secondaryLine = nativeRateText?.let { "System output · $it" },
                     icon = outputIcon,
                     shape = flower,
-                    nodeColor = colors.tertiary,
-                    iconColor = colors.onTertiary,
+                    accent = palette.size,
                 )
             )
         }
@@ -544,7 +624,7 @@ fun AudioFormatInfoSheet(
                                     Box(contentAlignment = Alignment.Center) {
                                         ProviderMark(
                                             name = providerName.orEmpty(),
-                                            local = song?.isLocal == true,
+                                            local = localSource,
                                         )
                                     }
                                 }
@@ -620,28 +700,29 @@ fun AudioFormatInfoSheet(
                     specPills.forEach { pill ->
                         Surface(
                             shape = CircleShape,
-                            color = colors.surfaceContainerHigh,
-                            contentColor = colors.onSurface,
+                            color = pill.accent.pill,
+                            contentColor = pill.accent.onPill,
                             shadowElevation = 0.dp,
                             tonalElevation = 0.dp,
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 Icon(
                                     imageVector = pill.icon,
                                     contentDescription = null,
-                                    tint = colors.primary,
-                                    modifier = Modifier.size(14.dp),
+                                    tint = pill.accent.onPill,
+                                    modifier = Modifier.size(16.dp),
                                 )
                                 Text(
                                     text = pill.text,
                                     style = MaterialTheme.typography.labelMedium,
                                     fontFamily = GoogleSansRounded,
-                                    fontWeight = FontWeight.SemiBold,
+                                    fontWeight = FontWeight.Bold,
                                     maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
@@ -700,7 +781,6 @@ fun AudioFormatInfoSheet(
                 }
             }
 
-            // Flat full-width pill dismiss action (official M3 Expressive press morphing).
             Button(
                 onClick = {
                     scope.launch {
@@ -716,21 +796,75 @@ fun AudioFormatInfoSheet(
                     focusedElevation = 0.dp,
                 ),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = colors.primary,
-                    contentColor = colors.onPrimary,
+                    containerColor = palette.button.base,
+                    contentColor = palette.button.label,
                 ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp),
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(0.dp),
             ) {
-                Text(
-                    text = "Done",
-                    fontFamily = GoogleSansRounded,
-                    fontWeight = FontWeight.SemiBold,
-                    style = MaterialTheme.typography.titleSmall,
-                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 60.dp)
+                        .meshGradient(palette.button)
+                        .padding(vertical = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "Done",
+                        fontFamily = GoogleSansRounded,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 16.sp,
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                }
             }
         }
+    }
+}
+
+/** The button clips these soft, overlapping reflections to its animated Material shape. */
+private fun Modifier.meshGradient(finish: ButtonFinish) = drawWithCache {
+    val base = Brush.horizontalGradient(
+        0f to finish.highlight,
+        0.38f to finish.base,
+        0.85f to finish.highlight,
+        1f to finish.base,
+    )
+
+    // Fractional centers and radii let the color fields extend past the capsule edges.
+    fun reflection(color: Color, x: Float, y: Float, rx: Float, ry: Float): DrawScope.() -> Unit {
+        val center = Offset(size.width * x, size.height * y)
+        val radius = (size.width * rx).coerceAtLeast(1f)
+        val ratio = size.height * ry / radius
+        val brush = Brush.radialGradient(
+            0f to color,
+            0.20f to color.copy(alpha = 0.91f),
+            0.55f to color.copy(alpha = 0.48f),
+            0.82f to color.copy(alpha = 0.11f),
+            1f to color.copy(alpha = 0f),
+            center = center,
+            radius = radius,
+        )
+        return {
+            scale(scaleX = 1f, scaleY = ratio, pivot = center) {
+                drawCircle(brush, radius, center)
+            }
+        }
+    }
+
+    val reflections = listOf(
+        reflection(finish.vivid, 0.37f, 1.06f, 0.34f, 0.62f),
+        reflection(finish.vivid, 1.04f, 0.59f, 0.17f, 0.55f),
+        reflection(finish.accent, 0.68f, 1.06f, 0.32f, 0.62f),
+        reflection(finish.accent, 0.01f, 0.70f, 0.53f, 0.57f),
+        reflection(finish.accent, 0.66f, -0.19f, 0.36f, 0.57f),
+        reflection(finish.highlight, 0.68f, 0.37f, 0.40f, 0.43f),
+        reflection(finish.highlight, 0.10f, 1.10f, 0.30f, 0.41f),
+    )
+    onDrawBehind {
+        drawRect(base)
+        reflections.forEach { drawReflection -> drawReflection() }
     }
 }
 
@@ -769,10 +903,8 @@ private fun NeuralAudioPipelineCard(
     ) ?: remember { mutableFloatStateOf(0.8f) }
 
     // Measured Y centers relative to the inner Column so the connecting fiber locks onto real rows.
-    val nodeCenters = remember(stages.size) { FloatArray(stages.size) { -1f } }
-    val spinePrimary = colors.primary
-    val spineTertiary = colors.tertiary
-    val spineSecondary = colors.secondary
+    val nodeCenters = remember(stages.size) { Array(stages.size) { mutableFloatStateOf(-1f) } }
+    val spinePrimary = stages.first().accent.signal
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -841,87 +973,40 @@ private fun NeuralAudioPipelineCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .drawBehind {
-                        if (stages.size < 2) return@drawBehind
-                        val startY = nodeCenters.firstOrNull()?.takeIf { it >= 0f } ?: return@drawBehind
-                        val endY = nodeCenters.lastOrNull()?.takeIf { it > startY } ?: return@drawBehind
-                        val spineX = 21.dp.toPx()
+                    .drawWithCache {
+                        val startY = nodeCenters.first().floatValue
+                        val endY = nodeCenters.last().floatValue
+                        if (endY <= startY || nodeCenters.any { it.floatValue < 0f }) {
+                            return@drawWithCache onDrawBehind {}
+                        }
+                        val inset = 21.dp.toPx()
+                        val spineX = if (layoutDirection == LayoutDirection.Rtl) size.width - inset else inset
                         val lineSpan = endY - startY
-                        val strokeWidth = 2.6.dp.toPx()
+                        val strokeWidth = 2.dp.toPx()
+                        val tailLen = (lineSpan * 0.22f).coerceAtLeast(24.dp.toPx())
+                        val stops = Array(stages.size) { i ->
+                            (nodeCenters[i].floatValue - startY) / lineSpan to stages[i].accent.signal
+                        }
+                        val spine = Brush.verticalGradient(*stops, startY = startY, endY = endY)
 
-                        // Base neural fiber line
-                        drawLine(
-                            brush = Brush.verticalGradient(
-                                colors = listOf(
-                                    spinePrimary.copy(alpha = 0.28f),
-                                    spineTertiary.copy(alpha = 0.30f),
-                                    spineSecondary.copy(alpha = 0.28f),
-                                ),
-                                startY = startY,
-                                endY = endY,
-                            ),
-                            start = Offset(spineX, startY),
-                            end = Offset(spineX, endY),
-                            strokeWidth = strokeWidth,
-                            cap = StrokeCap.Round,
-                        )
-
-                        // Two slow liquid-glowing droplets + subtle trailing light tail
-                        val phase = flowPhase.value
-                        val breath = breathPhase.value
-                        val orbs = floatArrayOf(phase, (phase + 0.5f) % 1f)
-                        val orbColors = arrayOf(spinePrimary, spineTertiary)
-                        val tailLen = (lineSpan * 0.24f).coerceAtLeast(24.dp.toPx())
-
-                        for (i in orbs.indices) {
-                            val t = orbs[i]
-                            val orbY = startY + t * lineSpan
-                            val tailStartY = (orbY - tailLen).coerceAtLeast(startY)
-                            val tint = orbColors[i]
-
-                            // Luminous liquid trail along the connected line
-                            if (orbY > tailStartY) {
-                                drawLine(
-                                    brush = Brush.verticalGradient(
-                                        colors = listOf(
-                                            Color.Transparent,
-                                            tint.copy(alpha = 0.32f * breath),
-                                            tint.copy(alpha = 0.78f * breath),
-                                        ),
-                                        startY = tailStartY,
-                                        endY = orbY,
-                                    ),
-                                    start = Offset(spineX, tailStartY),
-                                    end = Offset(spineX, orbY),
-                                    strokeWidth = strokeWidth * 1.45f,
-                                    cap = StrokeCap.Round,
-                                )
+                        onDrawBehind {
+                            drawLine(
+                                brush = spine,
+                                start = Offset(spineX, startY),
+                                end = Offset(spineX, endY),
+                                strokeWidth = strokeWidth,
+                                cap = StrokeCap.Round,
+                                alpha = 0.42f,
+                            )
+                            repeat(2) { i ->
+                                val t = (flowPhase.value + i * 0.5f) % 1f
+                                val y = startY + t * lineSpan
+                                val index = stops.indexOfFirst { it.first >= t }.coerceAtLeast(1)
+                                val (from, first) = stops[index - 1]
+                                val (to, last) = stops[index]
+                                val tint = lerp(first, last, (t - from) / (to - from))
+                                drawSignal(spineX, y, (y - tailLen).coerceAtLeast(startY), strokeWidth, tint, breathPhase.value)
                             }
-
-                            // Soft outer halo -> mid liquid glow -> crisp inner core
-                            drawCircle(
-                                brush = Brush.radialGradient(
-                                    colors = listOf(
-                                        tint.copy(alpha = 0.42f * breath),
-                                        tint.copy(alpha = 0.14f * breath),
-                                        Color.Transparent,
-                                    ),
-                                    center = Offset(spineX, orbY),
-                                    radius = 16.dp.toPx(),
-                                ),
-                                radius = 16.dp.toPx(),
-                                center = Offset(spineX, orbY),
-                            )
-                            drawCircle(
-                                color = tint.copy(alpha = 0.90f),
-                                radius = 4.5.dp.toPx(),
-                                center = Offset(spineX, orbY),
-                            )
-                            drawCircle(
-                                color = Color.White.copy(alpha = 0.92f),
-                                radius = 2.dp.toPx(),
-                                center = Offset(spineX, orbY),
-                            )
                         }
                     },
                 verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -932,7 +1017,7 @@ private fun NeuralAudioPipelineCard(
                             .fillMaxWidth()
                             .height(IntrinsicSize.Min)
                             .onGloballyPositioned { coords ->
-                                nodeCenters[index] = coords.positionInParent().y + coords.size.height / 2f
+                                nodeCenters[index].floatValue = coords.positionInParent().y + coords.size.height / 2f
                             }
                             .semantics(mergeDescendants = true) {},
                         verticalAlignment = Alignment.CenterVertically,
@@ -944,9 +1029,9 @@ private fun NeuralAudioPipelineCard(
                                 .drawBehind {
                                     // Soft neural halo gently breathes and brightens as an orb glides past.
                                     val breath = breathPhase.value
-                                    val startY = nodeCenters.firstOrNull()?.takeIf { it >= 0f }
-                                    val endY = nodeCenters.lastOrNull()?.takeIf { it > 0f }
-                                    val myY = nodeCenters.getOrNull(index) ?: -1f
+                                    val startY = nodeCenters.first().floatValue.takeIf { it >= 0f }
+                                    val endY = nodeCenters.last().floatValue.takeIf { it > 0f }
+                                    val myY = nodeCenters[index].floatValue
                                     val proximity = if (startY != null && endY != null && endY > startY && myY >= 0f) {
                                         val span = endY - startY
                                         val myT = (myY - startY) / span
@@ -957,12 +1042,12 @@ private fun NeuralAudioPipelineCard(
                                         val closest = minOf(d1, d2)
                                         (1f - (closest / 0.16f)).coerceIn(0f, 1f)
                                     } else 0f
-                                    val haloAlpha = (0.16f + 0.34f * proximity) * breath
-                                    val haloRadius = size.minDimension * (0.64f + 0.16f * proximity)
+                                    val haloAlpha = (0.25f + 0.34f * proximity) * breath
+                                    val haloRadius = size.minDimension * (0.71f + 0.16f * proximity)
                                     drawCircle(
                                         brush = Brush.radialGradient(
                                             colors = listOf(
-                                                stage.nodeColor.copy(alpha = haloAlpha),
+                                                stage.accent.signal.copy(alpha = haloAlpha),
                                                 Color.Transparent,
                                             ),
                                             center = center,
@@ -976,16 +1061,16 @@ private fun NeuralAudioPipelineCard(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(36.dp)
+                                    .size(38.dp)
                                     .clip(stage.shape)
-                                    .background(stage.nodeColor),
+                                    .background(stage.accent.node),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
                                     imageVector = stage.icon,
                                     contentDescription = null,
-                                    tint = stage.iconColor,
-                                    modifier = Modifier.size(18.dp),
+                                    tint = stage.accent.onNode,
+                                    modifier = Modifier.size(20.dp),
                                 )
                             }
                         }
@@ -1030,6 +1115,59 @@ private fun NeuralAudioPipelineCard(
             }
         }
     }
+}
+
+private fun DrawScope.drawSignal(
+    x: Float,
+    y: Float,
+    tailY: Float,
+    strokeWidth: Float,
+    tint: Color,
+    breath: Float,
+) {
+    // Fade the trail toward the preceding stage.
+    if (y > tailY) {
+        drawLine(
+            brush = Brush.verticalGradient(
+                colors = listOf(
+                    Color.Transparent,
+                    tint.copy(alpha = 0.32f * breath),
+                    tint.copy(alpha = 0.78f * breath),
+                ),
+                startY = tailY,
+                endY = y,
+            ),
+            start = Offset(x, tailY),
+            end = Offset(x, y),
+            strokeWidth = strokeWidth * 1.45f,
+            cap = StrokeCap.Round,
+        )
+    }
+
+    // Keep the bright core sharp inside the glow.
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(
+                tint.copy(alpha = 0.42f * breath),
+                tint.copy(alpha = 0.14f * breath),
+                Color.Transparent,
+            ),
+            center = Offset(x, y),
+            radius = 16.dp.toPx(),
+        ),
+        radius = 16.dp.toPx(),
+        center = Offset(x, y),
+    )
+    drawCircle(
+        color = tint.copy(alpha = 0.90f),
+        radius = 4.5.dp.toPx(),
+        center = Offset(x, y),
+    )
+    drawCircle(
+        color = Color.White.copy(alpha = 0.92f),
+        radius = 2.dp.toPx(),
+        center = Offset(x, y),
+    )
 }
 
 @Composable

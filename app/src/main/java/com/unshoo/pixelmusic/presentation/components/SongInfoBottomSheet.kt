@@ -939,7 +939,7 @@ fun SongInfoBottomSheet(
                                                     SongInfoSegmentedListItem(
                                                         headline = "Provider",
                                                         supporting = providerText,
-                                                        icon = Icons.Rounded.Cloud,
+                                                        icon = if (songLocationInfo.isCloud) Icons.Rounded.Cloud else Icons.Rounded.AudioFile,
                                                         iconDescription = stringResource(R.string.cd_provider_icon),
                                                         shape = infoSegmentItemShape,
                                                     )

@@ -29,6 +29,48 @@ class PlaybackStreamReconcilerTest {
     )
 
     @Test
+    fun `a local match keeps its own FLAC specs under a YouTube media id`() {
+        val youtube = PlaybackStreamReconciler.reconcile(id, opus(), null, null)
+        for (uri in listOf("/Music/song.flac", "file:///Music/song.flac", "content://media/audio/42")) {
+            val local = PlaybackStreamReconciler.reconcile(
+                id, flac(sampleRate = 44_100, bitrate = 1_580_000), hiResOffer(), youtube,
+                localPlayback = isLocalPlayback(uri, "https://provider.example/stream"),
+            )
+
+            assertEquals("Local Storage", local.sourceName)
+            assertEquals("HI-RES LOSSLESS", local.formatTag)
+            assertEquals(24, local.bitDepth)
+            assertEquals(44_100, local.sampleRate)
+            assertEquals(1_580_000, local.bitrate)
+            assertEquals(2, local.channelCount)
+        }
+    }
+
+    @Test
+    fun `local AAC ignores a stale FLAC offer and switches back to YouTube with the same codec`() {
+        val aac = ConfirmedAudioFormat("audio/mp4a-latm", null, 256_000, 44_100, 2, null)
+        val local = PlaybackStreamReconciler.reconcile(id, aac, hiResOffer(), null, localPlayback = true)
+        assertEquals("Local Storage", local.sourceName)
+        assertFalse(local.isLossless)
+        val streamed = PlaybackStreamReconciler.reconcile(
+            id, aac.copy(bitrate = null), null, local, localPlayback = isLocalPlayback("youtube://abc123"),
+        )
+        assertEquals("YouTube", streamed.sourceName)
+        assertEquals(128_000, streamed.bitrate)
+    }
+
+    @Test
+    fun `a provider temporary file is still attributed to its resolver`() {
+        val temp = "file:///cache/provider/stream.flac"
+        assertFalse(isLocalPlayback("https://example.com/file:///track"))
+        assertFalse(isLocalPlayback(null))
+        val result = PlaybackStreamReconciler.reconcile(
+            id, flac(), hiResOffer(), null, localPlayback = isLocalPlayback(temp, temp),
+        )
+        assertEquals("TIDAL", result.sourceName)
+    }
+
+    @Test
     fun `offer alone never makes an opus stream lossless`() {
         // Player still on the old OPUS stream while a Hi-Res stream has been resolved.
         val result = PlaybackStreamReconciler.reconcile(id, opus(), hiResOffer(), previous = null)
