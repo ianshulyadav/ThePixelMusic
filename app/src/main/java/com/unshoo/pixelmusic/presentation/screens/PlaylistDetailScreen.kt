@@ -26,6 +26,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -40,7 +41,9 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -72,6 +75,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.RemoveCircle
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -653,195 +657,28 @@ fun PlaylistDetailScreen(
                         }
                     }
 
-                    if (!isFolderPlaylist) {
+                    if (!isFolderPlaylist && (isRemoveModeEnabled || isReorderModeEnabled)) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState())
-                                .padding(start = 20.dp, end = 20.dp, bottom = 8.dp, top = 2.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                                .padding(horizontal = 20.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.End
                         ) {
-                            val reorderCornerRadius by animateDpAsState(
-                                targetValue = if (isReorderModeEnabled) 24.dp else 12.dp,
-                                label = "reorderCornerRadius"
-                            )
-                            val reorderButtonColor by animateColorAsState(
-                                targetValue = if (isReorderModeEnabled) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                label = "reorderButtonColor"
-                            )
-                            val reorderIconColor by animateColorAsState(
-                                targetValue = if (isReorderModeEnabled) MaterialTheme.colorScheme.onTertiary else MaterialTheme.colorScheme.onSurface,
-                                label = "reorderIconColor"
-                            )
-
-                            val removeCornerRadius by animateDpAsState(
-                                targetValue = if (isRemoveModeEnabled) 24.dp else 12.dp,
-                                label = "removeCornerRadius"
-                            )
-                            val removeButtonColor by animateColorAsState(
-                                targetValue = if (isRemoveModeEnabled) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                label = "removeButtonColor"
-                            )
-                            val removeIconColor by animateColorAsState(
-                                targetValue = if (isRemoveModeEnabled) MaterialTheme.colorScheme.onTertiary else MaterialTheme.colorScheme.onSurface,
-                                label = "removeIconColor"
-                            )
-
-                            if (currentPlaylist.isYouTubeMusicPlaylist) {
-                                Button(
-                                    onClick = {
-                                        playlistViewModel.togglePlaylistLike(currentPlaylist, songsInPlaylist)
-                                    },
-                                    shape = CircleShape,
-                                    contentPadding = PaddingValues(horizontal = 12.dp),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = if (isPlaylistLiked) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                        contentColor = if (isPlaylistLiked) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSurface
-                                    ),
-                                    modifier = Modifier
-                                        .height(actionButtonsHeight)
-                                        .animateContentSize()
-                                ) {
-                                    Icon(
-                                        imageVector = if (isPlaylistLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                                        contentDescription = if (isPlaylistLiked) "Unlike playlist" else "Like playlist",
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(
-                                        text = if (isPlaylistLiked) "Liked" else "Like",
-                                        style = MaterialTheme.typography.labelLarge
-                                    )
-                                }
-                            }
-
-                            if (!isYoutubePlaylist || isPlaylistLiked) {
-                                Button(
-                                    onClick = { showAddSongsSheet = true },
-                                    shape = CircleShape,
-                                    contentPadding = PaddingValues(horizontal = 12.dp),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                                        contentColor = MaterialTheme.colorScheme.onTertiaryContainer
-                                    ),
-                                    modifier = Modifier
-                                        .height(actionButtonsHeight)
-                                        .animateContentSize()
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Add,
-                                        contentDescription = addSongsCd,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(
-                                        text = addLabel,
-                                        style = MaterialTheme.typography.labelLarge
-                                    )
-                                }
-                            }
-
-                            Button(
-                                onClick = { isRemoveModeEnabled = !isRemoveModeEnabled },
-                                shape = RoundedCornerShape(removeCornerRadius),
-                                contentPadding = PaddingValues(horizontal = 8.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = removeButtonColor,
-                                    contentColor = removeIconColor
-                                ),
-                                modifier = Modifier
-                                    .height(actionButtonsHeight)
-                                    .animateContentSize()
-                                    .clip(RoundedCornerShape(removeCornerRadius))
+                            FilledTonalButton(
+                                onClick = {
+                                    isRemoveModeEnabled = false
+                                    isReorderModeEnabled = false
+                                },
+                                shape = CircleShape,
+                                modifier = Modifier.height(38.dp)
                             ) {
                                 Icon(
-                                    modifier = Modifier.size(18.dp),
-                                    imageVector = Icons.Default.RemoveCircleOutline,
-                                    contentDescription = removeSongsCd,
-                                    tint = removeIconColor
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(Modifier.width(6.dp))
-                                Text(
-                                    modifier = Modifier.padding(end = 4.dp),
-                                    text = removeLabel,
-                                    color = removeIconColor,
-                                    style = MaterialTheme.typography.labelMedium
-                                )
-                            }
-
-                            Button(
-                                onClick = { isReorderModeEnabled = !isReorderModeEnabled },
-                                shape = RoundedCornerShape(reorderCornerRadius),
-                                contentPadding = PaddingValues(horizontal = 8.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = reorderButtonColor,
-                                    contentColor = reorderIconColor
-                                ),
-                                modifier = Modifier
-                                    .height(actionButtonsHeight)
-                                    .animateContentSize()
-                                    .clip(RoundedCornerShape(reorderCornerRadius))
-                            ) {
-                                Icon(
-                                    modifier = Modifier.size(22.dp),
-                                    painter = painterResource(R.drawable.drag_order_icon),
-                                    contentDescription = reorderSongsCd,
-                                    tint = reorderIconColor
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    modifier = Modifier.padding(end = 4.dp),
-                                    text = reorderLabel,
-                                    color = reorderIconColor,
-                                    style = MaterialTheme.typography.labelMedium
-                                )
-                            }
-
-                            Box(
-                                modifier = Modifier.size(actionButtonsHeight),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (isPlaylistDownloading) {
-                                    val total = playlistDownloadStatus.total
-                                    if (total > 0) {
-                                        val fraction = (playlistDownloadStatus.completed / total.toFloat())
-                                            .coerceIn(0f, 1f)
-                                        CircularProgressIndicator(
-                                            progress = { fraction },
-                                            modifier = Modifier.size(actionButtonsHeight),
-                                            strokeWidth = 2.dp
-                                        )
-                                    } else {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(actionButtonsHeight),
-                                            strokeWidth = 2.dp
-                                        )
-                                    }
-                                }
-                                FilledTonalIconButton(
-                                    onClick = {
-                                        when {
-                                            isPlaylistDownloading -> playerViewModel.cancelPlaylistDownload(currentPlaylist.id)
-                                            isPlaylistFullyDownloaded -> Toast.makeText(context, "Playlist already fully downloaded", Toast.LENGTH_SHORT).show()
-                                            else -> playerViewModel.downloadPlaylistSongs(currentPlaylist.id, currentPlaylist.songIds, currentPlaylist.name)
-                                        }
-                                    },
-                                    colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                        containerColor = if (isPlaylistFullyDownloaded) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                        contentColor = if (isPlaylistFullyDownloaded) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
-                                    ),
-                                    modifier = Modifier.size(if (isPlaylistDownloading) actionButtonsHeight - 10.dp else actionButtonsHeight)
-                                ) {
-                                    if (isPlaylistFullyDownloaded && !isPlaylistDownloading) {
-                                        DownloadedBadge(ringColor = MaterialTheme.colorScheme.primaryContainer)
-                                    } else {
-                                        Icon(
-                                            imageVector = if (isPlaylistDownloading) Icons.Rounded.Close else Icons.Rounded.Download,
-                                            contentDescription = if (isPlaylistDownloading) "Cancel download" else downloadPlaylistLabel
-                                        )
-                                    }
-                                }
+                                Text(text = "Done")
                             }
                         }
                     }
@@ -1018,38 +855,33 @@ fun PlaylistDetailScreen(
     }
     if (showPlaylistOptionsSheet) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val colors = MaterialTheme.colorScheme
+        val isDark = com.unshoo.pixelmusic.ui.theme.LocalPixelMusicDarkTheme.current
+        val canAddSongs = !isFolderPlaylist && (!isYoutubePlaylist || isPlaylistLiked)
+        val showDownloadAction = !isPlaylistFullyDownloaded || isPlaylistDownloading
 
-        ModalBottomSheet(
-            onDismissRequest = { showPlaylistOptionsSheet = false },
-            sheetState = sheetState,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            tonalElevation = 4.dp,
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 12.dp)
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 24.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    Text(
-                        text = playlistOptionsTitle,
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurface
+        data class SheetActionEntry(
+            val icon: Painter,
+            val label: String,
+            val isDestructive: Boolean = false,
+            val onClick: () -> Unit
+        )
+
+        val playbackActions = buildList {
+            currentPlaylist?.takeIf { it.isYouTubeMusicPlaylist }?.let { playlist ->
+                add(
+                    SheetActionEntry(
+                        icon = rememberVectorPainter(if (isPlaylistLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder),
+                        label = if (isPlaylistLiked) "Unlike playlist" else "Like playlist",
+                        onClick = {
+                            showPlaylistOptionsSheet = false
+                            playlistViewModel.togglePlaylistLike(playlist, songsInPlaylist)
+                        }
                     )
-                    currentPlaylist?.name?.let {
-                        Text(
-                            text = it,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                PlaylistActionItem(
+                )
+            }
+            add(
+                SheetActionEntry(
                     icon = rememberVectorPainter(Icons.AutoMirrored.Rounded.QueueMusic),
                     label = stringResource(R.string.cd_add_all_to_queue),
                     onClick = {
@@ -1057,52 +889,10 @@ fun PlaylistDetailScreen(
                         playerViewModel.addSongsToQueue(displayedSongs)
                     }
                 )
-                currentPlaylist?.let { playlist ->
-                    PlaylistActionItem(
-                        icon = rememberVectorPainter(Icons.Rounded.PushPin),
-                        label = if (playlist.isPinned) "Unpin Playlist" else "Pin Playlist",
-                        onClick = {
-                            showPlaylistOptionsSheet = false
-                            playlistViewModel.togglePinPlaylist(playlist.id)
-                        }
-                    )
-                }
-                if (!isFolderPlaylist) {
-                    PlaylistActionItem(
-                        icon = painterResource(R.drawable.rounded_edit_24),
-                        label = editPlaylistLabel,
-                        onClick = {
-                            showPlaylistOptionsSheet = false
-                            showEditPlaylistDialog = true
-                        }
-                    )
-                    PlaylistActionItem(
-                        icon = painterResource(R.drawable.rounded_delete_24),
-                        label = deletePlaylistLabel,
-                        onClick = {
-                            showPlaylistOptionsSheet = false
-                            showDeleteConfirmation = true
-                        }
-                    )
-                    PlaylistActionItem(
-                        icon = painterResource(R.drawable.outline_graph_1_24),
-                        label = setDefaultTransitionLabel,
-                        onClick = {
-                            showPlaylistOptionsSheet = false
-                            navController.navigateSafely(Screen.EditTransition.createRoute(playlistId))
-                        }
-                    )
-                    PlaylistActionItem(
-                        icon = painterResource(R.drawable.rounded_attach_file_24),
-                        label = exportPlaylistLabel,
-                        onClick = {
-                            showPlaylistOptionsSheet = false
-                            showExportSheet = true
-                        }
-                    )
-                }
-                if (!isPlaylistFullyDownloaded || isPlaylistDownloading) {
-                    PlaylistActionItem(
+            )
+            if (showDownloadAction) {
+                add(
+                    SheetActionEntry(
                         icon = rememberVectorPainter(if (isPlaylistDownloading) Icons.Rounded.Close else Icons.Rounded.Download),
                         label = if (isPlaylistDownloading) "Cancel Download" else downloadPlaylistLabel,
                         onClick = {
@@ -1116,6 +906,185 @@ fun PlaylistDetailScreen(
                             }
                         }
                     )
+                )
+            }
+            currentPlaylist?.let { playlist ->
+                add(
+                    SheetActionEntry(
+                        icon = rememberVectorPainter(Icons.Rounded.PushPin),
+                        label = if (playlist.isPinned) "Unpin Playlist" else "Pin Playlist",
+                        onClick = {
+                            showPlaylistOptionsSheet = false
+                            playlistViewModel.togglePinPlaylist(playlist.id)
+                        }
+                    )
+                )
+            }
+        }
+
+        val managementActions = if (!isFolderPlaylist) {
+            listOf(
+                SheetActionEntry(
+                    icon = painterResource(R.drawable.rounded_edit_24),
+                    label = editPlaylistLabel,
+                    onClick = {
+                        showPlaylistOptionsSheet = false
+                        showEditPlaylistDialog = true
+                    }
+                ),
+                SheetActionEntry(
+                    icon = painterResource(R.drawable.outline_graph_1_24),
+                    label = setDefaultTransitionLabel,
+                    onClick = {
+                        showPlaylistOptionsSheet = false
+                        navController.navigateSafely(Screen.EditTransition.createRoute(playlistId))
+                    }
+                ),
+                SheetActionEntry(
+                    icon = painterResource(R.drawable.rounded_attach_file_24),
+                    label = exportPlaylistLabel,
+                    onClick = {
+                        showPlaylistOptionsSheet = false
+                        showExportSheet = true
+                    }
+                ),
+                SheetActionEntry(
+                    icon = painterResource(R.drawable.rounded_delete_24),
+                    label = deletePlaylistLabel,
+                    isDestructive = true,
+                    onClick = {
+                        showPlaylistOptionsSheet = false
+                        showDeleteConfirmation = true
+                    }
+                )
+            )
+        } else {
+            emptyList()
+        }
+
+        ModalBottomSheet(
+            onDismissRequest = { showPlaylistOptionsSheet = false },
+            sheetState = sheetState,
+            containerColor = colors.surfaceContainerLow,
+            tonalElevation = 4.dp,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
+                    .padding(bottom = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = playlistOptionsTitle,
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontFamily = GoogleSansRounded,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.onSurface
+                    )
+                    currentPlaylist?.name?.let {
+                        Text(
+                            text = it,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontFamily = GoogleSansRounded,
+                            color = colors.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                if (!isFolderPlaylist) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (canAddSongs) {
+                            PlaylistOptionsQuickAction(
+                                modifier = Modifier.weight(1f),
+                                icon = rememberVectorPainter(Icons.Rounded.Add),
+                                label = addLabel,
+                                containerColor = colors.primary,
+                                contentColor = colors.onPrimary,
+                                onClick = {
+                                    showPlaylistOptionsSheet = false
+                                    showAddSongsSheet = true
+                                }
+                            )
+                        }
+                        PlaylistOptionsQuickAction(
+                            modifier = Modifier.weight(1f),
+                            icon = rememberVectorPainter(Icons.Rounded.RemoveCircle),
+                            label = removeLabel,
+                            containerColor = if (isRemoveModeEnabled) colors.secondaryContainer else colors.surfaceContainerHigh,
+                            contentColor = if (isRemoveModeEnabled) colors.onSecondaryContainer else colors.onSurface,
+                            onClick = {
+                                showPlaylistOptionsSheet = false
+                                isRemoveModeEnabled = !isRemoveModeEnabled
+                            }
+                        )
+                        PlaylistOptionsQuickAction(
+                            modifier = Modifier.weight(1f),
+                            icon = painterResource(R.drawable.drag_order_icon),
+                            label = reorderLabel,
+                            containerColor = if (isReorderModeEnabled) colors.secondaryContainer else colors.surfaceContainerHigh,
+                            contentColor = if (isReorderModeEnabled) colors.onSecondaryContainer else colors.onSurface,
+                            onClick = {
+                                showPlaylistOptionsSheet = false
+                                isReorderModeEnabled = !isReorderModeEnabled
+                            }
+                        )
+                    }
+                }
+
+                if (playbackActions.isNotEmpty()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        playbackActions.forEachIndexed { index, entry ->
+                            PlaylistActionItem(
+                                icon = entry.icon,
+                                label = entry.label,
+                                shape = playlistGroupedRowShape(index, playbackActions.size),
+                                isDestructive = entry.isDestructive,
+                                isDark = isDark,
+                                onClick = entry.onClick
+                            )
+                        }
+                    }
+                }
+
+                if (managementActions.isNotEmpty()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        managementActions.forEachIndexed { index, entry ->
+                            PlaylistActionItem(
+                                icon = entry.icon,
+                                label = entry.label,
+                                shape = playlistGroupedRowShape(index, managementActions.size),
+                                isDestructive = entry.isDestructive,
+                                isDark = isDark,
+                                onClick = entry.onClick
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1373,40 +1342,126 @@ fun PlaylistDetailScreen(
 }
 
 
+private fun playlistGroupedRowShape(index: Int, count: Int): RoundedCornerShape {
+    val outer = 22.dp
+    val inner = 4.dp
+    return when {
+        count <= 1 -> RoundedCornerShape(outer)
+        index == 0 -> RoundedCornerShape(
+            topStart = outer, topEnd = outer,
+            bottomStart = inner, bottomEnd = inner
+        )
+        index == count - 1 -> RoundedCornerShape(
+            topStart = inner, topEnd = inner,
+            bottomStart = outer, bottomEnd = outer
+        )
+        else -> RoundedCornerShape(inner)
+    }
+}
+
+@Composable
+private fun PlaylistOptionsQuickAction(
+    modifier: Modifier = Modifier,
+    icon: Painter,
+    label: String,
+    containerColor: Color,
+    contentColor: Color,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = modifier
+            .height(52.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(containerColor)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
+    ) {
+        Icon(
+            painter = icon,
+            contentDescription = label,
+            tint = contentColor,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            fontFamily = GoogleSansRounded,
+            fontWeight = FontWeight.SemiBold,
+            color = contentColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
 @Composable
 private fun PlaylistActionItem(
     icon: Painter,
     label: String,
+    shape: RoundedCornerShape = RoundedCornerShape(18.dp),
+    isDestructive: Boolean = false,
+    isDark: Boolean = false,
     onClick: () -> Unit
 ) {
+    val colors = MaterialTheme.colorScheme
+    val rowBackground = if (isDestructive) {
+        if (isDark) androidx.compose.ui.graphics.lerp(colors.errorContainer, Color.Black, 0.34f)
+        else colors.errorContainer
+    } else {
+        colors.surfaceContainerHigh
+    }
+    val badgeBackground = if (isDestructive) {
+        colors.error.copy(alpha = if (isDark) 0.28f else 0.16f)
+    } else {
+        colors.primary.copy(alpha = 0.88f)
+    }
+    val iconTint = if (isDestructive) {
+        if (isDark) Color(0xFFFFB4AB) else colors.error
+    } else {
+        colors.onPrimary
+    }
+    val labelColor = if (isDestructive) {
+        if (isDark) Color(0xFFFFDAD6) else colors.onErrorContainer
+    } else {
+        colors.onSurface
+    }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .heightIn(min = 66.dp)
+            .clip(shape)
+            .background(rowBackground)
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             modifier = Modifier
                 .size(40.dp)
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                .background(badgeBackground),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 painter = icon,
                 contentDescription = label,
-                tint = MaterialTheme.colorScheme.primary
+                tint = iconTint,
+                modifier = Modifier.size(20.dp)
             )
         }
         Spacer(modifier = Modifier.width(14.dp))
         Text(
             text = label,
             style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface
+            fontFamily = GoogleSansRounded,
+            fontWeight = FontWeight.Medium,
+            color = labelColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

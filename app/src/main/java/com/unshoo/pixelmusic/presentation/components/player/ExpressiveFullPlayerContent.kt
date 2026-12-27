@@ -1622,51 +1622,6 @@ internal fun ExpressiveFullPlayerContent(
                                     }
                                 }
 
-                                // Kinetic layout: its toolbar has no sleep timer, so it lives here.
-                                if (kineticStyle) {
-                                    val sleepOn = playerViewModel.activeTimerValueDisplay.collectAsStateWithLifecycle().value != null ||
-                                        playerViewModel.isEndOfTrackTimerActive.collectAsStateWithLifecycle().value
-                                    Surface(
-                                        onClick = {
-                                            showSongInfoBottomSheet = false
-                                            showSleepTimerSheet = true
-                                        },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(88.dp),
-                                        shape = AbsoluteSmoothCornerShape(22.dp, 50),
-                                        color = if (sleepOn) LocalMaterialTheme.current.secondaryContainer
-                                            else LocalMaterialTheme.current.surfaceContainerLow
-                                    ) {
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .padding(horizontal = 4.dp, vertical = 6.dp),
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.Center
-                                        ) {
-                                            Icon(
-                                                imageVector = androidx.compose.material.icons.Icons.Rounded.Timer,
-                                                contentDescription = null,
-                                                tint = LocalMaterialTheme.current.onSurface,
-                                                modifier = Modifier.size(24.dp)
-                                            )
-                                            Spacer(modifier = Modifier.height(4.dp))
-                                            Text(
-                                                text = if (sleepOn) "Sleep timer on" else "Sleep timer",
-                                                fontFamily = GoogleSansRounded,
-                                                fontWeight = FontWeight.SemiBold,
-                                                fontSize = 11.5.sp,
-                                                lineHeight = 13.5.sp,
-                                                textAlign = TextAlign.Center,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis,
-                                                color = LocalMaterialTheme.current.onSurface
-                                            )
-                                        }
-                                    }
-                                }
-
                                 // 3. Share
                                 Surface(
                                     onClick = {
@@ -1708,243 +1663,212 @@ internal fun ExpressiveFullPlayerContent(
                                 }
                             }
 
-                            Spacer(modifier = Modifier.height(10.dp))
+                            Spacer(modifier = Modifier.height(12.dp))
 
-                            // HERO M3 EXPRESSIVE CTA: Start Mix from this
-                            Surface(
-                                onClick = {
-                                    showSongInfoBottomSheet = false
-                                    playerViewModel.startMixFromSong(song)
-                                },
-                                shape = AbsoluteSmoothCornerShape(24.dp, 60),
-                                color = LocalMaterialTheme.current.primaryContainer,
-                                contentColor = LocalMaterialTheme.current.onPrimaryContainer,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 3.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(14.dp)
-                                ) {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = LocalMaterialTheme.current.primary,
-                                        contentColor = LocalMaterialTheme.current.onPrimary,
-                                        modifier = Modifier.size(40.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Shuffle,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(20.dp)
-                                            )
-                                        }
-                                    }
-                                    Text(
-                                        text = stringResource(R.string.player_start_mix_from_this),
-                                        fontFamily = GoogleSansRounded,
-                                        fontWeight = FontWeight.Bold,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = LocalMaterialTheme.current.onPrimaryContainer
-                                    )
-                                }
+                            val sheetScheme = LocalMaterialTheme.current
+                            val isSheetDark = LocalPixelMusicDarkTheme.current
+                            val activeTimerDisplay by playerViewModel.activeTimerValueDisplay.collectAsStateWithLifecycle()
+                            val activeEndOfTrack by playerViewModel.isEndOfTrackTimerActive.collectAsStateWithLifecycle()
+                            val sleepTimerLabel = when {
+                                activeTimerDisplay != null -> "Sleep timer • $activeTimerDisplay"
+                                activeEndOfTrack -> "Sleep timer • End of track"
+                                else -> "Sleep timer"
                             }
-
-                            // Go to Album (Fetches YouTube album if online/yt song)
-                            Surface(
-                                onClick = {
-                                    showSongInfoBottomSheet = false
-                                    val resolvedAlbumIdStr = song.albumBrowseId ?: song.albumId.toString()
-                                    playerViewModel.triggerAlbumNavigationFromPlayer(resolvedAlbumIdStr)
-                                },
-                                shape = AbsoluteSmoothCornerShape(20.dp, 50),
-                                color = LocalMaterialTheme.current.surfaceContainerLow,
-                                contentColor = LocalMaterialTheme.current.onSurface,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 3.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(14.dp)
-                                ) {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = LocalMaterialTheme.current.surfaceContainerHighest,
-                                        contentColor = LocalMaterialTheme.current.onSurfaceVariant,
-                                        modifier = Modifier.size(38.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Album,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(20.dp)
-                                            )
-                                        }
-                                    }
-                                    Text(
-                                        text = stringResource(R.string.player_go_to_album),
-                                        fontFamily = GoogleSansRounded,
-                                        fontWeight = FontWeight.SemiBold,
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = LocalMaterialTheme.current.onSurface
-                                    )
-                                }
-                            }
-
-                            // Go to Artist
-                            Surface(
-                                onClick = {
-                                    showSongInfoBottomSheet = false
-                                    if (currentSongArtists.size > 1) {
-                                        // Several artists: let the user pick which one to open.
-                                        showArtistPicker = true
-                                    } else {
-                                        val artistTarget = song.artists.firstOrNull()?.id?.takeIf { it != 0L && it != -1L }?.toString()
-                                            ?: song.artists.firstOrNull()?.name
-                                            ?: song.artist
-                                        playerViewModel.triggerArtistNavigationFromPlayer(artistTarget)
-                                    }
-                                },
-                                shape = AbsoluteSmoothCornerShape(20.dp, 50),
-                                color = LocalMaterialTheme.current.surfaceContainerLow,
-                                contentColor = LocalMaterialTheme.current.onSurface,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 3.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(14.dp)
-                                ) {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = LocalMaterialTheme.current.surfaceContainerHighest,
-                                        contentColor = LocalMaterialTheme.current.onSurfaceVariant,
-                                        modifier = Modifier.size(38.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Person,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(20.dp)
-                                            )
-                                        }
-                                    }
-                                    Text(
-                                        text = stringResource(R.string.player_go_to_artist),
-                                        fontFamily = GoogleSansRounded,
-                                        fontWeight = FontWeight.SemiBold,
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = LocalMaterialTheme.current.onSurface
-                                    )
-                                }
-                            }
-
-                            // Download Song
+                            val isSleepTimerActive = activeTimerDisplay != null || activeEndOfTrack
                             val downloadText = when {
                                 isDownloaded -> stringResource(R.string.song_info_available_offline)
                                 isDownloading -> stringResource(R.string.song_info_downloading)
                                 else -> stringResource(R.string.song_info_download_for_offline)
                             }
                             val downloadIcon = if (isDownloaded) Icons.Rounded.CheckCircle else Icons.Rounded.Download
-                            val downloadTint = if (isDownloaded) LocalMaterialTheme.current.primary else LocalMaterialTheme.current.onSurfaceVariant
 
-                            Surface(
-                                onClick = {
-                                    if (!isDownloaded && !isDownloading) {
-                                        songInfoViewModel.downloadYoutubeSong(song)
-                                        Toast.makeText(context, "Starting download...", Toast.LENGTH_SHORT).show()
-                                    } else if (isDownloaded) {
-                                        Toast.makeText(context, "Song already downloaded", Toast.LENGTH_SHORT).show()
-                                    }
-                                },
-                                shape = AbsoluteSmoothCornerShape(20.dp, 50),
-                                color = LocalMaterialTheme.current.surfaceContainerLow,
-                                contentColor = LocalMaterialTheme.current.onSurface,
+                            // Group 1: Discovery & navigation (matches Playlist options grouped cards)
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 3.dp)
+                                    .padding(horizontal = 16.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(14.dp)
-                                ) {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = LocalMaterialTheme.current.surfaceContainerHighest,
-                                        contentColor = downloadTint,
-                                        modifier = Modifier.size(38.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                                            Icon(
-                                                imageVector = downloadIcon,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(20.dp)
-                                            )
+                                PlayerSheetGroupedActionRow(
+                                    icon = Icons.Rounded.Shuffle,
+                                    label = stringResource(R.string.player_start_mix_from_this),
+                                    shape = playerSheetGroupedRowShape(0, 3),
+                                    rowBackground = sheetScheme.primaryContainer,
+                                    badgeBackground = sheetScheme.primary,
+                                    iconTint = sheetScheme.onPrimary,
+                                    labelColor = sheetScheme.onPrimaryContainer,
+                                    labelWeight = FontWeight.Bold,
+                                    onClick = {
+                                        showSongInfoBottomSheet = false
+                                        playerViewModel.startMixFromSong(song)
+                                    }
+                                )
+                                PlayerSheetGroupedActionRow(
+                                    icon = Icons.Rounded.Album,
+                                    label = stringResource(R.string.player_go_to_album),
+                                    shape = playerSheetGroupedRowShape(1, 3),
+                                    rowBackground = sheetScheme.surfaceContainerHigh,
+                                    badgeBackground = sheetScheme.primary.copy(alpha = 0.88f),
+                                    iconTint = sheetScheme.onPrimary,
+                                    labelColor = sheetScheme.onSurface,
+                                    onClick = {
+                                        showSongInfoBottomSheet = false
+                                        val resolvedAlbumIdStr = song.albumBrowseId ?: song.albumId.toString()
+                                        playerViewModel.triggerAlbumNavigationFromPlayer(resolvedAlbumIdStr)
+                                    }
+                                )
+                                PlayerSheetGroupedActionRow(
+                                    icon = Icons.Rounded.Person,
+                                    label = stringResource(R.string.player_go_to_artist),
+                                    shape = playerSheetGroupedRowShape(2, 3),
+                                    rowBackground = sheetScheme.surfaceContainerHigh,
+                                    badgeBackground = sheetScheme.primary.copy(alpha = 0.88f),
+                                    iconTint = sheetScheme.onPrimary,
+                                    labelColor = sheetScheme.onSurface,
+                                    onClick = {
+                                        showSongInfoBottomSheet = false
+                                        if (currentSongArtists.size > 1) {
+                                            showArtistPicker = true
+                                        } else {
+                                            val isStreamedSong = song.id.toLongOrNull() == null
+                                            val artistTarget = song.artists.firstOrNull()?.channelId?.takeIf { it.isNotBlank() }
+                                                ?: song.artists.firstOrNull()?.name?.takeIf { isStreamedSong && it.isNotBlank() }
+                                                ?: song.artists.firstOrNull()?.id?.takeIf { it != 0L && it != -1L }?.toString()
+                                                ?: song.artists.firstOrNull()?.name
+                                                ?: song.artist
+                                            playerViewModel.triggerArtistNavigationFromPlayer(artistTarget)
                                         }
                                     }
-                                    Text(
-                                        text = downloadText,
-                                        fontFamily = GoogleSansRounded,
-                                        fontWeight = FontWeight.SemiBold,
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = if (isDownloaded) LocalMaterialTheme.current.primary else LocalMaterialTheme.current.onSurface
-                                    )
-                                }
+                                )
                             }
 
+                            Spacer(modifier = Modifier.height(10.dp))
 
-                            // Dismiss Queue / Close Menu
-                            Surface(
-                                onClick = {
-                                    showSongInfoBottomSheet = false
-                                },
-                                shape = AbsoluteSmoothCornerShape(20.dp, 50),
-                                color = LocalMaterialTheme.current.surfaceContainerLow,
-                                contentColor = LocalMaterialTheme.current.onSurface,
+                            // Group 2: Sleep timer, offline download, and destructive Clear queue
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 3.dp)
+                                    .padding(horizontal = 16.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(14.dp)
-                                ) {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = LocalMaterialTheme.current.surfaceContainerHighest,
-                                        contentColor = LocalMaterialTheme.current.error,
-                                        modifier = Modifier.size(38.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.DeleteForever,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(20.dp)
-                                            )
+                                PlayerSheetGroupedActionRow(
+                                    icon = Icons.Rounded.Timer,
+                                    label = sleepTimerLabel,
+                                    shape = playerSheetGroupedRowShape(0, 3),
+                                    rowBackground = if (isSleepTimerActive) sheetScheme.secondaryContainer else sheetScheme.surfaceContainerHigh,
+                                    badgeBackground = if (isSleepTimerActive) sheetScheme.secondary else sheetScheme.primary.copy(alpha = 0.88f),
+                                    iconTint = if (isSleepTimerActive) sheetScheme.onSecondary else sheetScheme.onPrimary,
+                                    labelColor = if (isSleepTimerActive) sheetScheme.onSecondaryContainer else sheetScheme.onSurface,
+                                    onClick = {
+                                        showSongInfoBottomSheet = false
+                                        showSleepTimerSheet = true
+                                    }
+                                )
+                                PlayerSheetGroupedActionRow(
+                                    icon = downloadIcon,
+                                    label = downloadText,
+                                    shape = playerSheetGroupedRowShape(1, 3),
+                                    rowBackground = sheetScheme.surfaceContainerHigh,
+                                    badgeBackground = if (isDownloaded) sheetScheme.primary else sheetScheme.primary.copy(alpha = 0.88f),
+                                    iconTint = sheetScheme.onPrimary,
+                                    labelColor = if (isDownloaded) sheetScheme.primary else sheetScheme.onSurface,
+                                    onClick = {
+                                        if (!isDownloaded && !isDownloading) {
+                                            songInfoViewModel.downloadYoutubeSong(song)
+                                            Toast.makeText(context, "Starting download...", Toast.LENGTH_SHORT).show()
+                                        } else if (isDownloaded) {
+                                            Toast.makeText(context, "Song already downloaded", Toast.LENGTH_SHORT).show()
                                         }
                                     }
-                                    Text(
-                                        text = stringResource(R.string.player_clear_queue),
-                                        fontFamily = GoogleSansRounded,
-                                        fontWeight = FontWeight.SemiBold,
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = LocalMaterialTheme.current.onSurface
-                                    )
-                                }
+                                )
+                                PlayerSheetGroupedActionRow(
+                                    icon = Icons.Rounded.DeleteForever,
+                                    label = stringResource(R.string.player_clear_queue),
+                                    shape = playerSheetGroupedRowShape(2, 3),
+                                    rowBackground = if (isSheetDark) {
+                                        androidx.compose.ui.graphics.lerp(sheetScheme.errorContainer, Color.Black, 0.34f)
+                                    } else {
+                                        sheetScheme.errorContainer
+                                    },
+                                    badgeBackground = sheetScheme.error.copy(alpha = if (isSheetDark) 0.28f else 0.16f),
+                                    iconTint = if (isSheetDark) Color(0xFFFFB4AB) else sheetScheme.error,
+                                    labelColor = if (isSheetDark) Color(0xFFFFDAD6) else sheetScheme.onErrorContainer,
+                                    onClick = {
+                                        showSongInfoBottomSheet = false
+                                    }
+                                )
                             }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+internal fun playerSheetGroupedRowShape(index: Int, count: Int): RoundedCornerShape {
+    val outer = 22.dp
+    val inner = 4.dp
+    return when {
+        count <= 1 -> RoundedCornerShape(outer)
+        index == 0 -> RoundedCornerShape(
+            topStart = outer, topEnd = outer,
+            bottomStart = inner, bottomEnd = inner
+        )
+        index == count - 1 -> RoundedCornerShape(
+            topStart = inner, topEnd = inner,
+            bottomStart = outer, bottomEnd = outer
+        )
+        else -> RoundedCornerShape(inner)
+    }
+}
+
+@Composable
+internal fun PlayerSheetGroupedActionRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    shape: RoundedCornerShape,
+    rowBackground: Color,
+    badgeBackground: Color,
+    iconTint: Color,
+    labelColor: Color,
+    labelWeight: FontWeight = FontWeight.Medium,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 64.dp)
+            .clip(shape)
+            .background(rowBackground)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(badgeBackground),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = iconTint,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        Spacer(modifier = Modifier.width(14.dp))
+        Text(
+            text = label,
+            fontFamily = GoogleSansRounded,
+            fontWeight = labelWeight,
+            style = MaterialTheme.typography.titleMedium,
+            color = labelColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
