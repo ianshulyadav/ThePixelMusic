@@ -71,6 +71,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -100,6 +101,8 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -774,6 +777,20 @@ internal fun ExpressiveFullPlayerContent(
     val coverBackdropSource: com.unshoo.pixelmusic.presentation.components.BackdropSource? = null
     val frostedTopButton: Modifier = Modifier.background(topButtonContainer)
 
+    // Auto-hide the floating top controls (collapse arrow, cast/output, queue) over the
+    // full-bleed cover/canvas after 3.5s of inactivity; any touch wakes them right back up.
+    var topControlsVisible by remember { mutableStateOf(true) }
+    var topControlsTouchToken by remember { mutableIntStateOf(0) }
+    LaunchedEffect(kineticStyle, isLandscape, showLyricsSheet, isCastConnecting, currentSheetState, currentSong?.id, topControlsTouchToken) {
+        if (kineticStyle || isLandscape || showLyricsSheet || isCastConnecting || currentSheetState != PlayerSheetState.EXPANDED) {
+            topControlsVisible = true
+            return@LaunchedEffect
+        }
+        topControlsVisible = true
+        kotlinx.coroutines.delay(3500L)
+        topControlsVisible = false
+    }
+
     androidx.compose.runtime.CompositionLocalProvider(
         com.unshoo.pixelmusic.presentation.components.LocalCoverBackdropSource provides coverBackdropSource
     ) {
@@ -781,6 +798,17 @@ internal fun ExpressiveFullPlayerContent(
         containerColor = Color.Transparent,
         modifier = Modifier
             .captureRootCoords(rootCoordsHolder)
+            .pointerInput(kineticStyle) {
+                if (kineticStyle) return@pointerInput
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        if (event.changes.any { it.changedToDownIgnoreConsumed() }) {
+                            topControlsTouchToken++
+                        }
+                    }
+                }
+            }
             .pointerInput(currentSheetState, queueGestureBottomExclusionPx) {
             val queueDragActivationThresholdPx = 4.dp.toPx()
             val quickFlickVelocityThreshold = -520f
@@ -841,7 +869,7 @@ internal fun ExpressiveFullPlayerContent(
             if (!kineticStyle) {
             // MD3: TopAppBar 在竖屏时滑入，横屏时向上滑出淡出
             AnimatedVisibility(
-                visible = !isLandscape && !showLyricsSheet,
+                visible = !isLandscape && !showLyricsSheet && topControlsVisible,
                 enter = fadeIn(animationSpec = tween(350, easing = FastOutSlowInEasing)) +
                         slideInVertically(
                             initialOffsetY = { -it / 2 },

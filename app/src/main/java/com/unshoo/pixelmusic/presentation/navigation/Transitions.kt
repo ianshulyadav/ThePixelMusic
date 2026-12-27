@@ -22,35 +22,35 @@ val SmoothZoomInEasing = CubicBezierEasing(0.22f, 0.68f, 0.18f, 1.0f)
 const val TRANSITION_DURATION = 420
 
 private val ScreenEnterTransition: EnterTransition = scaleIn(
-    animationSpec = tween(durationMillis = 320, delayMillis = 80, easing = SmoothZoomInEasing),
+    animationSpec = tween(durationMillis = 380, delayMillis = 80, easing = SmoothZoomInEasing),
     initialScale = 0.88f,
     transformOrigin = TransformOrigin.Center,
 ) + fadeIn(
-    animationSpec = tween(durationMillis = 270, delayMillis = 80, easing = SmoothZoomInEasing),
+    animationSpec = tween(durationMillis = 340, delayMillis = 80, easing = SmoothZoomInEasing),
 )
 
 private val ScreenExitTransition: ExitTransition = scaleOut(
-    animationSpec = tween(durationMillis = 280, easing = SmoothZoomOutEasing),
+    animationSpec = tween(durationMillis = 340, easing = SmoothZoomOutEasing),
     targetScale = 0.90f,
     transformOrigin = TransformOrigin.Center,
 ) + fadeOut(
-    animationSpec = tween(durationMillis = 220, delayMillis = 40, easing = SmoothZoomOutEasing),
+    animationSpec = tween(durationMillis = 280, delayMillis = 40, easing = SmoothZoomOutEasing),
 )
 
 private val ScreenPopEnterTransition: EnterTransition = scaleIn(
-    animationSpec = tween(durationMillis = 320, delayMillis = 70, easing = SmoothZoomInEasing),
+    animationSpec = tween(durationMillis = 380, delayMillis = 70, easing = SmoothZoomInEasing),
     initialScale = 0.90f,
     transformOrigin = TransformOrigin.Center,
 ) + fadeIn(
-    animationSpec = tween(durationMillis = 260, delayMillis = 70, easing = SmoothZoomInEasing),
+    animationSpec = tween(durationMillis = 320, delayMillis = 70, easing = SmoothZoomInEasing),
 )
 
 private val ScreenPopExitTransition: ExitTransition = scaleOut(
-    animationSpec = tween(durationMillis = 270, easing = SmoothZoomOutEasing),
+    animationSpec = tween(durationMillis = 340, easing = SmoothZoomOutEasing),
     targetScale = 0.88f,
     transformOrigin = TransformOrigin.Center,
 ) + fadeOut(
-    animationSpec = tween(durationMillis = 210, easing = SmoothZoomOutEasing),
+    animationSpec = tween(durationMillis = 280, easing = SmoothZoomOutEasing),
 )
 
 /** Smooth two-phase zoom-in entry for detail and Settings screens (matches Saurav, zero bounce). */

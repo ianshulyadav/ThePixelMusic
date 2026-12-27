@@ -263,7 +263,7 @@ fun UnifiedPlayerSheetV2(
     val visualOvershootScaleY = remember { Animatable(1f) }
     val initialFullPlayerOffsetY = remember(density) { with(density) { 24.dp.toPx() } }
     // When morph is on, use the critically-damped physical spring so shared elements glide 1:1.
-    // When morph is off, restore the classic Emphasized Decelerate curves (320ms open / 260ms close).
+    // When morph is off, use 320ms Emphasized Decelerate open and a slightly slower 380ms close.
     val sheetExpandAnimationSpec = remember(morphControlsEnabled) {
         if (morphControlsEnabled) {
             spring<Float>(
@@ -297,8 +297,8 @@ fun UnifiedPlayerSheetV2(
             sheetExpandAnimationSpec
         } else {
             tween<Float>(
-                durationMillis = 260,
-                easing = CubicBezierEasing(0.2f, 0.0f, 0.0f, 1.0f)
+                durationMillis = 380,
+                easing = CubicBezierEasing(0.25f, 0.0f, 0.1f, 1.0f)
             )
         }
     }

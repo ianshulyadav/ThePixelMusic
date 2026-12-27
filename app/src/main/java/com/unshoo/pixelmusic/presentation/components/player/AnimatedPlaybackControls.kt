@@ -508,10 +508,11 @@ internal fun MorphingPlayPauseIcon(
         val h = this.size.height
         val t = progress.coerceIn(0f, 1f)
         val minDim = minOf(w, h)
-        // Outer corners stay softly rounded on the triangle and evolve into full pill ends on the bars.
+        // Outer corners stay plush & rounded on the triangle (matching M3 Expressive softness)
+        // and evolve into exact semicircular pill ends on the Pause bars (half of 0.18 bar width = 0.09).
         // Seam corners start sharp (0f) at t = 0 so the two halves fuse with zero notch or hairline gap.
-        val outerR = lerp(0.06f, 0.088f, t) * minDim
-        val seamR = lerp(0f, 0.088f, t) * minDim
+        val outerR = lerp(0.115f, 0.09f, t) * minDim
+        val seamR = lerp(0f, 0.09f, t) * minDim
 
         fun pt(x0: Float, y0: Float, x1: Float, y1: Float) =
             Offset(lerp(x0, x1, t) * w, lerp(y0, y1, t) * h)
@@ -520,22 +521,69 @@ internal fun MorphingPlayPauseIcon(
         // Left half of Play triangle -> Left Pause bar
         addRoundedQuad(
             path = path,
-            p0 = pt(0.24f, 0.17f, 0.255f, 0.19f),
-            p1 = pt(0.54f, 0.34f, 0.435f, 0.19f),
-            p2 = pt(0.54f, 0.66f, 0.435f, 0.81f),
-            p3 = pt(0.24f, 0.83f, 0.255f, 0.81f),
+            p0 = pt(0.23f, 0.17f, 0.255f, 0.19f),
+            p1 = pt(0.555f, 0.355f, 0.435f, 0.19f),
+            p2 = pt(0.555f, 0.645f, 0.435f, 0.81f),
+            p3 = pt(0.23f, 0.83f, 0.255f, 0.81f),
             r0 = outerR, r1 = seamR, r2 = seamR, r3 = outerR
         )
-        // Right half (tip) of Play triangle -> Right Pause bar
-        addRoundedQuad(
+        // Right half (tip) of Play triangle -> Right Pause bar (smooth rounded apex at t = 0)
+        addRoundedRightHalf(
             path = path,
-            p0 = pt(0.525f, 0.335f, 0.565f, 0.19f),
-            p1 = pt(0.83f, 0.495f, 0.745f, 0.19f),
-            p2 = pt(0.83f, 0.505f, 0.745f, 0.81f),
-            p3 = pt(0.525f, 0.665f, 0.565f, 0.81f),
-            r0 = seamR, r1 = outerR, r2 = outerR, r3 = seamR
+            p0 = pt(0.525f, 0.338f, 0.565f, 0.19f),
+            p1 = pt(0.85f, 0.50f, 0.745f, 0.19f),
+            p2 = pt(0.85f, 0.50f, 0.745f, 0.81f),
+            p3 = pt(0.525f, 0.662f, 0.565f, 0.81f),
+            seamR = seamR,
+            outerR = outerR,
+            tipR = lerp(0.145f, 0.09f, t) * minDim,
+            morphT = t
         )
         drawPath(path = path, color = tint)
+    }
+}
+
+private fun addRoundedRightHalf(
+    path: Path,
+    p0: Offset, p1: Offset, p2: Offset, p3: Offset,
+    seamR: Float,
+    outerR: Float,
+    tipR: Float,
+    morphT: Float
+) {
+    fun edgeLen(a: Offset, b: Offset): Float = hypot(b.x - a.x, b.y - a.y)
+    fun towards(from: Offset, to: Offset, dist: Float): Offset {
+        val len = edgeLen(from, to)
+        if (len <= 0.0001f) return from
+        val ratio = (dist / len).coerceIn(0f, 0.48f)
+        return Offset(from.x + (to.x - from.x) * ratio, from.y + (to.y - from.y) * ratio)
+    }
+
+    val rightEdgeLen = edgeLen(p1, p2)
+    // When the right edge is still pinched into the Play apex, draw a single continuous
+    // plush cubic arc across p1 -> p2 so the tip never clamps down to a sharp point.
+    if (rightEdgeLen <= tipR * 1.4f && morphT < 0.45f) {
+        val sR = seamR.coerceIn(0f, minOf(edgeLen(p0, p3), edgeLen(p0, p1)) * 0.46f)
+        val p0Entry = towards(p0, p3, sR)
+        val p0Exit = towards(p0, p1, sR)
+        val apexEntry = towards(p1, p0, tipR.coerceIn(0f, edgeLen(p1, p0) * 0.46f))
+        val apexExit = towards(p2, p3, tipR.coerceIn(0f, edgeLen(p2, p3) * 0.46f))
+        val p3Entry = towards(p3, p2, sR)
+        val p3Exit = towards(p3, p0, sR)
+
+        path.moveTo(p0Entry.x, p0Entry.y)
+        if (sR > 0.01f) path.quadraticTo(p0.x, p0.y, p0Exit.x, p0Exit.y) else path.lineTo(p0.x, p0.y)
+        path.lineTo(apexEntry.x, apexEntry.y)
+        path.cubicTo(p1.x, p1.y, p2.x, p2.y, apexExit.x, apexExit.y)
+        path.lineTo(p3Entry.x, p3Entry.y)
+        if (sR > 0.01f) path.quadraticTo(p3.x, p3.y, p3Exit.x, p3Exit.y) else path.lineTo(p3.x, p3.y)
+        path.close()
+    } else {
+        addRoundedQuad(
+            path = path,
+            p0 = p0, p1 = p1, p2 = p2, p3 = p3,
+            r0 = seamR, r1 = outerR, r2 = outerR, r3 = seamR
+        )
     }
 }
 
