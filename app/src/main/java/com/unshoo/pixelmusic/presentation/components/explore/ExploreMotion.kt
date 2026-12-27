@@ -1,7 +1,5 @@
 package com.unshoo.pixelmusic.presentation.components.explore
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -15,19 +13,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
@@ -37,10 +28,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.util.lerp
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlin.math.abs
 
 /**
  * ============================================================================
@@ -68,39 +55,6 @@ import kotlin.math.abs
 // ---------------------------------------------------------------------------
 // 3. Press feedback
 // ---------------------------------------------------------------------------
-
-/**
- * Spring-damped press scale. Respects Material's "respond on touch-down" rule:
- * the card shrinks while the finger is down, before onClick fires, so the tap
- * feels registered.
- *
- * The animation state is read inside `graphicsLayer`, so pressing/releasing
- * never recomposes the card — only its render layer.
- */
-@Composable
-fun Modifier.pressScale(
-    interactionSource: MutableInteractionSource,
-    pressedScale: Float = 0.955f,
-    bouncy: Boolean = true
-): Modifier {
-    val pressed by interactionSource.collectIsPressedAsState()
-    val scale: State<Float> = animateFloatAsState(
-        targetValue = if (pressed) pressedScale else 1f,
-        animationSpec = if (bouncy) {
-            spring(
-                dampingRatio = Spring.DampingRatioMediumBouncy,
-                stiffness = Spring.StiffnessMediumLow
-            )
-        } else {
-            spring(stiffness = Spring.StiffnessMedium)
-        },
-        label = "pressScale"
-    )
-    return this.graphicsLayer {
-        scaleX = scale.value
-        scaleY = scale.value
-    }
-}
 
 /**
  * Depth-tilts an element toward the viewer while pressed. Used on genre chips

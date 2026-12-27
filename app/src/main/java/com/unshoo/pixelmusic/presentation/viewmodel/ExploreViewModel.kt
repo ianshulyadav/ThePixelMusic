@@ -225,37 +225,15 @@ class ExploreViewModel @Inject constructor(
     // Backward-compatible monolithic state
     private val _uiState = MutableStateFlow(ExploreUiState())
     val exploreUiState: StateFlow<ExploreUiState> = _uiState.asStateFlow()
-    val legacyUiState: StateFlow<ExploreUiState> = _uiState.asStateFlow()
 
     // --- Unified FeedData StateFlow ---
     private val _feedDataState = MutableStateFlow(FeedData())
     val feedData: StateFlow<FeedData> = _feedDataState.asStateFlow()
 
-    // --- Absorbed Preferences Flows from FeedViewModel ---
+    // --- Content filter preferences ---
     val blockedReleaseIds = userPreferencesRepository.blockedReleaseIdsFlow
     val pureYtMusicOnly = userPreferencesRepository.pureYtMusicOnlyFlow
     val filterKeywords = userPreferencesRepository.filterKeywordsFlow
-
-    // --- Radio Launching State ---
-    private val _launchingRadio = MutableStateFlow<String?>(null)
-    val launchingRadio: StateFlow<String?> = _launchingRadio.asStateFlow()
-
-    // --- FeedUiState for backward compatibility with FeedViewModel ---
-    val feedUiState: StateFlow<FeedUiState> = combine(
-        isLoadingState,
-        isRefreshingState,
-        _launchingRadio,
-        errorState,
-        feedData
-    ) { loading, refreshing, launching, err, data ->
-        FeedUiState(
-            isLoading = loading,
-            isRefreshing = refreshing,
-            launchingRadio = launching,
-            error = err,
-            feedData = data
-        )
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, FeedUiState())
 
     fun blockRelease(id: String) {
         viewModelScope.launch {
@@ -373,14 +351,6 @@ class ExploreViewModel @Inject constructor(
         )
     }
 
-    fun playInfiniteRadio(playerViewModel: PlayerViewModel) {
-        val feed = _feedDataState.value
-        val candidate = (feed.quickPicks + feed.ytLikedSongs + feed.freshFinds).randomOrNull()
-        if (candidate != null) {
-            playTrack(candidate, playerViewModel, "Infinite Radio")
-        }
-    }
-
     /**
      * Starts real YouTube Music artist radio using the artist's exact channel ID (`UC...`) so
      * no wrong artist is selected and the queue is a true radio mix rather than a single song.
@@ -392,7 +362,6 @@ class ExploreViewModel @Inject constructor(
         explicitRadioEndpoint: unshoo.ianshulyadav.pixelmusic.innertube.models.WatchEndpoint? = null,
     ) {
         viewModelScope.launch {
-            _launchingRadio.value = artist.name
             try {
                 val (channelId, resolvedName) = withContext(ioDispatcher) { resolveArtistChannel(artist) }
                 val artistPage = channelId?.let { id ->
@@ -457,8 +426,6 @@ class ExploreViewModel @Inject constructor(
             } catch (e: Exception) {
                 Timber.w(e, "Failed to launch artist radio for %s", artist.name)
                 playerViewModel.startArtistMixRadio(artist.name, emptyList(), null)
-            } finally {
-                _launchingRadio.value = null
             }
         }
     }
@@ -473,7 +440,6 @@ class ExploreViewModel @Inject constructor(
         isOnline: Boolean = true,
     ) {
         viewModelScope.launch {
-            _launchingRadio.value = artist.name
             try {
                 val (channelId, resolvedName) = withContext(ioDispatcher) {
                     if (isOnline) resolveArtistChannel(artist) else (artist.browseId to artist.name)
@@ -513,8 +479,6 @@ class ExploreViewModel @Inject constructor(
             } catch (e: Exception) {
                 Timber.w(e, "Failed to shuffle artist %s", artist.name)
                 playerViewModel.playArtistSongsShuffledWithRelated(artist.name, emptyList(), isOnline = isOnline)
-            } finally {
-                _launchingRadio.value = null
             }
         }
     }
