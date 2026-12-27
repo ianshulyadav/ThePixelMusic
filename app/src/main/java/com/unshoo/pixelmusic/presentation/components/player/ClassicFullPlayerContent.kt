@@ -120,6 +120,8 @@ import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.ThumbDown
@@ -1254,7 +1256,11 @@ internal fun ClassicFullPlayerContent(
                             .navigationBarsPadding()
                             .padding(bottom = 16.dp)
                     ) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState())
+                        ) {
                             // Custom Drag Handle inside the Column
                             Box(
                                 modifier = Modifier
@@ -1527,12 +1533,13 @@ internal fun ClassicFullPlayerContent(
 
                             val sheetScheme = LocalMaterialTheme.current
                             val isSheetDark = LocalPixelMusicDarkTheme.current
+                            val groupedPillColor = if (isSheetDark) sheetScheme.surfaceContainerLow else Color.White
                             val activeTimerDisplay by playerViewModel.activeTimerValueDisplay.collectAsStateWithLifecycle()
                             val activeEndOfTrack by playerViewModel.isEndOfTrackTimerActive.collectAsStateWithLifecycle()
-                            val sleepTimerLabel = when {
-                                activeTimerDisplay != null -> "Sleep timer • $activeTimerDisplay"
-                                activeEndOfTrack -> "Sleep timer • End of track"
-                                else -> "Sleep timer"
+                            val sleepTimerSubtitle = when {
+                                activeTimerDisplay != null -> "Active • $activeTimerDisplay"
+                                activeEndOfTrack -> "Active • End of track"
+                                else -> null
                             }
                             val isSleepTimerActive = activeTimerDisplay != null || activeEndOfTrack
                             val downloadText = when {
@@ -1542,34 +1549,34 @@ internal fun ClassicFullPlayerContent(
                             }
                             val downloadIcon = if (isDownloaded) Icons.Rounded.CheckCircle else Icons.Rounded.Download
 
+                            PlayerOptionsHeroPill(
+                                icon = Icons.Rounded.Shuffle,
+                                title = stringResource(R.string.player_start_mix_from_this),
+                                subtitle = "Continuous smart radio based on this track",
+                                scheme = sheetScheme,
+                                isDark = isSheetDark,
+                                onClick = {
+                                    showSongInfoBottomSheet = false
+                                    playerViewModel.startMixFromSong(song)
+                                },
+                                modifier = Modifier.padding(horizontal = 16.dp)
+                            )
+
+                            Spacer(modifier = Modifier.height(10.dp))
+
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 16.dp),
+                                    .padding(horizontal = 16.dp)
+                                    .clip(RoundedCornerShape(26.dp)),
                                 verticalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
                                 PlayerSheetGroupedActionRow(
-                                    icon = Icons.Rounded.Shuffle,
-                                    label = stringResource(R.string.player_start_mix_from_this),
-                                    shape = playerSheetGroupedRowShape(0, 3),
-                                    rowBackground = sheetScheme.primaryContainer,
-                                    badgeBackground = sheetScheme.primary,
-                                    iconTint = sheetScheme.onPrimary,
-                                    labelColor = sheetScheme.onPrimaryContainer,
-                                    labelWeight = FontWeight.Bold,
-                                    onClick = {
-                                        showSongInfoBottomSheet = false
-                                        playerViewModel.startMixFromSong(song)
-                                    }
-                                )
-                                PlayerSheetGroupedActionRow(
                                     icon = Icons.Rounded.Album,
                                     label = stringResource(R.string.player_go_to_album),
-                                    shape = playerSheetGroupedRowShape(1, 3),
-                                    rowBackground = sheetScheme.surfaceContainerHigh,
-                                    badgeBackground = sheetScheme.primary.copy(alpha = 0.88f),
-                                    iconTint = sheetScheme.onPrimary,
-                                    labelColor = sheetScheme.onSurface,
+                                    rowBackground = groupedPillColor,
+                                    scheme = sheetScheme,
+                                    isDark = isSheetDark,
                                     onClick = {
                                         showSongInfoBottomSheet = false
                                         val resolvedAlbumIdStr = song.albumBrowseId ?: song.albumId.toString()
@@ -1579,11 +1586,9 @@ internal fun ClassicFullPlayerContent(
                                 PlayerSheetGroupedActionRow(
                                     icon = Icons.Rounded.Person,
                                     label = stringResource(R.string.player_go_to_artist),
-                                    shape = playerSheetGroupedRowShape(2, 3),
-                                    rowBackground = sheetScheme.surfaceContainerHigh,
-                                    badgeBackground = sheetScheme.primary.copy(alpha = 0.88f),
-                                    iconTint = sheetScheme.onPrimary,
-                                    labelColor = sheetScheme.onSurface,
+                                    rowBackground = groupedPillColor,
+                                    scheme = sheetScheme,
+                                    isDark = isSheetDark,
                                     onClick = {
                                         showSongInfoBottomSheet = false
                                         if (currentSongArtists.size > 1) {
@@ -1599,24 +1604,14 @@ internal fun ClassicFullPlayerContent(
                                         }
                                     }
                                 )
-                            }
-
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
                                 PlayerSheetGroupedActionRow(
                                     icon = Icons.Rounded.Timer,
-                                    label = sleepTimerLabel,
-                                    shape = playerSheetGroupedRowShape(0, 3),
-                                    rowBackground = if (isSleepTimerActive) sheetScheme.secondaryContainer else sheetScheme.surfaceContainerHigh,
-                                    badgeBackground = if (isSleepTimerActive) sheetScheme.secondary else sheetScheme.primary.copy(alpha = 0.88f),
-                                    iconTint = if (isSleepTimerActive) sheetScheme.onSecondary else sheetScheme.onPrimary,
-                                    labelColor = if (isSleepTimerActive) sheetScheme.onSecondaryContainer else sheetScheme.onSurface,
+                                    label = "Sleep timer",
+                                    subtitle = sleepTimerSubtitle,
+                                    rowBackground = groupedPillColor,
+                                    scheme = sheetScheme,
+                                    isDark = isSheetDark,
+                                    accentActive = isSleepTimerActive,
                                     onClick = {
                                         showSongInfoBottomSheet = false
                                         showSleepTimerSheet = true
@@ -1625,11 +1620,10 @@ internal fun ClassicFullPlayerContent(
                                 PlayerSheetGroupedActionRow(
                                     icon = downloadIcon,
                                     label = downloadText,
-                                    shape = playerSheetGroupedRowShape(1, 3),
-                                    rowBackground = sheetScheme.surfaceContainerHigh,
-                                    badgeBackground = if (isDownloaded) sheetScheme.primary else sheetScheme.primary.copy(alpha = 0.88f),
-                                    iconTint = sheetScheme.onPrimary,
-                                    labelColor = if (isDownloaded) sheetScheme.primary else sheetScheme.onSurface,
+                                    rowBackground = groupedPillColor,
+                                    scheme = sheetScheme,
+                                    isDark = isSheetDark,
+                                    accentActive = isDownloaded,
                                     onClick = {
                                         if (!isDownloaded && !isDownloading) {
                                             songInfoViewModel.downloadYoutubeSong(song)
@@ -1639,23 +1633,28 @@ internal fun ClassicFullPlayerContent(
                                         }
                                     }
                                 )
-                                PlayerSheetGroupedActionRow(
-                                    icon = Icons.Rounded.DeleteForever,
-                                    label = stringResource(R.string.player_clear_queue),
-                                    shape = playerSheetGroupedRowShape(2, 3),
-                                    rowBackground = if (isSheetDark) {
-                                        androidx.compose.ui.graphics.lerp(sheetScheme.errorContainer, Color.Black, 0.34f)
-                                    } else {
-                                        sheetScheme.errorContainer
-                                    },
-                                    badgeBackground = sheetScheme.error.copy(alpha = if (isSheetDark) 0.28f else 0.16f),
-                                    iconTint = if (isSheetDark) Color(0xFFFFB4AB) else sheetScheme.error,
-                                    labelColor = if (isSheetDark) Color(0xFFFFDAD6) else sheetScheme.onErrorContainer,
-                                    onClick = {
-                                        showSongInfoBottomSheet = false
-                                    }
-                                )
                             }
+
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            PlayerSheetGroupedActionRow(
+                                icon = Icons.Rounded.DeleteForever,
+                                label = stringResource(R.string.player_clear_queue),
+                                rowBackground = if (isSheetDark) {
+                                    androidx.compose.ui.graphics.lerp(sheetScheme.errorContainer, Color.Black, 0.34f)
+                                } else {
+                                    sheetScheme.errorContainer
+                                },
+                                scheme = sheetScheme,
+                                isDark = isSheetDark,
+                                isDestructive = true,
+                                modifier = Modifier
+                                    .padding(horizontal = 16.dp)
+                                    .clip(RoundedCornerShape(24.dp)),
+                                onClick = {
+                                    showSongInfoBottomSheet = false
+                                }
+                            )
                         }
                     }
                 }

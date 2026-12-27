@@ -111,8 +111,11 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.coerceAtLeast
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
@@ -1394,7 +1397,11 @@ internal fun ExpressiveFullPlayerContent(
                             .navigationBarsPadding()
                             .padding(bottom = 16.dp)
                     ) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState())
+                        ) {
                             // Custom Drag Handle inside the Column
                             Box(
                                 modifier = Modifier
@@ -1667,12 +1674,13 @@ internal fun ExpressiveFullPlayerContent(
 
                             val sheetScheme = LocalMaterialTheme.current
                             val isSheetDark = LocalPixelMusicDarkTheme.current
+                            val groupedPillColor = if (isSheetDark) sheetScheme.surfaceContainerLow else Color.White
                             val activeTimerDisplay by playerViewModel.activeTimerValueDisplay.collectAsStateWithLifecycle()
                             val activeEndOfTrack by playerViewModel.isEndOfTrackTimerActive.collectAsStateWithLifecycle()
-                            val sleepTimerLabel = when {
-                                activeTimerDisplay != null -> "Sleep timer • $activeTimerDisplay"
-                                activeEndOfTrack -> "Sleep timer • End of track"
-                                else -> "Sleep timer"
+                            val sleepTimerSubtitle = when {
+                                activeTimerDisplay != null -> "Active • $activeTimerDisplay"
+                                activeEndOfTrack -> "Active • End of track"
+                                else -> null
                             }
                             val isSleepTimerActive = activeTimerDisplay != null || activeEndOfTrack
                             val downloadText = when {
@@ -1682,35 +1690,36 @@ internal fun ExpressiveFullPlayerContent(
                             }
                             val downloadIcon = if (isDownloaded) Icons.Rounded.CheckCircle else Icons.Rounded.Download
 
-                            // Group 1: Discovery & navigation (matches Playlist options grouped cards)
+                            // Hero Start Mix pill (Gehra Hua pill style)
+                            PlayerOptionsHeroPill(
+                                icon = Icons.Rounded.Shuffle,
+                                title = stringResource(R.string.player_start_mix_from_this),
+                                subtitle = "Continuous smart radio based on this track",
+                                scheme = sheetScheme,
+                                isDark = isSheetDark,
+                                onClick = {
+                                    showSongInfoBottomSheet = false
+                                    playerViewModel.startMixFromSong(song)
+                                },
+                                modifier = Modifier.padding(horizontal = 16.dp)
+                            )
+
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            // Grouped card pills with soft leading badges & trailing circular chevrons
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 16.dp),
+                                    .padding(horizontal = 16.dp)
+                                    .clip(RoundedCornerShape(26.dp)),
                                 verticalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
                                 PlayerSheetGroupedActionRow(
-                                    icon = Icons.Rounded.Shuffle,
-                                    label = stringResource(R.string.player_start_mix_from_this),
-                                    shape = playerSheetGroupedRowShape(0, 3),
-                                    rowBackground = sheetScheme.primaryContainer,
-                                    badgeBackground = sheetScheme.primary,
-                                    iconTint = sheetScheme.onPrimary,
-                                    labelColor = sheetScheme.onPrimaryContainer,
-                                    labelWeight = FontWeight.Bold,
-                                    onClick = {
-                                        showSongInfoBottomSheet = false
-                                        playerViewModel.startMixFromSong(song)
-                                    }
-                                )
-                                PlayerSheetGroupedActionRow(
                                     icon = Icons.Rounded.Album,
                                     label = stringResource(R.string.player_go_to_album),
-                                    shape = playerSheetGroupedRowShape(1, 3),
-                                    rowBackground = sheetScheme.surfaceContainerHigh,
-                                    badgeBackground = sheetScheme.primary.copy(alpha = 0.88f),
-                                    iconTint = sheetScheme.onPrimary,
-                                    labelColor = sheetScheme.onSurface,
+                                    rowBackground = groupedPillColor,
+                                    scheme = sheetScheme,
+                                    isDark = isSheetDark,
                                     onClick = {
                                         showSongInfoBottomSheet = false
                                         val resolvedAlbumIdStr = song.albumBrowseId ?: song.albumId.toString()
@@ -1720,11 +1729,9 @@ internal fun ExpressiveFullPlayerContent(
                                 PlayerSheetGroupedActionRow(
                                     icon = Icons.Rounded.Person,
                                     label = stringResource(R.string.player_go_to_artist),
-                                    shape = playerSheetGroupedRowShape(2, 3),
-                                    rowBackground = sheetScheme.surfaceContainerHigh,
-                                    badgeBackground = sheetScheme.primary.copy(alpha = 0.88f),
-                                    iconTint = sheetScheme.onPrimary,
-                                    labelColor = sheetScheme.onSurface,
+                                    rowBackground = groupedPillColor,
+                                    scheme = sheetScheme,
+                                    isDark = isSheetDark,
                                     onClick = {
                                         showSongInfoBottomSheet = false
                                         if (currentSongArtists.size > 1) {
@@ -1740,25 +1747,14 @@ internal fun ExpressiveFullPlayerContent(
                                         }
                                     }
                                 )
-                            }
-
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            // Group 2: Sleep timer, offline download, and destructive Clear queue
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
                                 PlayerSheetGroupedActionRow(
                                     icon = Icons.Rounded.Timer,
-                                    label = sleepTimerLabel,
-                                    shape = playerSheetGroupedRowShape(0, 3),
-                                    rowBackground = if (isSleepTimerActive) sheetScheme.secondaryContainer else sheetScheme.surfaceContainerHigh,
-                                    badgeBackground = if (isSleepTimerActive) sheetScheme.secondary else sheetScheme.primary.copy(alpha = 0.88f),
-                                    iconTint = if (isSleepTimerActive) sheetScheme.onSecondary else sheetScheme.onPrimary,
-                                    labelColor = if (isSleepTimerActive) sheetScheme.onSecondaryContainer else sheetScheme.onSurface,
+                                    label = "Sleep timer",
+                                    subtitle = sleepTimerSubtitle,
+                                    rowBackground = groupedPillColor,
+                                    scheme = sheetScheme,
+                                    isDark = isSheetDark,
+                                    accentActive = isSleepTimerActive,
                                     onClick = {
                                         showSongInfoBottomSheet = false
                                         showSleepTimerSheet = true
@@ -1767,11 +1763,10 @@ internal fun ExpressiveFullPlayerContent(
                                 PlayerSheetGroupedActionRow(
                                     icon = downloadIcon,
                                     label = downloadText,
-                                    shape = playerSheetGroupedRowShape(1, 3),
-                                    rowBackground = sheetScheme.surfaceContainerHigh,
-                                    badgeBackground = if (isDownloaded) sheetScheme.primary else sheetScheme.primary.copy(alpha = 0.88f),
-                                    iconTint = sheetScheme.onPrimary,
-                                    labelColor = if (isDownloaded) sheetScheme.primary else sheetScheme.onSurface,
+                                    rowBackground = groupedPillColor,
+                                    scheme = sheetScheme,
+                                    isDark = isSheetDark,
+                                    accentActive = isDownloaded,
                                     onClick = {
                                         if (!isDownloaded && !isDownloading) {
                                             songInfoViewModel.downloadYoutubeSong(song)
@@ -1781,23 +1776,28 @@ internal fun ExpressiveFullPlayerContent(
                                         }
                                     }
                                 )
-                                PlayerSheetGroupedActionRow(
-                                    icon = Icons.Rounded.DeleteForever,
-                                    label = stringResource(R.string.player_clear_queue),
-                                    shape = playerSheetGroupedRowShape(2, 3),
-                                    rowBackground = if (isSheetDark) {
-                                        androidx.compose.ui.graphics.lerp(sheetScheme.errorContainer, Color.Black, 0.34f)
-                                    } else {
-                                        sheetScheme.errorContainer
-                                    },
-                                    badgeBackground = sheetScheme.error.copy(alpha = if (isSheetDark) 0.28f else 0.16f),
-                                    iconTint = if (isSheetDark) Color(0xFFFFB4AB) else sheetScheme.error,
-                                    labelColor = if (isSheetDark) Color(0xFFFFDAD6) else sheetScheme.onErrorContainer,
-                                    onClick = {
-                                        showSongInfoBottomSheet = false
-                                    }
-                                )
                             }
+
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            PlayerSheetGroupedActionRow(
+                                icon = Icons.Rounded.DeleteForever,
+                                label = stringResource(R.string.player_clear_queue),
+                                rowBackground = if (isSheetDark) {
+                                    androidx.compose.ui.graphics.lerp(sheetScheme.errorContainer, Color.Black, 0.34f)
+                                } else {
+                                    sheetScheme.errorContainer
+                                },
+                                scheme = sheetScheme,
+                                isDark = isSheetDark,
+                                isDestructive = true,
+                                modifier = Modifier
+                                    .padding(horizontal = 16.dp)
+                                    .clip(RoundedCornerShape(24.dp)),
+                                onClick = {
+                                    showSongInfoBottomSheet = false
+                                }
+                            )
                         }
                     }
                 }
@@ -1806,20 +1806,83 @@ internal fun ExpressiveFullPlayerContent(
     }
 }
 
-internal fun playerSheetGroupedRowShape(index: Int, count: Int): RoundedCornerShape {
-    val outer = 22.dp
-    val inner = 4.dp
-    return when {
-        count <= 1 -> RoundedCornerShape(outer)
-        index == 0 -> RoundedCornerShape(
-            topStart = outer, topEnd = outer,
-            bottomStart = inner, bottomEnd = inner
-        )
-        index == count - 1 -> RoundedCornerShape(
-            topStart = inner, topEnd = inner,
-            bottomStart = outer, bottomEnd = outer
-        )
-        else -> RoundedCornerShape(inner)
+@Composable
+internal fun PlayerOptionsHeroPill(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    scheme: ColorScheme,
+    isDark: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val cardColor = if (isDark) {
+        scheme.primaryContainer
+    } else {
+        androidx.compose.ui.graphics.lerp(scheme.primaryContainer, Color.White, 0.36f)
+    }
+    val chevronBg = scheme.primary.copy(alpha = if (isDark) 0.26f else 0.14f)
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .background(cardColor)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(CircleShape)
+                .background(scheme.primary),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = scheme.onPrimary,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = title,
+                fontFamily = GoogleSansRounded,
+                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.titleMedium,
+                color = scheme.onPrimaryContainer,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                fontFamily = GoogleSansRounded,
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onPrimaryContainer.copy(alpha = 0.78f),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Box(
+            modifier = Modifier
+                .size(32.dp)
+                .clip(CircleShape)
+                .background(chevronBg),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                tint = scheme.onPrimaryContainer,
+                modifier = Modifier.size(18.dp)
+            )
+        }
     }
 }
 
@@ -1827,19 +1890,42 @@ internal fun playerSheetGroupedRowShape(index: Int, count: Int): RoundedCornerSh
 internal fun PlayerSheetGroupedActionRow(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
-    shape: RoundedCornerShape,
     rowBackground: Color,
-    badgeBackground: Color,
-    iconTint: Color,
-    labelColor: Color,
-    labelWeight: FontWeight = FontWeight.Medium,
+    scheme: ColorScheme,
+    isDark: Boolean,
+    subtitle: String? = null,
+    accentActive: Boolean = false,
+    isDestructive: Boolean = false,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val badgeBg = when {
+        isDestructive -> scheme.error.copy(alpha = if (isDark) 0.28f else 0.16f)
+        accentActive -> scheme.primary
+        isDark -> scheme.primary.copy(alpha = 0.22f)
+        else -> scheme.primaryContainer.copy(alpha = 0.72f)
+    }
+    val iconTint = when {
+        isDestructive -> if (isDark) Color(0xFFFFB4AB) else scheme.error
+        accentActive -> scheme.onPrimary
+        isDark -> scheme.primary
+        else -> scheme.onPrimaryContainer
+    }
+    val labelColor = when {
+        isDestructive -> if (isDark) Color(0xFFFFDAD6) else scheme.onErrorContainer
+        accentActive -> scheme.primary
+        else -> scheme.onSurface
+    }
+    val chevronBg = when {
+        isDestructive -> scheme.error.copy(alpha = if (isDark) 0.22f else 0.14f)
+        isDark -> scheme.surfaceContainerHighest
+        else -> scheme.primaryContainer.copy(alpha = 0.56f)
+    }
+
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 64.dp)
-            .clip(shape)
             .background(rowBackground)
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp),
@@ -1849,7 +1935,7 @@ internal fun PlayerSheetGroupedActionRow(
             modifier = Modifier
                 .size(40.dp)
                 .clip(CircleShape)
-                .background(badgeBackground),
+                .background(badgeBg),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -1859,16 +1945,46 @@ internal fun PlayerSheetGroupedActionRow(
                 modifier = Modifier.size(20.dp)
             )
         }
-        Spacer(modifier = Modifier.width(14.dp))
-        Text(
-            text = label,
-            fontFamily = GoogleSansRounded,
-            fontWeight = labelWeight,
-            style = MaterialTheme.typography.titleMedium,
-            color = labelColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(1.dp)
+        ) {
+            Text(
+                text = label,
+                fontFamily = GoogleSansRounded,
+                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.titleMedium,
+                color = labelColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    fontFamily = GoogleSansRounded,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        Box(
+            modifier = Modifier
+                .size(30.dp)
+                .clip(CircleShape)
+                .background(chevronBg),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                tint = if (isDestructive) iconTint else if (isDark) scheme.onSurfaceVariant else scheme.onPrimaryContainer,
+                modifier = Modifier.size(18.dp)
+            )
+        }
     }
 }
 
