@@ -99,9 +99,7 @@ import androidx.compose.ui.unit.sp
 import com.unshoo.pixelmusic.data.model.Song
 import com.unshoo.pixelmusic.presentation.components.SmartImage
 import com.unshoo.pixelmusic.data.preferences.QuickPicksDisplayMode
-import com.unshoo.pixelmusic.presentation.utils.CardColorExtractor
 import com.unshoo.pixelmusic.presentation.utils.itemsUnique
-import com.unshoo.pixelmusic.presentation.utils.rememberDominantCardColor
 import com.unshoo.pixelmusic.ui.theme.GoogleSansRounded
 import kotlin.math.absoluteValue
 import kotlinx.coroutines.delay
@@ -716,31 +714,7 @@ internal fun EqualizerAnimation(
 internal fun rememberAlbumVibrantColor(
     imageUrl: String?,
     fallbackColor: Color
-): Color {
-    val context = LocalContext.current
-    val initialArgb = remember(imageUrl) {
-        if (!imageUrl.isNullOrBlank()) CardColorExtractor.peekColorArgb(imageUrl) else null
-    }
-    var targetColor by remember(imageUrl, fallbackColor) {
-        mutableStateOf(if (initialArgb != null) Color(initialArgb) else fallbackColor)
-    }
-
-    if (initialArgb == null && !imageUrl.isNullOrBlank()) {
-        val motion = LocalFeedArtworkMotion.current
-        LaunchedEffect(imageUrl, fallbackColor) {
-            delay(150L)
-            motion?.awaitPaletteWindow()
-            val argb = CardColorExtractor.peekColorArgb(imageUrl)
-                ?: CardColorExtractor.extractColorArgb(context, imageUrl)
-            if (argb != null) {
-                motion?.awaitPaletteWindow()
-                targetColor = Color(argb)
-            }
-        }
-    }
-
-    return targetColor
-}
+): Color = rememberArtworkCardColor(imageUrl, fallbackColor, false) { argb, _ -> Color(argb) }
 
 @Composable
 private fun QuickPickPill(

@@ -260,6 +260,7 @@ fun SmartImage(
     }
 
     val feedMotion = LocalFeedArtworkMotion.current
+    val rememberFeedCover = feedMotion != null && LocalFeedTint.current != FeedTint.Disabled
     val request = remember(
         feedMotion,
         performanceModeEnabled,
@@ -375,7 +376,7 @@ fun SmartImage(
             com.unshoo.pixelmusic.utils.perf.PerfTracker.markFirstAlbumArt()
             val diskKey = state.result.diskCacheKey
             val data = request.data
-            if (feedMotion != null && model is String && data is String && diskKey != null) {
+            if (rememberFeedCover && model is String && data is String && diskKey != null) {
                 CardColorExtractor.rememberCover(model, data, diskKey)
             }
             onState?.invoke(state)

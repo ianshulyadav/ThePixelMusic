@@ -454,6 +454,8 @@ constructor(
         val PROXY_USERNAME = stringPreferencesKey("proxy_username")
         val PROXY_PASSWORD = stringPreferencesKey("proxy_password")
         val SEARCH_SOURCE = stringPreferencesKey("search_source")
+        val HOME_COLORS = booleanPreferencesKey("home_art_colors")
+        val EXPLORE_COLORS = booleanPreferencesKey("explore_art_colors")
         val PERFORMANCE_MODE_ENABLED = booleanPreferencesKey("performance_mode_enabled")
         val AUDIO_OFFLOAD_ENABLED = booleanPreferencesKey("audio_offload_enabled")
         val DEDUPLICATE_QUEUE_ENTRIES = booleanPreferencesKey("deduplicate_queue_entries")
@@ -641,6 +643,18 @@ constructor(
         dataStore.edit { preferences ->
             preferences[PreferencesKeys.TELEGRAM_USE_ONLINE_ALBUM_ART] = enabled
         }
+    }
+
+    val feedColors = dataStore.data.map { prefs ->
+        FeedColors(
+            home = prefs[PreferencesKeys.HOME_COLORS] ?: true,
+            explore = prefs[PreferencesKeys.EXPLORE_COLORS] ?: true,
+            performance = prefs[PreferencesKeys.PERFORMANCE_MODE_ENABLED] ?: false,
+        )
+    }.distinctUntilChanged()
+
+    suspend fun setFeedColors(home: Boolean, enabled: Boolean) {
+        dataStore.edit { it[if (home) PreferencesKeys.HOME_COLORS else PreferencesKeys.EXPLORE_COLORS] = enabled }
     }
 
     val performanceModeEnabledFlow: Flow<Boolean> =
@@ -3514,4 +3528,8 @@ constructor(
             preferences[PreferencesKeys.PROXY_PASSWORD] = password
         }
     }
+}
+
+data class FeedColors(val home: Boolean, val explore: Boolean, val performance: Boolean) {
+    fun enabled(onHome: Boolean) = !performance && (if (onHome) home else explore)
 }

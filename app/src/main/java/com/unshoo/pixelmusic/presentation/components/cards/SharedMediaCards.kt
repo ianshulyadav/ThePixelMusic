@@ -57,6 +57,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.unshoo.pixelmusic.data.preferences.AlbumArtPaletteStyle
+import com.unshoo.pixelmusic.presentation.components.FeedTint
+import com.unshoo.pixelmusic.presentation.components.LocalFeedTint
+import com.unshoo.pixelmusic.presentation.components.rememberFeedTintProgress
 import com.unshoo.pixelmusic.presentation.components.LocalFeedArtworkMotion
 import com.unshoo.pixelmusic.presentation.components.SmartImage
 import com.unshoo.pixelmusic.presentation.components.SmartImageCompactListTargetSize
@@ -226,6 +229,8 @@ fun rememberSharedCardPalette(
             onAccent = scheme.onPrimary,
         )
     }
+    val tint = LocalFeedTint.current
+    if (tint == FeedTint.Disabled || artworkUrl.isNullOrBlank()) return fallback
     val initialPalette = remember(artworkUrl, style, isDark) {
         val cachedArgb = CardColorExtractor.peekColorArgb(artworkUrl)
         if (cachedArgb != null) ArtworkCardPaletteCache.peekPalette(cachedArgb, style, isDark) else null
@@ -233,7 +238,7 @@ fun rememberSharedCardPalette(
     if (initialPalette != null) return initialPalette
 
     var resolvedPalette by remember(artworkUrl, style, isDark) { mutableStateOf<CardPalette?>(null) }
-    if (!artworkUrl.isNullOrBlank() && resolvedPalette == null) {
+    if (resolvedPalette == null) {
         val motion = LocalFeedArtworkMotion.current
         LaunchedEffect(artworkUrl, style, isDark, motion) {
             motion?.awaitPaletteWindow()
@@ -254,7 +259,18 @@ fun rememberSharedCardPalette(
             }
         }
     }
-    return resolvedPalette ?: fallback
+    val palette = resolvedPalette ?: return fallback
+    if (tint != FeedTint.Blend || palette == fallback) return palette
+    val t = rememberFeedTintProgress(artworkUrl, style, isDark)
+    if (t >= 1f) return palette
+    fun blend(from: Color, to: Color) = androidx.compose.ui.graphics.lerp(from, to, t)
+    return CardPalette(
+        blend(fallback.container, palette.container),
+        blend(fallback.content, palette.content),
+        blend(fallback.subContent, palette.subContent),
+        blend(fallback.accent, palette.accent),
+        blend(fallback.onAccent, palette.onAccent),
+    )
 }
 
 /** Shared pill width-bucket table used by both Quick Picks and Recently Played. */

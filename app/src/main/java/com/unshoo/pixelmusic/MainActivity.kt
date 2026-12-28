@@ -1134,9 +1134,11 @@ class MainActivity : ComponentActivity() {
             initialValue = com.unshoo.pixelmusic.data.preferences.DEFAULT_SEEKER_ANIMATION_DURATION_MS
         )
         val navBarFrostedBlur = !performanceModeEnabled && useBlurEffects && navBarFrostedBlurPreference
+        val feedColors by userPreferencesRepository.feedColors.collectAsStateWithLifecycle(initialValue = null)
         val mainBackdropSource = com.unshoo.pixelmusic.presentation.components.rememberBackdropSource()
 
         CompositionLocalProvider(
+            com.unshoo.pixelmusic.presentation.components.LocalFeedColors provides feedColors,
             LocalAppHapticsConfig provides appHapticsConfig,
             LocalHapticFeedback provides scopedHapticFeedback,
             com.unshoo.pixelmusic.presentation.components.LocalBackdropSource provides mainBackdropSource,

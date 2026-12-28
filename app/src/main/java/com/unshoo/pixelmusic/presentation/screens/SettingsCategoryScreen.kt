@@ -169,6 +169,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -1305,6 +1306,20 @@ fun SettingsCategoryScreen(
                                     onCheckedChange = { settingsViewModel.setPerformanceModeEnabled(it) },
                                     leadingIcon = { Icon(Icons.Outlined.Speed, null, tint = MaterialTheme.colorScheme.secondary) }
                                 )
+                                val feedColors by settingsViewModel.feedColors.collectAsStateWithLifecycle(initialValue = null)
+                                feedColors?.let { prefs ->
+                                    for (home in listOf(true, false)) {
+                                        SwitchSettingItem(
+                                            title = stringResource(if (home) R.string.home_card_colors else R.string.explore_card_colors),
+                                            subtitle = stringResource(if (prefs.performance) R.string.feed_colors_paused else R.string.feed_colors_desc),
+                                            checked = prefs.enabled(home),
+                                            enabled = !prefs.performance,
+                                            onCheckedChange = { settingsViewModel.setFeedColors(home, it) },
+                                            leadingIcon = { Icon(androidx.compose.material.icons.Icons.Rounded.Palette, null,
+                                                tint = MaterialTheme.colorScheme.secondary) }
+                                        )
+                                    }
+                                }
                                 SwitchSettingItem(
                                     title = stringResource(R.string.settings_hardware_audio_offload_title),
                                     subtitle = stringResource(R.string.settings_hardware_audio_offload_desc),

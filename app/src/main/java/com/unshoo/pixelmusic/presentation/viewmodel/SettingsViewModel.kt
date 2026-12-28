@@ -1641,6 +1641,12 @@ fun setBeta05CleanInstallDisclaimerDismissed(dismissed: Boolean) {
         }
     }
 
+    val feedColors = userPreferencesRepository.feedColors
+
+    fun setFeedColors(home: Boolean, enabled: Boolean) {
+        viewModelScope.launch { userPreferencesRepository.setFeedColors(home, enabled) }
+    }
+
     fun setPerformanceModeEnabled(enabled: Boolean) {
         viewModelScope.launch {
             userPreferencesRepository.setPerformanceModeEnabled(enabled)

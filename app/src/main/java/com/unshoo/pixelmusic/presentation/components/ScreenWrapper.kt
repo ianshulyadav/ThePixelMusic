@@ -165,12 +165,21 @@ fun ScreenWrapper(
         val density = LocalDensity.current.density
         val motion = remember(myRoute, density) {
             when (myRoute) {
-                Screen.Home.route, Screen.Explore.route, Screen.Library.route -> FeedArtworkMotion(density)
+                Screen.Home.route, Screen.Explore.route, Screen.QuickPicksAll.route, Screen.Library.route -> FeedArtworkMotion(density)
                 else -> null
             }
         }
         Box(modifier = if (motion == null) contentModifier else contentModifier.nestedScroll(motion)) {
-            CompositionLocalProvider(LocalFeedArtworkMotion provides motion, content = content)
+            val tint = when (myRoute) {
+                Screen.Home.route, Screen.Explore.route, Screen.QuickPicksAll.route -> {
+                    val home = myRoute != Screen.Explore.route
+                    if (LocalFeedColors.current?.enabled(home) == true &&
+                        !com.unshoo.pixelmusic.ui.theme.LocalPerformanceModeEnabled.current
+                    ) FeedTint.Blend else FeedTint.Disabled
+                }
+                else -> FeedTint.Default
+            }
+            CompositionLocalProvider(LocalFeedArtworkMotion provides motion, LocalFeedTint provides tint, content = content)
         }
 
         // Dim Layer Overlay

@@ -15,6 +15,16 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class FeedArtworkMotionTest {
+    @Test fun performanceOverridesBothIndependentPreferences() {
+        for (home in listOf(true, false)) for (explore in listOf(true, false)) {
+            val prefs = com.unshoo.pixelmusic.data.preferences.FeedColors(home, explore, false)
+            assertEquals(home, prefs.enabled(true))
+            assertEquals(explore, prefs.enabled(false))
+            assertFalse(prefs.copy(performance = true).enabled(true))
+            assertFalse(prefs.copy(performance = true).enabled(false))
+        }
+    }
+
     @Test fun bothAxesExtendTheSameQuietWindowWithoutConsumingScroll() = runTest {
         val motion = FeedArtworkMotion(2f) { testScheduler.currentTime }
         assertFalse(motion.isFastScroll())

@@ -3,18 +3,6 @@ package com.unshoo.pixelmusic.presentation.utils
 import android.content.Context
 import android.graphics.drawable.BitmapDrawable
 import android.util.LruCache
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.platform.LocalContext
 import androidx.palette.graphics.Palette
 import coil.imageLoader
 import coil.request.CachePolicy
@@ -53,7 +41,7 @@ object CardColorExtractor {
     private const val MAX_MEMORY_ENTRIES_CONSTRAINED = 150
     private const val DISK_SAVE_DEBOUNCE_MS = 2000L
 
-    val colorCache = LruCache<String, Int>(MAX_MEMORY_ENTRIES)
+    private val colorCache = LruCache<String, Int>(MAX_MEMORY_ENTRIES)
 
     // Coil can re-decode a small software sample from the visible cover's disk entry.
     // Never read back hardware bitmaps or issue a second, differently sized network request on a hit.
@@ -290,50 +278,4 @@ object CardColorExtractor {
             }
         }
     }
-}
-
-/**
- * Composable helper that returns dominant card color.
- */
-@Composable
-fun rememberDominantCardColor(
-    imageUrl: String?,
-    baseColor: Color,
-    isDarkTheme: Boolean,
-    darkBlendFraction: Float = 0.32f,
-    lightBlendFraction: Float = 0.48f
-): Color {
-    val context = LocalContext.current
-    val blendFraction = if (isDarkTheme) darkBlendFraction else lightBlendFraction
-
-    val initialArgb = remember(imageUrl) {
-        if (!imageUrl.isNullOrBlank()) CardColorExtractor.colorCache.get(imageUrl) else null
-    }
-
-    val whiteSolid = Color.White
-    val whiteBlendFraction = if (isDarkTheme) 0.14f else 0.22f
-
-    var targetColor by remember(imageUrl, baseColor, isDarkTheme) {
-        mutableStateOf(
-            if (initialArgb != null) {
-                val extracted = lerp(baseColor, Color(initialArgb), blendFraction)
-                lerp(extracted, whiteSolid, whiteBlendFraction)
-            } else baseColor
-        )
-    }
-
-    if (initialArgb == null && !imageUrl.isNullOrBlank()) {
-        LaunchedEffect(imageUrl, baseColor, isDarkTheme) {
-            // Calm 160ms debounce to prevent thrashing during fast tab switching/scrolling
-            delay(160)
-            val argb = CardColorExtractor.peekColorArgb(imageUrl)
-                ?: CardColorExtractor.extractColorArgb(context, imageUrl)
-            if (argb != null) {
-                val extracted = lerp(baseColor, Color(argb), blendFraction)
-                targetColor = lerp(extracted, whiteSolid, whiteBlendFraction)
-            }
-        }
-    }
-
-    return targetColor
 }

@@ -389,4 +389,8 @@
     <string name="playlist_download_progress">Song %1$d/%2$d · %3$s of %4$s (%5$d%%)</string>
     <string name="playlist_download_failed">%1$d of %2$d songs failed</string>
     <string name="playlist_download_resume">Resume</string>
+    <string name="home_card_colors" translatable="false">Home album art colors</string>
+    <string name="explore_card_colors" translatable="false">Explore album art colors</string>
+    <string name="feed_colors_desc" translatable="false">Tint cards using colors from the artwork</string>
+    <string name="feed_colors_paused" translatable="false">Paused while Performance mode is on</string>
 </resources>

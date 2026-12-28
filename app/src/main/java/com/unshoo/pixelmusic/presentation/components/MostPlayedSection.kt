@@ -261,6 +261,8 @@ internal fun rememberArtworkCardColor(
     retone: (Int, Boolean) -> Color = ::retoneCardColor,
 ): Color {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val tint = LocalFeedTint.current
+    if (tint == FeedTint.Disabled || imageUrl.isNullOrBlank()) return fallback
     // Start from the already-extracted colour when we have it: zero flash, zero LaunchedEffect,
     // zero per-card color tweening during scroll.
     val cached = androidx.compose.runtime.remember(imageUrl, isDark, retone) {
@@ -270,11 +272,11 @@ internal fun rememberArtworkCardColor(
     if (cached != null) return cached
 
     var target by androidx.compose.runtime.remember(imageUrl, isDark, retone) {
-        androidx.compose.runtime.mutableStateOf(fallback)
+        androidx.compose.runtime.mutableStateOf<Color?>(null)
     }
-    if (!imageUrl.isNullOrBlank()) {
+    if (target == null) {
         val motion = LocalFeedArtworkMotion.current
-        androidx.compose.runtime.LaunchedEffect(imageUrl, isDark, retone) {
+        androidx.compose.runtime.LaunchedEffect(imageUrl, isDark, retone, motion) {
             // Short debounce cancels extraction when the user flings straight past a card.
             kotlinx.coroutines.delay(120L)
             motion?.awaitPaletteWindow()
@@ -285,7 +287,9 @@ internal fun rememberArtworkCardColor(
             target = retone(argb, isDark)
         }
     }
-    return target
+    val result = target ?: return fallback
+    if (tint != FeedTint.Blend || result == fallback) return result
+    return androidx.compose.ui.graphics.lerp(fallback, result, rememberFeedTintProgress(imageUrl, retone, isDark))
 }
 
 private fun retoneCardColor(argb: Int, isDark: Boolean): Color {
