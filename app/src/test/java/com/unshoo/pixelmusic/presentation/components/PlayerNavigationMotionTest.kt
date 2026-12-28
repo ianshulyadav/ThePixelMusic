@@ -21,9 +21,9 @@ class PlayerNavigationMotionTest {
         assertEquals(0f, libraryTabFill(1f), 0f)
     }
 
-    @Test fun playlistBackThenShareExpandsBeyondTheMenu() {
+    @Test fun playlistAndShareBothExpandBeyondTheMenu() {
         val route = listOf(OptionPage.Actions, OptionPage.Playlist, OptionPage.Actions, OptionPage.Share)
-        assertEquals(listOf(true, true, true, false), route.map { it.usesMenuHeight })
+        assertEquals(listOf(true, false, true, false), route.map { it.usesMenuHeight })
         assertTrue(listOf(OptionPage.Artists, OptionPage.Timer, OptionPage.Clear).none { it.usesMenuHeight })
     }
 
