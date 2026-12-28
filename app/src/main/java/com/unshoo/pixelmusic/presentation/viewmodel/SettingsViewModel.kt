@@ -1152,7 +1152,6 @@ class SettingsViewModel @Inject constructor(
     fun logoutYoutube() {
         viewModelScope.launch {
             datastoreRepository.saveYouTubeSession(com.unshoo.pixelmusic.data.model.youtube.Cookies(), "")
-            datastoreRepository.saveYtProfile("", "", "")
             val cookieManager = android.webkit.CookieManager.getInstance()
             cookieManager.removeAllCookies(null)
             cookieManager.flush()

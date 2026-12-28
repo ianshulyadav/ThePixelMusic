@@ -49,7 +49,7 @@ object Constants {
 
     object Auth {
         const val START_URL =
-            "https://accounts.google.com/ServiceLogin?service=youtube&passive=true&continue=https://music.youtube.com/"
+            "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fmusic.youtube.com%2F"
         const val END_URL =
             "https://music.youtube.com/"
     }

@@ -35,7 +35,9 @@ data class ExternalAccountUiModel(
     val accountLabel: String,
     val syncedContentLabel: String,
     val isLoggingOut: Boolean,
-    val isSyncEnabled: Boolean = true
+    val isSyncEnabled: Boolean = true,
+    val handle: String = "",
+    val avatarUrl: String = "",
 )
 
 data class AccountsUiState(
@@ -121,7 +123,9 @@ class AccountsViewModel @Inject constructor(
     }
 
     private val youtubeStateFlow = combine(
-        datastoreRepository.cookies.map { it.toRawCookie().isNotEmpty() }.distinctUntilChanged(),
+        datastoreRepository.cookies.map {
+            unshoo.ianshulyadav.pixelmusic.innertube.PlaybackAuthState(cookie = it.raw).hasLoginCookie
+        }.distinctUntilChanged(),
         com.unshoo.pixelmusic.data.database.youtube.AppDatabase.getInstance(context).playlistRepository().observeAll().map { it.size }
     ) { connected, playlistCount ->
         connected to playlistCount
@@ -162,10 +166,11 @@ class AccountsViewModel @Inject constructor(
             )
         ) { it.toList() },
         loggingOutServices,
-        datastoreRepository.ytUsername,
+        combine(datastoreRepository.ytUsername, datastoreRepository.ytHandle, datastoreRepository.ytAvatarUrl, ::Triple),
         telegramUsernameFlow,
         datastoreRepository.syncEnabled
-    ) { states, activeLogouts, ytName, tgName, ytSyncEnabled ->
+    ) { states, activeLogouts, ytProfile, tgName, ytSyncEnabled ->
+        val (ytName, ytHandle, ytAvatar) = ytProfile
         val (telegramConnected, telegramChannelCount) = (states.getOrNull(0) as? Pair<*, *>)?.let { (it.first as? Boolean ?: false) to (it.second as? Int ?: 0) } ?: (false to 0)
         val (gDriveConnected, gDriveFolderCount) = (states.getOrNull(1) as? Pair<*, *>)?.let { (it.first as? Boolean ?: false) to (it.second as? Int ?: 0) } ?: (false to 0)
         val (youtubeConnected, youtubePlaylistCount) = (states.getOrNull(2) as? Pair<*, *>)?.let { (it.first as? Boolean ?: false) to (it.second as? Int ?: 0) } ?: (false to 0)
@@ -221,6 +226,8 @@ class AccountsViewModel @Inject constructor(
                     ExternalAccountUiModel(
                         service = ExternalServiceAccount.YOUTUBE,
                         title = "YouTube Client",
+                        handle = ytHandle,
+                        avatarUrl = ytAvatar,
                         accountLabel = if (ytName.isNotBlank()) ytName else "YouTube session connected",
                         syncedContentLabel = if (ytSyncEnabled) formatCount(
                             count = youtubePlaylistCount,

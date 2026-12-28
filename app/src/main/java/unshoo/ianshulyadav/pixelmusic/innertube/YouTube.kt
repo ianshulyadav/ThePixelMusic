@@ -1870,14 +1870,11 @@ object YouTube {
             .jsonPrimitive.content
     }
 
-    suspend fun accountInfo(): Result<AccountInfo> = runCatching {
-        val rawBody = innerTube.accountMenu(WEB_REMIX, overrideHl = "en").bodyAsText()
+    suspend fun accountInfo(session: PlaybackAuthState = authState): Result<AccountInfo> = runCatching {
+        val rawBody = innerTube.accountMenu(WEB_REMIX, overrideHl = "en", session = session).bodyAsText()
         val parser = Json { ignoreUnknownKeys = true; explicitNulls = false }
         val response = parser.decodeFromString<AccountMenuResponse>(rawBody)
-        val accountInfo = response.actions.firstOrNull()
-            ?.openPopupAction?.popup?.multiPageMenuRenderer
-            ?.header?.activeAccountHeaderRenderer
-            ?.toAccountInfo()
+        val accountInfo = response.activeAccount()
             ?: throw IllegalStateException("Failed to get account info - user may not be logged in")
         val premiumSignal = runCatching {
             detectPremiumFromAccountMenu(parser.parseToJsonElement(rawBody) as? JsonObject)

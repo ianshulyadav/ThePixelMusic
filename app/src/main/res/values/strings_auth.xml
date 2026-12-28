@@ -1,5 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="yt_login_title">Sign in to YouTube Music</string>
+    <string name="yt_login_brand" translatable="false">Pixel Music</string>
+    <string name="yt_login_note">Get better playback. Your password stays with Google.</string>
+    <string name="yt_accounts">YouTube Music accounts</string>
+    <string name="yt_manage">Manage accounts</string>
+    <string name="yt_switch_detail">Switch accounts or add another one</string>
+    <string name="yt_shared_library">Select an account to switch. Music saved on this device is shared across accounts.</string>
+    <string name="yt_current">Current account</string>
+    <string name="yt_add">Add another account</string>
+    <string name="yt_remove">Remove account</string>
+    <string name="yt_remove_detail">Remove %1$s from PixelMusic on this device? You can sign in again later.</string>
+    <string name="yt_login_checking">Checking your YouTube Music account…</string>
+    <string name="yt_login_ready">YouTube Music account</string>
+    <string name="yt_login_continue">Continue</string>
+    <string name="yt_login_confirm">Continue to connect this channel to PixelMusic and sync your library.</string>
+    <string name="yt_login_another">Use another account</string>
+    <string name="yt_login_browser_error">Couldn’t load Google sign-in. Check your connection and try again.</string>
+    <string name="yt_login_profile_error">Couldn’t verify your channel. Finish signing in to YouTube Music or try again.</string>
+    <string name="yt_login_back_to_sign_in">Back to sign-in</string>
     <!-- Shared login / streaming auth -->
     <string name="auth_cd_back">Back</string>
     <string name="auth_show_password">Show password</string>

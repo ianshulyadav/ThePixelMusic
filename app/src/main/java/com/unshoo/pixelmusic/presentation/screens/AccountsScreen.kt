@@ -27,6 +27,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import coil.compose.AsyncImage
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -63,6 +65,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.TextButton
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -812,11 +815,12 @@ private fun YouTubeAccountCard(
                     shape = RoundedCornerShape(16.dp),
                     color = Color.Transparent
                 ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.ic_youtube),
+                    val logo = painterResource(R.drawable.ic_youtube)
+                    AsyncImage(
+                        model = account?.avatarUrl?.takeIf { it.isNotBlank() },
+                        placeholder = logo, fallback = logo, error = logo,
                         contentDescription = null,
-                        modifier = Modifier
-                            .size(40.dp)
+                        modifier = Modifier.size(40.dp).clip(androidx.compose.foundation.shape.CircleShape)
                     )
                 }
 
@@ -824,14 +828,16 @@ private fun YouTubeAccountCard(
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = stringResource(R.string.ui_label_youtube_client),
+                        text = account?.accountLabel ?: stringResource(R.string.ui_label_youtube_client),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = Color.White
                     )
                     Text(
                         text = if (isConnected) {
-                            if (isExpanded) "Tap to hide sync & personalization" else "Tap to configure sync & personalization"
+                            account.handle.ifBlank { stringResource(R.string.accounts_sync_personalization) }
                         } else {
                             "Sync your online music library"
                         },
@@ -859,6 +865,9 @@ private fun YouTubeAccountCard(
             }
 
             if (isConnected) {
+                TextButton(onClick = onSignIn) {
+                    Text(stringResource(R.string.yt_manage), color = Color.White)
+                }
                 androidx.compose.animation.AnimatedVisibility(
                     visible = isExpanded,
                     enter = androidx.compose.animation.expandVertically() + androidx.compose.animation.fadeIn(),

@@ -1322,7 +1322,9 @@ class MainActivity : ComponentActivity() {
                                 (hasSong || isPreparing) && !isUndoBarVisible
                             }.distinctUntilChanged()
                         }.collectAsStateWithLifecycle(initialValue = false)
-                        val routesWithHiddenMiniPlayer = remember { setOf(Screen.NavBarCrRad.route, Screen.Wrapped.route) }
+                        val routesWithHiddenMiniPlayer = remember {
+                            setOf(Screen.NavBarCrRad.route, Screen.Wrapped.route, Screen.YoutubeAuth.route)
+                        }
                         val shouldHideMiniPlayer by remember(currentRoute) {
                             derivedStateOf { currentRoute in routesWithHiddenMiniPlayer }
                         }

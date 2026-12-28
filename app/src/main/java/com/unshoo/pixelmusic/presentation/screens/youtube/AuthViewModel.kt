@@ -1,61 +1,65 @@
 package com.unshoo.pixelmusic.presentation.screens.youtube
 
-import android.webkit.CookieManager
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.unshoo.pixelmusic.data.remote.youtube.DatastoreRepository
 import com.unshoo.pixelmusic.data.model.youtube.Cookies
+import com.unshoo.pixelmusic.data.remote.youtube.DatastoreRepository
+import com.unshoo.pixelmusic.data.remote.youtube.YouTubePremiumStatus
+import com.unshoo.pixelmusic.data.remote.youtube.YoutubeHelper
 import com.unshoo.pixelmusic.data.worker.YouTubeLibrarySyncManager
-import unshoo.ianshulyadav.pixelmusic.innertube.YouTube
+import com.unshoo.pixelmusic.presentation.viewmodel.ListeningStatsTracker
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
-import timber.log.Timber
-import java.io.IOException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import unshoo.ianshulyadav.pixelmusic.innertube.PlaybackAuthState
+import unshoo.ianshulyadav.pixelmusic.innertube.YouTube
 import javax.inject.Inject
 
 @HiltViewModel
 class AuthViewModel @Inject constructor(
     private val datastoreRepository: DatastoreRepository,
     private val youTubeLibrarySyncManager: YouTubeLibrarySyncManager,
-    private val listeningStatsTracker: com.unshoo.pixelmusic.presentation.viewmodel.ListeningStatsTracker
+    private val listeningStatsTracker: ListeningStatsTracker,
 ) : ViewModel() {
-    private val events = Channel<ScreenEvent.Out>(Channel.BUFFERED)
-    val eventFlow = events.receiveAsFlow()
-    private var loginInProgress = false
-
-    fun completeLogin(dataSyncId: String) {
-        if (loginInProgress) return
-        val rawCookie = CookieManager.getInstance().getCookie("https://music.youtube.com").orEmpty()
-        val session = YouTube.authState.copy(
-            cookie = rawCookie,
-            dataSyncId = dataSyncId,
-            visitorData = null,
-        ).normalized()
-        if (!session.hasLoginCookie) return
-        loginInProgress = true
-        viewModelScope.launch {
-            try {
-                datastoreRepository.saveYouTubeSession(Cookies(rawCookie), session.dataSyncId.orEmpty())
-            } catch (e: IOException) {
-                Timber.w(e, "Could not save YouTube Music session")
-                loginInProgress = false
-                events.send(ScreenEvent.Out.LoginFailed)
-                return@launch
-            }
-            YouTube.authState = session
+    private val flow = YouTubeLogin(
+        scope = viewModelScope,
+        fetch = { session ->
+            withContext(Dispatchers.IO) { YouTube.accountInfo(session).getOrNull() }
+        },
+        persist = { session, profile ->
+            datastoreRepository.saveYouTubeSession(
+                Cookies(session.cookie.orEmpty()), session.dataSyncId.orEmpty(), profile
+            )
+        },
+        activate = { session, profile ->
+            YouTube.authState = session.copy(webClientPoTokenEnabled = YouTube.authState.webClientPoTokenEnabled)
             YouTube.useLoginForBrowse = true
+            YoutubeHelper.clearStreamCache()
+            profile.isPremium?.let { YouTubePremiumStatus.recordChecked(session, it) }
             youTubeLibrarySyncManager.syncAfterLogin()
             listeningStatsTracker.refreshMergedYoutubeHistory()
-            events.send(ScreenEvent.Out.LoginCompleted)
+        },
+    )
+    internal val login = flow.login
+
+    internal val channels = datastoreRepository.channelLabels
+
+    internal fun selectChannel(id: String) {
+        viewModelScope.launch {
+            datastoreRepository.savedSession(id)?.let { flow.verify(it, manual = true) }
         }
     }
 
-    sealed interface ScreenEvent {
-        sealed class Out {
-            object LoginCompleted : Out()
-            object LoginFailed : Out()
-        }
+    internal fun forgetChannel(id: String) {
+        viewModelScope.launch { datastoreRepository.forgetChannel(id) }
     }
+
+    internal fun verify(dataSyncId: String, cookie: String?) {
+        flow.verify(PlaybackAuthState(cookie = cookie, dataSyncId = dataSyncId).normalized(), manual = false)
+    }
+
+    internal fun checkProfile() = flow.checkProfile()
+    internal fun returnToBrowser() = flow.returnToBrowser()
+    internal fun connect() = flow.connect()
 }

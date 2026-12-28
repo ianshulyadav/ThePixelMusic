@@ -476,7 +476,6 @@ fun SettingsScreen(
                         Surface(
                             onClick = {
                                 showAccountDialog = false
-                                settingsViewModel.logoutYoutube()
                                 navController.navigateSafely(Screen.YoutubeAuth.route)
                             },
                             shape = RoundedCornerShape(12.dp),
@@ -498,13 +497,13 @@ fun SettingsScreen(
                                 )
                                 Column {
                                     Text(
-                                        text = stringResource(R.string.ui_label_login_to_a_new_account),
+                                        text = stringResource(R.string.yt_manage),
                                         style = MaterialTheme.typography.bodyLarge,
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
-                                        text = stringResource(R.string.ui_label_sign_in_with_a_different_youtube_account),
+                                        text = stringResource(R.string.yt_switch_detail),
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )

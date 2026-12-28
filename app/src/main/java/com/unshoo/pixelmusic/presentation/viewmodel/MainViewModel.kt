@@ -30,7 +30,6 @@ class MainViewModel @Inject constructor(
     userPreferencesRepository: UserPreferencesRepository
 ) : ViewModel() {
 
-    private var lastKnownCookie: String? = null
     private var profileRefreshJob: Job? = null
 
     init {
@@ -38,21 +37,18 @@ class MainViewModel @Inject constructor(
             playlistPreferencesRepository.pruneExpiredPlaylists()
         }
         viewModelScope.launch {
+            var firstAccount = true
             YouTube.authStateFlow
                 .distinctUntilChanged { old, new -> old.sameAccountAs(new) }
                 .collect { session ->
-                    val rawCookie = session.cookie.orEmpty()
-                    val isInitialValue = lastKnownCookie == null
-                    if (isInitialValue && !session.hasLoginCookie) return@collect
-                    lastKnownCookie = rawCookie
+                    if (firstAccount && !session.hasLoginCookie) return@collect
                     if (session.hasLoginCookie) {
-                        refreshProfile(session, rawCookie, delayForColdStart = isInitialValue)
+                        refreshProfile(session, delayForColdStart = firstAccount)
+                        firstAccount = false
                     } else {
                         profileRefreshJob?.cancel()
                         profileRefreshJob = null
                         com.unshoo.pixelmusic.data.remote.youtube.YouTubePremiumStatus.clear()
-                        datastoreRepository.saveYtProfile("", "", "")
-                        datastoreRepository.clearYtPremiumState()
                     }
                 }
         }
@@ -60,22 +56,18 @@ class MainViewModel @Inject constructor(
 
     private fun refreshProfile(
         session: unshoo.ianshulyadav.pixelmusic.innertube.PlaybackAuthState,
-        cookie: String,
         delayForColdStart: Boolean,
     ) {
         profileRefreshJob?.cancel()
         profileRefreshJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             com.unshoo.pixelmusic.utils.AppReadinessSignal.awaitReady()
             if (delayForColdStart) delay(10_000L)
-            if (lastKnownCookie != cookie) return@launch
+            if (!YouTube.authState.sameAccountAs(session)) return@launch
             try {
-                unshoo.ianshulyadav.pixelmusic.innertube.YouTube.accountInfo()
+                YouTube.accountInfo(session)
                     .onSuccess { info ->
-                        datastoreRepository.saveYtProfile(
-                            name = info.name,
-                            handle = info.channelHandle ?: "",
-                            avatarUrl = info.thumbnailUrl ?: ""
-                        )
+                        datastoreRepository.refreshYouTubeProfile(session, info)
+                        if (!YouTube.authState.sameAccountAs(session)) return@launch
                         info.isPremium?.let { isPremium ->
                             com.unshoo.pixelmusic.data.remote.youtube.YouTubePremiumStatus.recordChecked(
                                 session,
