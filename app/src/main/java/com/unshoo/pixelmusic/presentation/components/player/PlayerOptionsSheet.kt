@@ -9,7 +9,9 @@ package com.unshoo.pixelmusic.presentation.components.player
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -82,6 +84,25 @@ internal fun OptionPage.animateHeightTo(next: OptionPage): Boolean =
 // Wait until ModalBottomSheet.show() finishes before resizing so the expanded anchor never jumps mid-popup.
 internal fun OptionPage.visibleDuringEntry(entryComplete: Boolean): OptionPage =
     if (this.fillsSheet && !entryComplete) OptionPage.Actions else this
+
+// Critically damped spatial scheme for PlayerOptionsSheet so ModalBottomSheet.show() stops cleanly
+// without a trailing bounce tail that delays Share taps. Uses SpringSpec for Material 3 1.5 casts.
+private class NoBounceSheetMotionScheme(private val delegate: MotionScheme) : MotionScheme {
+    private val spatialSpring: SpringSpec<Any> = spring(
+        dampingRatio = Spring.DampingRatioNoBouncy,
+        stiffness = 800f,
+    )
+
+    @Suppress("UNCHECKED_CAST")
+    private fun <T> spatialSpec(): FiniteAnimationSpec<T> = spatialSpring as FiniteAnimationSpec<T>
+
+    override fun <T> defaultSpatialSpec(): FiniteAnimationSpec<T> = spatialSpec()
+    override fun <T> fastSpatialSpec(): FiniteAnimationSpec<T> = spatialSpec()
+    override fun <T> slowSpatialSpec(): FiniteAnimationSpec<T> = spatialSpec()
+    override fun <T> defaultEffectsSpec(): FiniteAnimationSpec<T> = delegate.defaultEffectsSpec()
+    override fun <T> fastEffectsSpec(): FiniteAnimationSpec<T> = delegate.fastEffectsSpec()
+    override fun <T> slowEffectsSpec(): FiniteAnimationSpec<T> = delegate.slowEffectsSpec()
+}
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
@@ -157,7 +178,15 @@ internal fun PlayerOptionsSheet(
         else finish { player.triggerArtistNavigationFromPlayer(route) }
     }
 
-    MaterialTheme(colorScheme = LocalMaterialTheme.current) {
+    val baseMotionScheme = MaterialTheme.motionScheme
+    val sheetMotionScheme = remember(baseMotionScheme, reduced) {
+        if (reduced) baseMotionScheme else NoBounceSheetMotionScheme(baseMotionScheme)
+    }
+
+    MaterialTheme(
+        colorScheme = LocalMaterialTheme.current,
+        motionScheme = sheetMotionScheme,
+    ) {
         ModalBottomSheet(
             sheetState = sheet,
             onDismissRequest = onDismiss,

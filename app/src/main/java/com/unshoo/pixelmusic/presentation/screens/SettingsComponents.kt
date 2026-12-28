@@ -10,10 +10,6 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import com.unshoo.pixelmusic.presentation.navigation.SmoothZoomInEasing
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -358,24 +354,14 @@ fun ThemeSelectorItem(
 
     if (showSheet) {
         val sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        val scope = rememberCoroutineScope()
         val view = LocalView.current
         val appHapticsConfig = LocalAppHapticsConfig.current
         val entries = remember(options) { options.entries.toList() }
         var pendingSelectedKey by remember(showSheet) { mutableStateOf(selectedKey) }
-        var commitJob by remember(showSheet) { mutableStateOf<Job?>(null) }
-        var isHiding by remember(showSheet) { mutableStateOf(false) }
-
-        androidx.compose.runtime.DisposableEffect(showSheet) {
-            onDispose { commitJob?.cancel() }
-        }
 
         androidx.compose.material3.ModalBottomSheet(
             sheetState = sheetState,
-            onDismissRequest = {
-                commitJob?.cancel()
-                showSheet = false
-            },
+            onDismissRequest = { showSheet = false },
             containerColor = MaterialTheme.colorScheme.surface,
             contentColor = MaterialTheme.colorScheme.onSurface
         ) {
@@ -452,8 +438,6 @@ fun ThemeSelectorItem(
 
                         Surface(
                             onClick = {
-                                if (isHiding) return@Surface
-                                val alreadySelected = key == selectedKey
                                 performAppCompatHapticFeedback(
                                     view,
                                     appHapticsConfig,
@@ -461,19 +445,6 @@ fun ThemeSelectorItem(
                                 )
                                 pendingSelectedKey = key
                                 onSelectionChanged(key)
-                                commitJob?.cancel()
-                                commitJob = scope.launch {
-                                    delay(if (alreadySelected) 120L else 240L)
-                                    isHiding = true
-                                    try {
-                                        sheetState.hide()
-                                    } finally {
-                                        isHiding = false
-                                    }
-                                    if (!sheetState.isVisible) {
-                                        showSheet = false
-                                    }
-                                }
                             },
                             shape = optionShape,
                             color = containerColor,
