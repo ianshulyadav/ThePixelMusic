@@ -6071,9 +6071,10 @@ class PlayerViewModel @Inject constructor(
 
                     !browseId.isNullOrBlank() -> {
                         val songs = withContext(Dispatchers.IO) {
-                            unshoo.ianshulyadav.pixelmusic.innertube.YouTube.albumSongs(browseId).getOrNull()
-                                ?.map { it.toNativeSong() }
-                                .orEmpty()
+                            val api = unshoo.ianshulyadav.pixelmusic.innertube.YouTube
+                            val tracks = api.album(browseId).getOrNull()?.songs.orEmpty()
+                                .ifEmpty { api.albumSongs(browseId).getOrNull().orEmpty() }
+                            tracks.map { it.toNativeSong() }
                         }
                         if (songs.isNotEmpty()) {
                             playSongs(songs, songs.first(), "YouTube Music Album", browseId)

@@ -1,6 +1,9 @@
 package com.unshoo.pixelmusic.presentation.viewmodel
 
 import android.content.Context
+import kotlinx.coroutines.flow.combine
+import com.unshoo.pixelmusic.data.announcement.MusicInbox
+import com.unshoo.pixelmusic.data.announcement.MusicInboxState
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -49,6 +52,7 @@ class BirthdaySurpriseViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val service: BirthdaySurpriseService,
     private val announcements: AnnouncementsRepository,
+    private val musicInbox: MusicInbox,
 ) : ViewModel() {
 
     private val _config = MutableStateFlow(BirthdaySurpriseRemoteConfig())
@@ -72,8 +76,11 @@ class BirthdaySurpriseViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.Eagerly, BirthdaySiteConfig())
 
     /** Unread dot for the announcements (bookmark) button. */
-    val hasUnreadAnnouncements: StateFlow<Boolean> = announcements.hasUnread
-        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    val musicUpdates = musicInbox.state.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), MusicInboxState())
+    val hasUnreadAnnouncements: StateFlow<Boolean> = combine(announcements.hasUnread, musicUpdates) { team, music ->
+        team || music.unread.isNotEmpty()
+    }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     /** Publish time of the newest read announcement; newer ones show as unread. */
     val announcementsReadAt: StateFlow<Long> = announcements.readAt
@@ -82,18 +89,36 @@ class BirthdaySurpriseViewModel @Inject constructor(
     /** Whether the announcements inbox sheet is open. */
     val inboxOpen: StateFlow<Boolean> = announcements.inboxOpen
 
+    val teamFirst = announcements.teamFirst.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    val fromTeamNotification = announcements.fromTeamNotification.asStateFlow()
+
+    fun setTeamFirst(enabled: Boolean) {
+        viewModelScope.launch { announcements.setTeamFirst(enabled) }
+    }
+
+    fun markSongsRead(keys: Set<String>) {
+        viewModelScope.launch { musicInbox.markSeen(keys) }
+    }
+
+    fun markTeamRead() {
+        viewModelScope.launch { announcements.markAllRead() }
+    }
+
     fun openInbox() = announcements.openInbox()
+
+    fun hideMusicArtist(item: com.unshoo.pixelmusic.data.announcement.MusicUpdate, index: Int) {
+        viewModelScope.launch { musicInbox.hideArtist(item, index) }
+    }
 
     fun closeInbox() {
         announcements.closeInbox()
-        viewModelScope.launch { announcements.markAllRead() }
     }
 
     /** Re-downloads the website config when the inbox opens, so it shows the latest list. */
     fun refreshInbox() {
+        viewModelScope.launch { musicInbox.refresh() }
         viewModelScope.launch {
             announcements.siteConfig(maxAgeMillis = 0L)
-            announcements.markAllRead()
         }
     }
 

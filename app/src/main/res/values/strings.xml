@@ -348,8 +348,17 @@
     <string name="birthday_gift_upi_note">Birthday gift for Anshul</string>
     <string name="announcements_title">What\'s new</string>
     <string name="announcements_empty">You\'re all caught up</string>
-    <string name="announcements_empty_desc">Updates and news from the PixelMusic team will show up here.</string>
-    <string name="announcements_subtitle">Updates and news from the PixelMusic team</string>
+    <string name="announcements_empty_desc">New music and updates from the PixelMusic team will appear here.</string>
+    <string name="announcements_subtitle">New music from your top artists, fresh releases and team updates</string>
+    <string name="inbox_top_artists" translatable="false">From your top artists</string>
+    <string name="inbox_hide_artist" translatable="false">Which artist should we hide?</string>
+    <string name="inbox_hide_single" translatable="false">Not Interested hides this artist from What\'s new.</string>
+    <string name="inbox_hide_multi" translatable="false">Choose Not Interested to hide an artist from What\'s new.</string>
+    <string name="inbox_default" translatable="false">Open by default</string>
+    <string name="inbox_songs" translatable="false">Songs</string>
+    <string name="inbox_no_music" translatable="false">New releases from your favorite artists will appear here.</string>
+    <string name="inbox_no_team" translatable="false">News from the PixelMusic team will appear here.</string>
+    <string name="inbox_team" translatable="false">Team announcements</string>
     <string name="announcements_section_new">New</string>
     <string name="announcements_section_earlier">Earlier</string>
     <string name="announcements_section_all">All updates</string>

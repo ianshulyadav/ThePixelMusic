@@ -559,7 +559,7 @@ class MainActivity : ComponentActivity() {
         when {
             // Notification tap for a new announcement: open the announcements inbox.
             intent.action == com.unshoo.pixelmusic.data.announcement.AnnouncementNotifier.ACTION_OPEN_ANNOUNCEMENTS -> {
-                announcementsRepository.openInbox()
+                announcementsRepository.openInbox(fromNotification = true)
             }
             // Handle notification tap to show update dialog
             intent.action == com.unshoo.pixelmusic.data.notification.AppUpdateNotificationManager.ACTION_SHOW_UPDATE_DIALOG -> {
@@ -1679,7 +1679,30 @@ class MainActivity : ComponentActivity() {
                         }
 
                         if (announcementsInboxOpen) {
+                            val teamFirst by birthdaySurpriseViewModel.teamFirst.collectAsStateWithLifecycle()
+                            val fromTeam by birthdaySurpriseViewModel.fromTeamNotification.collectAsStateWithLifecycle()
+                            val musicUpdates by birthdaySurpriseViewModel.musicUpdates.collectAsStateWithLifecycle()
                             com.unshoo.pixelmusic.presentation.components.AnnouncementsInboxSheet(
+                                music = musicUpdates,
+                                teamFirst = teamFirst,
+                                fromTeamNotification = fromTeam,
+                                onDefaultChange = birthdaySurpriseViewModel::setTeamFirst,
+                                onSongsRead = birthdaySurpriseViewModel::markSongsRead,
+                                onTeamRead = birthdaySurpriseViewModel::markTeamRead,
+                                onHideArtist = birthdaySurpriseViewModel::hideMusicArtist,
+                                onRelease = { release ->
+                                    birthdaySurpriseViewModel.closeInbox()
+                                    if (release.song) {
+                                        val uri = android.net.Uri.parse("https://music.youtube.com/watch")
+                                            .buildUpon().appendQueryParameter("v", release.id).build()
+                                        playerViewModel.openYouTubeMusicLink(uri)
+                                    } else {
+                                        playerViewModel.openYouTubeMusicLink(
+                                            android.net.Uri.parse("https://music.youtube.com/browse")
+                                                .buildUpon().appendPath(release.id).build()
+                                        )
+                                    }
+                                },
                                 announcements = birthdaySiteConfig.announcements,
                                 readAt = inboxReadAtSnapshot,
                                 onDismiss = { birthdaySurpriseViewModel.closeInbox() },

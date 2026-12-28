@@ -661,6 +661,23 @@ class PlaybackStatsRepository @Inject constructor(
         }
     }
 
+    /** Rank credited artists without constructing the full stats dashboard or loading library art. */
+    suspend fun recentTopArtistNames(): Set<String> = withContext(Dispatchers.IO) {
+        val cutoff = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(90)
+        val totals = mutableMapOf<String, Long>()
+        val credits = mutableMapOf<String, List<String>>()
+        for (event in readEvents()) {
+            val credit = event.artist ?: continue
+            if (event.timestamp < cutoff || event.durationMs <= 0) continue
+            for (artist in credits.getOrPut(credit) { statsArtistNames(null, credit) }) {
+                if (artist == UNKNOWN_ARTIST) continue
+                val key = artist.normalizedArtistKey()
+                totals[key] = (totals[key] ?: 0L) + event.durationMs
+            }
+        }
+        totals.entries.sortedByDescending { it.value }.take(10).mapTo(mutableSetOf()) { it.key }
+    }
+
     suspend fun loadPlaybackHistory(limit: Int = DEFAULT_PLAYBACK_HISTORY_LIMIT): List<PlaybackHistoryEntry> = withContext(Dispatchers.IO) {
         if (limit <= 0) return@withContext emptyList()
         val safeLimit = limit.coerceAtMost(MAX_PLAYBACK_HISTORY_LIMIT)

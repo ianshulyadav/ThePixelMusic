@@ -24,11 +24,13 @@ class AnnouncementCheckWorker @AssistedInject constructor(
     @Assisted params: WorkerParameters,
     private val repository: AnnouncementsRepository,
     private val notifier: AnnouncementNotifier,
+    private val musicInbox: MusicInbox,
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result = try {
         val force = inputData.getBoolean(KEY_FORCE, false)
         repository.takeAnnouncementToNotify(force)?.let(notifier::show)
+        if (!force) musicInbox.refresh()
         Result.success()
     } catch (e: Exception) {
         Timber.w(e, "Announcement check failed")

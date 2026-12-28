@@ -57,7 +57,19 @@ class AnnouncementsRepository @Inject constructor(
     private val _inboxOpen = MutableStateFlow(false)
     /** Whether the What's new page is open (from the bookmark button or a notification tap). */
     val inboxOpen: StateFlow<Boolean> = _inboxOpen.asStateFlow()
-    fun openInbox() { _inboxOpen.value = true }
+    private val teamFirstKey = androidx.datastore.preferences.core.booleanPreferencesKey("inbox_team_first")
+    val teamFirst = context.dataStore.data.map { it[teamFirstKey] ?: false }.distinctUntilChanged()
+
+    suspend fun setTeamFirst(enabled: Boolean) {
+        context.dataStore.edit { it[teamFirstKey] = enabled }
+    }
+
+    val fromTeamNotification = MutableStateFlow(false)
+
+    fun openInbox(fromNotification: Boolean = false) {
+        fromTeamNotification.value = fromNotification
+        _inboxOpen.value = true
+    }
     fun closeInbox() { _inboxOpen.value = false }
 
     /**
