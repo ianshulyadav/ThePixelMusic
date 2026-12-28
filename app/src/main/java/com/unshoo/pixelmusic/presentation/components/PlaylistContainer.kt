@@ -35,6 +35,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Link
@@ -303,10 +304,10 @@ fun PlaylistItems(
                 .padding(start = 12.dp, end = if (isScrollbarEnabled && canScroll) 22.dp else 12.dp, bottom = 6.dp)
                 .fillMaxSize(),
             state = listState,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(bottom = bottomBarHeight + MiniPlayerHeight + 30.dp)
+            verticalArrangement = Arrangement.spacedBy(if (isAddingToPlaylist) 4.dp else 8.dp),
+            contentPadding = PaddingValues(bottom = if (isAddingToPlaylist) 12.dp else bottomBarHeight + MiniPlayerHeight + 30.dp)
         ) {
-            itemsIndexed(playlistsToRender, key = { _, playlist -> playlist.id }) { _, playlist ->
+            itemsIndexed(playlistsToRender, key = { _, playlist -> playlist.id }) { index, playlist ->
                 val rememberedOnClick: () -> Unit = remember(playlist, isAddingToPlaylist, currentSong, selectedPlaylists, isSelectionMode, navController, onPlaylistSelectionToggle) {
                     {
                         if (isAddingToPlaylist && currentSong != null && selectedPlaylists != null) {
@@ -337,7 +338,9 @@ fun PlaylistItems(
                     isSelected = selectionIndex >= 0,
                     selectionIndex = selectionIndex,
                     onLongPress = rememberedOnLongPress,
-                    onPlaylistSelectionToggle = rememberedOnToggle
+                    onPlaylistSelectionToggle = rememberedOnToggle,
+                    isFirst = index == 0,
+                    isLast = index == playlistsToRender.lastIndex,
                 )
             }
 
@@ -401,7 +404,9 @@ fun PlaylistItem(
     isSelected: Boolean = false,
     selectionIndex: Int = -1,
     onLongPress: () -> Unit = {},
-    onPlaylistSelectionToggle: () -> Unit = {}
+    onPlaylistSelectionToggle: () -> Unit = {},
+    isFirst: Boolean = false,
+    isLast: Boolean = false,
 ) {
     // Only fetch the 4 preview songs needed for the collage when no cover image/color is active,
     // and cache results across scroll recycling so rows never flash empty or re-hit Room.
@@ -431,9 +436,10 @@ fun PlaylistItem(
     }
 
     val isLikedMusicHero = playlist.id == "ytm_liked_music"
+    val isPickerChecked = isAddingToPlaylist && (selectedPlaylists?.get(playlist.id) == true)
 
-    val animateSelection = isSelectionMode || isSelected
-    val selectionScaleState = if (animateSelection) {
+    val animateSelection = isSelectionMode || isSelected || isAddingToPlaylist
+    val selectionScaleState = if (isSelectionMode || isSelected) {
         animateFloatAsState(
             targetValue = if (isSelected) 0.98f else 1f,
             animationSpec = spring(
@@ -444,7 +450,7 @@ fun PlaylistItem(
         )
     } else null
 
-    val selectionBorderWidth = if (animateSelection) {
+    val selectionBorderWidth = if (isSelectionMode || isSelected) {
         animateDpAsState(
             targetValue = if (isSelected) 2.5.dp else 0.dp,
             animationSpec = tween(durationMillis = 250),
@@ -453,6 +459,7 @@ fun PlaylistItem(
     } else 0.dp
 
     val staticContainerColor = when {
+        isAddingToPlaylist && isPickerChecked -> MaterialTheme.colorScheme.primaryContainer
         isAddingToPlaylist -> MaterialTheme.colorScheme.surfaceContainerHigh
         isSelected -> MaterialTheme.colorScheme.secondaryContainer
         isLikedMusicHero -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
@@ -461,12 +468,28 @@ fun PlaylistItem(
     val containerColor = if (animateSelection) {
         animateColorAsState(
             targetValue = staticContainerColor,
-            animationSpec = tween(durationMillis = 300),
+            animationSpec = tween(durationMillis = 200),
             label = "playlistContainerColorAnimation"
         ).value
     } else staticContainerColor
 
-    val selectionBorderColor = if (animateSelection) {
+    val pickerRadius by animateDpAsState(
+        targetValue = if (isPickerChecked) 28.dp else 10.dp,
+        animationSpec = spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMediumLow),
+        label = "playlistPickerCornerRadius"
+    )
+    val cardShape = if (isAddingToPlaylist) {
+        RoundedCornerShape(
+            topStart = if (isFirst) 26.dp else pickerRadius,
+            topEnd = if (isFirst) 26.dp else pickerRadius,
+            bottomStart = if (isLast) 26.dp else pickerRadius,
+            bottomEnd = if (isLast) 26.dp else pickerRadius,
+        )
+    } else {
+        RoundedCornerShape(12.dp)
+    }
+
+    val selectionBorderColor = if (isSelectionMode || isSelected) {
         animateColorAsState(
             targetValue = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0f),
             animationSpec = tween(durationMillis = 250),
@@ -475,6 +498,7 @@ fun PlaylistItem(
     } else Color.Transparent
 
     Card(
+        shape = cardShape,
         modifier = Modifier
             .fillMaxWidth()
             .then(
@@ -495,12 +519,13 @@ fun PlaylistItem(
                     Modifier.border(
                         width = selectionBorderWidth,
                         color = selectionBorderColor,
-                        shape = RoundedCornerShape(12.dp)
+                        shape = cardShape
                     )
                 } else {
                     Modifier
                 }
             )
+            .clip(cardShape)
             .combinedClickable(
                 onClick = {
                     if (isSelectionMode) {
@@ -544,6 +569,7 @@ fun PlaylistItem(
                     }
                     Text(
                         text = playlist.name,
+                        color = if (isPickerChecked) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
                         style = MaterialTheme.typography.titleMedium.copy(fontFamily = GoogleSansRounded),
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
@@ -672,11 +698,33 @@ fun PlaylistItem(
             }
 
             if (isAddingToPlaylist && selectedPlaylists != null) {
-                Spacer(modifier = Modifier.width(8.dp))
-                Checkbox(
-                    checked = selectedPlaylists[playlist.id] ?: false,
-                    onCheckedChange = { isChecked -> selectedPlaylists[playlist.id] = isChecked }
-                )
+                Spacer(modifier = Modifier.width(10.dp))
+                val checked = selectedPlaylists[playlist.id] ?: false
+                Box(
+                    modifier = Modifier
+                        .size(27.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (checked) MaterialTheme.colorScheme.primary
+                            else Color.Transparent
+                        )
+                        .border(
+                            width = if (checked) 0.dp else 1.75.dp,
+                            color = if (checked) Color.Transparent
+                            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                            shape = CircleShape
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (checked) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = stringResource(R.string.presentation_batch_g_cd_selected),
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
+                }
             }
         }
     }

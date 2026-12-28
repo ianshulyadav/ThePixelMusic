@@ -69,7 +69,7 @@ private val ColorScheme.optionCard: Color
     get() = if (lightOptions) Color.White else surfaceContainerHighest
 
 internal enum class OptionPage(val usesMenuHeight: Boolean = false) {
-    Actions(true), Artists, Timer, Playlist(true), Share, Clear
+    Actions(true), Artists, Timer, Playlist, Share, Clear
 }
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
@@ -87,9 +87,16 @@ internal fun PlayerOptionsSheet(
     val scope = rememberCoroutineScope()
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val info: SongInfoBottomSheetViewModel = hiltViewModel()
-    var page by remember(song.id) { mutableStateOf(OptionPage.Actions) }
+    var page by remember { mutableStateOf(OptionPage.Actions) }
+    val openedSongId = remember { song.id }
+    // Close the whole options/share sheet when the track changes while open.
+    LaunchedEffect(song.id) {
+        if (song.id != openedSongId) {
+            onDismiss()
+        }
+    }
     // The picker shares menu bounds. Share needs the available window for a full story preview.
-    var menuHeightPx by remember(song.id) { mutableIntStateOf(0) }
+    var menuHeightPx by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
     val topClearance = maxOf(
         WindowInsets.statusBarsIgnoringVisibility.getTop(density),
@@ -170,10 +177,7 @@ internal fun PlayerOptionsSheet(
             ) { target ->
                 val pageSize = when (target) {
                     OptionPage.Actions -> Modifier.onSizeChanged { menuHeightPx = it.height }
-                    OptionPage.Share -> Modifier.fillMaxHeight()
-                    OptionPage.Playlist -> if (menuHeightPx > 0) {
-                        Modifier.height(with(density) { menuHeightPx.toDp() })
-                    } else Modifier.fillMaxHeight(0.8f)
+                    OptionPage.Share, OptionPage.Playlist -> Modifier.fillMaxHeight()
                     else -> Modifier
                 }
                 Column(Modifier.fillMaxWidth().then(pageSize)) {
