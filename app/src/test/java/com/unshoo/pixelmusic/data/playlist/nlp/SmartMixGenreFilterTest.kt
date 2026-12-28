@@ -96,4 +96,46 @@ class SmartMixGenreFilterTest {
         ).toSet()
         assertTrue("inst" in explicitIds)
     }
+
+    @Test
+    fun loveMatchesRomanticMoodInsteadOfTitleKeyword() {
+        val library = listOf(
+            song("kol", "Why This Kolaveri Di? (The Soup of Love)", "Dhanush", "Tamil"),
+            song("sick", "Love Sick", "Sidhu Moose Wala", "Punjabi Pop"),
+            song("ghazal", "Chupke Chupke", "Ghulam Ali", "Ghazal"),
+            song("rnb", "Best Part", "Daniel Caesar", "R&B"),
+        )
+        val index = LibraryIndex.build(library)
+        val ids = PlaylistIntentEngine.generate(
+            query = "love",
+            minLength = 25,
+            maxLength = 25,
+            index = index,
+            engagements = emptyMap(),
+            context = MixContext(nowMs = 1_700_000_000_000L),
+        ).toSet()
+        assertEquals(setOf("ghazal", "rnb"), ids)
+    }
+
+    @Test
+    fun studyExcludesAggressiveAndBhajanAndUntaggedSongsAtSimilarBpm() {
+        val library = listOf(
+            song("sidhu", "Sidhu Son", "Sidhu Moose Wala", "Punjabi Pop"),
+            song("bhajan", "Parvati Boli Shankar Se", "Hansraj Raghuwanshi", "Bhajan"),
+            song("unknown", "Untagged Track", "Unknown", null),
+            song("lofi", "Rainy Desk", "Study Beats", "Lo-fi"),
+            song("ambient", "Quiet Hours", "Drift", "Ambient"),
+        )
+        val index = LibraryIndex.build(library)
+        val ids = PlaylistIntentEngine.generate(
+            query = "Music to study",
+            minLength = 25,
+            maxLength = 25,
+            index = index,
+            engagements = emptyMap(),
+            bpmBySongId = mapOf("unknown" to 85f, "sidhu" to 85f),
+            context = MixContext(nowMs = 1_700_000_000_000L),
+        ).toSet()
+        assertEquals(setOf("lofi", "ambient"), ids)
+    }
 }

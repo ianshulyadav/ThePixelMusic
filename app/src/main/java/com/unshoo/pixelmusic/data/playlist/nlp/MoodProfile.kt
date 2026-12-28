@@ -158,6 +158,26 @@ enum class MoodProfile(
         targetDynamics = 0.5f,
         targetPercussiveness = 0.6f,
     ),
+    ROMANTIC(
+        kind = MoodKind.GENRE,
+        synonyms = setOf(
+            "love", "romantic", "romance", "amor", "pyar", "pyaar", "ishq", "mohabbat",
+            "valentine", "couple", "affection",
+        ),
+        phrases = setOf(
+            "love songs", "date night", "slow dance", "fall in love", "in love",
+        ),
+        genreFamilies = setOf(
+            "rnb", "r&b", "soul", "neo soul", "ballad", "acoustic", "ghazal",
+            "sufi", "singer-songwriter", "soft pop", "indie",
+        ),
+        maxEnergy = 0.65,
+        preferredBpm = 88f,
+        targetEnergy = 0.35f,
+        targetBrightness = 0.45f,
+        targetDynamics = 0.55f,
+        targetPercussiveness = 0.3f,
+    ),
     FAVORITES(
         kind = MoodKind.FAVORITES,
         synonyms = setOf(

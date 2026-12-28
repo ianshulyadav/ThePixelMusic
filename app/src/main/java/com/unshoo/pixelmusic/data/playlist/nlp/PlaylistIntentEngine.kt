@@ -108,6 +108,7 @@ object PlaylistIntentEngine {
     private const val VIBE_MATCH_MAX = 15.0
     private const val VIBE_SIGMA = 0.5
     private const val VIBE_MISMATCH_THRESHOLD = 0.7
+    private const val VIBE_STRICT_THRESHOLD = 0.45
     private const val VIBE_MISMATCH_PENALTY = -25.0
 
     /** Penalty for songs whose genre energy sits outside a matched mood's acceptable band. */
@@ -570,14 +571,21 @@ object PlaylistIntentEngine {
     /** How long a recently played instrumental/acoustic/live/cover track stays eligible in normal mixes. */
     private const val RECENT_VARIANT_WINDOW_MS = 14L * 24 * 60 * 60 * 1000L
 
+    private val INSTRUMENTAL_VERSION_PATTERN =
+        "\\b(?:instrumental|karaoke|minus\\s+one|backing\\s+track|type\\s+beat)\\b".toRegex(RegexOption.IGNORE_CASE)
+    private val ACOUSTIC_VERSION_PATTERN =
+        "\\b(?:acoustic|unplugged)\\b".toRegex(RegexOption.IGNORE_CASE)
+    private val LOFI_VERSION_PATTERN =
+        "\\b(?:lo-fi|lofi|lo\\s+fi)\\b".toRegex(RegexOption.IGNORE_CASE)
+
     /** Non-standard versions excluded from normal genre/mood/artist mixes unless asked for or recently listened to. */
     private val SPECIAL_VERSION_PATTERNS = listOf(
-        "\\b(?:instrumental|karaoke|minus\\s+one|backing\\s+track|type\\s+beat)\\b".toRegex(RegexOption.IGNORE_CASE),
-        "\\b(?:acoustic|unplugged)\\b".toRegex(RegexOption.IGNORE_CASE),
+        INSTRUMENTAL_VERSION_PATTERN,
+        ACOUSTIC_VERSION_PATTERN,
         "\\b(?:live\\s+(?:at|in|from|session|version|performance|recording)|concert|mtv\\s+unplugged)\\b".toRegex(RegexOption.IGNORE_CASE),
         "\\b(?:slowed|reverb|sped\\s+up|nightcore|8d\\s*(?:audio)?)\\b".toRegex(RegexOption.IGNORE_CASE),
         "\\b(?:cover|tribute|piano\\s+version|guitar\\s+version|flute\\s+version|violin\\s+version|ringtone|bgm|acapella|a\\s+cappella)\\b".toRegex(RegexOption.IGNORE_CASE),
-        "\\b(?:lo-fi|lofi|lo\\s+fi)\\b".toRegex(RegexOption.IGNORE_CASE),
+        LOFI_VERSION_PATTERN,
     )
 
     private fun isUnrequestedSpecialVariant(
@@ -623,7 +631,13 @@ object PlaylistIntentEngine {
             else songs.filter { song -> song.artistNames.any { it in parsed.seedArtists } }.mapTo(HashSet()) { it.song.id }
         }
         val leftOut = parsed.excludedMoods.flatMapTo(HashSet()) { topIds(it.kind, library) }
-        val disallowedVariants = SPECIAL_VERSION_PATTERNS.filterNot { it.containsMatchIn(parsed.normalizedQuery) }
+        val allowChillCore = MoodProfile.CHILL in parsed.requiredMoods
+        val allowAcoustic = allowChillCore || MoodProfile.ROMANTIC in parsed.requiredMoods
+        val disallowedVariants = SPECIAL_VERSION_PATTERNS.filterNot { pattern ->
+            pattern.containsMatchIn(parsed.normalizedQuery) ||
+                (allowChillCore && (pattern === LOFI_VERSION_PATTERN || pattern === INSTRUMENTAL_VERSION_PATTERN)) ||
+                (allowAcoustic && pattern === ACOUSTIC_VERSION_PATTERN)
+        }
         val nowMs = if (context.nowMs > 0L) context.nowMs else System.currentTimeMillis()
 
         // Eligibility precedes ranking: all required slots need evidence. An incidental title
@@ -761,13 +775,11 @@ object PlaylistIntentEngine {
     private fun fitsMood(
         song: IndexedSong, mood: MoodProfile, vibe: SongVibe?, measuredBpm: Float?, requiresMood: Boolean,
     ): Boolean = when {
-        vibe != null -> vibeDistance(vibe, mood)?.let { it <= VIBE_MISMATCH_THRESHOLD } == true
-        !requiresMood -> true
-        song.genreEnergy != null -> song.genreEnergy in mood.minEnergy..mood.maxEnergy
-        mood in song.genreMoods -> true
-        else -> measuredBpm != null && mood.preferredBpm?.let {
-            kotlin.math.abs(measuredBpm - it) <= BPM_MISMATCH_THRESHOLD
-        } == true
+        !requiresMood -> vibe == null || vibeDistance(vibe, mood)?.let { it <= VIBE_MISMATCH_THRESHOLD } == true
+        vibe != null && song.genreFamily == null -> vibeDistance(vibe, mood)?.let { it <= VIBE_STRICT_THRESHOLD } == true
+        mood in song.genreMoods -> vibe == null || vibeDistance(vibe, mood)?.let { it <= VIBE_MISMATCH_THRESHOLD } == true
+        song.genreFamily != null -> false
+        else -> false
     }
 
     /** Whether [song] has the [mood] the user does not want, or nothing that says it has not. */
