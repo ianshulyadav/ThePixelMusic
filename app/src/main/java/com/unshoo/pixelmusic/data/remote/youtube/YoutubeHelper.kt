@@ -972,7 +972,7 @@ object YoutubeHelper {
     internal suspend fun shouldRaceLosslessUpgrade(context: Context, videoId: String): Boolean {
         if (videoId.isBlank()) return false
         val plan = resolveStreamQualityPlan(context)
-        if (!plan.isOnline || plan.isForcedMobileHigh) return false
+        if (!plan.isOnline) return false
         val failures = LosslessStreamResolver.failedSources(videoId)
         if (UnifiedSourceId.JIOSAAVN in failures) return false
         val losslessMasterEnabled = LosslessStreamResolver.isEnabled(context)
@@ -1026,7 +1026,7 @@ object YoutubeHelper {
         val auth = YouTube.currentPlaybackAuthState()
         if (!YouTubePremiumStatus.shouldUsePremium(auth)) return false
         if (isMusicStreamRefused(videoId) || !musicHealth.shouldPreferMusic()) return false
-        if (!plan.isOnline || plan.isForcedMobileHigh) return false
+        if (!plan.isOnline) return false
         if (plan.quality == StreamingAudioQuality.LOW || plan.maxBitrateKbps > 0) return false
         return plan.configuredQuality == StreamingAudioQuality.AUTO ||
             plan.configuredQuality == StreamingAudioQuality.HIGH ||
@@ -1041,7 +1041,7 @@ object YoutubeHelper {
         val videoId = song.youtubeId
         if (videoId.isBlank() || !LosslessStreamResolver.isEnabled(context)) return null
         val plan = resolveStreamQualityPlan(context)
-        if (!plan.isOnline || plan.isForcedMobileHigh || !plan.configuredQuality.prefersLossless) return null
+        if (!plan.isOnline || !plan.configuredQuality.prefersLossless) return null
         if (LosslessStreamResolver.isFailedForTrack(videoId) || StreamFallbackPlanner.isLosslessUnavailable(videoId)) {
             return null
         }

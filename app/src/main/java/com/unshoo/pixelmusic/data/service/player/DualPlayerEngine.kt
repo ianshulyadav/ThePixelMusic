@@ -3377,9 +3377,10 @@ class DualPlayerEngine @Inject constructor(
             }
         }
 
-        // Reuse an in-flight immediate-next preload resolution if playback advances to it early.
+        // Reuse an immediate-next preload only if it has already finished; never block an active
+        // track start behind an in-flight preload that may be waiting on a slow lossless mirror.
         val resolutionKey = if (isNextInQueue) "$uriString|next" else uriString
-        val reusablePreload = if (!isNextInQueue) activeResolutions["$uriString|next"] else null
+        val reusablePreload = if (!isNextInQueue) activeResolutions["$uriString|next"]?.takeIf { it.isCompleted } else null
         val deferred = reusablePreload ?: activeResolutions.computeIfAbsent(resolutionKey) {
             scope.async(Dispatchers.IO, start = kotlinx.coroutines.CoroutineStart.LAZY) {
                 val losslessExtraMs = if (uri.scheme == "youtube") LOSSLESS_RESOLVE_EXTRA_MS else 3_500L
