@@ -58,10 +58,35 @@ class AnnouncementsRepository @Inject constructor(
     /** Whether the What's new page is open (from the bookmark button or a notification tap). */
     val inboxOpen: StateFlow<Boolean> = _inboxOpen.asStateFlow()
     private val teamFirstKey = androidx.datastore.preferences.core.booleanPreferencesKey("inbox_team_first")
-    val teamFirst = context.dataStore.data.map { it[teamFirstKey] ?: false }.distinctUntilChanged()
+    private val showSongsKey = androidx.datastore.preferences.core.booleanPreferencesKey("inbox_show_songs")
+    private val inboxTabsKey = stringPreferencesKey("inbox_visible_tabs")
 
-    suspend fun setTeamFirst(enabled: Boolean) {
-        context.dataStore.edit { it[teamFirstKey] = enabled }
+    /**
+     * Ordered visible What's new tabs ("songs", "team"). The first visible tab opens by default;
+     * falls back cleanly to legacy [teamFirstKey] and [showSongsKey] if not yet saved.
+     */
+    val inboxTabs: Flow<List<String>> = context.dataStore.data.map { prefs ->
+        val raw = prefs[inboxTabsKey]
+        val parsed = raw?.split(",")?.map { it.trim() }
+            ?.filter { it == TAB_SONGS || it == TAB_TEAM }?.distinct().orEmpty()
+        if (parsed.isNotEmpty()) {
+            parsed
+        } else {
+            val base = if (prefs[teamFirstKey] == true) listOf(TAB_TEAM, TAB_SONGS)
+                else listOf(TAB_SONGS, TAB_TEAM)
+            val filtered = if (prefs[showSongsKey] == false) base.filterNot { it == TAB_SONGS } else base
+            filtered.ifEmpty { listOf(TAB_TEAM) }
+        }
+    }.distinctUntilChanged()
+
+    suspend fun setInboxTabs(tabs: List<String>) {
+        val cleaned = tabs.filter { it == TAB_SONGS || it == TAB_TEAM }.distinct()
+            .ifEmpty { DEFAULT_INBOX_TABS }
+        context.dataStore.edit {
+            it[inboxTabsKey] = cleaned.joinToString(",")
+            it[teamFirstKey] = cleaned.firstOrNull() == TAB_TEAM
+            it[showSongsKey] = TAB_SONGS in cleaned
+        }
     }
 
     val fromTeamNotification = MutableStateFlow(false)
@@ -137,6 +162,9 @@ class AnnouncementsRepository @Inject constructor(
     companion object {
         // Short, so a new announcement shows on the next app open; responses are CDN-cached server-side.
         const val CACHE_MILLIS = 5 * 60 * 1000L
+        const val TAB_SONGS = "songs"
+        const val TAB_TEAM = "team"
+        val DEFAULT_INBOX_TABS = listOf(TAB_SONGS, TAB_TEAM)
 
         val SITE_JSON_KEY: Preferences.Key<String> = stringPreferencesKey("site_config_json")
         val FETCHED_AT_KEY: Preferences.Key<Long> = longPreferencesKey("site_config_fetched_at")

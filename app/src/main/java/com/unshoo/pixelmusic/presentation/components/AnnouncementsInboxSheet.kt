@@ -3,8 +3,32 @@ package com.unshoo.pixelmusic.presentation.components
 import android.text.format.DateUtils
 import com.unshoo.pixelmusic.data.announcement.MusicInboxState
 import com.unshoo.pixelmusic.data.announcement.MusicUpdate
+import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.DragIndicator
+import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MediumExtendedFloatingActionButton
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.core.view.HapticFeedbackConstantsCompat
+import com.unshoo.pixelmusic.data.announcement.AnnouncementsRepository
+import com.unshoo.pixelmusic.presentation.utils.LocalAppHapticsConfig
+import com.unshoo.pixelmusic.presentation.utils.performAppCompatHapticFeedback
+import sh.calvin.reorderable.ReorderableItem
+import sh.calvin.reorderable.rememberReorderableLazyListState
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -73,29 +97,43 @@ import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 fun AnnouncementsInboxSheet(
     announcements: List<AppAnnouncement>,
     music: MusicInboxState,
-    teamFirst: Boolean,
+    visibleTabs: List<String>,
     fromTeamNotification: Boolean,
-    onDefaultChange: (Boolean) -> Unit,
+    onSaveTabs: (List<String>) -> Unit,
     onSongsRead: (Set<String>) -> Unit,
     onTeamRead: () -> Unit,
+    onOpenAlbum: (MusicUpdate) -> Unit,
     onRelease: (MusicUpdate) -> Unit,
     onHideArtist: (MusicUpdate, Int) -> Unit,
     readAt: Long,
     onDismiss: () -> Unit,
 ) {
-    // A setting change applies on the next open. Each tab keeps its own scroll position.
-    var team by rememberSaveable(fromTeamNotification) { mutableStateOf(fromTeamNotification || teamFirst) }
-    var settings by remember { mutableStateOf(false) }
+    val activeTabs = remember(visibleTabs) {
+        visibleTabs.filter { it == AnnouncementsRepository.TAB_SONGS || it == AnnouncementsRepository.TAB_TEAM }
+            .distinct().ifEmpty { AnnouncementsRepository.DEFAULT_INBOX_TABS }
+    }
+    val initialTeam = if (fromTeamNotification) true
+        else activeTabs.first() == AnnouncementsRepository.TAB_TEAM
+    // The first visible tab opens by default (matching Library's tab order).
+    var team by rememberSaveable(fromTeamNotification, activeTabs) { mutableStateOf(initialTeam) }
+    var editingTabs by remember { mutableStateOf(false) }
+    val showingTeam = if (fromTeamNotification) team else when {
+        activeTabs.size == 1 -> activeTabs.first() == AnnouncementsRepository.TAB_TEAM
+        else -> team
+    }
+    val showTabBar = activeTabs.size > 1
     val songsScroll = rememberLazyListState()
     val teamScroll = rememberLazyListState()
     val newest = announcements.maxOfOrNull { it.publishedAt } ?: 0L
     var visitedTeam by rememberSaveable { mutableStateOf(false) }
     var highlighted by remember { mutableStateOf(emptySet<String>()) }
-    LaunchedEffect(team, newest, music.unread) {
-        if (team) {
-            visitedTeam = true
-            if (newest > readAt) onTeamRead()
-        } else if (music.unread.isNotEmpty()) {
+    LaunchedEffect(showingTeam, activeTabs, newest, music.unread) {
+        if (showingTeam) {
+            if (AnnouncementsRepository.TAB_TEAM in activeTabs || fromTeamNotification) {
+                visitedTeam = true
+                if (newest > readAt) onTeamRead()
+            }
+        } else if (AnnouncementsRepository.TAB_SONGS in activeTabs && music.unread.isNotEmpty()) {
             highlighted = highlighted + music.unread
             onSongsRead(music.unread)
         }
@@ -124,65 +162,56 @@ fun AnnouncementsInboxSheet(
                     Text(stringResource(R.string.announcements_title), Modifier.weight(1f),
                         fontFamily = GoogleSansRounded, style = MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.Bold)
-                    Box {
-                        FilledTonalIconButton(onClick = { settings = true }) {
-                            Icon(Icons.Rounded.Tune, stringResource(R.string.inbox_default))
-                        }
-                        DropdownMenu(expanded = settings, onDismissRequest = { settings = false },
-                            shape = RoundedCornerShape(24.dp)) {
-                            Text(stringResource(R.string.inbox_default),
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                                color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
-                            for (choice in listOf(false, true)) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(if (choice) R.string.inbox_team else R.string.inbox_songs)) },
-                                    leadingIcon = { RadioButton(selected = teamFirst == choice, onClick = null) },
-                                    onClick = { onDefaultChange(choice); settings = false },
-                                )
+                    FilledTonalIconButton(onClick = { editingTabs = true }) {
+                        Icon(Icons.Rounded.Tune, stringResource(R.string.reorder_tabs_sheet_title))
+                    }
+                }
+                if (showTabBar) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).selectableGroup(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        activeTabs.forEachIndexed { index, tabKey ->
+                            val isTeam = tabKey == AnnouncementsRepository.TAB_TEAM
+                            val active = isTeam == showingTeam
+                            val isFirst = index == 0
+                            val dot = !active && if (isTeam) !visitedTeam && newest > readAt else music.unread.isNotEmpty()
+                            Surface(
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(
+                                    topStart = if (isFirst) 28.dp else 6.dp,
+                                    bottomStart = if (isFirst) 28.dp else 6.dp,
+                                    topEnd = if (isFirst) 6.dp else 28.dp,
+                                    bottomEnd = if (isFirst) 6.dp else 28.dp),
+                                color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            ) {
+                                Row(Modifier.selectable(active, role = Role.Tab) { team = isTeam }
+                                    .height(56.dp).padding(horizontal = 8.dp, vertical = 6.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(if (isTeam) Icons.Rounded.Campaign else Icons.Rounded.MusicNote, null, Modifier.size(18.dp))
+                                    if (dot) Surface(Modifier.size(8.dp), shape = CircleShape, color = MaterialTheme.colorScheme.primary) {}
+                                    Text(stringResource(if (isTeam) R.string.inbox_team else R.string.inbox_songs),
+                                        fontFamily = GoogleSansRounded, style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+                                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                }
                             }
                         }
                     }
                 }
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).selectableGroup(),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    for (tab in listOf(false, true)) {
-                        val active = tab == team
-                        val dot = !active && if (tab) !visitedTeam && newest > readAt else music.unread.isNotEmpty()
-                        Surface(
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(
-                                topStart = if (tab) 6.dp else 28.dp, bottomStart = if (tab) 6.dp else 28.dp,
-                                topEnd = if (tab) 28.dp else 6.dp, bottomEnd = if (tab) 28.dp else 6.dp),
-                            color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
-                        ) {
-                            Row(Modifier.selectable(active, role = Role.Tab) { team = tab }
-                                .height(56.dp).padding(horizontal = 8.dp, vertical = 6.dp),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                                verticalAlignment = Alignment.CenterVertically) {
-                                Icon(if (tab) Icons.Rounded.Campaign else Icons.Rounded.MusicNote, null, Modifier.size(18.dp))
-                                if (dot) Surface(Modifier.size(8.dp), shape = CircleShape, color = MaterialTheme.colorScheme.primary) {}
-                                Text(stringResource(if (tab) R.string.inbox_team else R.string.inbox_songs),
-                                    fontFamily = GoogleSansRounded, style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
-                                    maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                    }
-                }
-                if (if (team) announcements.isEmpty() else music.items.isEmpty()) {
-                    EmptyState(team)
+                if (if (showingTeam) announcements.isEmpty() else music.items.isEmpty()) {
+                    EmptyState(showingTeam)
                 } else {
                     val newOnes = announcements.filter { it.publishedAt > readAt }
                     val earlier = announcements.filter { it.publishedAt <= readAt }
                     LazyColumn(
-                        state = if (team) teamScroll else songsScroll,
+                        state = if (showingTeam) teamScroll else songsScroll,
                         modifier = Modifier
                             .fillMaxSize()
                             .navigationBarsPadding(),
                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        if (team) {
+                        if (showingTeam) {
                             if (newOnes.isNotEmpty()) {
                                 item(key = "h-new") { SectionHeader(stringResource(R.string.app_announcement_label)) }
                                 items(newOnes, key = { "team:" + it.id }) { a -> FeedItem(a, unread = true) { opened = a } }
@@ -268,19 +297,36 @@ fun AnnouncementsInboxSheet(
                             }
                         }
                     } else {
+                        val canOpenAlbum = release.targetAlbumId != null
                         item {
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Button(onClick = { selectedKey = null; onRelease(release) },
+                                Button(
+                                    onClick = { selectedKey = null; onRelease(release) },
                                     shape = RoundedCornerShape(24.dp, 24.dp, 6.dp, 6.dp),
-                                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                                ) {
                                     Icon(Icons.Rounded.PlayArrow, null)
                                     Spacer(Modifier.width(8.dp))
                                     Text(stringResource(R.string.ui_label_play), fontWeight = FontWeight.Bold)
                                 }
-                                FilledTonalButton(onClick = {
-                                    if (credits.size == 1) hide(credits.first()) else choosingArtist = true
-                                }, shape = RoundedCornerShape(6.dp, 6.dp, 24.dp, 24.dp),
-                                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                                if (canOpenAlbum) {
+                                    FilledTonalButton(
+                                        onClick = { selectedKey = null; onOpenAlbum(release) },
+                                        shape = RoundedCornerShape(6.dp),
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                                    ) {
+                                        Icon(Icons.Rounded.Album, null, Modifier.size(20.dp))
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(stringResource(R.string.inbox_open_album), fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                                FilledTonalButton(
+                                    onClick = {
+                                        if (credits.size == 1) hide(credits.first()) else choosingArtist = true
+                                    },
+                                    shape = RoundedCornerShape(6.dp, 6.dp, 24.dp, 24.dp),
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                                ) {
                                     Icon(Icons.Rounded.VisibilityOff, null, Modifier.size(20.dp))
                                     Spacer(Modifier.width(8.dp))
                                     Text(stringResource(R.string.ui_label_not_interested))
@@ -291,6 +337,17 @@ fun AnnouncementsInboxSheet(
                 }
             }
         }
+    }
+
+    if (editingTabs) {
+        InboxTabsEditorDialog(
+            tabs = activeTabs,
+            onSave = { updated ->
+                onSaveTabs(updated)
+                team = updated.first() == AnnouncementsRepository.TAB_TEAM
+            },
+            onDismiss = { editingTabs = false },
+        )
     }
 
     opened?.let { announcement ->
@@ -417,6 +474,271 @@ private fun FeedItem(announcement: AppAnnouncement, unread: Boolean, onClick: ()
                 ) {
                     Surface(shape = CircleShape, color = MaterialTheme.colorScheme.error, modifier = Modifier.fillMaxSize()) {}
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InboxTabsEditorDialog(
+    tabs: List<String>,
+    onSave: (List<String>) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var visibleTabs by rememberSaveable(tabs) { mutableStateOf(tabs) }
+    var showResetDialog by rememberSaveable { mutableStateOf(false) }
+    val allTabs = AnnouncementsRepository.DEFAULT_INBOX_TABS
+    val hiddenTabs = allTabs.filter { it !in visibleTabs }
+    val colors = MaterialTheme.colorScheme
+    val listState = rememberLazyListState()
+    val view = LocalView.current
+    val haptics = LocalAppHapticsConfig.current
+    val reorderableState = rememberReorderableLazyListState(listState) { from, to ->
+        val fromIndex = (from.key as? String)?.let(visibleTabs::indexOf) ?: -1
+        val toIndex = (to.key as? String)?.let(visibleTabs::indexOf) ?: -1
+        if (fromIndex >= 0 && toIndex >= 0 && fromIndex != toIndex) {
+            visibleTabs = visibleTabs.toMutableList().apply {
+                add(toIndex, removeAt(fromIndex))
+            }
+            performAppCompatHapticFeedback(view, haptics, HapticFeedbackConstantsCompat.SEGMENT_TICK)
+        }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        Surface(modifier = Modifier.fillMaxSize(), color = colors.surface) {
+            Box(
+                modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing).fillMaxSize(),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                Column(Modifier.widthIn(max = 560.dp).fillMaxSize()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(
+                            onClick = onDismiss,
+                            colors = IconButtonDefaults.iconButtonColors(containerColor = colors.surfaceContainerLowest),
+                        ) {
+                            Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.cd_close))
+                        }
+                        Text(
+                            stringResource(R.string.reorder_tabs_sheet_title),
+                            modifier = Modifier.weight(1f).semantics { heading() },
+                            style = MaterialTheme.typography.titleLarge,
+                            fontFamily = GoogleSansRounded,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        IconButton(
+                            onClick = { showResetDialog = true },
+                            colors = IconButtonDefaults.iconButtonColors(
+                                containerColor = colors.secondaryContainer,
+                                contentColor = colors.onSecondaryContainer,
+                            ),
+                        ) {
+                            Icon(
+                                painterResource(R.drawable.outline_restart_alt_24),
+                                contentDescription = stringResource(R.string.cd_reset),
+                            )
+                        }
+                    }
+
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 22.dp, bottom = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(9.dp),
+                    ) {
+                        item(key = "instructions") {
+                            Text(
+                                stringResource(R.string.inbox_tabs_instructions),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.onSurfaceVariant,
+                            )
+                        }
+                        item(key = "visible") {
+                            InboxTabSection(R.string.reorder_tabs_visible, visibleTabs.size)
+                        }
+                        items(visibleTabs, key = { it }) { tab ->
+                            ReorderableItem(reorderableState, key = tab) { isDragging ->
+                                InboxTabEditorRow(
+                                    tabKey = tab,
+                                    visible = true,
+                                    canChangeVisibility = visibleTabs.size > 1,
+                                    onToggle = { visibleTabs = visibleTabs - tab },
+                                    modifier = Modifier.animateItem(),
+                                    isDragging = isDragging,
+                                    dragHandle = Modifier.draggableHandle(
+                                        enabled = visibleTabs.size > 1,
+                                        onDragStarted = {
+                                            performAppCompatHapticFeedback(
+                                                view, haptics, HapticFeedbackConstantsCompat.GESTURE_START,
+                                            )
+                                        },
+                                    ),
+                                )
+                            }
+                        }
+                        if (hiddenTabs.isNotEmpty()) {
+                            item(key = "separator") {
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 16.dp),
+                                    color = colors.outlineVariant,
+                                )
+                            }
+                            item(key = "hidden") {
+                                InboxTabSection(R.string.reorder_tabs_hidden, hiddenTabs.size)
+                            }
+                            items(hiddenTabs, key = { it }) { tab ->
+                                InboxTabEditorRow(
+                                    tabKey = tab,
+                                    visible = false,
+                                    onToggle = { visibleTabs = visibleTabs + tab },
+                                    modifier = Modifier.animateItem(),
+                                )
+                            }
+                        }
+                    }
+
+                    MediumExtendedFloatingActionButton(
+                        modifier = Modifier.align(Alignment.End).padding(end = 24.dp, top = 6.dp, bottom = 16.dp),
+                        shape = CircleShape,
+                        containerColor = colors.tertiaryContainer,
+                        contentColor = colors.onTertiaryContainer,
+                        onClick = {
+                            onSave(visibleTabs)
+                            onDismiss()
+                        },
+                        icon = { Icon(Icons.Rounded.Check, contentDescription = null) },
+                        text = { Text(stringResource(R.string.action_done)) },
+                    )
+                }
+            }
+        }
+    }
+
+    if (showResetDialog) {
+        AlertDialog(
+            onDismissRequest = { showResetDialog = false },
+            title = { Text(stringResource(R.string.reorder_tabs_reset_dialog_title)) },
+            text = { Text(stringResource(R.string.reorder_tabs_reset_all_dialog_body)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        visibleTabs = AnnouncementsRepository.DEFAULT_INBOX_TABS
+                        showResetDialog = false
+                    },
+                ) { Text(stringResource(R.string.action_reset)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetDialog = false }) { Text(stringResource(R.string.cancel)) }
+            },
+        )
+    }
+}
+
+@Composable
+private fun InboxTabSection(titleRes: Int, count: Int) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            stringResource(titleRes),
+            modifier = Modifier.semantics { heading() },
+            style = MaterialTheme.typography.titleLarge,
+            fontFamily = GoogleSansRounded,
+            fontWeight = FontWeight.Bold,
+        )
+        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
+            Text(
+                text = "%d".format(count),
+                modifier = Modifier.padding(horizontal = 13.dp, vertical = 4.dp),
+                style = MaterialTheme.typography.labelLarge,
+            )
+        }
+    }
+}
+
+@Composable
+private fun InboxTabEditorRow(
+    tabKey: String,
+    visible: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+    canChangeVisibility: Boolean = true,
+    isDragging: Boolean = false,
+    dragHandle: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val isTeam = tabKey == AnnouncementsRepository.TAB_TEAM
+    val title = stringResource(if (isTeam) R.string.inbox_team else R.string.inbox_songs)
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = CircleShape,
+        color = if (visible) colors.surfaceVariant else colors.surfaceContainerLowest,
+        contentColor = colors.onSurface,
+        shadowElevation = if (isDragging) 6.dp else 0.dp,
+    ) {
+        Row(
+            modifier = Modifier.heightIn(min = 66.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (visible) {
+                Box(
+                    modifier = dragHandle.size(44.dp).background(colors.surfaceContainerLowest, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Rounded.DragIndicator,
+                        contentDescription = stringResource(R.string.cd_drag_handle),
+                    )
+                }
+            }
+            Box(
+                modifier = Modifier.size(44.dp).background(
+                    if (visible) colors.secondaryContainer else colors.surfaceVariant,
+                    CircleShape,
+                ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = if (isTeam) Icons.Rounded.Campaign else Icons.Rounded.MusicNote,
+                    contentDescription = null,
+                    tint = if (visible) colors.onSecondaryContainer else colors.onSurfaceVariant,
+                )
+            }
+            Text(
+                title,
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.titleMedium,
+                fontFamily = GoogleSansRounded,
+                fontWeight = if (visible) FontWeight.Bold else FontWeight.Medium,
+            )
+            IconButton(
+                onClick = onToggle,
+                enabled = canChangeVisibility,
+                colors = IconButtonDefaults.iconButtonColors(
+                    containerColor = if (visible) colors.surfaceContainerLowest else colors.secondaryContainer,
+                    contentColor = if (visible) colors.onSurface else colors.onSecondaryContainer,
+                ),
+            ) {
+                Icon(
+                    imageVector = if (visible) Icons.Rounded.Remove else Icons.Rounded.Add,
+                    contentDescription = stringResource(
+                        if (visible) R.string.reorder_tabs_hide else R.string.reorder_tabs_show,
+                        title,
+                    ),
+                )
             }
         }
     }

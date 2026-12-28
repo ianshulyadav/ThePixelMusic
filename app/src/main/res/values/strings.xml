@@ -356,6 +356,8 @@
     <string name="inbox_hide_multi" translatable="false">Choose Not Interested to hide an artist from What\'s new.</string>
     <string name="inbox_default" translatable="false">Open by default</string>
     <string name="inbox_songs" translatable="false">Songs</string>
+    <string name="inbox_open_album" translatable="false">Open album</string>
+    <string name="inbox_tabs_instructions" translatable="false">Drag to reorder tabs. The first visible tab opens by default. Hide the one you don\'t use.</string>
     <string name="inbox_no_music" translatable="false">New releases from your favorite artists will appear here.</string>
     <string name="inbox_no_team" translatable="false">News from the PixelMusic team will appear here.</string>
     <string name="inbox_team" translatable="false">Team announcements</string>

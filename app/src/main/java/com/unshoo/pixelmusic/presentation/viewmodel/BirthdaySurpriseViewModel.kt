@@ -77,8 +77,14 @@ class BirthdaySurpriseViewModel @Inject constructor(
 
     /** Unread dot for the announcements (bookmark) button. */
     val musicUpdates = musicInbox.state.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), MusicInboxState())
-    val hasUnreadAnnouncements: StateFlow<Boolean> = combine(announcements.hasUnread, musicUpdates) { team, music ->
-        team || music.unread.isNotEmpty()
+    val inboxTabs = announcements.inboxTabs.stateIn(
+        viewModelScope,
+        SharingStarted.Eagerly,
+        AnnouncementsRepository.DEFAULT_INBOX_TABS,
+    )
+    val hasUnreadAnnouncements: StateFlow<Boolean> = combine(announcements.hasUnread, musicUpdates, inboxTabs) { team, music, tabs ->
+        (AnnouncementsRepository.TAB_TEAM in tabs && team) ||
+            (AnnouncementsRepository.TAB_SONGS in tabs && music.unread.isNotEmpty())
     }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
@@ -89,11 +95,10 @@ class BirthdaySurpriseViewModel @Inject constructor(
     /** Whether the announcements inbox sheet is open. */
     val inboxOpen: StateFlow<Boolean> = announcements.inboxOpen
 
-    val teamFirst = announcements.teamFirst.stateIn(viewModelScope, SharingStarted.Eagerly, false)
     val fromTeamNotification = announcements.fromTeamNotification.asStateFlow()
 
-    fun setTeamFirst(enabled: Boolean) {
-        viewModelScope.launch { announcements.setTeamFirst(enabled) }
+    fun setInboxTabs(tabs: List<String>) {
+        viewModelScope.launch { announcements.setInboxTabs(tabs) }
     }
 
     fun markSongsRead(keys: Set<String>) {

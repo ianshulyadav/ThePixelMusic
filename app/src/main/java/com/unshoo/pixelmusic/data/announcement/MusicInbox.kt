@@ -42,6 +42,7 @@ data class MusicUpdate(
     val explicit: Boolean,
     val personal: Boolean = false,
     val artistIds: List<String?> = emptyList(),
+    val albumId: String? = null,
 ) {
     fun artistKey(index: Int): String = artistIds.getOrNull(index)?.takeIf { it.isNotBlank() }
         ?.let { "id:$it" } ?: "name:" + artists[index].trim().lowercase()
@@ -49,6 +50,9 @@ data class MusicUpdate(
     fun hiddenBy(hidden: Set<String>): Boolean = artists.indices.any { index ->
         artistKey(index) in hidden || "name:" + artists[index].trim().lowercase() in hidden
     }
+
+    val targetAlbumId: String?
+        get() = if (song) albumId?.takeIf { it.isNotBlank() } else id.takeIf { it.isNotBlank() }
 
     val key get() = (if (song) "song:" else "album:") + id
 }
@@ -119,8 +123,16 @@ class MusicInbox @Inject constructor(
                     .flatMap { it.items }
                 val items = (personal + releases).mapNotNull { item ->
                     when (item) {
-                        is SongItem -> MusicUpdate(item.id, item.title, item.artists.map { it.name },
-                            item.thumbnail, true, item.explicit, artistIds = item.artists.map { it.id })
+                        is SongItem -> MusicUpdate(
+                            id = item.id,
+                            title = item.title,
+                            artists = item.artists.map { it.name },
+                            artwork = item.thumbnail,
+                            song = true,
+                            explicit = item.explicit,
+                            artistIds = item.artists.map { it.id },
+                            albumId = item.album?.id,
+                        )
                         is AlbumItem -> MusicUpdate(item.browseId, item.title, item.artists.orEmpty().map { it.name },
                             item.thumbnail, false, item.explicit, artistIds = item.artists.orEmpty().map { it.id })
                         else -> null

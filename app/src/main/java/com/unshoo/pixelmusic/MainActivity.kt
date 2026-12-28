@@ -1679,17 +1679,22 @@ class MainActivity : ComponentActivity() {
                         }
 
                         if (announcementsInboxOpen) {
-                            val teamFirst by birthdaySurpriseViewModel.teamFirst.collectAsStateWithLifecycle()
+                            val inboxTabs by birthdaySurpriseViewModel.inboxTabs.collectAsStateWithLifecycle()
                             val fromTeam by birthdaySurpriseViewModel.fromTeamNotification.collectAsStateWithLifecycle()
                             val musicUpdates by birthdaySurpriseViewModel.musicUpdates.collectAsStateWithLifecycle()
                             com.unshoo.pixelmusic.presentation.components.AnnouncementsInboxSheet(
                                 music = musicUpdates,
-                                teamFirst = teamFirst,
+                                visibleTabs = inboxTabs,
                                 fromTeamNotification = fromTeam,
-                                onDefaultChange = birthdaySurpriseViewModel::setTeamFirst,
+                                onSaveTabs = birthdaySurpriseViewModel::setInboxTabs,
                                 onSongsRead = birthdaySurpriseViewModel::markSongsRead,
                                 onTeamRead = birthdaySurpriseViewModel::markTeamRead,
                                 onHideArtist = birthdaySurpriseViewModel::hideMusicArtist,
+                                onOpenAlbum = { release ->
+                                    val albumId = release.targetAlbumId ?: return@AnnouncementsInboxSheet
+                                    birthdaySurpriseViewModel.closeInbox()
+                                    navController.navigateSafely(Screen.AlbumDetail.createRoute(albumId))
+                                },
                                 onRelease = { release ->
                                     birthdaySurpriseViewModel.closeInbox()
                                     if (release.song) {
