@@ -112,6 +112,8 @@ object YouTube {
             val normalized = value.normalized()
             if (!mutableAuthState.value.sameAccountAs(normalized)) invalidateHomeCache()
             innerTube.applyAuthState(normalized)
+            // Keep guest search anonymous (no cookies/account IDs), but share visitorData like LastWave.
+            guestSearch.visitorData = normalized.visitorData
             mutableAuthState.value = normalized
         }
 
@@ -342,6 +344,7 @@ object YouTube {
             continuation = continuation,
             requestLocale = requestLocale,
             forceAnonymous = true,
+            includeVisitorData = true,
         ).body<JsonObject>()
         val page = SearchResponseParser.parseContinuation(response)
         page.continuations.forEach { rememberContinuation(searchContinuationKey(accountKey, it), requestLocale) }
@@ -360,6 +363,7 @@ object YouTube {
             params = params,
             requestLocale = requestLocale,
             forceAnonymous = true,
+            includeVisitorData = true,
         ).body<JsonObject>()
         val page = SearchResponseParser.parseFirstPage(response["contents"])
         page.continuations.forEach { rememberContinuation(searchContinuationKey(accountKey, it), requestLocale) }

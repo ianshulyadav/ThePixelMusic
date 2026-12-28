@@ -245,6 +245,7 @@ class InnerTube {
         setLogin: Boolean = false,
         authState: PlaybackAuthState = currentAuthState(),
         forceAnonymous: Boolean = false,
+        includeVisitorData: Boolean = !forceAnonymous,
         requestLocale: YouTubeLocale = locale,
     ) {
         val web = client.clientName == "WEB" && client.loginSupported
@@ -258,7 +259,7 @@ class InnerTube {
             append("X-YouTube-Client-Version", client.clientVersion)
             append("X-Origin", requestOrigin)
             append("Referer", requestReferer)
-            if (!forceAnonymous) {
+            if (includeVisitorData) {
                 authState.visitorData?.let { append("X-Goog-Visitor-Id", it) }
             }
             if (setLogin && client.loginSupported) {
@@ -361,6 +362,7 @@ class InnerTube {
         continuation: String? = null,
         requestLocale: YouTubeLocale = locale,
         forceAnonymous: Boolean = false,
+        includeVisitorData: Boolean = !forceAnonymous,
     ) = withRetry {
         val login = !forceAnonymous && useLoginForBrowse
         val auth = currentAuthState().forLocale(requestLocale)
@@ -373,6 +375,7 @@ class InnerTube {
                 requestLocale = requestLocale,
                 login = login,
                 forceAnonymous = forceAnonymous,
+                includeVisitorData = includeVisitorData,
                 auth = auth,
             )
         } catch (failure: ClientRequestException) {
@@ -391,6 +394,7 @@ class InnerTube {
                 requestLocale = requestLocale,
                 login = false,
                 forceAnonymous = true,
+                includeVisitorData = includeVisitorData,
                 auth = auth,
             )
         }
@@ -404,6 +408,7 @@ class InnerTube {
         requestLocale: YouTubeLocale,
         login: Boolean,
         forceAnonymous: Boolean,
+        includeVisitorData: Boolean,
         auth: PlaybackAuthState,
     ) = httpClient.post("search") {
         ytClient(
@@ -411,13 +416,14 @@ class InnerTube {
             setLogin = login,
             authState = auth,
             forceAnonymous = forceAnonymous,
+            includeVisitorData = includeVisitorData,
             requestLocale = requestLocale,
         )
         setBody(
             SearchBody(
                 context = client.toContext(
                     requestLocale,
-                    auth.visitorData.takeUnless { forceAnonymous },
+                    auth.visitorData.takeIf { includeVisitorData },
                     auth.pageId.takeIf { login },
                 ),
                 query = query,
