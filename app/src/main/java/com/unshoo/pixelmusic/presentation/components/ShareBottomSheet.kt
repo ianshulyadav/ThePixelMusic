@@ -14,9 +14,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -32,21 +30,24 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.em
 import androidx.core.content.FileProvider
 import androidx.core.graphics.drawable.toBitmap
 import com.unshoo.pixelmusic.utils.ShareLinks
-import androidx.compose.foundation.text.TextAutoSize
 import dev.shreyaspatil.capturable.capturable
 import dev.shreyaspatil.capturable.controller.rememberCaptureController
 import com.unshoo.pixelmusic.R
@@ -55,7 +56,6 @@ import com.unshoo.pixelmusic.data.model.Song
 import com.unshoo.pixelmusic.ui.theme.GoogleSansRounded
 import com.unshoo.pixelmusic.ui.theme.DarkColorScheme
 import com.unshoo.pixelmusic.ui.theme.LightColorScheme
-import com.google.android.material.color.utilities.Hct
 import com.unshoo.pixelmusic.presentation.components.blur.ArtworkGaussianBlur
 import com.unshoo.pixelmusic.presentation.components.blur.BlurredArtworkImage
 import com.unshoo.pixelmusic.presentation.viewmodel.ThemeStateHolder
@@ -74,9 +74,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalDensity
 import android.os.Build
-import androidx.compose.ui.draw.drawBehind
-import coil.compose.AsyncImage
-import coil.request.ImageRequest
 import com.unshoo.pixelmusic.data.preferences.UserPreferencesRepository
 import com.snapchat.kit.sdk.SnapCreative
 import com.snapchat.kit.sdk.creative.models.SnapPhotoContent
@@ -155,6 +152,9 @@ internal fun ShareCardContent(
     var lyricsMode by remember(song.id) { mutableStateOf(false) }
     var isCardDark by remember { mutableStateOf(true) }
     var activeThemeStyle by remember { mutableStateOf(ShareThemeStyle.DYNAMIC_PALETTE) }
+    val blurredArt = rememberShareBlur(
+        artUri.takeIf { isStoryCardBlurActive || activeThemeStyle == ShareThemeStyle.BLURRED_ARTWORK }
+    )
     // Only parse when Share is open. Never reuse the last song's line indices on a track change.
     val lines by key(song.id) {
         produceState<List<String>>(emptyList(), song.lyrics, lyrics) {
@@ -267,6 +267,7 @@ internal fun ShareCardContent(
                                                 colorScheme = colors,
                                                 albumColorScheme = resolvedAlbumColorScheme,
                                                 isCardDark = isCardDark,
+                                                blurredArt = blurredArt,
                                                 isBlurEnabled = isStoryCardBlurActive,
                                             )
                                         }
@@ -277,7 +278,7 @@ internal fun ShareCardContent(
                         tools = {
                             ShareThemePicker(
                                 scheme = darkScheme,
-                                artwork = song.albumArtUriString,
+                                artwork = blurredArt,
                                 theme = activeThemeStyle,
                                 selectedLineCount = if (showLyrics) selection.size else 0,
                                 onSelectLyrics = { picking = true },
@@ -376,7 +377,8 @@ private fun ShareableCard(
     colorScheme: ColorScheme,
     albumColorScheme: ColorSchemePair?,
     isCardDark: Boolean = true,
-    isBlurEnabled: Boolean = false,
+    blurredArt: ImageBitmap?,
+    isBlurEnabled: Boolean,
 ) {
     val cardRatio = 9f / 16f
     val isInputDark = colorScheme.surface.luminance() < 0.5f
@@ -440,13 +442,9 @@ private fun ShareableCard(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color.Black)
+                        .background(primaryContainer)
                 ) {
-                    ShareBackdrop(song.albumArtUriString, 48, Modifier.fillMaxSize().graphicsLayer {
-                        scaleX = 1.08f
-                        scaleY = 1.08f
-                        alpha = 0.90f
-                    })
+                    blurredArt?.let { BlurredArtworkImage(it, Modifier.fillMaxSize()) }
                     // Atmospheric subtle depth tint so the artwork is clearly recognizable and visible
                     Box(
                         modifier = Modifier
@@ -527,29 +525,24 @@ private fun ShareableCard(
 
         // One frame on the 240 dp story canvas. Neither selected lines nor branding
         // participate in sizing the card, so switching modes preserves the artwork bounds.
-        val cardColors = remember(activeCardScheme, isCardDark, isBlurEnabled) {
-            if (isCardDark) activeCardScheme else lightShareCardColors(activeCardScheme, isBlurEnabled)
+        val background = blurredArt.takeIf { isBlurEnabled }
+        val hasBlur = background != null
+        val cardColors = remember(activeCardScheme, isCardDark, hasBlur) {
+            if (isCardDark) activeCardScheme else lightShareCardColors(activeCardScheme, hasBlur)
         }
-        val darkBlur = isCardDark && isBlurEnabled
-        val panelShape = RoundedCornerShape(26.dp)
-        val border = if (isLyricsMode) {
-            Modifier.border(0.5.dp, cardColors.onPrimaryContainer.copy(alpha = 0.16f), panelShape)
-        } else Modifier
+        val darkBlur = isCardDark && hasBlur
         Box(
             modifier = Modifier
                 .align(Alignment.Center)
                 .size(width = 168.dp, height = 270.dp)
-                .then(border)
-                .clip(panelShape)
-                .background(if (darkBlur) Color(0xFF090D13) else cardColors.primaryContainer),
+                .clip(RoundedCornerShape(26.dp))
+                .background(if (darkBlur) DarkShareBase else cardColors.primaryContainer),
             contentAlignment = Alignment.Center,
         ) {
-            if (isBlurEnabled) {
-                MiniCardAtmosphereBackdrop(
-                    albumArtUri = song.albumArtUriString,
-                    albumScheme = activeCardScheme,
-                    isCardDark = isCardDark,
-                )
+            background?.let {
+                BlurredArtworkImage(it, Modifier.matchParentSize()) {
+                    if (isCardDark) DarkArtworkAlpha else LightArtworkAlpha
+                }
             }
             if (isLyricsMode) {
                 LyricsMiniCard(song, selectedLyrics, cardColors, darkBlur)
@@ -567,10 +560,16 @@ private fun ShareableCard(
     }
 }
 
-// Both mini cards use the same album tones, including when effects are disabled.
+// Preserve the actual cover's colour distribution. A single light or dark base
+// keeps text readable even where the blur passes over black or white artwork.
+internal val DarkShareBase = Color(0xFF090D13)
+internal const val DarkArtworkAlpha = 0.40f
+internal const val LightArtworkAlpha = 0.42f
+
 internal fun lightShareCardColors(scheme: ColorScheme, blur: Boolean): ColorScheme =
     scheme.copy(
-        primaryContainer = lerp(scheme.primaryContainer, scheme.primaryFixedDim, if (blur) 0.67f else 0.82f),
+        primaryContainer = if (blur) lerp(scheme.primaryContainer, Color.White, 0.45f)
+            else lerp(scheme.primaryContainer, scheme.primaryFixedDim, 0.82f),
         primary = lerp(scheme.primary, scheme.onSurface, 0.35f),
         onPrimaryContainer = scheme.onSurface,
         tertiaryFixedDim = if (blur) scheme.tertiaryContainer else scheme.tertiaryFixedDim,
@@ -609,24 +608,7 @@ private fun LyricsMiniCard(
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.CenterStart) {
-            // Measure actual glyphs and wraps, including mixed scripts and repeated lines.
-            val maxSize = when (lines.size) {
-                1, 2 -> 15.sp
-                3 -> 13.5.sp
-                4 -> 12.sp
-                else -> 11.sp
-            }
-            BasicText(
-                text = remember(lines) { lines.joinToString("\n") },
-                style = androidx.compose.ui.text.TextStyle(
-                    color = ink, fontFamily = GoogleSansRounded, fontWeight = FontWeight.Bold,
-                    lineHeight = 1.9.em,
-                ),
-                autoSize = TextAutoSize.StepBased(minFontSize = 5.sp, maxFontSize = maxSize, stepSize = 0.25.sp),
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+        ShareLyricsBlock(lines, ink, Modifier.fillMaxWidth().weight(1f))
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -641,6 +623,51 @@ private fun LyricsMiniCard(
             Box(Modifier.size(4.dp).background(ink.copy(alpha = 0.32f), CircleShape))
         }
     }
+}
+
+// Each selection is a paragraph. A soft wrap stays close to its own lyric,
+// while the gap between selections stays independent of the number of wraps.
+@Composable
+private fun ShareLyricsBlock(lines: List<String>, ink: Color, modifier: Modifier) {
+    BoxWithConstraints(modifier, contentAlignment = Alignment.CenterStart) {
+        val measurer = rememberTextMeasurer()
+        val gap = 6.dp
+        val gapPx = with(LocalDensity.current) { gap.roundToPx() }
+        val style = TextStyle(
+            fontFamily = GoogleSansRounded, fontWeight = FontWeight.Bold, lineHeight = 1.25.em,
+        )
+        val size = remember(lines, measurer, constraints, style, gapPx) {
+            val width = Constraints(maxWidth = constraints.maxWidth)
+            val available = constraints.maxHeight - gapPx * (lines.size - 1)
+            fittingLyricSize(lines.size) { fontSize ->
+                val candidate = style.copy(fontSize = fontSize.sp)
+                lines.sumOf { measurer.measure(it, candidate, constraints = width).size.height } <= available
+            }
+        }
+        val fitted = style.copy(fontSize = size.sp, color = ink)
+        Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+            lines.forEach { BasicText(it, style = fitted) }
+        }
+    }
+}
+
+// One font size for the whole block, in quarter-sp steps. Most selections
+// fit at the cap and need only a single measurement pass.
+internal inline fun fittingLyricSize(count: Int, fits: (Float) -> Boolean): Float {
+    val cap = when (count) {
+        1, 2 -> 15f
+        3 -> 13.5f
+        4 -> 12f
+        else -> 11f
+    }
+    if (fits(cap)) return cap
+    var low = 5 * 4
+    var high = (cap * 4).toInt() - 1
+    while (low < high) {
+        val mid = (low + high + 1) / 2
+        if (fits(mid / 4f)) low = mid else high = mid - 1
+    }
+    return low / 4f
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalMaterial3Api::class)
@@ -722,40 +749,31 @@ private fun SongMiniCard(
         }
 
         // ── 3. Wavy Progress Bar Slider + Thumb Indicator ──────────────────
-        val density = LocalDensity.current
-        val stroke = remember(density) {
-            Stroke(width = with(density) { 2.2.dp.toPx() }, cap = StrokeCap.Round)
-        }
-
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(9.dp),
-            contentAlignment = Alignment.CenterStart
-        ) {
-            // The share preview has a fixed position. Draw once without a frame clock.
-            Canvas(Modifier.fillMaxSize()) {
-                val y = size.height / 2f
-                val stop = size.width * progressRatio
-                drawLine(albumScheme.onPrimaryContainer.copy(alpha = 0.2f),
-                    Offset(stop, y), Offset(size.width, y), stroke.width, StrokeCap.Round)
-                val wave = Path().apply {
-                    moveTo(0f, y)
-                    val wavelength = 10.dp.toPx()
-                    for (x in 1..stop.toInt()) {
-                        lineTo(x.toFloat(), y + 1.dp.toPx() * kotlin.math.sin(x * 6.283185f / wavelength))
-                    }
+        // Keep the entire track wavy, including at 00:00. Only the played tint
+        // and thumb depend on the real playback position.
+        Spacer(Modifier.fillMaxWidth().height(9.dp).drawWithCache {
+            val y = size.height / 2f
+            val stroke = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
+            val radius = 3.dp.toPx().coerceAtMost(size.width / 2f)
+            val thumbX = radius + (size.width - 2 * radius) * progressRatio
+            val halfWave = size.width / 30f
+            val lift = 1.7.dp.toPx()
+            val track = Path().apply {
+                moveTo(0f, y)
+                repeat(30) { index ->
+                    val x = index * halfWave
+                    val crest = y + if (index % 2 == 0) -lift else lift
+                    cubicTo(x + halfWave / 3, crest, x + 2 * halfWave / 3, crest, x + halfWave, y)
                 }
-                drawPath(wave, albumScheme.primary, style = stroke)
-                val thumbRadiusPx = 3.dp.toPx()
-                val thumbX = size.width * progressRatio
-                drawCircle(
-                    color = albumScheme.onPrimaryContainer,
-                    radius = thumbRadiusPx,
-                    center = Offset(thumbX.coerceIn(thumbRadiusPx, size.width - thumbRadiusPx), size.height / 2)
-                )
             }
-        }
+            onDrawBehind {
+                drawPath(track, albumScheme.onPrimaryContainer.copy(alpha = 0.42f), style = stroke)
+                clipRect(right = thumbX) {
+                    drawPath(track, albumScheme.primary, style = stroke)
+                }
+                drawCircle(albumScheme.onPrimaryContainer, radius, Offset(thumbX, y))
+            }
+        })
 
         // ── 4. Timestamps & Audio Meta Badge ─────────────────────────────────
         Box(
@@ -903,101 +921,28 @@ private fun SongMiniCard(
 
 
 // ────────────────────────────────────────────────────────────────────────────
-// Shared background for Song Card and Lyrics Card.
+// The preview, swatch and captured story share the same cached Gaussian.
 @Composable
-private fun BoxScope.MiniCardAtmosphereBackdrop(
-    albumArtUri: String?,
-    albumScheme: ColorScheme,
-    isCardDark: Boolean,
-) {
-    if (!isCardDark) {
-        val base = lerp(albumScheme.primaryContainer, albumScheme.primaryFixedDim, 0.67f)
-        val accent = lerp(albumScheme.tertiaryContainer, albumScheme.tertiaryFixedDim, 0.55f)
-        val companionTone = remember(albumScheme.primary, base) {
-            val seed = Hct.fromInt(albumScheme.primary.toArgb())
-            if (seed.chroma < 9.0) base else Color(Hct.from(seed.hue - 32.0, 43.0, 82.0).toInt())
-        }
-        // Reuse the player's cached, downsampled Gaussian. A new URI must never
-        // briefly display the previous song's backdrop while its image loads.
-        if (!albumArtUri.isNullOrBlank()) key(albumArtUri) {
-            val context = LocalContext.current.applicationContext
-            val artwork by produceState(ArtworkGaussianBlur.cached(albumArtUri), context) {
-                if (value == null) {
-                    try {
-                        value = ArtworkGaussianBlur.load(context, albumArtUri)
-                    } catch (cancel: kotlinx.coroutines.CancellationException) {
-                        throw cancel
-                    } catch (error: Exception) {
-                        timber.log.Timber.w(error, "Unable to load share card backdrop")
-                    }
+private fun rememberShareBlur(uri: String?): ImageBitmap? {
+    if (uri.isNullOrBlank()) return null
+    val context = LocalContext.current.applicationContext
+    // Reset immediately on track changes, even if the next load is still pending.
+    return key(uri) {
+        val artwork by produceState(ArtworkGaussianBlur.cached(uri), context) {
+            if (value == null) {
+                try {
+                    value = ArtworkGaussianBlur.load(context, uri)
+                } catch (cancel: kotlinx.coroutines.CancellationException) {
+                    throw cancel
+                } catch (error: Exception) {
+                    timber.log.Timber.w(error, "Unable to load share card backdrop")
                 }
             }
-            artwork?.let { BlurredArtworkImage(it, Modifier.matchParentSize()) { 0.21f } }
         }
-
-        Box(Modifier.matchParentSize().drawWithCache {
-            val tint = Brush.verticalGradient(
-                0f to base.copy(alpha = 0.56f),
-                0.63f to albumScheme.primaryContainer.copy(alpha = 0.80f),
-                1f to base.copy(alpha = 0.76f),
-            )
-            val title = Brush.radialGradient(
-                listOf(companionTone.copy(alpha = 0.86f), companionTone.copy(alpha = 0f)),
-                center = Offset(0f, size.height * 0.67f), radius = size.width * 0.73f,
-            )
-            val corner = Brush.radialGradient(
-                listOf(accent.copy(alpha = 0.94f), accent.copy(alpha = 0f)),
-                center = Offset(size.width, size.height * 0.99f), radius = size.width * 0.71f,
-            )
-            onDrawBehind {
-                drawRect(tint)
-                drawRect(title)
-                drawRect(corner)
-            }
-        })
-        return
+        artwork
     }
-
-    Box(
-        modifier = Modifier
-            .matchParentSize()
-            .graphicsLayer {
-                scaleX = 1.20f
-                scaleY = 1.20f
-                alpha = 0.72f
-            }
-    ) {
-        ShareBackdrop(albumArtUri, 16, Modifier.fillMaxSize())
-    }
-
-    Box(
-        modifier = Modifier
-            .matchParentSize()
-            .drawBehind {
-                drawRect(
-                    color = Color(0xFF090D13).copy(alpha = 0.26f)
-                )
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        0.0f to Color.Black.copy(alpha = 0.18f),
-                        0.35f to Color.Transparent,
-                        1.0f to Color.Transparent
-                    )
-                )
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        0.0f to Color.Transparent,
-                        0.62f to Color.Transparent,
-                        0.80f to Color.Black.copy(alpha = 0.48f),
-                        0.92f to Color(0xFF090D13).copy(alpha = 0.78f),
-                        1.0f to Color(0xFF090D13).copy(alpha = 0.92f)
-                    )
-                )
-            }
-    )
 }
 
-// ────────────────────────────────────────────────────────────────────────────
 private fun shareToSnapchat(context: Context, imageFile: File, attachmentUrl: String = GITHUB_LINK) {
     try {
         val snapCreative = SnapCreative.getApi(context)
@@ -1068,26 +1013,4 @@ private fun shareToInstagramStory(
 interface ShareBottomSheetEntryPoint {
     fun themeStateHolder(): ThemeStateHolder
     fun userPreferencesRepository(): UserPreferencesRepository
-}
-
-
-// Cache a tiny softened texture in Coil. Moving the sheet only scales the texture,
-// so the GPU doesn't have to blur the full card and its swatches on every drag.
-@Composable
-internal fun ShareBackdrop(uri: String?, side: Int, modifier: Modifier) {
-    val context = LocalContext.current
-    val request = remember(context, uri, side) {
-        ImageRequest.Builder(context).data(uri).size(side * 2, side * 2)
-            .allowHardware(false).crossfade(false)
-            .transformations(object : coil.transform.Transformation {
-                override val cacheKey = "share-soft-v1-" + side
-                override suspend fun transform(input: Bitmap, size: coil.size.Size): Bitmap {
-                    val edge = minOf(input.width, input.height)
-                    val square = Bitmap.createBitmap(input, (input.width - edge) / 2, (input.height - edge) / 2, edge, edge)
-                    val tiny = Bitmap.createScaledBitmap(square, side / 2, side / 2, true)
-                    return Bitmap.createScaledBitmap(tiny, side * 2, side * 2, true)
-                }
-            }).build()
-    }
-    AsyncImage(model = request, contentDescription = null, contentScale = ContentScale.Crop, modifier = modifier)
 }

@@ -2,6 +2,7 @@ package com.unshoo.pixelmusic.presentation.components
 
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -22,11 +23,28 @@ class ShareCardColorsTest {
         for (blur in listOf(false, true)) {
             for (scheme in listOf(warm, cool)) {
                 val colors = lightShareCardColors(scheme, blur)
-                val surface = colors.primaryContainer
+                val surface = if (blur) {
+                    Color.Black.copy(alpha = LightArtworkAlpha).compositeOver(colors.primaryContainer)
+                } else colors.primaryContainer
                 assertTrue(surface.luminance() < scheme.primaryContainer.luminance())
                 assertTrue((surface.luminance() + 0.05f) / (colors.onPrimaryContainer.luminance() + 0.05f) >= 4.5f)
                 assertEquals(scheme.primaryContainer.red > scheme.primaryContainer.blue, surface.red > surface.blue)
             }
+        }
+    }
+
+    @Test fun darkCardKeepsWhiteLyricsReadableOverBrightArtwork() {
+        val surface = Color.White.copy(alpha = DarkArtworkAlpha).compositeOver(DarkShareBase)
+        assertTrue(1.05f / (surface.luminance() + 0.05f) >= 4.5f)
+    }
+
+    @Test fun artworkRetainsLocalColorDifferencesInBothThemes() {
+        val light = lightShareCardColors(lightColorScheme(), blur = true).primaryContainer
+        for ((base, alpha) in listOf(light to LightArtworkAlpha, DarkShareBase to DarkArtworkAlpha)) {
+            val warm = Color.Red.copy(alpha = alpha).compositeOver(base)
+            val cool = Color.Blue.copy(alpha = alpha).compositeOver(base)
+            assertTrue(warm.red - cool.red > 0.35f)
+            assertTrue(cool.blue - warm.blue > 0.35f)
         }
     }
 

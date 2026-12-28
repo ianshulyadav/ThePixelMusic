@@ -9,6 +9,12 @@ import org.junit.Test
 import com.unshoo.pixelmusic.presentation.components.player.playerDisplayDuration
 
 class ShareStudioTest {
+    @Test fun wrappedLyricsUseTheLargestCommonSizeThatFits() {
+        assertEquals(11f, fittingLyricSize(5) { true }, 0f)
+        assertEquals(10.25f, fittingLyricSize(5) { it <= 10.4f }, 0f)
+        assertEquals(5f, fittingLyricSize(1) { false }, 0f)
+    }
+
     @Test fun previewUsesThePlayerDurationEvenAtASecondBoundary() {
         assertEquals(205999L, playerDisplayDuration(205999L, 206000L))
         assertEquals(206000L, playerDisplayDuration(0L, 206000L))

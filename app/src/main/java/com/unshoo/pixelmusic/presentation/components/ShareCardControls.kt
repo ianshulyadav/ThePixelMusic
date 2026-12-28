@@ -36,6 +36,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.unshoo.pixelmusic.R
+import com.unshoo.pixelmusic.presentation.components.blur.BlurredArtworkImage
 import com.unshoo.pixelmusic.ui.theme.GoogleSansRounded
 
 internal const val MAX_SHARE_LINES = 5
@@ -150,7 +151,7 @@ internal fun ShareStudio(
 @Composable
 internal fun ShareThemePicker(
     scheme: ColorScheme,
-    artwork: String?,
+    artwork: ImageBitmap?,
     theme: ShareThemeStyle,
     selectedLineCount: Int,
     onSelectLyrics: () -> Unit,
@@ -212,7 +213,9 @@ internal fun ShareThemePicker(
                     .selectable(chosen, role = Role.RadioButton) { onChange(style) }
                     .semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
                     Box(Modifier.size(36.dp).clip(shapes[i]).background(brushes[i]), contentAlignment = Alignment.Center) {
-                        if (style == ShareThemeStyle.BLURRED_ARTWORK) ShareBackdrop(artwork, 16, Modifier.fillMaxSize())
+                        if (style == ShareThemeStyle.BLURRED_ARTWORK && artwork != null) {
+                            BlurredArtworkImage(artwork, Modifier.fillMaxSize())
+                        }
                         if (chosen) Icon(Icons.Rounded.Check, null,
                             Modifier.size(22.dp).background(colors.surface, CircleShape).padding(3.dp), tint = colors.onSurface)
                     }
