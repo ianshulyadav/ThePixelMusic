@@ -38,6 +38,13 @@
     <string name="wrapped_banner_privacy">Recaps are built only from the listening history stored on this device. Nothing is uploaded.</string>
     <string name="wrapped_hub_title">PixelWrapped</string>
     <string name="wrapped_entry_subtitle">Relive your listening as a story you can share</string>
+    <string name="wrapped_hub_yearly_recaps" translatable="false">Yearly recaps</string>
+    <string name="wrapped_hub_active_days_label" translatable="false">active days</string>
+    <string name="wrapped_hub_songs_label" translatable="false">songs</string>
+    <string name="wrapped_hub_year_meta" translatable="false">%1$s songs · %2$dd</string>
+    <string name="wrapped_hub_highlights" translatable="false">Highlights</string>
+    <string name="wrapped_hub_artists_meta" translatable="false">%1$s artists</string>
+    <string name="wrapped_hub_refresh" translatable="false">Refresh recap</string>
 
     <!-- Slide labels -->
     <string name="wrapped_label_intro">Intro</string>

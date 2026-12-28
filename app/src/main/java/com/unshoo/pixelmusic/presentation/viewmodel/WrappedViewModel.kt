@@ -152,6 +152,7 @@ class WrappedViewModel @Inject constructor(
     }
 
     fun retry() {
+        if (_uiState.value is WrappedUiState.Loading) return
         _uiState.value = WrappedUiState.Loading
         load()
     }
@@ -186,21 +187,24 @@ class WrappedViewModel @Inject constructor(
         val total = summary.totalDurationMs.coerceAtLeast(1L)
 
         val topSongSummaries = summary.topSongs.take(TOP_COUNT)
-        val songArt = coroutineScope {
-            topSongSummaries.map { song -> async { songArtFor(song) } }.awaitAll()
+        val artistSummaries = summary.topArtists.take(TOP_COUNT)
+        // Resolve independent artwork and genre data together, preserving listening rank.
+        val (songArt, artistImages, genreShares) = coroutineScope {
+            val covers = topSongSummaries.map { song -> async { songArtFor(song) } }
+            val photos = artistSummaries.map { artist -> async { artistPhotoFor(artist.artist) } }
+            val genres = try {
+                genreResolver.resolve(allSongSummaries, librarySongs)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList()
+            }
+            Triple(covers.awaitAll(), photos.awaitAll(), genres)
         }
         val topSongs = topSongSummaries.mapIndexed { index, it ->
             WrappedSong(it.songId, it.title, it.artist, songArt[index], it.totalDurationMs.toMinutes(), it.playCount)
         }
 
-        val artistSummaries = summary.topArtists.take(TOP_COUNT)
-        val artistImages = coroutineScope {
-            artistSummaries.map { artist ->
-                async {
-                    artistPhotoFor(artist.artist)
-                }
-            }.awaitAll()
-        }
         val topArtists = artistSummaries.mapIndexed { index, it ->
             WrappedArtist(
                 name = it.artist,
@@ -219,7 +223,6 @@ class WrappedViewModel @Inject constructor(
             .map { WrappedAlbum(it.album, it.albumArtUri, it.totalDurationMs.toMinutes(), it.playCount) }
 
         // Library tags where present, iTunes genres for streamed songs; weighted by time.
-        val genreShares = runCatching { genreResolver.resolve(allSongSummaries, librarySongs) }.getOrDefault(emptyList())
         val topGenres = genreShares
             .take(TOP_COUNT)
             .map { WrappedGenre(it.genre, it.percent) }
