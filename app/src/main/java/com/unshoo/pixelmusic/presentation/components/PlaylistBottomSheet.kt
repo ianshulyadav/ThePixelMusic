@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
@@ -25,15 +26,18 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MediumExtendedFloatingActionButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -45,12 +49,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.unshoo.pixelmusic.R
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.media3.common.util.UnstableApi
 import com.unshoo.pixelmusic.data.model.Song
+import com.unshoo.pixelmusic.utils.YouTubeIdUtils
 import com.unshoo.pixelmusic.presentation.components.subcomps.LibraryActionRow
 import com.unshoo.pixelmusic.presentation.screens.CreatePlaylistDialog
 import com.unshoo.pixelmusic.presentation.viewmodel.PlayerViewModel
@@ -70,6 +76,7 @@ fun PlaylistBottomSheet(
     playlistViewModel: PlaylistViewModel = hiltViewModel(),
     currentPlaylistId: String? = null
 ) {
+    val context = LocalContext.current
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
 
     val sheetState = rememberModalBottomSheetState(
@@ -84,48 +91,32 @@ fun PlaylistBottomSheet(
     }
     val hasActiveAiProviderApiKey by playerViewModel.hasActiveAiProviderApiKey.collectAsStateWithLifecycle()
 
-    val selectedPlaylists = remember { mutableStateMapOf<String, Boolean>() }
+    val selectedPlaylists = remember(songs) { mutableStateMapOf<String, Boolean>() }
+    var membershipReady by remember(songs, playlistUiState.playlists) { mutableStateOf(songs.size != 1) }
 
     LaunchedEffect(playlistUiState.playlists, songs) {
         if (songs.size == 1) {
             val song = songs.first()
-            val candidateIds = mutableSetOf<String>()
-            candidateIds.add(song.id)
+            val candidateIds = playlistSongIds(song.id, song.youtubeId, song.contentUriString)
 
-            val ytId = song.youtubeId
-                ?: if (song.id.startsWith("youtube_")) {
-                    song.id.removePrefix("youtube_")
-                } else if (song.contentUriString.startsWith("youtube://")) {
-                    song.contentUriString.removePrefix("youtube://")
-                } else {
-                    null
-                }
-
-            if (ytId != null) {
-                candidateIds.add(ytId)
-                candidateIds.add("youtube_$ytId")
-                val rawHash = ytId.hashCode().toLong()
-                val absoluteHash = if (rawHash < 0L) -rawHash else rawHash
-                val unifiedId = -(15_000_000_000_000L + absoluteHash)
-                candidateIds.add(unifiedId.toString())
+            // A playlist can contain thousands of IDs. Do not scan them on the opening frame.
+            val memberships = withContext(Dispatchers.Default) {
+                playlistUiState.playlists.filter { playlist ->
+                    playlist.songIds.any { id -> id in candidateIds }
+                }.map { it.id }
             }
-
-            playlistUiState.playlists.forEach { playlist ->
-                if (!selectedPlaylists.containsKey(playlist.id)) {
-                    val containsSong = playlist.songIds.any { id -> candidateIds.contains(id) }
-                    selectedPlaylists[playlist.id] = containsSong
-                }
+            // Preserve checkbox changes made while the lookup was running.
+            memberships.forEach { id ->
+                if (id !in selectedPlaylists) selectedPlaylists[id] = true
             }
-        } else {
-            playlistUiState.playlists.forEach { playlist ->
-                if (!selectedPlaylists.containsKey(playlist.id)) {
-                    selectedPlaylists[playlist.id] = false
-                }
-            }
+            membershipReady = true
         }
     }
 
-    val isAnyPlaylistSelected = selectedPlaylists.values.any { it }
+    val hasSelection by remember(selectedPlaylists) {
+        derivedStateOf { selectedPlaylists.values.any { it } }
+    }
+    val isAnyPlaylistSelected = membershipReady && hasSelection
 
     val alpha by animateFloatAsState(
         targetValue = if (isAnyPlaylistSelected) 1f else 0.4f,
@@ -141,25 +132,36 @@ fun PlaylistBottomSheet(
             )
         } // Manejo de insets como el teclado
     ) {
+        val embedded = LocalPlayerOptionPage.current
         Box(modifier = Modifier.fillMaxSize()) {
-
             Column {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 26.dp, end = 26.dp, top = 16.dp, bottom = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        if (songs.size > 1) {
-                            stringResource(R.string.playlist_picker_add_songs_title, songs.size)
-                        } else {
-                            stringResource(R.string.playlist_picker_select_playlists)
-                        },
-                        style = MaterialTheme.typography.displaySmall,
-                        fontFamily = GoogleSansRounded
-                    )
+                if (!embedded || !WindowInsets.isImeVisible) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(
+                                horizontal = if (embedded) 16.dp else 26.dp,
+                                vertical = if (embedded) 4.dp else 8.dp
+                            ),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            if (songs.size > 1) {
+                                stringResource(R.string.playlist_picker_add_songs_title, songs.size)
+                            } else {
+                                stringResource(R.string.playlist_picker_select_playlists)
+                            },
+                            modifier = Modifier.weight(1f),
+                            style = if (embedded) MaterialTheme.typography.titleLarge else MaterialTheme.typography.displaySmall,
+                            fontFamily = GoogleSansRounded
+                        )
+                        if (embedded) {
+                            FilledTonalButton(onClick = { showCreatePlaylistDialog = true }) {
+                                Text(stringResource(R.string.library_action_new))
+                            }
+                        }
+                    }
                 }
                 OutlinedTextField(
                     value = searchQuery,
@@ -187,33 +189,30 @@ fun PlaylistBottomSheet(
                     }
                 )
 
+                if (!embedded) {
+                    LibraryActionRow(
+                        modifier = Modifier.padding(
+                            top = 10.dp,
+                            start = 10.dp,
+                            end = 10.dp
+                        ),
+                        onMainActionClick = {
+                            showCreatePlaylistDialog = true
+                        },
+                        showSortButton = false,
+                        showImportButton = false,
+                        onSortClick = { },
+                        isPlaylistTab = true,
+                        isFoldersTab = false,
+                        currentFolder = null,
+                        folderRootPath = "",
+                        folderRootLabel = "Internal Storage",
+                        onFolderClick = { },
+                        onNavigateBack = { }
+                    )
 
-
-
-                LibraryActionRow(
-                    modifier = Modifier.padding(
-                        top = 10.dp,
-                        start = 10.dp,
-                        end = 10.dp
-                    ),
-                    //currentPage = pagerState.currentPage,
-                    onMainActionClick = {
-                        showCreatePlaylistDialog = true
-                    },
-                    iconRotation = 0f,
-                    showSortButton = false,
-                    showImportButton = false,
-                    onSortClick = { },
-                    isPlaylistTab = true,
-                    isFoldersTab = false,
-                    currentFolder = null,
-                    folderRootPath = "",
-                    folderRootLabel = "Internal Storage",
-                    onFolderClick = { },
-                    onNavigateBack = { }
-                )
-
-                Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
+                }
 
                 PlaylistContainer(
                     playlistUiState = playlistUiState,
@@ -237,7 +236,7 @@ fun PlaylistBottomSheet(
                         if (hasActiveAiProviderApiKey) {
                             playerViewModel.showAiPlaylistSheet()
                         } else {
-                            playerViewModel.sendToast("Set your Gemini API key first")
+                            playerViewModel.sendToast(context.getString(R.string.toast_set_gemini_api_key_first))
                         }
                     },
                     onCreate = { name, imageUri, color, icon, songIds, cropScale, cropPanX, cropPanY, shapeType, d1, d2, d3, d4, smartRuleKey, privacyStatus ->
@@ -263,9 +262,7 @@ fun PlaylistBottomSheet(
                         )
                         showCreatePlaylistDialog = false
                         onDismiss()
-                        playerViewModel.sendToast(
-                            if (smartRuleKey != null) "Smart playlist created" else "Playlist created and songs added"
-                        )
+                        playerViewModel.sendToast(context.getString(R.string.toast_playlist_created))
                     }
                 )
             }
@@ -298,12 +295,26 @@ fun PlaylistBottomSheet(
                          }
                     }
                     onDismiss()
-                    playerViewModel.sendToast(if (songs.size > 1) "Songs added to playlists" else "Saved")
+                    playerViewModel.sendToast(context.getString(R.string.presentation_batch_f_saved))
                     playerViewModel.multiSelectionStateHolder.clearSelection()
                 },
-                icon = { Icon(Icons.Rounded.Save, "Save") },
-                text = { Text(if (songs.size > 1) "Add" else "Save") },
+                icon = { Icon(Icons.Rounded.Save, contentDescription = null) },
+                text = { Text(stringResource(if (songs.size > 1) R.string.ui_label_add else R.string.action_save)) },
             )
         }
     }
+}
+
+// Older playlists may store a raw video ID, a prefixed ID, or its unified database ID.
+internal fun playlistSongIds(id: String, youtubeId: String?, uri: String): Set<String> = buildSet {
+    add(id)
+    val video = youtubeId?.takeIf { it.isNotBlank() } ?: when {
+        id.startsWith("youtube_") -> id.removePrefix("youtube_")
+        uri.startsWith("youtube://") -> uri.removePrefix("youtube://")
+        else -> return@buildSet
+    }
+    if (video.isBlank()) return@buildSet
+    add(video)
+    add("youtube_$video")
+    add(YouTubeIdUtils.toUnifiedSongId(video).toString())
 }

@@ -9,6 +9,7 @@ enum class AppLanguage(val tag: String, @StringRes val labelRes: Int) {
     ENGLISH("en", R.string.setcat_language_english),
     PUNJABI("pa", R.string.setcat_language_punjabi),
     HINDI("hi", R.string.setcat_language_hindi),
+    URDU("ur", R.string.setcat_language_urdu),
     SPANISH("es", R.string.setcat_language_spanish),
     GERMAN("de", R.string.setcat_language_german),
     FRENCH("fr", R.string.setcat_language_french),

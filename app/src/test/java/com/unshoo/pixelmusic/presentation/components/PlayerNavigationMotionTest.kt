@@ -1,0 +1,39 @@
+package com.unshoo.pixelmusic.presentation.components
+
+import com.unshoo.pixelmusic.presentation.components.player.OptionPage
+import com.unshoo.pixelmusic.presentation.screens.libraryTabPulse
+import com.unshoo.pixelmusic.utils.YouTubeIdUtils
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PlayerNavigationMotionTest {
+    @Test fun playlistBackThenShareUsesOneHeightGroup() {
+        val route = listOf(OptionPage.Actions, OptionPage.Playlist, OptionPage.Actions, OptionPage.Share)
+        assertTrue(route.all { it.anchored })
+        assertTrue(listOf(OptionPage.Artists, OptionPage.Timer, OptionPage.Clear).none { it.anchored })
+    }
+
+    @Test fun playlistLookupRecognizesAllStoredVideoIdForms() {
+        val video = "abc123"
+        val expected = setOf(video, "youtube_$video", YouTubeIdUtils.toUnifiedSongId(video).toString())
+        assertEquals(expected, playlistSongIds("youtube_$video", null, ""))
+        assertEquals(expected, playlistSongIds(video, null, "youtube://$video"))
+        assertEquals(expected + "local", playlistSongIds("local", video, "content://audio/1"))
+        assertEquals(setOf("local"), playlistSongIds("local", null, "content://audio/1"))
+    }
+
+    @Test fun swipeMotionIsSymmetricContinuousAndStopsAtRest() {
+        assertEquals(0f, libraryTabPulse(0f), 0f)
+        assertEquals(1f, libraryTabPulse(0.5f), 0f)
+        assertEquals(0f, libraryTabPulse(1f), 0f)
+        assertEquals(0f, libraryTabPulse(-2f), 0f)
+        for (i in 0..100) {
+            val offset = i / 100f
+            val progress = libraryTabPulse(offset)
+            assertTrue(progress in 0f..1f)
+            assertEquals(progress, libraryTabPulse(-offset), 0.00001f)
+            assertEquals(progress, libraryTabPulse(offset - 1f), 0.00001f)
+        }
+    }
+}

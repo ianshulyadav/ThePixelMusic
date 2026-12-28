@@ -27,6 +27,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
@@ -34,6 +35,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.selected
@@ -49,7 +52,6 @@ import com.unshoo.pixelmusic.R
 import com.unshoo.pixelmusic.data.model.Artist
 import com.unshoo.pixelmusic.data.model.Song
 import com.unshoo.pixelmusic.presentation.components.*
-import com.unshoo.pixelmusic.presentation.viewmodel.PlaybackAudioMetadata
 import com.unshoo.pixelmusic.presentation.viewmodel.PlayerViewModel
 import com.unshoo.pixelmusic.presentation.viewmodel.PlaylistViewModel
 import com.unshoo.pixelmusic.presentation.viewmodel.SongInfoBottomSheetViewModel
@@ -64,7 +66,9 @@ private val ColorScheme.optionSheet: Color
 private val ColorScheme.optionCard: Color
     get() = if (lightOptions) Color.White else surfaceContainerHighest
 
-private enum class OptionPage { Actions, Artists, Timer, Playlist, Clear }
+internal enum class OptionPage(val anchored: Boolean = false) {
+    Actions(true), Artists, Timer, Playlist(true), Share(true), Clear
+}
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
@@ -82,8 +86,7 @@ internal fun PlayerOptionsSheet(
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val info: SongInfoBottomSheetViewModel = hiltViewModel()
     var page by remember(song.id) { mutableStateOf(OptionPage.Actions) }
-    var sharing by remember(song.id) { mutableStateOf(false) }
-    // Keep the playlist list inside the existing sheet anchors instead of filling the window.
+    // Reuse the measured menu bounds so opening either tool leaves the modal anchors alone.
     var menuHeightPx by remember(song.id) { mutableIntStateOf(0) }
     val density = LocalDensity.current
     var closing by remember { mutableStateOf(false) }
@@ -125,12 +128,10 @@ internal fun PlayerOptionsSheet(
             sheetState = sheet,
             onDismissRequest = onDismiss,
             properties = ModalBottomSheetProperties(shouldDismissOnBackPress = page == OptionPage.Actions),
-            containerColor = if (sharing) MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 1f) else MaterialTheme.colorScheme.optionSheet,
+            containerColor = MaterialTheme.colorScheme.optionSheet,
             contentColor = MaterialTheme.colorScheme.onSurface,
             shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp),
-            dragHandle = if (sharing) {
-                { BottomSheetDefaults.DragHandle(modifier = Modifier.padding(vertical = 0.dp)) }
-            } else null,
+            dragHandle = null,
             contentWindowInsets = {
                 BottomSheetDefaults.modalWindowInsets.union(
                     WindowInsets.statusBarsIgnoringVisibility.only(WindowInsetsSides.Top)
@@ -139,33 +140,42 @@ internal fun PlayerOptionsSheet(
         ) {
             PlayerDialogBars()
             BackHandler(enabled = page != OptionPage.Actions) { page = OptionPage.Actions }
-            // Keep the same modal window and drag state. Share owns no second modal or size transition.
-            if (sharing) {
-                shareContent()
-            } else AnimatedContent(
+            val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+            AnimatedContent(
                 targetState = page,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().clipToBounds(),
                 contentAlignment = Alignment.BottomCenter,
                 transitionSpec = {
                     if (reduced) (EnterTransition.None togetherWith ExitTransition.None).using(null)
                     else {
-                        val sign = if (targetState == OptionPage.Actions) -1 else 1
-                        val enter = fadeIn(tween(180, 65)) + slideInHorizontally(tween(260)) { sign * it / 10 }
-                        val exit = fadeOut(tween(110)) + slideOutHorizontally(tween(180)) { -sign * it / 12 }
-                        (enter togetherWith exit).using(SizeTransform { _, _ -> tween(290) })
+                        val direction = if ((targetState == OptionPage.Actions) xor rtl) -1 else 1
+                        val enter = fadeIn(tween(165, 35)) + scaleIn(tween(245), initialScale = 0.975f) +
+                            slideInHorizontally(tween(245)) { direction * it / 16 }
+                        val exit = fadeOut(tween(105)) + scaleOut(tween(140), targetScale = 0.985f) +
+                            slideOutHorizontally(tween(140)) { -direction * it / 24 }
+                        // Keep the list and story preview at their final size during the slide.
+                        val resize = if (initialState.anchored && targetState.anchored) null
+                            else SizeTransform { _, _ -> tween(245) }
+                        (enter togetherWith exit).using(resize)
                     }
                 },
                 label = "songOptionsPage",
             ) { target ->
                 val pageSize = when (target) {
                     OptionPage.Actions -> Modifier.onSizeChanged { menuHeightPx = it.height }
-                    OptionPage.Playlist -> if (menuHeightPx > 0) {
+                    OptionPage.Playlist, OptionPage.Share -> if (menuHeightPx > 0) {
                         Modifier.height(with(density) { menuHeightPx.toDp() })
                     } else Modifier.fillMaxHeight(0.8f)
                     else -> Modifier
                 }
                 Column(Modifier.fillMaxWidth().then(pageSize)) {
-                    if (target != OptionPage.Actions && target != OptionPage.Playlist) {
+                    if (target.anchored && target != OptionPage.Actions) {
+                        Box(
+                            Modifier.align(Alignment.CenterHorizontally).padding(top = 12.dp)
+                                .size(34.dp, 4.dp)
+                                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f), CircleShape)
+                        )
+                    } else if (!target.anchored) {
                         val ink = MaterialTheme.colorScheme.primary
                         Row(
                             Modifier.padding(start = 10.dp, top = 6.dp).heightIn(min = 48.dp)
@@ -206,7 +216,6 @@ internal fun PlayerOptionsSheet(
                                         Toast.makeText(context, R.string.toast_playing_next, Toast.LENGTH_SHORT).show()
                                     }
                                 },
-                                onShare = { sharing = true },
                                 onMix = { finish { player.startMixFromSong(song) } },
                             )
                             OptionPage.Artists -> Column(
@@ -219,12 +228,8 @@ internal fun PlayerOptionsSheet(
                                     ActionRow(Icons.Rounded.Person, artist.name, navigate = true) { openArtist(artist) }
                                 }
                             }
+                            OptionPage.Share -> shareContent()
                             OptionPage.Playlist -> {
-                                Box(
-                                    Modifier.align(Alignment.CenterHorizontally).padding(top = 12.dp)
-                                        .size(34.dp, 4.dp)
-                                        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f), CircleShape)
-                                )
                                 val playlist: PlaylistViewModel = hiltViewModel()
                                 PlaylistBottomSheet(
                                     playlistUiState = playlist.uiState.collectAsStateWithLifecycle().value,
@@ -273,7 +278,6 @@ private fun SongActions(
     onAlbum: () -> Unit,
     onArtist: () -> Unit,
     onPlayNext: () -> Unit,
-    onShare: () -> Unit,
     onMix: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -305,7 +309,7 @@ private fun SongActions(
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             QuickAction(Icons.AutoMirrored.Filled.QueueMusic, R.string.player_play_next, onPlayNext)
             QuickAction(Icons.AutoMirrored.Rounded.PlaylistAdd, R.string.player_save_to_playlist) { onPage(OptionPage.Playlist) }
-            QuickAction(Icons.Rounded.Share, R.string.action_share, onShare)
+            QuickAction(Icons.Rounded.Share, R.string.action_share) { onPage(OptionPage.Share) }
         }
         PlayerMixPill(stringResource(R.string.player_start_mix_from_this), Icons.Rounded.Shuffle, onMix)
         val timerIsPill = timer != null || endOfTrack

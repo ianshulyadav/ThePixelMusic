@@ -5,6 +5,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
@@ -69,7 +71,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -102,7 +103,6 @@ private val LibraryActionRippleConfiguration = RippleConfiguration(
 @Composable
 fun LibraryActionRow(
     onMainActionClick: () -> Unit,
-    iconRotation: Float,
     onSortClick: () -> Unit,
     onLocateClick: () -> Unit = {},
     showSortButton: Boolean,
@@ -196,6 +196,11 @@ fun LibraryActionRow(
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                         modifier = Modifier.height(genHeight)
                     ) {
+                        val iconRotation by animateFloatAsState(
+                            targetValue = if (isPlaylistTab) 0f else 360f,
+                            animationSpec = tween(300),
+                            label = "Library action icon"
+                        )
                         val icon = if (isPlaylistTab) Icons.AutoMirrored.Rounded.PlaylistAdd else Icons.Rounded.Shuffle
                         val text = if (isPlaylistTab) {
                             stringResource(R.string.library_action_new)
@@ -215,7 +220,7 @@ fun LibraryActionRow(
                             Icon(
                                 imageVector = icon,
                                 contentDescription = contentDesc,
-                                modifier = Modifier.size(20.dp).rotate(iconRotation)
+                                modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = iconRotation }
                             )
                             Text(
                                 text = text,

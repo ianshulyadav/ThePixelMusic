@@ -3,6 +3,7 @@
     <locale android:name="en"/>
     <locale android:name="pa"/>
     <locale android:name="hi"/>
+    <locale android:name="ur"/>
     <locale android:name="es"/>
     <locale android:name="pt"/>
     <locale android:name="de"/>

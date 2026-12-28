@@ -13,11 +13,9 @@ import androidx.compose.animation.ExperimentalAnimationApi
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -51,7 +49,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.pager.PagerState
+import com.unshoo.pixelmusic.ui.theme.LocalPerformanceModeEnabled
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -94,7 +92,6 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -291,12 +288,6 @@ private const val FOLDER_NAVIGATION_FORWARD = 1
 private const val FOLDER_NAVIGATION_BACKWARD = -1
 private const val PULL_REFRESH_MIN_VISIBLE_MS = 900L
 private const val INLINE_SYNC_MIN_VISIBLE_MS = 600L
-private val LibraryTabScrollSpec = tween<Float>(
-    durationMillis = 320,
-    easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
-)
-
-
 private data class LibraryScreenPlayerProjection(
     val currentFolder: MusicFolder? = null,
     val folderSourceRootPath: String = "",
@@ -410,32 +401,18 @@ fun LibraryScreen(
             )
         }
     }
-    var tappedTabIndex by remember { mutableStateOf<Int?>(null) }
-    val displayTabIndex = tappedTabIndex ?: currentTabIndex
+    val reducedMotion = LocalPerformanceModeEnabled.current
     val selectLibraryTab: (Int) -> Unit = remember(scope, pagerState, tabTitles, isCompactNavigation) {
         { index ->
-            tappedTabIndex = index
             scope.launch {
-                try {
-                    val targetPage = targetPageForTabIndex(
-                        currentPage = pagerState.currentPage,
-                        targetTabIndex = index,
-                        tabCount = tabTitles.size,
-                        compactMode = isCompactNavigation
-                    )
-                    if (pagerState.currentPage != targetPage) {
-                        // Let the tap ripple start drawing before the pager composes the target tab.
-                        withFrameNanos { }
-                        pagerState.animateScrollToPage(
-                            page = targetPage,
-                            animationSpec = LibraryTabScrollSpec
-                        )
-                    }
-                } finally {
-                    if (tappedTabIndex == index) {
-                        tappedTabIndex = null
-                    }
-                }
+                val target = targetPageForTabIndex(
+                    currentPage = pagerState.currentPage,
+                    targetTabIndex = index,
+                    tabCount = tabTitles.size,
+                    compactMode = isCompactNavigation
+                )
+                // The pager owns both taps and drags, including interruption by a new gesture.
+                pagerState.animateScrollToPage(target)
             }
         }
     }
@@ -745,10 +722,12 @@ fun LibraryScreen(
             playerViewModel.clearAiPlaylistError()
         }
     }
-    LaunchedEffect(currentTabIndex, tabTitles) {
-        displayedTab = tabTitles.getOrNull(currentTabIndex)
+    // Persist and load only the destination, never intermediate tabs during a fling.
+    val settledTabIndex = resolveTabIndex(pagerState.settledPage, tabTitles.size, isCompactNavigation)
+    LaunchedEffect(settledTabIndex, tabTitles) {
+        displayedTab = tabTitles.getOrNull(settledTabIndex)
         Trace.beginSection("LibraryScreen.PageChangeTabLoad")
-        playerViewModel.onLibraryTabSelected(currentTabIndex)
+        playerViewModel.onLibraryTabSelected(settledTabIndex)
         Trace.endSection()
 
         // Clear selection when switching tabs
@@ -760,12 +739,6 @@ fun LibraryScreen(
         showAlbumMultiSelectionSheet = false
     }
 
-    val fabState by remember { derivedStateOf { currentTabIndex } } // UI sin cambios
-    val transition = updateTransition(
-        targetState = fabState,
-        label = "Action Button Icon Transition"
-    ) // UI sin cambios
-
     val systemNavBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val navBarCompactMode by playerViewModel.navBarCompactMode.collectAsStateWithLifecycle()
     val navBarStyle by playerViewModel.navBarStyle.collectAsStateWithLifecycle()
@@ -775,18 +748,6 @@ fun LibraryScreen(
     val bottomGradientHeight = resolveMainScreenBottomGradientHeight(navBarCompactMode, navBarHeightOffset)
 
     val dm = LocalPixelMusicDarkTheme.current
-
-    val iconRotation by transition.animateFloat(
-        label = "Action Button Icon Rotation",
-        transitionSpec = {
-            tween(durationMillis = 300, easing = FastOutSlowInEasing)
-        }
-    ) { page ->
-        when (tabTitles.getOrNull(page)?.toLibraryTabIdOrNull()) {
-            LibraryTabId.PLAYLISTS -> 0f // Playlist icon (PlaylistAdd) usually doesn't rotate
-            else -> 360f // Shuffle icon animates
-        }
-    }
 
     val gradientColorsDark = listOf(
         MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
@@ -839,13 +800,13 @@ fun LibraryScreen(
                 val showTabIndicator = false
                 PrimaryScrollableTabRow(
                     modifier = tabRowModifier,
-                    selectedTabIndex = displayTabIndex,
+                    selectedTabIndex = currentTabIndex,
                     containerColor = Color.Transparent,
                     edgePadding = 12.dp,
                     indicator = {
                         if (showTabIndicator) {
                             TabRowDefaults.PrimaryIndicator(
-                                modifier = Modifier.tabIndicatorOffset(selectedTabIndex = displayTabIndex),
+                                modifier = Modifier.tabIndicatorOffset(selectedTabIndex = currentTabIndex),
                                 height = 3.dp,
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -861,8 +822,10 @@ fun LibraryScreen(
                         TabAnimation(
                             index = index,
                             title = tabId.storageKey,
-                            selectedIndex = displayTabIndex,
-                            morphSelection = true,
+                            selectedIndex = currentTabIndex,
+                            pageDistance = if (reducedMotion) null else {
+                                { (index - pagerState.currentPage) - pagerState.currentPageOffsetFraction }
+                            },
                             onClick = onTabSelected
                         ) {
                             Text(
@@ -875,7 +838,7 @@ fun LibraryScreen(
                     TabAnimation(
                         index = -1,
                         title = stringResource(R.string.presentation_batch_d_edit_library_tabs_cd),
-                        selectedIndex = displayTabIndex,
+                        selectedIndex = currentTabIndex,
                         onClick = { showReorderTabsSheet = true }
                     ) {
                         Icon(
@@ -1001,7 +964,7 @@ fun LibraryScreen(
                     if (!isLandscapeHeader) libraryTabRow(Modifier)
                 } else {
                     CompactLibraryPagerIndicator(
-                        currentIndex = displayTabIndex,
+                        currentIndex = currentTabIndex,
                         pageCount = tabTitles.size,
                         modifier = Modifier.padding(top = 8.dp, bottom = 10.dp)
                     )
@@ -1045,9 +1008,6 @@ fun LibraryScreen(
                     shape = librarySheetShape
                 ) {
                     Column(Modifier.fillMaxSize()) {
-                        LaunchedEffect(currentTabId) {
-                            playerViewModel.setCurrentLibraryTabId(currentTabId)
-                        }
                         val sanitizedSortOptions = remember(currentTabId) {
                             when (currentTabId) {
                                 LibraryTabId.SONGS -> SortOption.SONGS
@@ -1279,7 +1239,6 @@ fun LibraryScreen(
                                             else -> playerViewModel.shuffleAllSongs()
                                         }
                                     },
-                                    iconRotation = iconRotation,
                                     showSortButton = sanitizedSortOptions.isNotEmpty(),
                                     showLocateButton = showLocateButton,
                                     onSortClick = { playerViewModel.showSortingSheet() },
@@ -1529,7 +1488,8 @@ fun LibraryScreen(
                                     .fillMaxSize()
                                     .padding(top = 8.dp),
                                 pageSpacing = 0.dp,
-                                beyondViewportPageCount = 0, // Compose only the visible tab
+                                // Warm the adjacent grids once, instead of building them during a swipe.
+                                beyondViewportPageCount = if (reducedMotion || tabCount < 3) 0 else 1,
                                 key = { it }
                             ) { page ->
                                 val tabIndex = resolveTabIndex(
@@ -1673,7 +1633,7 @@ fun LibraryScreen(
                                     LibraryTabId.CACHED, LibraryTabId.DOWNLOADS -> {
                                         LibraryOfflineSongsTab(
                                             tab = pageTab,
-                                            isSelected = pagerState.currentPage == page,
+                                            isSelected = pagerState.settledPage == page,
                                             libraryViewModel = libraryViewModel,
                                             playerViewModel = playerViewModel,
                                             bottomBarHeight = bottomBarHeightDp,
@@ -2261,7 +2221,7 @@ fun LibraryScreen(
     if (showTabSwitcherSheet) {
         LibraryTabSwitcherSheet(
             tabs = tabTitles,
-            currentIndex = displayTabIndex,
+            currentIndex = currentTabIndex,
             onTabSelected = { index ->
                 selectLibraryTab(index)
                 showTabSwitcherSheet = false

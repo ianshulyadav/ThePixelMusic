@@ -31,6 +31,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -174,17 +175,14 @@ internal fun ShareCardContent(
     var isCardDark by remember { mutableStateOf(true) }
 
     // Lyric state
-    val cleanedLyrics = remember(song.lyrics, lyricsLines) {
-        lyricsLines.ifEmpty { LyricCleaner.clean(song.lyrics) }
-    }
-    val hasLyrics = remember(cleanedLyrics) { cleanedLyrics.isNotEmpty() }
-    val selectedLyrics = remember { mutableStateListOf<String>() }
-
-    // Initialize with first 3 lines if available to provide a gorgeous preview immediately
-    LaunchedEffect(cleanedLinesInit@ cleanedLyrics) {
-        if (selectedLyrics.isEmpty() && cleanedLyrics.isNotEmpty()) {
-            selectedLyrics.addAll(cleanedLyrics.take(3))
+    val cleanedLyrics by produceState(lyricsLines, song.lyrics, lyricsLines) {
+        value = if (lyricsLines.isNotEmpty()) lyricsLines else withContext(Dispatchers.Default) {
+            LyricCleaner.clean(song.lyrics)
         }
+    }
+    val hasLyrics = cleanedLyrics.isNotEmpty()
+    val selectedLyrics = remember(song.id, cleanedLyrics) {
+        cleanedLyrics.take(3).toMutableStateList()
     }
 
     // Active theme style for the background
@@ -207,12 +205,7 @@ internal fun ShareCardContent(
     val onPrimaryContainerColor = colorScheme.onPrimaryContainer
     val secondaryColor = colorScheme.secondary
     val tertiaryColor = colorScheme.tertiary
-    val cardShape = AbsoluteSmoothCornerShape(
-        cornerRadiusTR = 24.dp, smoothnessAsPercentBR = 60,
-        cornerRadiusBR = 24.dp, smoothnessAsPercentTL = 60,
-        cornerRadiusTL = 24.dp, smoothnessAsPercentBL = 60,
-        cornerRadiusBL = 24.dp, smoothnessAsPercentTR = 60
-    )
+    val cardShape = remember { AbsoluteSmoothCornerShape(24.dp, 60) }
 
     // Capture bitmap and run share operation (scaled to high quality 1080x1920 9:16)
     fun captureAndShare(action: suspend (Bitmap) -> Unit) {
@@ -505,7 +498,7 @@ internal fun ShareCardContent(
                     )
                     Spacer(Modifier.height(8.dp))
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -822,7 +815,7 @@ internal fun ShareCardContent(
                 }
 
 
-                Spacer(modifier = Modifier.navigationBarsPadding())
+                if (!LocalPlayerOptionPage.current) Spacer(modifier = Modifier.navigationBarsPadding())
             }
         }
     }

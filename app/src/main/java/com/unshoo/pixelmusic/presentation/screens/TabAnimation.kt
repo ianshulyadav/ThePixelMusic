@@ -4,10 +4,10 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.padding
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.graphics.graphicsLayer
-import com.unshoo.pixelmusic.ui.theme.LocalPerformanceModeEnabled
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
 
 private val TabSmoothMorphEasing = CubicBezierEasing(0.32f, 0f, 0.18f, 1f)
@@ -43,26 +44,30 @@ fun TabAnimation(
     selectedIndex: Int,
     onClick: () -> Unit,
     transformOrigin: TransformOrigin = TransformOrigin.Center,
-    morphSelection: Boolean = false,
+    pageDistance: (() -> Float)? = null,
     content: @Composable () -> Unit
 ) {
     val hapticFeedback = LocalHapticFeedback.current
     val isSelected = index == selectedIndex
 
-    val morph = morphSelection && !LocalPerformanceModeEnabled.current
-    val selection = if (morph) animateFloatAsState(
-        targetValue = if (isSelected) 1f else 0f,
-        animationSpec = tween(320, easing = TabSmoothMorphEasing),
-        label = "Library tab selection",
-    ) else null
+    val colorSpec = if (pageDistance == null) TabColorAnimSpec else tween<Color>(200)
+    val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
+    val motion = if (pageDistance == null) Modifier else Modifier.graphicsLayer {
+        // Track the finger in the layer only. Reversing a swipe reverses the same curve.
+        val distance = pageDistance()
+        val pulse = libraryTabPulse(distance)
+        scaleX = 1f + 0.05f * pulse
+        translationX = direction * distance * pulse * 4.dp.toPx()
+        this.transformOrigin = transformOrigin
+    }
     val backgroundColorState = animateColorAsState(
         targetValue = if (isSelected) selectedColor else unselectedColor,
-        animationSpec = TabColorAnimSpec,
+        animationSpec = colorSpec,
         label = "Tab Background Color",
     )
     val contentColor by animateColorAsState(
         targetValue = if (isSelected) onSelectedColor else onUnselectedColor,
-        animationSpec = TabColorAnimSpec,
+        animationSpec = colorSpec,
         label = "Tab Content Color",
     )
     val onTabClick = remember(hapticFeedback, onClick) {
@@ -76,16 +81,8 @@ fun TabAnimation(
         Tab(
             modifier = modifier
                 .padding(all = 4.dp)
-                .graphicsLayer {
-                    // Both endpoints are capsules. Deform only the drawing layer, never the row layout.
-                    val progress = selection?.value ?: 0f
-                    val pulse = 4f * progress * (1f - progress)
-                    scaleX = 1f + 0.035f * pulse
-                    scaleY = 1f - 0.045f * pulse
-                    this.transformOrigin = transformOrigin
-                    shape = RoundedCornerShape(50 - (16f * pulse).toInt())
-                    clip = true
-                }
+                .then(motion)
+                .clip(CircleShape)
                 .drawBehind { drawRect(backgroundColorState.value) },
             selected = isSelected,
             text = content,
@@ -94,4 +91,11 @@ fun TabAnimation(
             unselectedContentColor = contentColor,
         )
     }
+}
+
+// Smooth at rest and at the exact point where currentPage changes during a swipe.
+internal fun libraryTabPulse(distance: Float): Float {
+    val t = kotlin.math.abs(distance).coerceIn(0f, 1f)
+    val wave = 4f * t * (1f - t)
+    return wave * wave
 }
