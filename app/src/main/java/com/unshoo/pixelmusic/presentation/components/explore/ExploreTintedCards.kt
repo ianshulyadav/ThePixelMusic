@@ -454,7 +454,7 @@ internal fun ExploreStackTrackRow(
             ) {
                 Icon(
                     Icons.Rounded.MoreVert,
-                    contentDescription = "More options for ${item.title}",
+                    contentDescription = stringResource(R.string.ui_label_dynamic_more_options_for_1_s, item.title),
                     tint = colors.content,
                     modifier = Modifier.size(20.dp),
                 )
@@ -564,7 +564,7 @@ fun ExploreVinylMixCard(
                 ) {
                     Icon(
                         imageVector = if (item.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = if (item.isPlaying) "Pause ${item.title}" else "Play ${item.title}",
+                        contentDescription = stringResource(if (item.isPlaying) R.string.ui_label_dynamic_pause_1_s else R.string.ui_label_dynamic_play_1_s, item.title),
                         tint = colors.onAccent,
                         modifier = Modifier.size(22.dp),
                     )
@@ -923,7 +923,7 @@ fun ExploreSimilarShelfHeader(
         ) {
             Icon(
                 imageVector = Icons.Rounded.Radio,
-                contentDescription = "Start $title radio",
+                contentDescription = stringResource(R.string.ui_label_dynamic_start_1_s_radio, title),
                 modifier = Modifier.size(20.dp),
             )
         }
@@ -941,7 +941,7 @@ fun ExploreSimilarShelfHeader(
         ) {
             Icon(
                 imageVector = Icons.Rounded.Shuffle,
-                contentDescription = "Shuffle $title",
+                contentDescription = stringResource(R.string.ui_label_dynamic_shuffle_1_s, title),
                 modifier = Modifier.size(20.dp),
             )
         }
@@ -960,7 +960,7 @@ fun ExploreSimilarShelfHeader(
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                    contentDescription = "See all in $title",
+                    contentDescription = stringResource(R.string.ui_label_dynamic_see_all_in_1_s, title),
                     modifier = Modifier.size(18.dp),
                 )
             }
@@ -1135,7 +1135,7 @@ private fun ExploreSimilarArtistCard(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Radio,
-                    contentDescription = "Radio for ${item.title}",
+                    contentDescription = stringResource(R.string.ui_label_dynamic_radio_for_1_s, item.title),
                     modifier = Modifier.size(17.dp),
                 )
             }
@@ -1153,7 +1153,7 @@ private fun ExploreSimilarArtistCard(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Shuffle,
-                    contentDescription = "Shuffle ${item.title}",
+                    contentDescription = stringResource(R.string.ui_label_dynamic_shuffle_1_s, item.title),
                     modifier = Modifier.size(17.dp),
                 )
             }
@@ -1222,7 +1222,8 @@ private fun ExploreSimilarMediaCard(
                         .size(34.dp)
                         .then(
                             if (item.isPlaying) {
-                                Modifier.semantics { contentDescription = "Pause ${item.title}" }
+                                val pauseDescription = stringResource(R.string.ui_label_dynamic_pause_1_s, item.title)
+                                Modifier.semantics { contentDescription = pauseDescription }
                             } else {
                                 Modifier
                             }
@@ -1237,7 +1238,7 @@ private fun ExploreSimilarMediaCard(
                     } else {
                         Icon(
                             imageVector = Icons.Rounded.PlayArrow,
-                            contentDescription = "Play ${item.title}",
+                            contentDescription = stringResource(R.string.ui_label_dynamic_play_1_s, item.title),
                             modifier = Modifier.size(19.dp),
                         )
                     }
@@ -1343,13 +1344,13 @@ fun ExploreShelfHeader(
 ) {
     val sharedAction = when (action) {
         is ExploreHeaderAction.PlayAll -> SectionHeaderAction.Label(
-            text = "Play all",
+            text = stringResource(R.string.ui_label_play_all),
             onClick = action.onClick,
             withPlayIcon = true,
         )
         is ExploreHeaderAction.SeeAll -> SectionHeaderAction.Arrow(
             onClick = action.onClick,
-            contentDescription = "See all in $title",
+            contentDescription = stringResource(R.string.ui_label_dynamic_see_all_in_1_s, title),
         )
         null -> null
     }
@@ -1433,7 +1434,7 @@ private fun ExplorePickCard(item: ExploreCardItem, modifier: Modifier, onLongCli
             ) {
                 Icon(
                     if (item.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    contentDescription = if (item.isPlaying) "Pause" else "Play",
+                    contentDescription = if (item.isPlaying) stringResource(R.string.ui_label_pause) else stringResource(R.string.ui_label_play),
                     tint = colors.container,
                     modifier = Modifier.size(22.dp),
                 )
@@ -1825,7 +1826,7 @@ private fun ExploreGroupedShowcaseCard(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Radio,
-                                contentDescription = "Radio for ${hero.title}",
+                                contentDescription = stringResource(R.string.ui_label_dynamic_radio_for_1_s, hero.title),
                                 modifier = Modifier.size(16.dp),
                             )
                         }
@@ -1845,7 +1846,7 @@ private fun ExploreGroupedShowcaseCard(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Shuffle,
-                                contentDescription = "Shuffle ${hero.title}",
+                                contentDescription = stringResource(R.string.ui_label_dynamic_shuffle_1_s, hero.title),
                                 modifier = Modifier.size(16.dp),
                             )
                         }
@@ -1970,7 +1971,7 @@ private fun ExploreGroupedShowcaseCard(
                                 modifier = Modifier.size(22.dp),
                             )
                             Text(
-                                text = "Shuffle all",
+                                text = stringResource(R.string.ui_label_shuffle_all),
                                 color = scheme.onTertiaryContainer,
                                 fontFamily = GoogleSansRounded,
                                 fontWeight = FontWeight.SemiBold,
@@ -2011,7 +2012,7 @@ private fun ExploreGroupedShowcaseCard(
                         horizontalAlignment = Alignment.Start,
                     ) {
                         Text(
-                            text = "Explore artist",
+                            text = stringResource(R.string.ui_label_explore_artist),
                             color = scheme.onSurface,
                             fontFamily = GoogleSansRounded,
                             fontWeight = FontWeight.SemiBold,
@@ -2019,7 +2020,7 @@ private fun ExploreGroupedShowcaseCard(
                         )
                         Spacer(Modifier.height(3.dp))
                         Text(
-                            text = "Open profile & top tracks",
+                            text = stringResource(R.string.ui_label_open_profile_top_tracks),
                             color = scheme.onSurfaceVariant,
                             fontFamily = GoogleSansRounded,
                             fontSize = 12.5.sp,
@@ -2389,7 +2390,7 @@ private fun ExploreSquareCard(item: ExploreCardItem, artSize: Dp, onLongClick: (
                 } else {
                     Icon(
                         Icons.Rounded.PlayArrow,
-                        contentDescription = "Play",
+                        contentDescription = stringResource(R.string.ui_label_play),
                         tint = colors.onAccent,
                         modifier = Modifier.size(22.dp),
                     )
@@ -2463,7 +2464,7 @@ private fun ExploreVideoCard(item: ExploreCardItem, thumbWidth: Dp, onLongClick:
                     } else {
                         Icon(
                             Icons.Rounded.PlayArrow,
-                            contentDescription = "Play",
+                            contentDescription = stringResource(R.string.ui_label_play),
                             tint = colors.onAccent,
                             modifier = Modifier.size(20.dp),
                         )

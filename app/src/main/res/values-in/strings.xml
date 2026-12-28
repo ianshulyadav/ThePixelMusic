@@ -47,7 +47,7 @@
     <string name="reset_imported_lyrics">Reset lirik yang diimpor</string>
     <string name="lyrics_sync_offset">Offset sinkronisasi lirik</string>
     <string name="lyrics_sync_offset_format">%+.1fs</string>
-    <string name="lyrics_sync_offset_reset">Reset</string>
+    <string name="lyrics_sync_offset_reset">Atur ulang</string>
     <string name="lyrics_earlier">Lebih awal</string>
     <string name="lyrics_later">Lebih lambat</string>
 
@@ -91,7 +91,7 @@
 
     <string name="shortcut_shuffle_short">Acak</string>
     <string name="shortcut_shuffle_long">Acak semua lagu</string>
-    <string name="shortcut_playlist_short">Playlist</string>
+    <string name="shortcut_playlist_short">Daftar putar</string>
     <string name="shortcut_playlist_long">Playlist terakhir diputar</string>
 
     <string name="tile_shuffle_all">Acak Semua</string>
@@ -213,7 +213,7 @@
     <string name="sleep_timer_label_previous_track">Trek sebelumnya</string>
     <string name="sleep_timer_label_current_track">Trek saat ini</string>
     <string name="sleep_timer_ui_title">Sleep Timer</string>
-    <string name="sleep_timer_ui_slider_label_timer">Timer</string>
+    <string name="sleep_timer_ui_slider_label_timer">Pewaktu</string>
     <string name="sleep_timer_ui_end_of_current_track">Akhir trek saat ini</string>
     <string name="sleep_timer_ui_custom_time">Waktu kustom</string>
     <string name="sleep_timer_ui_cancel_timer">Batalkan timer</string>

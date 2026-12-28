@@ -78,8 +78,8 @@
     <string name="presentation_batch_g_stats_track_concentration_subtitle">Comment votre temps d\'écoute est distribué parmi vos titres favoris.</string>
     <string name="presentation_batch_g_stats_empty_no_concentration_title">Pas encore de données de concentration</string>
     <string name="presentation_batch_g_stats_empty_no_concentration_subtitle">Écoutez plus de titres pour voir à quel point votre écoute est concentrée.</string>
-    <string name="presentation_batch_g_stats_slice_top_1">Top 1</string>
-    <string name="presentation_batch_g_stats_slice_top_2_3">Top 2-3</string>
+    <string name="presentation_batch_g_stats_slice_top_1">Le premier</string>
+    <string name="presentation_batch_g_stats_slice_top_2_3">Le top 2-3</string>
     <string name="presentation_batch_g_stats_slice_others">Autres</string>
     <string name="presentation_batch_g_stats_percent">%1$d%%</string>
     <string name="presentation_batch_g_stats_listening_concentration_title">Concentration d\'écoute</string>
@@ -167,7 +167,7 @@
     <string name="presentation_batch_g_ai_token_output">Sortie</string>
     <string name="presentation_batch_g_ai_token_thought">Réflexion</string>
     <string name="presentation_batch_g_ai_token_count">%1$s : %2$s</string>
-    <string name="presentation_batch_g_ai_usage_date_pattern">dd MMM, HH:mm</string>
+    <string name="presentation_batch_g_ai_usage_date_pattern">MMM dd, HH:mm</string>
     <string name="presentation_batch_g_artist_section_multi_parsing">Analyse multi-artistes</string>
     <string name="presentation_batch_g_artist_item_char_delimiters">Délimiteurs de caractères</string>
     <string name="presentation_batch_g_artist_item_char_delimiters_current">Actuel : %1$s</string>
@@ -309,7 +309,7 @@
     <string name="presentation_batch_g_brick_stat_lvl">NIV %1$d</string>
     <string name="presentation_batch_g_brick_stat_lives">VIES</string>
     <string name="presentation_batch_g_brick_level_complete">NIVEAU TERMINÉ !</string>
-    <string name="presentation_batch_g_brick_game_over">GAME OVER</string>
+    <string name="presentation_batch_g_brick_game_over">Le jeu est terminé</string>
     <string name="presentation_batch_g_brick_score_line">Score : %1$d</string>
     <string name="presentation_batch_g_brick_try_again">Réessayer ?</string>
     <string name="presentation_batch_g_brick_next_level">Niveau suivant</string>

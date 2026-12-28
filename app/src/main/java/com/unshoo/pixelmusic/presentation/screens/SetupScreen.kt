@@ -1075,7 +1075,7 @@ fun ThemeSelectionPage(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Pure black dark theme",
+                                text = stringResource(R.string.ui_label_pure_black_dark_theme),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

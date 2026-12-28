@@ -115,7 +115,7 @@ fun ArtistSongsAllScreen(
                             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
                         )
                         Text(
-                            text = "No songs found",
+                            text = stringResource(R.string.ui_label_no_songs_found),
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -154,12 +154,12 @@ fun ArtistSongsAllScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Shuffle,
-                                contentDescription = "Shuffle",
+                                contentDescription = stringResource(R.string.ui_label_shuffle),
                                 modifier = Modifier.size(22.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Shuffle Play",
+                                text = stringResource(R.string.ui_label_shuffle_play),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )

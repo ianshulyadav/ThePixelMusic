@@ -522,7 +522,7 @@ fun SongInfoBottomSheet(
                                                             clipboard.setPrimaryClip(ClipData.newPlainText("PixelMusic link", link))
                                                             Toast.makeText(
                                                                 context,
-                                                                "PixelMusic link copied to clipboard",
+                                                                context.getString(R.string.ui_message_pixelmusic_link_copied_to_clipboard),
                                                                 Toast.LENGTH_SHORT
                                                             ).show()
 
@@ -939,7 +939,7 @@ fun SongInfoBottomSheet(
                                                 val providerText = songLocationInfo.provider
                                                 if (!providerText.isNullOrBlank()) {
                                                     SongInfoSegmentedListItem(
-                                                        headline = "Provider",
+                                                        headline = stringResource(R.string.ui_label_provider),
                                                         supporting = providerText,
                                                         icon = if (songLocationInfo.isCloud) Icons.Rounded.Cloud else Icons.Rounded.AudioFile,
                                                         iconDescription = stringResource(R.string.cd_provider_icon),
@@ -950,7 +950,7 @@ fun SongInfoBottomSheet(
                                                 val filePathText = songLocationInfo.filePath
                                                 if (!filePathText.isNullOrBlank()) {
                                                     SongInfoSegmentedListItem(
-                                                        headline = "Path",
+                                                        headline = stringResource(R.string.ui_label_path),
                                                         supporting = filePathText,
                                                         icon = Icons.Rounded.AudioFile,
                                                         iconDescription = stringResource(R.string.cd_file_icon),

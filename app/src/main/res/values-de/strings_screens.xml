@@ -181,7 +181,7 @@
     <string name="about_version_format">Version v%1$s</string>
     <string name="about_contributions_format">%1$d Beiträge</string>
     <string name="screen_about">Über</string>
-    <string name="about_maintainer_title">Maintainer</string>
+    <string name="about_maintainer_title">Projektbetreuung</string>
     <string name="about_maintainer_subtitle">Die Person hinter PixelMusic.</string>
     <string name="about_spotlight_title">Community-Spotlight</string>
     <string name="about_spotlight_subtitle">Anerkennung für Mitwirkende mit besonders großem Einfluss.</string>
@@ -199,9 +199,9 @@
     <string name="screen_subsonic_dashboard_title">Subsonic</string>
     <string name="dash_playlists_synced_count">%1$d Playlists synchronisiert</string>
     <string name="dash_folders_synced_count">%1$d Ordner synchronisiert</string>
-    <string name="dash_title_playlists">Playlists</string>
+    <string name="dash_title_playlists">Wiedergabelisten</string>
     <string name="dash_music_folders">Musikordner</string>
-    <string name="dash_action_sync">Sync</string>
+    <string name="dash_action_sync">Synchronisieren</string>
     <string name="dash_playlists_empty_title">Noch keine Playlists synchronisiert</string>
     <string name="dash_playlists_empty_hint_subsonic">Sync antippen, um Playlists zu laden</string>
     <string name="dash_playlists_empty_hint_jellyfin">Sync antippen, um Jellyfin-Playlists zu laden</string>
@@ -214,7 +214,7 @@
     <string name="dash_action_sync_library">Bibliothek synchronisieren</string>
     <string name="dash_action_disconnect">Trennen</string>
     <string name="dash_song_count">%1$d Songs</string>
-    <string name="cd_sync">Sync</string>
+    <string name="cd_sync">Synchronisieren</string>
     <string name="cd_sync_all">Alle synchronisieren</string>
     <string name="cd_add_drive_folder">Ordner hinzufügen</string>
     <string name="cd_logout">Abmelden</string>
@@ -251,7 +251,7 @@
     <string name="dash_status_saving_songs_format">%1$d-Songs in der Datenbank speichern…</string>
     <string name="dash_status_no_songs_found">Keine Bibliothekslieder gefunden</string>
     <string name="dash_status_library_sync_complete">Bibliothekssynchronisierung abgeschlossen</string>
-    <string name="song_info_resolving_format">Audioformat wird ermittelt...</string>
+    <string name="song_info_resolving_format">Audioformat wird ermittelt · %1$s • %2$s kbps • %3$s</string>
     <string name="cd_back">Zurück</string>
     <string name="cd_search">Suchen</string>
     <string name="search_results">Suchergebnisse</string>
@@ -406,7 +406,7 @@
     <string name="about_i_understand">Verstanden</string>
 
     <!-- Automated Comprehensive Translations -->
-    <string name="tab_playlists">PLAYLISTS</string>
+    <string name="tab_playlists">Wiedergabelisten</string>
     <string name="tab_folders">ORDNER</string>
     <string name="tab_liked">FAVORITEN</string>
     <string name="home_todays_mix_subtitle">Dein heutiger Mix</string>

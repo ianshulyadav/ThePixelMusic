@@ -129,10 +129,10 @@ fun AlbumMultiSelectionOptionSheet(
                 icon = {
                     Icon(
                         imageVector = Icons.Rounded.PlayArrow,
-                        contentDescription = "Play selected albums"
+                        contentDescription = stringResource(R.string.ui_label_play_selected_albums)
                     )
                 },
-                text = "Play"
+                text = stringResource(R.string.ui_label_play)
             )
 
             Spacer(modifier = Modifier.height(10.dp))
@@ -159,10 +159,10 @@ fun AlbumMultiSelectionOptionSheet(
                     icon = {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.QueueMusic,
-                            contentDescription = "Play selected albums next"
+                            contentDescription = stringResource(R.string.ui_label_play_selected_albums_next)
                         )
                     },
-                    text = "Next"
+                    text = stringResource(R.string.ui_label_next)
                 )
 
                 AlbumSelectionActionButton(
@@ -180,10 +180,10 @@ fun AlbumMultiSelectionOptionSheet(
                     icon = {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
-                            contentDescription = "Add selected albums to queue"
+                            contentDescription = stringResource(R.string.ui_label_add_selected_albums_to_queue)
                         )
                     },
-                    text = "Add to Queue"
+                    text = stringResource(R.string.ui_label_add_to_queue_alt)
                 )
             }
 

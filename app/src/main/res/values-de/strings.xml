@@ -14,7 +14,7 @@
     <string name="import_file">Importieren</string>
     <string name="search">Suchen</string>
 
-    <string name="lyrics">Lyrics</string>
+    <string name="lyrics">Songtext</string>
     <string name="close_lyrics_sheet">Lyrics schließen</string>
     <string name="loading_lyrics">Lyrics laden…</string>
     <string name="cant_find_lyrics">Keine Lyrics für diesen Song gefunden.</string>
@@ -92,9 +92,9 @@
     <string name="ai_daily_mix_updated">Daily Mix mit KI aktualisiert</string>
     <string name="ai_no_songs_for_mix">KI konnte keine Songs für diesen Mix finden</string>
 
-    <string name="shortcut_shuffle_short">Shuffle</string>
+    <string name="shortcut_shuffle_short">Zufallswiedergabe</string>
     <string name="shortcut_shuffle_long">Alle Songs mischen</string>
-    <string name="shortcut_playlist_short">Playlist</string>
+    <string name="shortcut_playlist_short">Wiedergabeliste</string>
     <string name="shortcut_playlist_long">Zuletzt gespielte Playlist</string>
 
     <string name="tile_shuffle_all">Alle mischen</string>

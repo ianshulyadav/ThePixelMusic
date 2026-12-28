@@ -15,7 +15,7 @@
     <string name="presentation_batch_e_queue_source_fallback">Kø</string>
     <string name="presentation_batch_e_cd_toggle_shuffle">Bland sanger</string>
     <string name="presentation_batch_e_cd_toggle_repeat">Gjenta sanger</string>
-    <string name="presentation_batch_e_cd_sleep_timer">Sleep timer</string>
+    <string name="presentation_batch_e_cd_sleep_timer">Søvn timer</string>
     <string name="presentation_batch_e_save_as_playlist_sheet_title">Lagre som spilleliste</string>
     <string name="presentation_batch_e_deselect_all">Velg bort alle</string>
     <string name="presentation_batch_e_playlist_name_label">Navn på spilleliste</string>

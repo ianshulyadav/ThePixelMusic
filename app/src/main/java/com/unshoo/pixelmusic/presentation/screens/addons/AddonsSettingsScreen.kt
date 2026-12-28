@@ -2,6 +2,8 @@
 
 package com.unshoo.pixelmusic.presentation.screens.addons
 
+import com.unshoo.pixelmusic.R
+import androidx.compose.ui.res.stringResource
 import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -131,7 +133,7 @@ fun AddonsSettingsScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         // ── 1. Add Module (Directly at top so user can add right away) ───────────────────
-        AddonSubsection(title = "Add Module") {
+        AddonSubsection(title = stringResource(R.string.ui_label_add_module)) {
             Surface(
                 shape = RoundedCornerShape(20.dp),
                 color = MaterialTheme.colorScheme.surfaceContainer,
@@ -142,7 +144,7 @@ fun AddonsSettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     Text(
-                        text = "A module is a service someone else runs. PixelMusic only asks it for songs, lyrics or audio streams, and it can't touch anything else in the app.",
+                        text = stringResource(R.string.ui_label_a_module_is_a_service_someone_else_runs_pixelmusic_only_asks_it_f),
                         style = MaterialTheme.typography.bodySmall,
                         fontFamily = GoogleSansRounded,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -150,7 +152,7 @@ fun AddonsSettingsScreen(
 
                     // Add from a link
                     Text(
-                        text = "Add from a link",
+                        text = stringResource(R.string.ui_label_add_from_a_link),
                         style = MaterialTheme.typography.titleMedium,
                         fontFamily = GoogleSansRounded,
                         fontWeight = FontWeight.Bold,
@@ -189,21 +191,21 @@ fun AddonsSettingsScreen(
                             )
                             Spacer(Modifier.width(8.dp))
                         }
-                        Text("Check the link", fontFamily = GoogleSansRounded, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.ui_label_check_the_link), fontFamily = GoogleSansRounded, fontWeight = FontWeight.Bold)
                     }
 
                     Spacer(Modifier.height(4.dp))
 
                     // Add from a file
                     Text(
-                        text = "Add from a file",
+                        text = stringResource(R.string.ui_label_add_from_a_file),
                         style = MaterialTheme.typography.titleMedium,
                         fontFamily = GoogleSansRounded,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        text = "A module someone sent you as a .zip or .arch package. A look works straight from the file. One that plays songs or lyrics still needs its service online.",
+                        text = stringResource(R.string.ui_label_a_module_someone_sent_you_as_a_zip_or_arch_package_a_look_works_s),
                         style = MaterialTheme.typography.bodySmall,
                         fontFamily = GoogleSansRounded,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -223,7 +225,7 @@ fun AddonsSettingsScreen(
                             Icon(Icons.Outlined.FileOpen, null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
                         }
-                        Text("Choose a .zip or .arch", fontFamily = GoogleSansRounded, fontWeight = FontWeight.SemiBold)
+                        Text(stringResource(R.string.ui_label_choose_a_zip_or_arch), fontFamily = GoogleSansRounded, fontWeight = FontWeight.SemiBold)
                     }
 
                 }
@@ -252,13 +254,13 @@ fun AddonsSettingsScreen(
                             modifier = Modifier.size(32.dp),
                         )
                         Text(
-                            text = "No modules installed yet",
+                            text = stringResource(R.string.ui_label_no_modules_installed_yet),
                             style = MaterialTheme.typography.titleMedium,
                             fontFamily = GoogleSansRounded,
                             fontWeight = FontWeight.Bold,
                         )
                         Text(
-                            text = "Paste a module URL or choose a .zip or .arch file above.",
+                            text = stringResource(R.string.ui_label_paste_a_module_url_or_choose_a_zip_or_arch_file_above),
                             style = MaterialTheme.typography.bodySmall,
                             fontFamily = GoogleSansRounded,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -283,7 +285,7 @@ fun AddonsSettingsScreen(
         }
 
         // ── 3. Engine & Speed (Moved down to the bottom and overhauled) ───────────────────
-        AddonSubsection(title = "Engine & Speed") {
+        AddonSubsection(title = stringResource(R.string.ui_label_engine_speed)) {
             Surface(
                 shape = RoundedCornerShape(20.dp),
                 color = MaterialTheme.colorScheme.surfaceContainer,
@@ -310,14 +312,14 @@ fun AddonsSettingsScreen(
                         Spacer(Modifier.width(14.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Enable audio addons",
+                                text = stringResource(R.string.ui_label_enable_audio_addons),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontFamily = GoogleSansRounded,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "Allow installed HTTP addons, Spine JS modules and .arch packages to resolve Hi-Res / Lossless streams.",
+                                text = stringResource(R.string.ui_label_allow_installed_http_addons_spine_js_modules_and_arch_packages_to),
                                 style = MaterialTheme.typography.bodySmall,
                                 fontFamily = GoogleSansRounded,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -353,14 +355,14 @@ fun AddonsSettingsScreen(
                         Spacer(Modifier.width(14.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Fast hedged concurrent waves",
+                                text = stringResource(R.string.ui_label_fast_hedged_concurrent_waves),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontFamily = GoogleSansRounded,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "Races up to 3 ordered sources per wave with a 120 ms stagger so slow or cold servers never stall playback.",
+                                text = stringResource(R.string.ui_label_races_up_to_3_ordered_sources_per_wave_with_a_120_ms_stagger_so_s),
                                 style = MaterialTheme.typography.bodySmall,
                                 fontFamily = GoogleSansRounded,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -398,14 +400,14 @@ fun AddonsSettingsScreen(
                             Spacer(Modifier.width(14.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Per-source timeout",
+                                    text = stringResource(R.string.ui_label_per_source_timeout),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontFamily = GoogleSansRounded,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "Maximum wait per addon/module before advancing to the next fallback.",
+                                    text = stringResource(R.string.ui_label_maximum_wait_per_addon_module_before_advancing_to_the_next_fallba),
                                     style = MaterialTheme.typography.bodySmall,
                                     fontFamily = GoogleSansRounded,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -428,7 +430,7 @@ fun AddonsSettingsScreen(
                                 modifier = Modifier.padding(vertical = 10.dp)
                             ) {
                                 Text(
-                                    text = "Default (6.5 s)",
+                                    text = stringResource(R.string.ui_label_default_6_5_s),
                                     style = MaterialTheme.typography.labelMedium,
                                     fontFamily = GoogleSansRounded,
                                     fontWeight = if (isDefaultSelected) FontWeight.Bold else FontWeight.Medium,
@@ -511,14 +513,14 @@ fun AddonsSettingsScreen(
             onDismissRequest = { removeConfirmAddon = null },
             title = {
                 Text(
-                    text = "Uninstall ${addon.name}?",
+                    text = stringResource(R.string.ui_label_dynamic_uninstall_1_s, addon.name),
                     fontFamily = GoogleSansRounded,
                     fontWeight = FontWeight.Bold,
                 )
             },
             text = {
                 Text(
-                    text = "This removes the module and its saved settings from your app.",
+                    text = stringResource(R.string.ui_label_this_removes_the_module_and_its_saved_settings_from_your_app),
                     fontFamily = GoogleSansRounded,
                 )
             },
@@ -530,7 +532,7 @@ fun AddonsSettingsScreen(
                     },
                 ) {
                     Text(
-                        text = "Uninstall",
+                        text = stringResource(R.string.ui_label_uninstall),
                         fontFamily = GoogleSansRounded,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.error,
@@ -539,7 +541,7 @@ fun AddonsSettingsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { removeConfirmAddon = null }) {
-                    Text("Cancel", fontFamily = GoogleSansRounded)
+                    Text(stringResource(R.string.ui_label_cancel), fontFamily = GoogleSansRounded)
                 }
             },
         )
@@ -607,7 +609,7 @@ private fun CleanInstalledAddonCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = if (addon.enabled) "On · No account needed" else "Off",
+                        text = if (addon.enabled) stringResource(R.string.ui_state_on_no_account_needed) else stringResource(R.string.ui_state_off),
                         style = MaterialTheme.typography.bodySmall,
                         fontFamily = GoogleSansRounded,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -713,7 +715,7 @@ private fun CleanInstalledAddonCard(
                         Icon(Icons.Outlined.Refresh, null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
                     }
-                    Text("Check server", fontFamily = GoogleSansRounded, style = MaterialTheme.typography.labelMedium)
+                    Text(stringResource(R.string.ui_label_check_server), fontFamily = GoogleSansRounded, style = MaterialTheme.typography.labelMedium)
                 }
 
                 if (addon.settingsSchema.isNotEmpty()) {
@@ -724,7 +726,7 @@ private fun CleanInstalledAddonCard(
                     ) {
                         Icon(Icons.Outlined.Settings, null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Configure", fontFamily = GoogleSansRounded, style = MaterialTheme.typography.labelMedium)
+                        Text(stringResource(R.string.ui_label_configure), fontFamily = GoogleSansRounded, style = MaterialTheme.typography.labelMedium)
                     }
                 }
 
@@ -733,7 +735,7 @@ private fun CleanInstalledAddonCard(
                 IconButton(onClick = onRemove) {
                     Icon(
                         imageVector = Icons.Outlined.DeleteOutline,
-                        contentDescription = "Uninstall",
+                        contentDescription = stringResource(R.string.ui_label_uninstall),
                         tint = MaterialTheme.colorScheme.error,
                         modifier = Modifier.size(20.dp),
                     )
@@ -820,7 +822,7 @@ private fun CatalogPickerDialog(
                                 enabled = !installing,
                                 shape = RoundedCornerShape(8.dp),
                             ) {
-                                Text("Add", fontFamily = GoogleSansRounded)
+                                Text(stringResource(R.string.ui_label_add), fontFamily = GoogleSansRounded)
                             }
                         }
                     }
@@ -833,12 +835,12 @@ private fun CatalogPickerDialog(
                 onClick = { onInstallAll(catalog.entries) },
                 shape = RoundedCornerShape(10.dp),
             ) {
-                Text("Install all", fontFamily = GoogleSansRounded)
+                Text(stringResource(R.string.ui_label_install_all), fontFamily = GoogleSansRounded)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Close", fontFamily = GoogleSansRounded)
+                Text(stringResource(R.string.ui_label_close), fontFamily = GoogleSansRounded)
             }
         },
     )
@@ -879,7 +881,7 @@ fun AddonSettingsBottomSheet(
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "Select quality and stream options for this module",
+                    text = stringResource(R.string.ui_label_select_quality_and_stream_options_for_this_module),
                     style = MaterialTheme.typography.bodySmall,
                     fontFamily = GoogleSansRounded,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1084,7 +1086,7 @@ private fun SettingItemEditor(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = if (showCustomInput || isCustom) "Custom value:" else "Use custom value...",
+                            text = if (showCustomInput || isCustom) stringResource(R.string.ui_state_custom_value) else stringResource(R.string.ui_state_use_custom_value),
                             style = MaterialTheme.typography.labelMedium,
                             fontFamily = GoogleSansRounded,
                             color = MaterialTheme.colorScheme.primary,

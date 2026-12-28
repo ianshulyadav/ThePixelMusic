@@ -1,5 +1,6 @@
 package com.unshoo.pixelmusic.presentation.components
 
+import androidx.compose.ui.res.stringResource
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.compose.foundation.Image
@@ -111,7 +112,7 @@ fun OptimizedAlbumArt(
                             .crossfade(false)
                             .build()
                     },
-                    contentDescription = "Album art of $title",
+                    contentDescription = stringResource(R.string.ui_label_dynamic_album_art_of_1_s, title),
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop,
                     placeholder = painterResource(R.drawable.ic_music_placeholder),
@@ -136,7 +137,7 @@ fun OptimizedAlbumArt(
                             }
                             .build()
                     },
-                    contentDescription = if (skipPreviewFetch) "Album art of $title" else null,
+                    contentDescription = if (skipPreviewFetch) stringResource(R.string.ui_label_dynamic_album_art_of_1_s, title) else null,
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop,
                     onError = {
@@ -234,7 +235,7 @@ fun OptimizedAlbumArt(
 
     AsyncImage(
         model = requestModel,
-        contentDescription = "Album art of $title",
+        contentDescription = stringResource(R.string.ui_label_dynamic_album_art_of_1_s, title),
         modifier = modifier,
         contentScale = ContentScale.Crop,
         placeholder = painterResource(R.drawable.ic_music_placeholder),
@@ -273,7 +274,7 @@ private fun renderDirectAlbumArt(
         is ImageVector -> {
             Image(
                 imageVector = model,
-                contentDescription = "Album art of $title",
+                contentDescription = stringResource(R.string.ui_label_dynamic_album_art_of_1_s, title),
                 contentScale = ContentScale.Crop,
                 modifier = modifier.fillMaxSize()
             )
@@ -282,7 +283,7 @@ private fun renderDirectAlbumArt(
         is Painter -> {
             Image(
                 painter = model,
-                contentDescription = "Album art of $title",
+                contentDescription = stringResource(R.string.ui_label_dynamic_album_art_of_1_s, title),
                 contentScale = ContentScale.Crop,
                 modifier = modifier.fillMaxSize()
             )
@@ -291,7 +292,7 @@ private fun renderDirectAlbumArt(
         is ImageBitmap -> {
             Image(
                 bitmap = model,
-                contentDescription = "Album art of $title",
+                contentDescription = stringResource(R.string.ui_label_dynamic_album_art_of_1_s, title),
                 contentScale = ContentScale.Crop,
                 modifier = modifier.fillMaxSize()
             )
@@ -300,7 +301,7 @@ private fun renderDirectAlbumArt(
         is Bitmap -> {
             Image(
                 bitmap = model.asImageBitmap(),
-                contentDescription = "Album art of $title",
+                contentDescription = stringResource(R.string.ui_label_dynamic_album_art_of_1_s, title),
                 contentScale = ContentScale.Crop,
                 modifier = modifier.fillMaxSize()
             )

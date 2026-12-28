@@ -397,10 +397,10 @@ fun MultiSelectionBottomSheet(
                             ) {
                                 Icon(
                                     Icons.Rounded.Download,
-                                    contentDescription = "Download selected songs"
+                                    contentDescription = stringResource(R.string.ui_label_download_selected_songs)
                                 )
                                 Spacer(Modifier.width(8.dp))
-                                Text("Download")
+                                Text(stringResource(R.string.ui_label_download))
                             }
                         }
                     }

@@ -167,7 +167,7 @@
     <string name="presentation_batch_g_ai_token_output">Выход</string>
     <string name="presentation_batch_g_ai_token_thought">Мысли</string>
     <string name="presentation_batch_g_ai_token_count">%1$s: %2$s</string>
-    <string name="presentation_batch_g_ai_usage_date_pattern">dd MMM, HH:mm</string>
+    <string name="presentation_batch_g_ai_usage_date_pattern">MMM dd, HH:mm</string>
     <string name="presentation_batch_g_artist_section_multi_parsing">Парсинг нескольких артистов</string>
     <string name="presentation_batch_g_artist_item_char_delimiters">Символы-разделители</string>
     <string name="presentation_batch_g_artist_item_char_delimiters_current">Текущие: %1$s</string>

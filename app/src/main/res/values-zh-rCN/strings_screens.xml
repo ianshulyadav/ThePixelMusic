@@ -251,7 +251,7 @@
     <string name="home_empty_placeholder_title">尚无数据显示</string>
     <string name="home_empty_placeholder_subtitle">当 PixelMusic 找到歌曲或同步源时，您的混音将出现在此处。</string>
     <string name="home_empty_placeholder_refresh">刷新</string>
-    <string name="song_info_resolving_format">正在解析音频格式...</string>
+    <string name="song_info_resolving_format">正在解析音频格式 · %1$s • %2$s kbps • %3$s</string>
     <string name="cd_back">返回</string>
     <string name="cd_search">搜索</string>
     <string name="search_results">搜索结果</string>

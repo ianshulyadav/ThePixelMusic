@@ -244,7 +244,7 @@
     <string name="dash_status_saving_songs_format">Guardando canciones %1$d en la base de datos…</string>
     <string name="dash_status_no_songs_found">No se encontraron canciones de la biblioteca</string>
     <string name="dash_status_library_sync_complete">Sincronización de biblioteca completa</string>
-    <string name="song_info_resolving_format">Resolviendo formato de audio...</string>
+    <string name="song_info_resolving_format">Resolviendo formato de audio · %1$s • %2$s kbps • %3$s</string>
     <string name="cd_back">Atrás</string>
     <string name="cd_search">Buscar</string>
     <string name="search_results">Resultados de búsqueda</string>
@@ -399,7 +399,7 @@
     <string name="about_i_understand">Entendido</string>
 
     <!-- Automated Comprehensive Translations -->
-    <string name="tab_playlists">PLAYLISTS</string>
+    <string name="tab_playlists">Listas de reproducción</string>
     <string name="tab_folders">CARPETAS</string>
     <string name="tab_liked">FAVORITOS</string>
     <string name="home_todays_mix_subtitle">El mix de hoy para ti</string>

@@ -92,7 +92,7 @@
     <string name="presentation_batch_g_device_supported_codecs_title">Unterstützte Audio-Codecs</string>
     <string name="presentation_batch_g_device_section_audio_output">Audioausgabe</string>
     <string name="presentation_batch_g_device_section_exoplayer">ExoPlayer-Engine</string>
-    <string name="presentation_batch_g_device_label_sample_rate">Sample Rate</string>
+    <string name="presentation_batch_g_device_label_sample_rate">Probenrate</string>
     <string name="presentation_batch_g_device_label_frames_per_buffer">Frames per Buffer</string>
     <string name="presentation_batch_g_device_label_low_latency">Low-Latency-Unterstützung</string>
     <string name="presentation_batch_g_device_label_pro_audio">Pro Audio-Unterstützung</string>
@@ -167,7 +167,7 @@
     <string name="presentation_batch_g_ai_token_output">Ausgabe</string>
     <string name="presentation_batch_g_ai_token_thought">Denken</string>
     <string name="presentation_batch_g_ai_token_count">%1$s: %2$s</string>
-    <string name="presentation_batch_g_ai_usage_date_pattern">dd. MMM, HH:mm</string>
+    <string name="presentation_batch_g_ai_usage_date_pattern">MMM dd, HH:mm</string>
     <string name="presentation_batch_g_artist_section_multi_parsing">Mehrkünstler-Parsing</string>
     <string name="presentation_batch_g_artist_item_char_delimiters">Zeichen-Trennzeichen</string>
     <string name="presentation_batch_g_artist_item_char_delimiters_current">Aktuell: %1$s</string>
@@ -203,7 +203,7 @@
     <string name="presentation_batch_g_topbar_beta_letter">β</string>
     <string name="presentation_batch_g_topbar_beta">Beta</string>
     <string name="presentation_batch_g_topbar_cd_telegram">Telegram</string>
-    <string name="presentation_batch_g_topbar_cd_changelog">Changelog</string>
+    <string name="presentation_batch_g_topbar_cd_changelog">Änderungsprotokoll</string>
     <string name="presentation_batch_g_topbar_cd_settings">Einstellungen</string>
     <string name="presentation_batch_g_lyrics_mode_synced">Synchronisiert</string>
     <string name="presentation_batch_g_lyrics_mode_static">Statisch</string>
@@ -268,13 +268,13 @@
     <string name="presentation_batch_g_playstore_release_announcement">Release-Ankündigung</string>
     <string name="presentation_batch_g_playstore_coming_soon">Bald verfügbar</string>
     <string name="presentation_batch_g_genre_sort_title">Sortieren &amp; Abspielen</string>
-    <string name="presentation_batch_g_genre_sort_shuffle">Shuffle</string>
+    <string name="presentation_batch_g_genre_sort_shuffle">Zufallswiedergabe</string>
     <string name="presentation_batch_g_genre_sort_by">Sortieren nach</string>
     <string name="presentation_batch_g_genre_sort_artist">Künstler</string>
     <string name="presentation_batch_g_genre_sort_album">Album</string>
     <string name="presentation_batch_g_genre_sort_title_opt">Titel</string>
     <string name="presentation_batch_g_cd_selected">Ausgewählt</string>
-    <string name="presentation_batch_g_changelog_title">Changelog</string>
+    <string name="presentation_batch_g_changelog_title">Änderungsprotokoll</string>
     <string name="presentation_batch_g_changelog_view_github">Auf GitHub anzeigen</string>
     <string name="presentation_batch_g_presets_saved_title">Gespeicherte Presets</string>
     <string name="presentation_batch_g_presets_empty">Noch keine eigenen Presets gespeichert.</string>
@@ -309,7 +309,7 @@
     <string name="presentation_batch_g_brick_stat_lvl">LVL %1$d</string>
     <string name="presentation_batch_g_brick_stat_lives">LEBEN</string>
     <string name="presentation_batch_g_brick_level_complete">LEVEL GESCHAFFT!</string>
-    <string name="presentation_batch_g_brick_game_over">GAME OVER</string>
+    <string name="presentation_batch_g_brick_game_over">Das Spiel ist vorbei .</string>
     <string name="presentation_batch_g_brick_score_line">Punkte: %1$d</string>
     <string name="presentation_batch_g_brick_try_again">Nochmal?</string>
     <string name="presentation_batch_g_brick_next_level">Nächstes Level</string>
@@ -340,8 +340,8 @@
     <string name="presentation_batch_g_player_cd_bluetooth">Bluetooth</string>
     <string name="presentation_batch_g_player_cd_local_playback">Lokale Wiedergabe</string>
     <string name="presentation_batch_g_player_connecting">Verbinde…</string>
-    <string name="presentation_batch_g_player_cd_queue">Queue</string>
-    <string name="presentation_batch_g_player_cd_lyrics">Lyrics</string>
+    <string name="presentation_batch_g_player_cd_queue">Warteschlange</string>
+    <string name="presentation_batch_g_player_cd_lyrics">Songtext</string>
     <string name="presentation_batch_g_cast_subtitle_session">Cast-Sitzung</string>
     <string name="presentation_batch_g_cast_connecting">Verbinde</string>
     <string name="presentation_batch_g_cast_connected">Verbunden</string>
@@ -400,7 +400,7 @@
 
     <string name="presentation_batch_g_changelog_sec_whats_new">Neu</string>
     <string name="presentation_batch_g_changelog_sec_improvements">Verbesserungen</string>
-    <string name="presentation_batch_g_changelog_sec_fixes">Fixes</string>
+    <string name="presentation_batch_g_changelog_sec_fixes">Fehlerbehebungen</string>
     <string name="presentation_batch_g_changelog_sec_highlights">Highlights</string>
     <string name="presentation_batch_g_changelog_sec_whats_new_lower">Neu</string>
     <string name="presentation_batch_g_changelog_sec_added">Hinzugefügt</string>

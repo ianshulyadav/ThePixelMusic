@@ -269,7 +269,7 @@ fun AlbumDetailScreen(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back"
+                            contentDescription = stringResource(R.string.ui_label_back)
                         )
                     }
 
@@ -496,16 +496,16 @@ fun AlbumDetailScreen(
                     if (confirmAlbumRemoval) {
                         androidx.compose.material3.AlertDialog(
                             onDismissRequest = { confirmAlbumRemoval = false },
-                            title = { Text("Remove saved album?") },
-                            text = { Text("The album will be unsaved from your YouTube Music library.") },
+                            title = { Text(stringResource(R.string.ui_label_remove_saved_album)) },
+                            text = { Text(stringResource(R.string.ui_label_the_album_will_be_unsaved_from_your_youtube_music_library)) },
                             confirmButton = {
                                 androidx.compose.material3.TextButton(onClick = {
                                     confirmAlbumRemoval = false
                                     viewModel.deleteSavedAlbum { navController.popBackStack() }
-                                }) { Text("Remove") }
+                                }) { Text(stringResource(R.string.ui_label_remove)) }
                             },
                             dismissButton = {
-                                androidx.compose.material3.TextButton(onClick = { confirmAlbumRemoval = false }) { Text("Cancel") }
+                                androidx.compose.material3.TextButton(onClick = { confirmAlbumRemoval = false }) { Text(stringResource(R.string.ui_label_cancel)) }
                             }
                         )
                     }
@@ -957,7 +957,7 @@ fun AlbumDetailScreen(
                                 .enqueueUniqueWork("dl_$ytId", androidx.work.ExistingWorkPolicy.KEEP, req)
                         }
                     }
-                    android.widget.Toast.makeText(context, "Downloading ${selectedSongs.size} songs…", android.widget.Toast.LENGTH_SHORT).show()
+                    android.widget.Toast.makeText(context, context.getString(R.string.ui_message_downloading_1_s_songs, selectedSongs.size), android.widget.Toast.LENGTH_SHORT).show()
                     showMultiSelectionSheet = false
                 }
             )

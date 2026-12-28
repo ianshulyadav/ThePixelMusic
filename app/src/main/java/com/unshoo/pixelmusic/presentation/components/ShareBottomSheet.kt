@@ -230,7 +230,7 @@ internal fun ShareCardContent(
                 action(scaledBitmap)
             } catch (e: Exception) {
                 android.util.Log.e("ShareBottomSheet", "Failed to capture card", e)
-                Toast.makeText(context, "Failed to capture card", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, context.getString(R.string.ui_message_failed_to_capture_card), Toast.LENGTH_SHORT).show()
             } finally {
                 isCapturing = false
             }
@@ -327,12 +327,12 @@ internal fun ShareCardContent(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.LightMode,
-                                        contentDescription = "Light Theme",
+                                        contentDescription = stringResource(R.string.ui_label_light_theme),
                                         tint = lightContentColor,
                                         modifier = Modifier.size(14.dp)
                                     )
                                     Text(
-                                        text = "Light",
+                                        text = stringResource(R.string.ui_label_light),
                                         fontFamily = GoogleSansRounded,
                                         fontWeight = if (lightSelected) FontWeight.Bold else FontWeight.Medium,
                                         style = MaterialTheme.typography.labelSmall,
@@ -372,12 +372,12 @@ internal fun ShareCardContent(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.DarkMode,
-                                        contentDescription = "Dark Theme",
+                                        contentDescription = stringResource(R.string.ui_label_dark_theme),
                                         tint = darkContentColor,
                                         modifier = Modifier.size(14.dp)
                                     )
                                     Text(
-                                        text = "Dark",
+                                        text = stringResource(R.string.ui_label_dark),
                                         fontFamily = GoogleSansRounded,
                                         fontWeight = if (darkSelected) FontWeight.Bold else FontWeight.Medium,
                                         style = MaterialTheme.typography.labelSmall,
@@ -629,7 +629,7 @@ internal fun ShareCardContent(
                                 if (selectedLyrics.size < 5) {
                                     selectedLyrics.add(line)
                                 } else {
-                                    Toast.makeText(context, "Maximum 5 lines allowed", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, context.getString(R.string.ui_message_maximum_5_lines_allowed), Toast.LENGTH_SHORT).show()
                                 }
                             }
                         },
@@ -774,7 +774,7 @@ internal fun ShareCardContent(
                                     val link = com.unshoo.pixelmusic.utils.ShareLinks.forSong(song)
                                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                     clipboard.setPrimaryClip(ClipData.newPlainText("PixelMusic link", link))
-                                    Toast.makeText(context, "PixelMusic link copied", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, context.getString(R.string.ui_message_pixelmusic_link_copied), Toast.LENGTH_SHORT).show()
                                 }
                             )
                         }
@@ -1678,7 +1678,7 @@ private fun LyricLineSelector(
                             if (isSelected) {
                                 Icon(
                                     imageVector = Icons.Rounded.CheckCircle,
-                                    contentDescription = "Selected",
+                                    contentDescription = stringResource(R.string.ui_label_selected),
                                     tint = primaryColor,
                                     modifier = Modifier.size(20.dp)
                                 )
@@ -1772,7 +1772,7 @@ private fun shareToSnapchat(context: Context, imageFile: File, attachmentUrl: St
         }
         snapCreative.send(snapPhotoContent)
     } catch (e: Exception) {
-        Toast.makeText(context, "Snapchat sharing failed: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, context.getString(R.string.ui_message_snapchat_sharing_failed_1_s, e.localizedMessage), Toast.LENGTH_SHORT).show()
     }
 }
 
@@ -1823,7 +1823,7 @@ private fun shareToInstagramStory(
     try {
         context.startActivity(feedIntent)
     } catch (_: Exception) {
-        Toast.makeText(context, "Instagram sharing failed", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, context.getString(R.string.ui_message_instagram_sharing_failed), Toast.LENGTH_SHORT).show()
     }
 }
 

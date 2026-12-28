@@ -3,6 +3,7 @@
 package com.unshoo.pixelmusic.presentation.components
 
 import com.unshoo.pixelmusic.R
+import androidx.compose.ui.res.stringResource
 import com.unshoo.pixelmusic.utils.LocalArtworkUri
 
 import androidx.compose.foundation.background
@@ -109,7 +110,7 @@ internal fun MiniPlayerContentInternal(
             key(song.id) {
                 SmartImage(
                     model = albumArtModel,
-                    contentDescription = "Carátula de ${song.title}",
+                    contentDescription = stringResource(R.string.ui_label_dynamic_album_art_of_1_s, song.title),
                     shape = CircleShape,
                     // Same request as the full player's cover, so both share one download and
                     // one cached bitmap instead of fetching a separate small thumbnail.
@@ -195,7 +196,7 @@ internal fun MiniPlayerContentInternal(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.SkipPrevious,
-                    contentDescription = "Anterior",
+                    contentDescription = stringResource(R.string.ui_label_previous),
                     tint = LocalMaterialTheme.current.primary,
                     modifier = Modifier.size(MiniPlayerMorphMetrics.IconSize)
                 )
@@ -249,7 +250,7 @@ internal fun MiniPlayerContentInternal(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.SkipNext,
-                    contentDescription = "Siguiente",
+                    contentDescription = stringResource(R.string.ui_label_next),
                     tint = LocalMaterialTheme.current.primary,
                     modifier = Modifier.size(MiniPlayerMorphMetrics.IconSize)
                 )

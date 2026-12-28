@@ -32,6 +32,8 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.selected
@@ -81,6 +83,9 @@ internal fun PlayerOptionsSheet(
     val info: SongInfoBottomSheetViewModel = hiltViewModel()
     var page by remember(song.id) { mutableStateOf(OptionPage.Actions) }
     var sharing by remember(song.id) { mutableStateOf(false) }
+    // Keep the playlist list inside the existing sheet anchors instead of filling the window.
+    var menuHeightPx by remember(song.id) { mutableIntStateOf(0) }
+    val density = LocalDensity.current
     var closing by remember { mutableStateOf(false) }
     var resolving by remember(song.id) { mutableStateOf(false) }
     val currentId by rememberUpdatedState(song.id)
@@ -152,7 +157,14 @@ internal fun PlayerOptionsSheet(
                 },
                 label = "songOptionsPage",
             ) { target ->
-                Column(Modifier.fillMaxWidth()) {
+                val pageSize = when (target) {
+                    OptionPage.Actions -> Modifier.onSizeChanged { menuHeightPx = it.height }
+                    OptionPage.Playlist -> if (menuHeightPx > 0) {
+                        Modifier.height(with(density) { menuHeightPx.toDp() })
+                    } else Modifier.fillMaxHeight(0.8f)
+                    else -> Modifier
+                }
+                Column(Modifier.fillMaxWidth().then(pageSize)) {
                     if (target != OptionPage.Actions && target != OptionPage.Playlist) {
                         val ink = MaterialTheme.colorScheme.primary
                         Row(
@@ -208,6 +220,11 @@ internal fun PlayerOptionsSheet(
                                 }
                             }
                             OptionPage.Playlist -> {
+                                Box(
+                                    Modifier.align(Alignment.CenterHorizontally).padding(top = 12.dp)
+                                        .size(34.dp, 4.dp)
+                                        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f), CircleShape)
+                                )
                                 val playlist: PlaylistViewModel = hiltViewModel()
                                 PlaylistBottomSheet(
                                     playlistUiState = playlist.uiState.collectAsStateWithLifecycle().value,
@@ -438,7 +455,7 @@ private fun Ratings(
             ) {
                 Icon(
                     imageVector = if (isFavoriteProvider()) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                    contentDescription = "Like",
+                    contentDescription = stringResource(R.string.ui_label_like),
                     tint = if (isFavoriteProvider()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(21.dp)
                 )
@@ -476,7 +493,7 @@ private fun Ratings(
             ) {
                 Icon(
                     imageVector = if (isDisliked) Icons.Rounded.ThumbDown else Icons.Rounded.ThumbDownOffAlt,
-                    contentDescription = "Dislike",
+                    contentDescription = stringResource(R.string.ui_label_dislike),
                     tint = if (isDisliked) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(20.dp)
                 )

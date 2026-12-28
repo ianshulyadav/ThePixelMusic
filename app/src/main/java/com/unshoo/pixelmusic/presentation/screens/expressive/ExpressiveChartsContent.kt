@@ -1,5 +1,7 @@
 package com.unshoo.pixelmusic.presentation.screens.expressive
 
+import com.unshoo.pixelmusic.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -199,7 +201,7 @@ fun ExpressiveChartsContent(
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Back",
+                        contentDescription = stringResource(R.string.ui_label_back),
                         tint = MaterialTheme.colorScheme.onSurface
                     )
                 }
@@ -207,7 +209,7 @@ fun ExpressiveChartsContent(
                 Spacer(modifier = Modifier.width(8.dp))
 
                 Text(
-                    text = "Charts",
+                    text = stringResource(R.string.ui_label_charts),
                     fontFamily = GoogleSansRounded,
                     fontWeight = FontWeight.Bold,
                     fontSize = 24.sp,
@@ -239,7 +241,7 @@ fun ExpressiveChartsContent(
                             )
                             Icon(
                                 imageVector = Icons.Rounded.KeyboardArrowDown,
-                                contentDescription = "Select country",
+                                contentDescription = stringResource(R.string.ui_label_select_country),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -311,7 +313,7 @@ fun ExpressiveChartsContent(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Trending 20 $currentCountryName",
+                        text = stringResource(R.string.ui_label_dynamic_trending_20_1_s, currentCountryName),
                         fontFamily = GoogleSansRounded,
                         fontWeight = FontWeight.Bold,
                         fontSize = 20.sp,
@@ -337,7 +339,7 @@ fun ExpressiveChartsContent(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Shuffle,
-                                contentDescription = "Shuffle songs list",
+                                contentDescription = stringResource(R.string.ui_label_shuffle_songs_list),
                                 tint = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -358,7 +360,7 @@ fun ExpressiveChartsContent(
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                                contentDescription = "Play all songs list",
+                                contentDescription = stringResource(R.string.ui_label_play_all_songs_list),
                                 tint = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -455,7 +457,7 @@ fun ExpressiveChartsContent(
                             if (isCurrentPlaying) {
                                 Icon(
                                     imageVector = Icons.Rounded.GraphicEq,
-                                    contentDescription = "Playing",
+                                    contentDescription = stringResource(R.string.ui_label_playing),
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(22.dp)
                                 )
@@ -474,7 +476,7 @@ fun ExpressiveChartsContent(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "Video charts",
+                        text = stringResource(R.string.ui_label_video_charts),
                         fontFamily = GoogleSansRounded,
                         fontWeight = FontWeight.Bold,
                         fontSize = 20.sp,
@@ -509,7 +511,7 @@ fun ExpressiveChartsContent(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
-                        text = "Top artists",
+                        text = stringResource(R.string.ui_label_top_artists),
                         fontFamily = GoogleSansRounded,
                         fontWeight = FontWeight.Bold,
                         fontSize = 20.sp,
@@ -593,7 +595,7 @@ private fun VideoChartCardItem(
             overflow = TextOverflow.Ellipsis
         )
         Text(
-            text = "Video chart",
+            text = stringResource(R.string.ui_label_video_chart),
             fontFamily = GoogleSansRounded,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -659,7 +661,7 @@ private fun TopArtistCardItem(
             textAlign = TextAlign.Center
         )
         Text(
-            text = "Top Artist",
+            text = stringResource(R.string.ui_label_top_artist),
             fontFamily = GoogleSansRounded,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

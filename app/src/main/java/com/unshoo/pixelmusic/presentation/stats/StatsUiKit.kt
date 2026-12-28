@@ -1,5 +1,7 @@
 package com.unshoo.pixelmusic.presentation.stats
 
+import com.unshoo.pixelmusic.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -607,7 +609,7 @@ fun InfoNote(text: String, onDismiss: () -> Unit, modifier: Modifier = Modifier)
         IconButton(onClick = onDismiss) {
             Icon(
                 imageVector = Icons.Rounded.Close,
-                contentDescription = "Dismiss",
+                contentDescription = stringResource(R.string.ui_label_dismiss),
                 tint = MaterialTheme.colorScheme.onSurface
             )
         }

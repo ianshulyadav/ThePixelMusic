@@ -2,6 +2,8 @@
 
 package com.unshoo.pixelmusic.presentation.components
 
+import com.unshoo.pixelmusic.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -159,7 +161,7 @@ fun ExpressiveOfflineState(
             )
             Spacer(modifier = Modifier.size(8.dp))
             Text(
-                "Try Again",
+                stringResource(R.string.ui_label_try_again),
                 fontFamily = GoogleSansRounded,
                 fontWeight = FontWeight.SemiBold
             )
@@ -194,7 +196,7 @@ fun ExpressiveOfflineDialog(
                     onDismiss()
                 },
                 isDialog = true,
-                description = "You need an internet connection to play this uncached song."
+                description = stringResource(R.string.ui_label_you_need_an_internet_connection_to_play_this_uncached_song)
             )
         }
     }

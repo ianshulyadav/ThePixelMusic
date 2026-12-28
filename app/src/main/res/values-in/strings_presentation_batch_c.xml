@@ -22,7 +22,7 @@
     <string name="cd_sort_options">Opsi pengurutan</string>
 
     <!-- Fetch lyrics (manual search fields) -->
-    <string name="lyrics_synced_badge">SYNCED</string>
+    <string name="lyrics_synced_badge">TERSINKRON</string>
     <string name="song_field_artist_optional">Artis (opsional)</string>
 
     <!-- Song picker -->
@@ -36,7 +36,7 @@
 
     <!-- AI playlist sheet -->
     <string name="cd_ai">AI</string>
-    <string name="ai_playlist_headline_perfect">Perfectly Curated</string>
+    <string name="ai_playlist_headline_perfect">Sangat Dijaga</string>
     <string name="ai_playlist_headline_daily_mix">Daily Mix</string>
     <string name="ai_playlist_subtitle_journey_ready">Perjalanan sonik Anda sudah siap</string>
     <string name="ai_playlist_subtitle_generator">Generator Playlist AI</string>

@@ -52,7 +52,7 @@
     <string name="presentation_batch_b_clear">Löschen</string>
     <string name="presentation_batch_b_genre_label_format">Genre: %1$s</string>
     <string name="presentation_batch_b_select_a_genre">Genre auswählen</string>
-    <string name="presentation_batch_b_quick_fill">Quick Fill</string>
+    <string name="presentation_batch_b_quick_fill">Schnell füllen</string>
     <string name="presentation_batch_b_add_custom_genre">Eigenes hinzufügen</string>
     <string name="presentation_batch_b_new_genre">Neues Genre</string>
     <string name="presentation_batch_b_add_custom_genre_title">Eigenes Genre hinzufügen</string>

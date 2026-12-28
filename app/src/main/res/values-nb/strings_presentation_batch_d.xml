@@ -59,8 +59,8 @@
     <string name="presentation_batch_d_mashup_volume">Volum</string>
     <string name="presentation_batch_d_mashup_speed">Hastighet</string>
     <string name="presentation_batch_d_mashup_crossfader">Crossfader</string>
-    <string name="presentation_batch_d_mashup_deck_1">Deck 1</string>
-    <string name="presentation_batch_d_mashup_deck_2">Deck 2</string>
+    <string name="presentation_batch_d_mashup_deck_1">Dekk 1</string>
+    <string name="presentation_batch_d_mashup_deck_2">Dekk 2</string>
     <string name="presentation_batch_d_mashup_select_song_title">Velg en sang</string>
 
     <!-- EqualizerScreen -->

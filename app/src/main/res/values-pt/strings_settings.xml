@@ -234,13 +234,13 @@
     <string name="setcat_ai_api_key_title">Chave API %1$s</string>
     <string name="setcat_ai_api_key_subtitle">Obter de %1$s</string>
     <string name="setcat_ai_source_gemini">Google AI Studio (aistudio.google.com)</string>
-    <string name="setcat_ai_source_deepseek">Plataforma DeepSeek (api.deepseek.com)</string>
-    <string name="setcat_ai_source_groq">Console Groq (console.groq.com)</string>
-    <string name="setcat_ai_source_mistral">Plataforma Mistral AI (console.mistral.ai)</string>
-    <string name="setcat_ai_source_nvidia">Compilação NVIDIA (build.nvidia.com)</string>
-    <string name="setcat_ai_source_kimi">Plataforma Moonshot AI (platform.moonshot.cn)</string>
-    <string name="setcat_ai_source_glm">Plataforma aberta Zhipu AI (bigmodel.cn)</string>
-    <string name="setcat_ai_source_openai">Plataforma OpenAI (platform.openai.com)</string>
+    <string name="setcat_ai_source_deepseek">DeepSeek Platform (api.deepseek.com)</string>
+    <string name="setcat_ai_source_groq">Groq Console (console.groq.com)</string>
+    <string name="setcat_ai_source_mistral">Mistral AI Platform (console.mistral.ai)</string>
+    <string name="setcat_ai_source_nvidia">NVIDIA Build (build.nvidia.com)</string>
+    <string name="setcat_ai_source_kimi">Moonshot AI Platform (platform.moonshot.cn)</string>
+    <string name="setcat_ai_source_glm">Zhipu AI Open Platform (bigmodel.cn)</string>
+    <string name="setcat_ai_source_openai">OpenAI Platform (platform.openai.com)</string>
     <string name="setcat_model_selection">Seleção de Modelo</string>
     <string name="setcat_loading_models">Carregando modelos disponíveis…</string>
     <string name="setcat_ai_model_label">Modelo de IA</string>
@@ -395,5 +395,5 @@ Prompt: %2$s | Saída: %3$s | Pensei: %4$s</string>
     <string name="module_innertubex_auto">InnerTubeX · Automático</string>
     <string name="setcat_playback_client_desc">Por padrão, o InnerTubeX tenta o Vision primeiro. Se ambos os perfis do Vision falharem, escolhe outro cliente automaticamente e depois tenta o reprodutor anterior.</string>
     <string name="setcat_playback_client_android_vr">Android VR</string>
-    <string name="setcat_playback_client_web_remix">Web Client</string>
+    <string name="setcat_playback_client_web_remix">Cliente Web</string>
 </resources>

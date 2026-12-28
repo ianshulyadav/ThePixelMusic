@@ -487,7 +487,7 @@ private fun ExpressiveRecentlyPlayedHeader(
 //                tonalElevation = 0.dp
 //            ) {
 //                Text(
-//                    text = "LIVE HISTORY · ${selectedRange.displayName.uppercase()}",
+//                    text = stringResource(R.string.ui_label_dynamic_live_history_1_s, selectedRange.displayName.uppercase()),
 //                    style = MaterialTheme.typography.labelMedium,
 //                    fontWeight = FontWeight.SemiBold,
 //                    color = MaterialTheme.colorScheme.onSecondaryContainer,

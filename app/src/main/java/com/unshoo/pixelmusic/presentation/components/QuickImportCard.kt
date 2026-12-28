@@ -94,7 +94,7 @@ fun QuickImportCard(
     fun submit() {
         val trimmed = urlText.trim()
         if (trimmed.isBlank()) {
-            Toast.makeText(context, "Please enter a valid playlist link", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, context.getString(R.string.ui_message_please_enter_a_valid_playlist_link), Toast.LENGTH_SHORT).show()
             return
         }
 
@@ -354,7 +354,7 @@ fun QuickImportCard(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
-                                contentDescription = "Clear",
+                                contentDescription = stringResource(R.string.ui_label_clear),
                                 modifier = Modifier.size(16.dp),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -382,7 +382,7 @@ fun QuickImportCard(
                         } else {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                                contentDescription = "Import",
+                                contentDescription = stringResource(R.string.ui_label_import),
                                 modifier = Modifier.size(18.dp)
                             )
                         }

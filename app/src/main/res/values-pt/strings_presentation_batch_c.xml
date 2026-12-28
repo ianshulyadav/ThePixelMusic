@@ -16,7 +16,7 @@
     <string name="library_storage_filter_telegram">Telegrama</string>
     <string name="library_storage_filter_youtube">YouTube</string>
     <string name="library_storage_filter_online">NUVEM</string>
-    <string name="library_storage_filter_offline">LOCAL</string>
+    <string name="library_storage_filter_offline">Local</string>
     <string name="library_storage_filter_downloaded_only">BAIXADO</string>
     <string name="cd_sort_options">Opções de classificação</string>
     <string name="lyrics_synced_badge">SINCRONIZADO</string>

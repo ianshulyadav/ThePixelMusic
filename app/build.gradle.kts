@@ -279,7 +279,8 @@ android {
     bundle {
         abi.enableSplit = true
         density.enableSplit = true
-        language.enableSplit = true
+        // The in-app picker must work offline even for languages outside the device list.
+        language.enableSplit = false
     }
 }
 

@@ -2,6 +2,7 @@
 
 package com.unshoo.pixelmusic.presentation.screens
 
+import com.unshoo.pixelmusic.R
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
@@ -251,7 +252,7 @@ fun ListeningInsightsScreen(
                 .padding(bottom = 8.dp)
         ) {
             CollapsibleCommonTopBar(
-                title = "Listening Insights",
+                title = stringResource(R.string.ui_label_listening_insights_alt),
                 collapseFraction = collapseFraction,
                 headerHeight = headerHeight,
                 onBackClick = { navController.popBackStack() },
@@ -296,7 +297,7 @@ private fun LazyListScope.dailyLog(
     }
     item(key = "day_title") {
         Text(
-            text = if (state.selectedDate == state.today) "Today" else state.selectedDate.format(DayTitle),
+            text = if (state.selectedDate == state.today) stringResource(R.string.ui_state_today) else state.selectedDate.format(DayTitle),
             style = ExpTitleTypography.titleLarge.copy(fontSize = 24.sp),
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface,
@@ -317,7 +318,7 @@ private fun LazyListScope.dailyLog(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             HeroStatCard(
-                title = "Play time",
+                title = stringResource(R.string.ui_label_play_time),
                 value = formatListeningDurationCompact(day?.totalMs ?: 0L),
                 chip = count(day?.sessions?.size ?: 0, "session"),
                 icon = Icons.Rounded.Headphones,
@@ -328,7 +329,7 @@ private fun LazyListScope.dailyLog(
                     .fillMaxHeight()
             )
             HeroStatCard(
-                title = "Tracks played",
+                title = stringResource(R.string.ui_label_tracks_played),
                 value = (day?.plays ?: 0).toString(),
                 chip = count(day?.tracks ?: 0, "track"),
                 icon = Icons.Rounded.MusicNote,
@@ -342,8 +343,8 @@ private fun LazyListScope.dailyLog(
     }
     item(key = "hours_title") {
         StatsSectionHeader(
-            title = "Listening hours",
-            subtitle = "When the listening happened, in four-hour windows.",
+            title = stringResource(R.string.ui_label_listening_hours),
+            subtitle = stringResource(R.string.ui_label_when_the_listening_happened_in_four_hour_windows),
             modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp)
         )
     }
@@ -357,8 +358,8 @@ private fun LazyListScope.dailyLog(
     if (day != null && day.sessions.isNotEmpty()) {
         item(key = "sessions_title") {
             StatsSectionHeader(
-                title = "Sessions",
-                subtitle = "A new session starts after a 30-minute break.",
+                title = stringResource(R.string.ui_label_sessions),
+                subtitle = stringResource(R.string.ui_label_a_new_session_starts_after_a_30_minute_break),
                 modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp)
             )
         }
@@ -369,7 +370,7 @@ private fun LazyListScope.dailyLog(
     if (day != null && day.topSongs.isNotEmpty()) {
         item(key = "top_songs_title") {
             StatsSectionHeader(
-                title = "Top songs of the day",
+                title = stringResource(R.string.ui_label_top_songs_of_the_day),
                 modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp)
             )
         }
@@ -573,7 +574,7 @@ private fun DailyGoalCard(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = "Daily goal",
+                text = stringResource(R.string.ui_label_daily_goal),
                 style = MaterialTheme.typography.titleMedium,
                 color = scheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f)
@@ -585,7 +586,7 @@ private fun DailyGoalCard(
                     contentColor = if (editing) scheme.onPrimary else scheme.onSurface
                 )
             ) {
-                Icon(Icons.Rounded.Tune, contentDescription = "Change daily goal")
+                Icon(Icons.Rounded.Tune, contentDescription = stringResource(R.string.ui_label_change_daily_goal))
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -619,7 +620,7 @@ private fun DailyGoalCard(
                     color = scheme.onSurface
                 )
                 Text(
-                    text = "of ${formatListeningDurationCompact(goalMs)}",
+                    text = stringResource(R.string.ui_label_dynamic_of_1_s, formatListeningDurationCompact(goalMs)),
                     style = MaterialTheme.typography.bodyLarge,
                     color = scheme.onSurfaceVariant
                 )
@@ -669,7 +670,7 @@ private fun DailyGoalCard(
                         contentAlignment = Alignment.Center
                     ) {
                         if (met) {
-                            Icon(Icons.Rounded.Check, contentDescription = "Goal met", tint = scheme.onPrimary, modifier = Modifier.size(20.dp))
+                            Icon(Icons.Rounded.Check, contentDescription = stringResource(R.string.ui_label_goal_met), tint = scheme.onPrimary, modifier = Modifier.size(20.dp))
                         } else {
                             Text(
                                 text = date.dayOfMonth.toString(),
@@ -682,7 +683,7 @@ private fun DailyGoalCard(
             }
         }
         Text(
-            text = "Goal met on $metCount of 7 days",
+            text = stringResource(R.string.ui_label_dynamic_goal_met_on_1_s_of_7_days, metCount),
             style = MaterialTheme.typography.bodySmall,
             color = scheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
@@ -728,7 +729,7 @@ private fun ListeningHoursCard(windows: List<Long>, dayTotal: Long, modifier: Mo
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = if (selected == peak) "Peak · ${windowRange(selected)}" else windowRange(selected),
+                    text = if (selected == peak) stringResource(R.string.ui_state_peak_1_s, windowRange(selected)) else windowRange(selected),
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -845,7 +846,7 @@ private fun LazyListScope.insights(
         item(key = "compare_title") {
             StatsSectionHeader(
                 title = "Compared to ${periodWord(state.range, true)}",
-                subtitle = "Measured over the same stretch of time, so an unfinished period isn't penalised.",
+                subtitle = stringResource(R.string.ui_label_measured_over_the_same_stretch_of_time_so_an_unfinished_period_is),
                 modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp)
             )
         }
@@ -880,8 +881,8 @@ private fun LazyListScope.insights(
     }
     item(key = "when_title") {
         StatsSectionHeader(
-            title = "When you listen",
-            subtitle = "Weekday by time of day across this range.",
+            title = stringResource(R.string.ui_label_when_you_listen),
+            subtitle = stringResource(R.string.ui_label_weekday_by_time_of_day_across_this_range),
             modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp)
         )
     }
@@ -889,7 +890,7 @@ private fun LazyListScope.insights(
     if (state.range != StatsTimeRange.ALL) {
         item(key = "discovery_title") {
             StatsSectionHeader(
-                title = "Discovery",
+                title = stringResource(R.string.ui_label_discovery),
                 subtitle = "Tracks you played for the first time ${periodWord(state.range, false)}.",
                 modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp)
             )
@@ -901,8 +902,8 @@ private fun LazyListScope.insights(
     if (summary.topGenres.isNotEmpty()) {
         item(key = "genres_title") {
             StatsSectionHeader(
-                title = "Top genres",
-                subtitle = "Ranked by their share of your listening time.",
+                title = stringResource(R.string.ui_label_top_genres),
+                subtitle = stringResource(R.string.ui_label_ranked_by_their_share_of_your_listening_time),
                 modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp)
             )
         }
@@ -1009,7 +1010,7 @@ private fun ArchetypeCard(archetype: Archetype, modifier: Modifier = Modifier) {
         }
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                text = "LISTENER ARCHETYPE",
+                text = stringResource(R.string.ui_label_listener_archetype),
                 style = MaterialTheme.typography.labelSmall,
                 letterSpacing = 1.sp,
                 color = scheme.onTertiaryContainer.copy(alpha = 0.8f)
@@ -1057,7 +1058,7 @@ private fun ComparisonList(current: PlaybackStatsSummary, previous: PlaybackStat
                         color = scheme.onSurface
                     )
                     Text(
-                        text = "Was ${format(label, before)}",
+                        text = stringResource(R.string.ui_label_dynamic_was_1_s, format(label, before)),
                         style = MaterialTheme.typography.bodySmall,
                         color = scheme.onSurfaceVariant
                     )
@@ -1081,7 +1082,7 @@ private fun DeltaChip(now: Double, before: Double) {
     ) {
         when {
             before <= 0.0 && now <= 0.0 -> Text("—", style = MaterialTheme.typography.labelLarge, color = scheme.onSurface)
-            before <= 0.0 -> Text("New", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = scheme.onSurface)
+            before <= 0.0 -> Text(stringResource(R.string.ui_label_new), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = scheme.onSurface)
             else -> {
                 val change = ((now - before) / before * 100).roundToInt()
                 val up = change >= 0
@@ -1172,7 +1173,7 @@ private fun HeatmapCard(state: InsightsState, modifier: Modifier = Modifier) {
             horizontalArrangement = Arrangement.End,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("Less", style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
+            Text(stringResource(R.string.ui_label_less), style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
             levels.drop(1).forEach {
                 Box(
                     Modifier
@@ -1182,7 +1183,7 @@ private fun HeatmapCard(state: InsightsState, modifier: Modifier = Modifier) {
                         .background(it)
                 )
             }
-            Text("More", style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
+            Text(stringResource(R.string.ui_label_more), style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
         }
         Spacer(Modifier.height(4.dp))
         Row(
@@ -1269,7 +1270,7 @@ private fun DiscoveryCard(state: InsightsState, summary: PlaybackStatsSummary, m
             ) {
                 ArtCover(song.albumArtUri, size = 52.dp)
                 Column(Modifier.weight(1f)) {
-                    Text("Best new find", style = MaterialTheme.typography.labelLarge, color = scheme.onTertiaryContainer.copy(alpha = 0.8f))
+                    Text(stringResource(R.string.ui_label_best_new_find), style = MaterialTheme.typography.labelLarge, color = scheme.onTertiaryContainer.copy(alpha = 0.8f))
                     Text(
                         text = song.title,
                         style = MaterialTheme.typography.titleSmall,

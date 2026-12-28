@@ -1005,8 +1005,8 @@ fun SettingsCategoryScreen(
                                         ctx, com.unshoo.pixelmusic.presentation.components.UiEffectPreferenceKeys.FULL_PLAYER_MORPH_CONTROLS, true
                                     )
                                     SwitchSettingItem(
-                                        title = "Animate controls on open",
-                                        subtitle = "Smoothly morph album art, title, and playback controls from the mini player",
+                                        title = stringResource(R.string.ui_label_animate_controls_on_open),
+                                        subtitle = stringResource(R.string.ui_label_smoothly_morph_album_art_title_and_playback_controls_from_the_min),
                                         checked = morphControls,
                                         onCheckedChange = { enabled ->
                                             prefScope.launch {
@@ -1252,13 +1252,13 @@ fun SettingsCategoryScreen(
                                     onPrimaryAction = {
                                         if (isJpInstalled) {
                                             com.unshoo.pixelmusic.utils.JapaneseDictionaryManager.deleteDictionary(context)
-                                            Toast.makeText(context, "Japanese dictionary removed", Toast.LENGTH_SHORT).show()
+                                            Toast.makeText(context, context.getString(R.string.ui_message_japanese_dictionary_removed), Toast.LENGTH_SHORT).show()
                                         } else if (!isJpDownloading) {
-                                            Toast.makeText(context, "Downloading Japanese dictionary...", Toast.LENGTH_SHORT).show()
+                                            Toast.makeText(context, context.getString(R.string.ui_message_downloading_japanese_dictionary), Toast.LENGTH_SHORT).show()
                                             coroutineScope.launch {
                                                 val success = com.unshoo.pixelmusic.utils.JapaneseDictionaryManager.downloadDictionary(context)
                                                 if (success) {
-                                                    Toast.makeText(context, "Japanese dictionary installed successfully!", Toast.LENGTH_LONG).show()
+                                                    Toast.makeText(context, context.getString(R.string.ui_message_japanese_dictionary_installed_successfully), Toast.LENGTH_LONG).show()
                                                 }
                                             }
                                         }
@@ -2447,7 +2447,7 @@ fun SettingsCategoryScreen(
                                 editProxyType = ProxyType.HTTP
                                 settingsViewModel.resetProxyTestState()
                             },
-                            label = { Text("HTTP") }
+                            label = { Text(stringResource(R.string.ui_label_http)) }
                         )
                         FilterChip(
                             selected = editProxyType == ProxyType.SOCKS,
@@ -2455,7 +2455,7 @@ fun SettingsCategoryScreen(
                                 editProxyType = ProxyType.SOCKS
                                 settingsViewModel.resetProxyTestState()
                             },
-                            label = { Text("SOCKS5") }
+                            label = { Text(stringResource(R.string.ui_label_socks5)) }
                         )
                     }
                     
@@ -2466,7 +2466,7 @@ fun SettingsCategoryScreen(
                             settingsViewModel.resetProxyTestState()
                         },
                         label = { Text(stringResource(R.string.proxy_host)) },
-                        placeholder = { Text("e.g. 127.0.0.1") },
+                        placeholder = { Text(stringResource(R.string.ui_label_e_g_127_0_0_1)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )

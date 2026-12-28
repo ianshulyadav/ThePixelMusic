@@ -109,6 +109,8 @@
     <string name="setcat_language_desc">Choose the language used across the app interface.</string>
     <string name="setcat_language_system">System default</string>
     <string name="setcat_language_english">English</string>
+    <string name="setcat_language_punjabi" translatable="false">ਪੰਜਾਬੀ</string>
+    <string name="setcat_language_hindi" translatable="false">हिन्दी</string>
     <string name="setcat_language_spanish">Español</string>
     <string name="setcat_language_german">Deutsch</string>
     <string name="setcat_language_french">Français</string>

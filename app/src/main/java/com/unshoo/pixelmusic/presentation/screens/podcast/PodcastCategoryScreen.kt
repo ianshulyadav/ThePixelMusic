@@ -2,6 +2,8 @@
 
 package com.unshoo.pixelmusic.presentation.screens.podcast
 
+import com.unshoo.pixelmusic.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -81,7 +83,7 @@ fun PodcastCategoryScreen(
                 },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStackSafely() }) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.ui_label_back))
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -119,7 +121,7 @@ fun PodcastCategoryScreen(
                         ) {
                             Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Play", fontWeight = FontWeight.SemiBold, fontFamily = GoogleSansRounded)
+                            Text(stringResource(R.string.ui_label_play), fontWeight = FontWeight.SemiBold, fontFamily = GoogleSansRounded)
                         }
                         FilledTonalButton(
                             onClick = { playerViewModel.playSongsShuffled(songs, queueName = "$title Shuffle") },
@@ -128,7 +130,7 @@ fun PodcastCategoryScreen(
                         ) {
                             Icon(Icons.Rounded.Shuffle, contentDescription = null, modifier = Modifier.size(20.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Shuffle", fontWeight = FontWeight.SemiBold, fontFamily = GoogleSansRounded)
+                            Text(stringResource(R.string.ui_label_shuffle), fontWeight = FontWeight.SemiBold, fontFamily = GoogleSansRounded)
                         }
                     }
                 }

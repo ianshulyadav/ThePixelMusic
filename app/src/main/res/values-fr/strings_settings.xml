@@ -419,6 +419,6 @@
     <string name="module_vision_details">Vision essaie visionOS 0.1, puis 1.02. Si les deux échouent, InnerTubeX choisit un autre client. Android VR et le client Web utilisent l’ancien lecteur.</string>
     <string name="module_innertubex_auto">InnerTubeX · Automatique</string>
     <string name="setcat_playback_client_desc">Par défaut, InnerTubeX essaie Vision en premier. Si les deux profils Vision échouent, il choisit automatiquement un autre client, puis essaie l’ancien lecteur.</string>
-    <string name="setcat_playback_client_android_vr">Android VR</string>
+    <string name="setcat_playback_client_android_vr">Résultats de la vidéo</string>
     <string name="setcat_playback_client_web_remix">Client Web</string>
 </resources>

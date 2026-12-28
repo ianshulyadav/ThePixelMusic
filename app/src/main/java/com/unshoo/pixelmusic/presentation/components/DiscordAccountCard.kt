@@ -1,5 +1,7 @@
 package com.unshoo.pixelmusic.presentation.components
 
+import com.unshoo.pixelmusic.R
+import androidx.compose.ui.res.stringResource
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -119,7 +121,7 @@ fun DiscordAccountCard(modifier: Modifier = Modifier) {
                         color = Color.White.copy(alpha = 0.2f),
                     ) {
                         Text(
-                            text = if (expanded) "Options ▲" else "Options ▼",
+                            text = if (expanded) stringResource(R.string.ui_state_options_expanded) else stringResource(R.string.ui_state_options_collapsed),
                             style = MaterialTheme.typography.labelMedium,
                             color = Color.White,
                             fontWeight = FontWeight.SemiBold,
@@ -142,25 +144,25 @@ fun DiscordAccountCard(modifier: Modifier = Modifier) {
                     ) {
                         HorizontalDivider(color = Color.White.copy(alpha = 0.15f))
                         DiscordOptionRow(
-                            title = "Show my activity",
-                            subtitle = "Turn your listening status on Discord on or off (stays connected)",
+                            title = stringResource(R.string.ui_label_show_my_activity),
+                            subtitle = stringResource(R.string.ui_label_turn_your_listening_status_on_discord_on_or_off_stays_connected),
                             checked = o.showActivity,
                         ) { v -> DiscordPresence.updateOptions { it.copy(showActivity = v) } }
                         DiscordOptionRow(
-                            title = "Song name in member list",
+                            title = stringResource(R.string.ui_label_song_name_in_member_list),
                             subtitle = "Friends see \"Listening to <song>\" instead of \"Listening to PixelMusic\"",
                             checked = o.songNameInList,
                             enabled = o.showActivity,
                         ) { v -> DiscordPresence.updateOptions { it.copy(songNameInList = v) } }
                         DiscordOptionRow(
-                            title = "Show while paused",
+                            title = stringResource(R.string.ui_label_show_while_paused),
                             subtitle = "Keep a \"Paused\" status instead of hiding it",
                             checked = o.showWhilePaused,
                             enabled = o.showActivity,
                         ) { v -> DiscordPresence.updateOptions { it.copy(showWhilePaused = v) } }
                         DiscordOptionRow(
-                            title = "Hide local songs",
-                            subtitle = "Only show online songs; songs stored on this phone stay private",
+                            title = stringResource(R.string.ui_label_hide_local_songs),
+                            subtitle = stringResource(R.string.ui_label_only_show_online_songs_songs_stored_on_this_phone_stay_private),
                             checked = o.hideLocalSongs,
                             enabled = o.showActivity,
                         ) { v -> DiscordPresence.updateOptions { it.copy(hideLocalSongs = v) } }
@@ -188,13 +190,13 @@ fun DiscordAccountCard(modifier: Modifier = Modifier) {
                                 contentColor = BlurpleDark,
                             ),
                             modifier = Modifier.weight(1f).height(44.dp),
-                        ) { Text("Reconnect") }
+                        ) { Text(stringResource(R.string.ui_label_reconnect)) }
                     }
                     OutlinedButton(
                         onClick = { DiscordPresence.disconnect() },
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
                         modifier = Modifier.weight(1f).height(44.dp),
-                    ) { Text("Disconnect") }
+                    ) { Text(stringResource(R.string.ui_label_disconnect)) }
                 }
             } else {
                 Button(
@@ -204,7 +206,7 @@ fun DiscordAccountCard(modifier: Modifier = Modifier) {
                         contentColor = BlurpleDark,
                     ),
                     modifier = Modifier.fillMaxWidth().height(48.dp),
-                ) { Text("Connect Discord", fontWeight = FontWeight.SemiBold) }
+                ) { Text(stringResource(R.string.ui_label_connect_discord), fontWeight = FontWeight.SemiBold) }
             }
         }
     }

@@ -1,5 +1,7 @@
 package com.unshoo.pixelmusic.presentation.components
 
+import com.unshoo.pixelmusic.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,7 +40,7 @@ fun PlaylistArtCollage(
         ) {
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.QueueMusic,
-                contentDescription = "Playlist",
+                contentDescription = stringResource(R.string.ui_label_playlist),
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(12.dp),

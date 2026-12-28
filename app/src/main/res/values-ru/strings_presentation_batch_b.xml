@@ -52,7 +52,7 @@
     <string name="presentation_batch_b_clear">Очистить</string>
     <string name="presentation_batch_b_genre_label_format">Жанр: %1$s</string>
     <string name="presentation_batch_b_select_a_genre">Выберите жанр</string>
-    <string name="presentation_batch_b_quick_fill">Quick Fill</string>
+    <string name="presentation_batch_b_quick_fill">Быстро заполнить</string>
     <string name="presentation_batch_b_add_custom_genre">Свой жанр</string>
     <string name="presentation_batch_b_new_genre">Новый жанр</string>
     <string name="presentation_batch_b_add_custom_genre_title">Добавить свой жанр</string>

@@ -1,5 +1,7 @@
 package com.unshoo.pixelmusic.presentation.screens.expressive
 
+import com.unshoo.pixelmusic.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -166,7 +168,7 @@ fun ExpressiveNewReleasesContent(
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Back",
+                        contentDescription = stringResource(R.string.ui_label_back),
                         tint = MaterialTheme.colorScheme.onSurface
                     )
                 }
@@ -174,7 +176,7 @@ fun ExpressiveNewReleasesContent(
                 Spacer(modifier = Modifier.width(8.dp))
 
                 Text(
-                    text = "New releases",
+                    text = stringResource(R.string.ui_label_new_releases),
                     fontFamily = GoogleSansRounded,
                     fontWeight = FontWeight.Bold,
                     fontSize = 24.sp,
@@ -241,7 +243,7 @@ fun ExpressiveNewReleasesContent(
                                             .padding(horizontal = 10.dp, vertical = 4.dp)
                                     ) {
                                         Text(
-                                            text = "RELEASED",
+                                            text = stringResource(R.string.ui_label_released),
                                             fontFamily = GoogleSansRounded,
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 11.sp,
@@ -347,7 +349,7 @@ fun ExpressiveNewReleasesContent(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = if (selectedFilter == NewReleasesFilter.ALBUMS) "All Albums & Singles" else "Albums & singles",
+                            text = if (selectedFilter == NewReleasesFilter.ALBUMS) stringResource(R.string.ui_state_all_albums_singles) else stringResource(R.string.ui_state_albums_singles),
                             fontFamily = GoogleSansRounded,
                             fontWeight = FontWeight.Bold,
                             fontSize = 20.sp,
@@ -371,7 +373,7 @@ fun ExpressiveNewReleasesContent(
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Shuffle,
-                                    contentDescription = "Shuffle first 15 albums",
+                                    contentDescription = stringResource(R.string.ui_label_shuffle_first_15_albums),
                                     tint = MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.size(17.dp)
                                 )
@@ -389,7 +391,7 @@ fun ExpressiveNewReleasesContent(
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.PlayArrow,
-                                    contentDescription = "Play all albums & singles mix",
+                                    contentDescription = stringResource(R.string.ui_label_play_all_albums_singles_mix),
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
@@ -462,7 +464,7 @@ fun ExpressiveNewReleasesContent(
                                 )
 
                                 Text(
-                                    text = "Album • ${item.artist}",
+                                    text = stringResource(R.string.ui_label_dynamic_album_1_s, item.artist),
                                     fontFamily = GoogleSansRounded,
                                     fontWeight = FontWeight.Normal,
                                     fontSize = 12.sp,
@@ -533,7 +535,7 @@ fun ExpressiveNewReleasesContent(
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Shuffle,
-                                    contentDescription = "Shuffle songs list",
+                                    contentDescription = stringResource(R.string.ui_label_shuffle_songs_list),
                                     tint = MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.size(17.dp)
                                 )
@@ -554,7 +556,7 @@ fun ExpressiveNewReleasesContent(
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.PlayArrow,
-                                    contentDescription = "Play all songs list",
+                                    contentDescription = stringResource(R.string.ui_label_play_all_songs_list),
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
@@ -634,7 +636,7 @@ fun ExpressiveNewReleasesContent(
                                 if (isCurrentPlaying) {
                                     Icon(
                                         imageVector = Icons.Rounded.GraphicEq,
-                                        contentDescription = "Playing",
+                                        contentDescription = stringResource(R.string.ui_label_playing),
                                         tint = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(22.dp)
                                     )

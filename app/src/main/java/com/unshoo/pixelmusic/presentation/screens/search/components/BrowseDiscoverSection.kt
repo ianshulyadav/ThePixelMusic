@@ -1,5 +1,7 @@
 package com.unshoo.pixelmusic.presentation.screens.search.components
 
+import com.unshoo.pixelmusic.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -178,7 +180,7 @@ fun BrowseDiscoverSection(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text(
-            text = "Browse & Discover",
+            text = stringResource(R.string.ui_label_browse_discover),
             fontFamily = GoogleSansRounded,
             fontWeight = FontWeight.Bold,
             fontSize = 18.5.sp,
@@ -188,8 +190,8 @@ fun BrowseDiscoverSection(
 
         val card0: @Composable (Modifier) -> Unit = { cardModifier ->
             BrowseDiscoverCard(
-                title = "New releases",
-                subtitle = "Fresh albums & singles",
+                title = stringResource(R.string.ui_label_new_releases),
+                subtitle = stringResource(R.string.ui_label_fresh_albums_singles),
                 icon = Icons.Rounded.Album,
                 badgeBgColor = newReleasesBadgeBg,
                 badgeIconColor = newReleasesBadgeIcon,
@@ -200,8 +202,8 @@ fun BrowseDiscoverSection(
         }
         val card1: @Composable (Modifier) -> Unit = { cardModifier ->
             BrowseDiscoverCard(
-                title = "Charts",
-                subtitle = "Top trending tracks",
+                title = stringResource(R.string.ui_label_charts),
+                subtitle = stringResource(R.string.ui_label_top_trending_tracks),
                 icon = Icons.AutoMirrored.Rounded.TrendingUp,
                 badgeBgColor = chartsBadgeBg,
                 badgeIconColor = chartsBadgeIcon,
@@ -212,8 +214,8 @@ fun BrowseDiscoverSection(
         }
         val card2: @Composable (Modifier) -> Unit = { cardModifier ->
             BrowseDiscoverCard(
-                title = "Moods & genres",
-                subtitle = "Vibes for every mood",
+                title = stringResource(R.string.ui_label_moods_genres_alt),
+                subtitle = stringResource(R.string.ui_label_vibes_for_every_mood),
                 icon = Icons.Rounded.SentimentSatisfied,
                 badgeBgColor = moodsBadgeBg,
                 badgeIconColor = moodsBadgeIcon,
@@ -224,8 +226,8 @@ fun BrowseDiscoverSection(
         }
         val card3: @Composable (Modifier) -> Unit = { cardModifier ->
             BrowseDiscoverCard(
-                title = "Podcasts",
-                subtitle = "Shows & episodes",
+                title = stringResource(R.string.ui_label_podcasts),
+                subtitle = stringResource(R.string.ui_label_shows_episodes),
                 icon = Icons.Rounded.Podcasts,
                 badgeBgColor = podcastsBadgeBg,
                 badgeIconColor = podcastsBadgeIcon,
@@ -333,7 +335,7 @@ fun RecentSearchPillItem(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.DeleteOutline,
-                    contentDescription = "Remove search",
+                    contentDescription = stringResource(R.string.ui_label_remove_search),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
                     modifier = Modifier.size(19.dp)
                 )
@@ -376,7 +378,7 @@ fun RecentSearchesSection(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "Recent searches",
+                text = stringResource(R.string.ui_label_recent_searches),
                 fontFamily = GoogleSansRounded,
                 fontWeight = FontWeight.Bold,
                 fontSize = 18.5.sp,
@@ -388,7 +390,7 @@ fun RecentSearchesSection(
                 contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
             ) {
                 Text(
-                    text = "Clear all",
+                    text = stringResource(R.string.ui_label_clear_all),
                     fontFamily = GoogleSansRounded,
                     fontWeight = FontWeight.Bold,
                     fontSize = 13.5.sp,
@@ -503,7 +505,7 @@ private fun RecentSearchQueryItem(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.DeleteOutline,
-                    contentDescription = "Remove from recent",
+                    contentDescription = stringResource(R.string.ui_label_remove_from_recent),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
                     modifier = Modifier.size(19.dp)
                 )
@@ -577,7 +579,7 @@ private fun RecentSearchPickItem(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.DeleteOutline,
-                    contentDescription = "Remove from recent",
+                    contentDescription = stringResource(R.string.ui_label_remove_from_recent),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
                     modifier = Modifier.size(19.dp)
                 )

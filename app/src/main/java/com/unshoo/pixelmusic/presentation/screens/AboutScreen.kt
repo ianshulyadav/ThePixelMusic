@@ -313,7 +313,7 @@ fun AboutScreen(
             item(key = "more_actions_title") {
                 Spacer(modifier = Modifier.height(24.dp))
                 Text(
-                    text = "App Information",
+                    text = stringResource(R.string.ui_label_app_information),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,
@@ -489,7 +489,7 @@ private fun AboutHeroCard(
                                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                                     val clip = android.content.ClipData.newPlainText("PixelMusic Version", displayVersion)
                                     clipboard.setPrimaryClip(clip)
-                                    android.widget.Toast.makeText(context, "Copied: $displayVersion", android.widget.Toast.LENGTH_SHORT).show()
+                                    android.widget.Toast.makeText(context, context.getString(R.string.ui_message_copied_1_s, displayVersion), android.widget.Toast.LENGTH_SHORT).show()
                                 },
                                 onLongPress = {
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -638,7 +638,7 @@ private fun SocialLinksColumn() {
                         maxLines = 1,
                     )
                     Text(
-                        text = "t.me/PixelMusicApp",
+                        text = stringResource(R.string.ui_label_t_me_pixelmusicapp),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.75f),
                         maxLines = 1,
@@ -698,7 +698,7 @@ private fun SocialLinksColumn() {
                         maxLines = 1,
                     )
                     Text(
-                        text = "ianshulyadav/PixelMusicApp",
+                        text = stringResource(R.string.ui_label_ianshulyadav_pixelmusicapp),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -773,7 +773,7 @@ fun DonateOptionsDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "Choose your preferred payment method:",
+                    text = stringResource(R.string.ui_label_choose_your_preferred_payment_method),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(bottom = 4.dp)
@@ -814,13 +814,13 @@ fun DonateOptionsDialog(
 
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "UPI (India)",
+                                text = stringResource(R.string.ui_label_upi_india),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                             Text(
-                                text = "UPI Apps (Only for India)",
+                                text = stringResource(R.string.ui_label_upi_apps_only_for_india),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f)
                             )
@@ -872,13 +872,13 @@ fun DonateOptionsDialog(
 
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Ko-fi (International)",
+                                text = stringResource(R.string.ui_label_ko_fi_international),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onTertiaryContainer
                             )
                             Text(
-                                text = "Card / PayPal / Global",
+                                text = stringResource(R.string.ui_label_card_paypal_global),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.75f)
                             )
@@ -896,7 +896,7 @@ fun DonateOptionsDialog(
         },
         confirmButton = {
             androidx.compose.material3.TextButton(onClick = onDismiss) {
-                Text("Close")
+                Text(stringResource(R.string.ui_label_close))
             }
         }
     )
@@ -945,7 +945,7 @@ private fun UpiPaymentDialog(
                     }
                 }
                 Text(
-                    text = "UPI Payment",
+                    text = stringResource(R.string.ui_label_upi_payment),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold
                 )
@@ -958,7 +958,7 @@ private fun UpiPaymentDialog(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    text = "Scan QR code or launch any installed UPI app",
+                    text = stringResource(R.string.ui_label_scan_qr_code_or_launch_any_installed_upi_app),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center
@@ -992,7 +992,7 @@ private fun UpiPaymentDialog(
                             .data(qrApiUrl)
                             .crossfade(false)
                             .build(),
-                        contentDescription = "UPI QR Code",
+                        contentDescription = stringResource(R.string.ui_label_upi_qr_code),
                         modifier = Modifier.fillMaxSize()
                     )
                 }
@@ -1004,7 +1004,7 @@ private fun UpiPaymentDialog(
                             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                             val clip = android.content.ClipData.newPlainText("UPI ID", upiId)
                             clipboard.setPrimaryClip(clip)
-                            android.widget.Toast.makeText(context, "UPI ID copied: $upiId", android.widget.Toast.LENGTH_SHORT).show()
+                            android.widget.Toast.makeText(context, context.getString(R.string.ui_message_upi_id_copied_1_s, upiId), android.widget.Toast.LENGTH_SHORT).show()
                         },
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.surfaceContainerHighest,
@@ -1017,7 +1017,7 @@ private fun UpiPaymentDialog(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.ContentCopy,
-                            contentDescription = "Copy UPI ID",
+                            contentDescription = stringResource(R.string.ui_label_copy_upi_id),
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(18.dp)
                         )
@@ -1045,7 +1045,7 @@ private fun UpiPaymentDialog(
                             clipboard.setPrimaryClip(clip)
                             android.widget.Toast.makeText(
                                 context,
-                                "No UPI app found. UPI ID copied: $upiId",
+                                context.getString(R.string.ui_message_no_upi_app_found_upi_id_copied_1_s, upiId),
                                 android.widget.Toast.LENGTH_LONG
                             ).show()
                         }
@@ -1064,7 +1064,7 @@ private fun UpiPaymentDialog(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Pay with UPI App",
+                        text = stringResource(R.string.ui_label_pay_with_upi_app),
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold
                     )
@@ -1073,7 +1073,7 @@ private fun UpiPaymentDialog(
         },
         confirmButton = {
             androidx.compose.material3.TextButton(onClick = onDismiss) {
-                Text("Done")
+                Text(stringResource(R.string.ui_label_done))
             }
         }
     )
@@ -1177,14 +1177,14 @@ private fun RateAppCard() {
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Rate PixelMusic",
+                    text = stringResource(R.string.ui_label_rate_pixelmusic),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                 )
                 Text(
-                    text = "Star us on GitHub",
+                    text = stringResource(R.string.ui_label_star_us_on_github),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -1243,14 +1243,14 @@ private fun ShareAppCard() {
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Share App",
+                    text = stringResource(R.string.ui_label_share_app),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                 )
                 Text(
-                    text = "Recommend PixelMusic to others",
+                    text = stringResource(R.string.ui_label_recommend_pixelmusic_to_others),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -1363,7 +1363,7 @@ private fun PrivacyPolicyDialog(
                 Spacer(modifier = Modifier.height(16.dp))
 
                 Text(
-                    text = "Privacy Policy",
+                    text = stringResource(R.string.ui_label_privacy_policy),
                     style = MaterialTheme.typography.titleLarge.copy(fontSize = 22.sp),
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,
@@ -1373,7 +1373,7 @@ private fun PrivacyPolicyDialog(
                 Spacer(modifier = Modifier.height(6.dp))
                 
                 Text(
-                    text = "Last Updated: May 2026",
+                    text = stringResource(R.string.ui_label_last_updated_may_2026),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                 )

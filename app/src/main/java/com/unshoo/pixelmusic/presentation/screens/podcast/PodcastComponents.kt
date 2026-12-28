@@ -2,6 +2,8 @@
 
 package com.unshoo.pixelmusic.presentation.screens.podcast
 
+import com.unshoo.pixelmusic.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -214,7 +216,7 @@ internal fun PodcastSectionHeader(
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                    contentDescription = "See all $title",
+                    contentDescription = stringResource(R.string.ui_label_dynamic_see_all_1_s, title),
                     tint = MaterialTheme.colorScheme.onSurface,
                 )
             }
@@ -334,7 +336,7 @@ internal fun PodcastEpisodeCard(
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             if (isPlaying) Icons.Rounded.Equalizer else Icons.Rounded.PlayArrow,
-                            contentDescription = "Now playing",
+                            contentDescription = stringResource(R.string.ui_label_now_playing_alt),
                             tint = colors.onAccent,
                             modifier = Modifier.size(20.dp),
                         )
@@ -491,7 +493,7 @@ internal fun PodcastEpisodeRow(
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     if (isCurrent && isPlaying) Icons.Rounded.Equalizer else Icons.Rounded.PlayArrow,
-                    contentDescription = "Play episode",
+                    contentDescription = stringResource(R.string.ui_label_play_episode),
                     tint = colors.onAccent,
                 )
             }

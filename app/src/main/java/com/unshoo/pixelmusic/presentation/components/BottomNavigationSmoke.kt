@@ -1,5 +1,7 @@
 package com.unshoo.pixelmusic.presentation.components
 
+import com.unshoo.pixelmusic.R
+import androidx.compose.ui.res.stringResource
 import android.content.res.Configuration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -131,13 +133,13 @@ private fun BottomNavigationSmokePreviewContent(isDark: Boolean) {
                             )
                             Column {
                                 Text(
-                                    text = "Track Title #${index + 1}",
+                                    text = stringResource(R.string.ui_label_dynamic_track_title_1_s, index + 1),
                                     style = MaterialTheme.typography.bodyLarge,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "Artist Name • Album",
+                                    text = stringResource(R.string.ui_label_artist_name_album),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -192,19 +194,19 @@ private fun BottomNavigationSmokePreviewContent(isDark: Boolean) {
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = "Home",
+                                    text = stringResource(R.string.ui_label_home),
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSecondaryContainer
                                 )
                             }
                             Text(
-                                text = "Explore",
+                                text = stringResource(R.string.ui_label_explore),
                                 fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
-                                text = "Library",
+                                text = stringResource(R.string.ui_label_library),
                                 fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -220,7 +222,7 @@ private fun BottomNavigationSmokePreviewContent(isDark: Boolean) {
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Text(
-                                text = "Search",
+                                text = stringResource(R.string.ui_label_search),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary

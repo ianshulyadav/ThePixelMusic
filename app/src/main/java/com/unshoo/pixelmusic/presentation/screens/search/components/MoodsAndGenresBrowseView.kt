@@ -1,5 +1,7 @@
 package com.unshoo.pixelmusic.presentation.screens.search.components
 
+import com.unshoo.pixelmusic.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
@@ -113,7 +115,7 @@ fun MoodsAndGenresBrowseView(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Recent Searches",
+                        text = stringResource(R.string.ui_label_recent_searches_alt),
                         style = MaterialTheme.typography.titleSmall.copy(
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
@@ -121,7 +123,7 @@ fun MoodsAndGenresBrowseView(
                     )
                     TextButton(onClick = onClearAllHistory) {
                         Text(
-                            text = "Clear all",
+                            text = stringResource(R.string.ui_label_clear_all),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -169,7 +171,7 @@ fun MoodsAndGenresBrowseView(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Close,
-                                        contentDescription = "Remove",
+                                        contentDescription = stringResource(R.string.ui_label_remove),
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                                         modifier = Modifier.size(14.dp)
                                     )
@@ -241,7 +243,7 @@ fun MoodsAndGenresBrowseView(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Moods & moments",
+                        text = stringResource(R.string.ui_label_moods_moments),
                         style = MaterialTheme.typography.titleLarge.copy(
                             fontWeight = FontWeight.Bold,
                             fontSize = 22.sp,
@@ -310,7 +312,7 @@ fun MoodsAndGenresBrowseView(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Genres",
+                        text = stringResource(R.string.ui_label_genres),
                         style = MaterialTheme.typography.titleLarge.copy(
                             fontWeight = FontWeight.Bold,
                             fontSize = 22.sp,

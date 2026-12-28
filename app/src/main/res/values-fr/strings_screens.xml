@@ -187,7 +187,7 @@
     <string name="about_spotlight_subtitle">Reconnaissance des collaborateurs ayant un impact majeur.</string>
     <string name="about_contributors_section_title">Contributeurs open source</string>
     <string name="about_contributors_section_subtitle">Liste des contributeurs en direct de GitHub.</string>
-    <string name="about_signal_open_source">Open source</string>
+    <string name="about_signal_open_source">Source ouverte</string>
     <string name="about_signal_community_first">Priorité à la communauté</string>
     <string name="about_signal_material3">Material 3 expressif</string>
     <string name="cd_open_github_profile">Ouvrir le profil GitHub</string>
@@ -251,7 +251,7 @@
     <string name="dash_status_saving_songs_format">Enregistrement des chansons %1$d dans la base de données…</string>
     <string name="dash_status_no_songs_found">Aucune chanson de la bibliothèque trouvée</string>
     <string name="dash_status_library_sync_complete">Synchronisation de la bibliothèque terminée</string>
-    <string name="song_info_resolving_format">Résolution du format audio...</string>
+    <string name="song_info_resolving_format">Résolution du format audio · %1$s • %2$s kbps • %3$s</string>
     <string name="cd_back">Retour</string>
     <string name="cd_search">Rechercher</string>
     <string name="search_results">Résultats de recherche</string>
@@ -406,7 +406,7 @@
     <string name="about_i_understand">J\'ai compris</string>
 
     <!-- Automated Comprehensive Translations -->
-    <string name="tab_playlists">PLAYLISTS</string>
+    <string name="tab_playlists">Playlists</string>
     <string name="tab_folders">DOSSIERS</string>
     <string name="tab_liked">TITRES LIKÉS</string>
     <string name="home_todays_mix_subtitle">Le mix du jour pour vous</string>

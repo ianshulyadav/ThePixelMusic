@@ -2,6 +2,8 @@
 
 package com.unshoo.pixelmusic.presentation.screens
 
+import com.unshoo.pixelmusic.R
+import androidx.compose.ui.res.stringResource
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -141,7 +143,7 @@ fun FeedPlaylistDetailScreen(
                         Button(onClick = { viewModel.retry() }) {
                             Icon(Icons.Rounded.Refresh, contentDescription = null)
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Retry", fontFamily = GoogleSansRounded)
+                            Text(stringResource(R.string.ui_label_retry), fontFamily = GoogleSansRounded)
                         }
                     }
                 }
@@ -203,7 +205,7 @@ fun FeedPlaylistDetailScreen(
                 },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.ui_label_back))
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -244,7 +246,7 @@ fun FeedPlaylistDetailScreen(
                         Button(onClick = { viewModel.retry() }) {
                             Icon(Icons.Rounded.Refresh, contentDescription = null)
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Retry", fontFamily = GoogleSansRounded)
+                            Text(stringResource(R.string.ui_label_retry), fontFamily = GoogleSansRounded)
                         }
                     }
                 }
@@ -378,7 +380,7 @@ fun FeedPlaylistDetailScreen(
                                     ) {
                                         Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
                                         Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Play", fontWeight = FontWeight.SemiBold, fontFamily = GoogleSansRounded)
+                                        Text(stringResource(R.string.ui_label_play), fontWeight = FontWeight.SemiBold, fontFamily = GoogleSansRounded)
                                     }
 
                                     FilledTonalButton(
@@ -399,7 +401,7 @@ fun FeedPlaylistDetailScreen(
                                     ) {
                                         Icon(Icons.Rounded.Shuffle, contentDescription = null, modifier = Modifier.size(20.dp))
                                         Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Shuffle", fontWeight = FontWeight.SemiBold, fontFamily = GoogleSansRounded)
+                                        Text(stringResource(R.string.ui_label_shuffle), fontWeight = FontWeight.SemiBold, fontFamily = GoogleSansRounded)
                                     }
                                 }
 
@@ -423,13 +425,13 @@ fun FeedPlaylistDetailScreen(
                                     )
                                     Spacer(modifier = Modifier.height(12.dp))
                                     Text(
-                                        text = "No tracks found",
+                                        text = stringResource(R.string.ui_label_no_tracks_found),
                                         style = MaterialTheme.typography.titleMedium,
                                         fontFamily = GoogleSansRounded,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
-                                        text = "Latest releases will appear here.",
+                                        text = stringResource(R.string.ui_label_latest_releases_will_appear_here),
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         fontFamily = GoogleSansRounded
@@ -590,14 +592,14 @@ fun FeedPlaylistDetailScreen(
             },
             title = {
                 Text(
-                    text = "Not Interested",
+                    text = stringResource(R.string.ui_label_not_interested),
                     fontFamily = GoogleSansRounded,
                     fontWeight = FontWeight.Bold
                 )
             },
             text = {
                 Text(
-                    text = "Permanently hide \"${song.title}\" by ${song.artist} from new releases?",
+                    text = stringResource(R.string.ui_label_dynamic_permanently_hide_1_s_by_2_s_from_new_releases, song.title, song.artist),
                     fontFamily = GoogleSansRounded
                 )
             },
@@ -615,12 +617,12 @@ fun FeedPlaylistDetailScreen(
                         contentColor = MaterialTheme.colorScheme.onError
                     )
                 ) {
-                    Text("Block", fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.ui_label_block), fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { songToBlock = null }) {
-                    Text("Cancel")
+                    Text(stringResource(R.string.ui_label_cancel))
                 }
             }
         )

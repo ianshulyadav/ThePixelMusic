@@ -251,7 +251,7 @@
     <string name="dash_status_saving_songs_format">Lagrer %1$d-sanger i databasen...</string>
     <string name="dash_status_no_songs_found">Ingen biblioteksanger funnet</string>
     <string name="dash_status_library_sync_complete">Biblioteksynkronisering fullført</string>
-    <string name="song_info_resolving_format">Løser lydformat...</string>
+    <string name="song_info_resolving_format">Løser lydformat · %1$s • %2$s kbps • %3$s</string>
     <string name="cd_back">Tilbake</string>
     <string name="cd_search">Søk</string>
     <string name="search_results">Søkeresultater</string>

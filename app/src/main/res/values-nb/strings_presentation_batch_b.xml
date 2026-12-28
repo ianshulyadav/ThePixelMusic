@@ -52,7 +52,7 @@
     <string name="presentation_batch_b_clear">Tøm</string>
     <string name="presentation_batch_b_genre_label_format">Sjanger: %1$s</string>
     <string name="presentation_batch_b_select_a_genre">Velg en sjanger</string>
-    <string name="presentation_batch_b_quick_fill">Quick Fill</string>
+    <string name="presentation_batch_b_quick_fill">Haste fylle</string>
     <string name="presentation_batch_b_add_custom_genre">Legg til egendefinert</string>
     <string name="presentation_batch_b_new_genre">Ny sjanger</string>
     <string name="presentation_batch_b_add_custom_genre_title">Legg til egendefinert sjanger</string>

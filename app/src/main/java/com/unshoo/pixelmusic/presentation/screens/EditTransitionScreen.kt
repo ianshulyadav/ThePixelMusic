@@ -170,7 +170,7 @@ fun EditTransitionScreen(
 //                    modifier = Modifier.padding(),
 //                    onClick = { viewModel.saveSettings() },
 //                    icon = { Icon(Icons.Rounded.Save, contentDescription = null) },
-//                    text = { Text("Save changes") },
+//                    text = { Text(stringResource(R.string.ui_label_save_changes)) },
 //                    containerColor = MaterialTheme.colorScheme.primaryContainer,
 //                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
 //                    elevation = androidx.compose.material3.FloatingActionButtonDefaults.elevation(0.dp) // Flat style for consistency

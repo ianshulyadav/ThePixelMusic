@@ -1,5 +1,7 @@
 package com.unshoo.pixelmusic.presentation.components.player
 
+import com.unshoo.pixelmusic.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
@@ -305,7 +307,7 @@ internal fun AnimatedPlaybackControls(
                     ) { tint, iconMod ->
                         Icon(
                             imageVector = Icons.Rounded.SkipPrevious,
-                            contentDescription = "Anterior",
+                            contentDescription = stringResource(R.string.ui_label_previous),
                             tint = tint,
                             modifier = iconMod.size(iconSize)
                         )
@@ -462,7 +464,7 @@ internal fun AnimatedPlaybackControls(
                     ) { tint, iconMod ->
                         Icon(
                             imageVector = Icons.Rounded.SkipNext,
-                            contentDescription = "Siguiente",
+                            contentDescription = stringResource(R.string.ui_label_next),
                             tint = tint,
                             modifier = iconMod.size(iconSize)
                         )

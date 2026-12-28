@@ -156,7 +156,7 @@ fun SmartStorageScreen(
                             ),
                             modifier = Modifier.padding(start = 4.dp)
                         ) {
-                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.ui_label_back))
                         }
                     },
                     actions = {
@@ -303,8 +303,8 @@ private fun ReviewTabContent(uiState: StorageSenseUiState, viewModel: StorageSen
             candidates.isEmpty() -> item(key = "clean", contentType = "status") {
                 StatusCard(
                     icon = Icons.Rounded.CleaningServices,
-                    title = "Library is clean",
-                    description = "No forgotten tracks match your rules right now."
+                    title = stringResource(R.string.ui_label_library_is_clean),
+                    description = stringResource(R.string.ui_label_no_forgotten_tracks_match_your_rules_right_now)
                 )
             }
 
@@ -318,7 +318,7 @@ private fun ReviewTabContent(uiState: StorageSenseUiState, viewModel: StorageSen
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         SectionTitle(
-                            text = "Forgotten tracks (${candidates.size})",
+                            text = stringResource(R.string.ui_label_dynamic_forgotten_tracks_1_s, candidates.size),
                             modifier = Modifier.weight(1f)
                         )
                         TextButton(
@@ -373,7 +373,7 @@ private fun SelectionBar(uiState: StorageSenseUiState, onMoveToTrash: () -> Unit
                     color = scheme.onSurface
                 )
                 Text(
-                    text = "Frees ${formatBytes(selectedBytes)}",
+                    text = stringResource(R.string.ui_label_dynamic_frees_1_s, formatBytes(selectedBytes)),
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant
                 )
@@ -387,7 +387,7 @@ private fun SelectionBar(uiState: StorageSenseUiState, onMoveToTrash: () -> Unit
             ) {
                 Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("Move to trash", fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.ui_label_move_to_trash), fontWeight = FontWeight.SemiBold)
             }
         }
     }
@@ -456,7 +456,7 @@ private fun AppCacheCard(info: StorageSpaceInfo, viewModel: StorageSenseViewMode
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = "App cache",
+                    text = stringResource(R.string.ui_label_app_cache),
                     style = MaterialTheme.typography.titleMedium,
                     fontFamily = GoogleSansRounded,
                     fontWeight = FontWeight.Bold,
@@ -466,7 +466,7 @@ private fun AppCacheCard(info: StorageSpaceInfo, viewModel: StorageSenseViewMode
                 FilledTonalButton(
                     onClick = viewModel::clearAllReclaimable,
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
-                ) { Text("Clean all") }
+                ) { Text(stringResource(R.string.ui_label_clean_all)) }
             }
             CacheRow(Icons.Rounded.MusicNote, "Stream playback cache", "Expired: ${formatBytes(info.expiredStreamBytes)}",
                 formatBytes(info.streamCacheBytes), "Clear", viewModel::clearStreamCache)
@@ -524,8 +524,8 @@ private fun TrashTabContent(uiState: StorageSenseUiState, viewModel: StorageSens
         AlertDialog(
             onDismissRequest = { confirmEmpty = false },
             icon = { Icon(Icons.Rounded.Delete, contentDescription = null) },
-            title = { Text("Empty trash?") },
-            text = { Text("Permanently delete ${trashItems.size} track(s) from this device? This cannot be undone.") },
+            title = { Text(stringResource(R.string.ui_label_empty_trash)) },
+            text = { Text(stringResource(R.string.ui_label_dynamic_permanently_delete_1_s_track_s_from_this_device_this_cannot_be_undone, trashItems.size)) },
             confirmButton = {
                 Button(
                     onClick = {
@@ -533,9 +533,9 @@ private fun TrashTabContent(uiState: StorageSenseUiState, viewModel: StorageSens
                         viewModel.emptyTrash()
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = scheme.error, contentColor = scheme.onError)
-                ) { Text("Delete for good") }
+                ) { Text(stringResource(R.string.ui_label_delete_for_good)) }
             },
-            dismissButton = { TextButton(onClick = { confirmEmpty = false }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { confirmEmpty = false }) { Text(stringResource(R.string.ui_label_cancel)) } }
         )
     }
 
@@ -575,7 +575,7 @@ private fun TrashTabContent(uiState: StorageSenseUiState, viewModel: StorageSens
                                 color = scheme.onSurfaceVariant
                             )
                         }
-                        TextButton(onClick = { viewModel.recoverPlaylist(playlist.id) }) { Text("Recover") }
+                        TextButton(onClick = { viewModel.recoverPlaylist(playlist.id) }) { Text(stringResource(R.string.ui_label_recover)) }
                     }
                 }
             }
@@ -654,7 +654,7 @@ private fun TrashItemRow(item: StorageTrashItem, retentionDays: Int, onRestore: 
                 )
                 Spacer(Modifier.height(6.dp))
                 InfoChip(
-                    text = if (daysLeft <= 1) "Deleted within a day" else "Deleted in $daysLeft days",
+                    text = if (daysLeft <= 1) stringResource(R.string.ui_state_deleted_within_a_day) else stringResource(R.string.ui_state_deleted_in_1_s_days, daysLeft),
                     container = scheme.tertiaryContainer,
                     content = scheme.onTertiaryContainer
                 )
@@ -666,7 +666,7 @@ private fun TrashItemRow(item: StorageTrashItem, retentionDays: Int, onRestore: 
                     contentColor = scheme.primary
                 )
             ) {
-                Icon(Icons.Rounded.Restore, contentDescription = "Restore")
+                Icon(Icons.Rounded.Restore, contentDescription = stringResource(R.string.ui_label_restore))
             }
         }
     }
@@ -679,6 +679,8 @@ private fun TrashItemRow(item: StorageTrashItem, retentionDays: Int, onRestore: 
 @Composable
 private fun RulesTabContent(uiState: StorageSenseUiState, viewModel: StorageSenseViewModel) {
     val enabled = uiState.smartStorageEnabled
+    val forgottenTitle = stringResource(R.string.ui_label_what_counts_as_forgotten)
+    val safetyTitle = stringResource(R.string.ui_label_safety_net)
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
@@ -687,13 +689,13 @@ private fun RulesTabContent(uiState: StorageSenseUiState, viewModel: StorageSens
         item(key = "enable", contentType = "master") {
             Column {
                 SwitchPill(
-                    title = "Enable Smart Storage",
+                    title = stringResource(R.string.ui_label_enable_smart_storage),
                     checked = enabled,
                     onCheckedChange = viewModel::setSmartStorageEnabled,
                     emphasized = false
                 )
                 Text(
-                    text = "Scan the library for forgotten tracks and run trash maintenance in the background.",
+                    text = stringResource(R.string.ui_label_scan_the_library_for_forgotten_tracks_and_run_trash_maintenance_i),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)
@@ -702,10 +704,10 @@ private fun RulesTabContent(uiState: StorageSenseUiState, viewModel: StorageSens
         }
 
         // Rules that only matter while Smart Storage is on are dimmed and locked when it is off.
-        ruleSection(key = "forgotten", title = "What counts as forgotten", enabled = enabled) {
+        ruleSection(key = "forgotten", title = forgottenTitle, enabled = enabled) {
             OptionsCard(
-                title = "Not played for",
-                subtitle = "A track is only suggested once it has gone untouched this long.",
+                title = stringResource(R.string.ui_label_not_played_for),
+                subtitle = stringResource(R.string.ui_label_a_track_is_only_suggested_once_it_has_gone_untouched_this_long),
                 options = listOf(30 to "1 month", 90 to "3 months", 180 to "6 months", 365 to "1 year", 730 to "2 years"),
                 selected = uiState.unplayedDays,
                 enabled = enabled,
@@ -714,7 +716,7 @@ private fun RulesTabContent(uiState: StorageSenseUiState, viewModel: StorageSens
         }
         ruleItem("never_played", enabled) {
             SwitchPill(
-                title = "Include never-played tracks",
+                title = stringResource(R.string.ui_label_include_never_played_tracks),
                 checked = uiState.includeNeverPlayed,
                 enabled = enabled,
                 onCheckedChange = viewModel::setSmartStorageIncludeNeverPlayed
@@ -722,8 +724,8 @@ private fun RulesTabContent(uiState: StorageSenseUiState, viewModel: StorageSens
         }
         ruleItem("min_size", enabled) {
             OptionsCard(
-                title = "Minimum file size",
-                subtitle = "Skip small files that would not free meaningful space.",
+                title = stringResource(R.string.ui_label_minimum_file_size),
+                subtitle = stringResource(R.string.ui_label_skip_small_files_that_would_not_free_meaningful_space),
                 options = listOf(0 to "No minimum", 5 to "5 MB", 10 to "10 MB", 25 to "25 MB"),
                 selected = uiState.minFileSizeMb,
                 enabled = enabled,
@@ -731,9 +733,9 @@ private fun RulesTabContent(uiState: StorageSenseUiState, viewModel: StorageSens
             )
         }
 
-        ruleSection(key = "safety", title = "Safety net", enabled = enabled) {
+        ruleSection(key = "safety", title = safetyTitle, enabled = enabled) {
             SwitchPill(
-                title = "Never suggest favourites",
+                title = stringResource(R.string.ui_label_never_suggest_favourites),
                 checked = uiState.neverSuggestFavorites,
                 enabled = enabled,
                 onCheckedChange = viewModel::setSmartStorageNeverSuggestFavorites
@@ -741,8 +743,8 @@ private fun RulesTabContent(uiState: StorageSenseUiState, viewModel: StorageSens
         }
         ruleItem("recent", enabled) {
             OptionsCard(
-                title = "Ignore recently added",
-                subtitle = "Newly imported music is never suggested during this window.",
+                title = stringResource(R.string.ui_label_ignore_recently_added),
+                subtitle = stringResource(R.string.ui_label_newly_imported_music_is_never_suggested_during_this_window),
                 options = listOf(7 to "7 days", 14 to "14 days", 30 to "30 days", 90 to "90 days"),
                 selected = uiState.ignoreRecentDays,
                 enabled = enabled,
@@ -751,8 +753,8 @@ private fun RulesTabContent(uiState: StorageSenseUiState, viewModel: StorageSens
         }
         ruleItem("trash_retention", enabled) {
             OptionsCard(
-                title = "Keep in trash for",
-                subtitle = "How long cleaned-up tracks stay recoverable before they are deleted for good.",
+                title = stringResource(R.string.ui_label_keep_in_trash_for),
+                subtitle = stringResource(R.string.ui_label_how_long_cleaned_up_tracks_stay_recoverable_before_they_are_delet),
                 options = listOf(1 to "1 day", 7 to "7 days", 14 to "14 days", 30 to "30 days", 90 to "90 days"),
                 selected = uiState.trashRetentionDays,
                 enabled = enabled,
@@ -766,8 +768,8 @@ private fun RulesTabContent(uiState: StorageSenseUiState, viewModel: StorageSens
         }
         item(key = "stream_ttl", contentType = "options") {
             OptionsCard(
-                title = "Clear old streams",
-                subtitle = "Cached stream audio older than this is removed automatically.",
+                title = stringResource(R.string.ui_label_clear_old_streams),
+                subtitle = stringResource(R.string.ui_label_cached_stream_audio_older_than_this_is_removed_automatically),
                 options = listOf(7 to "7 days", 14 to "14 days", 30 to "30 days", 90 to "90 days", 0 to "Never"),
                 selected = uiState.streamCacheTtlDays,
                 onSelect = viewModel::setStreamCacheTtlDays
@@ -775,8 +777,8 @@ private fun RulesTabContent(uiState: StorageSenseUiState, viewModel: StorageSens
         }
         item(key = "stream_size", contentType = "options") {
             OptionsCard(
-                title = "Stream cache limit",
-                subtitle = "The most space stream playback may keep on this device.",
+                title = stringResource(R.string.ui_label_stream_cache_limit),
+                subtitle = stringResource(R.string.ui_label_the_most_space_stream_playback_may_keep_on_this_device),
                 options = listOf(512 to "500 MB", 1024 to "1 GB", 2048 to "2 GB", 5120 to "5 GB"),
                 selected = uiState.streamCacheMaxSizeMb,
                 onSelect = viewModel::setStreamCacheMaxSizeMb
@@ -784,14 +786,14 @@ private fun RulesTabContent(uiState: StorageSenseUiState, viewModel: StorageSens
         }
         item(key = "prune_search", contentType = "switch") {
             SwitchPill(
-                title = "Prune old search history",
+                title = stringResource(R.string.ui_label_prune_old_search_history),
                 checked = uiState.autoPruneSearchHistory,
                 onCheckedChange = viewModel::setAutoPruneSearchHistory
             )
         }
         item(key = "clean_invalid", contentType = "switch") {
             SwitchPill(
-                title = "Remove missing tracks",
+                title = stringResource(R.string.ui_label_remove_missing_tracks),
                 checked = uiState.autoCleanInvalidSongs,
                 onCheckedChange = viewModel::setAutoCleanInvalidSongs
             )

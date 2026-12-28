@@ -67,7 +67,7 @@
     <string name="unknown_album">Ukjent album</string>
     <string name="artist_picker_title">Velg en artist</string>
     <string name="artist_picker_supporting_text">Åpne artist-siden for dette sporet.</string>
-    <string name="artist_picker_count_single">1 artist</string>
+    <string name="artist_picker_count_single">1 kunstner</string>
     <string name="artist_picker_count_multiple">%1$d artister</string>
     <string name="artist_picker_primary_label">Hovedartist</string>
     <string name="artist_picker_shortcut_label">Artist-side</string>
@@ -215,7 +215,7 @@
     <string name="sleep_timer_eot_stop_at_end_toast">Avspillingen vil stoppe ved slutten av sporet.</string>
     <string name="sleep_timer_label_previous_track">Forrige spor</string>
     <string name="sleep_timer_label_current_track">Gjeldende spor</string>
-    <string name="sleep_timer_ui_title">Sleep timer</string>
+    <string name="sleep_timer_ui_title">Søvn timer</string>
     <string name="sleep_timer_ui_slider_label_timer">Tidtaker</string>
     <string name="sleep_timer_ui_end_of_current_track">Slutt på gjeldende spor</string>
     <string name="sleep_timer_ui_custom_time">Egendefinert tid</string>

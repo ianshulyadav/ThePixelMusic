@@ -1591,7 +1591,7 @@ fun SaveQueueAsPlaylistSheet(
                             )
 
                             Text(
-                                text = "Visibility",
+                                text = stringResource(R.string.ui_label_visibility),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontFamily = GoogleSansRounded,
                                 fontWeight = FontWeight.Bold,
@@ -1609,7 +1609,7 @@ fun SaveQueueAsPlaylistSheet(
                                 FilterChip(
                                     selected = isLocalSelected,
                                     onClick = { privacyStatus = "LOCAL" },
-                                    label = { Text("Local") },
+                                    label = { Text(stringResource(R.string.ui_label_local)) },
                                     leadingIcon = {
                                         Icon(
                                             painter = painterResource(id = R.drawable.ic_phonef),
@@ -1653,7 +1653,7 @@ fun SaveQueueAsPlaylistSheet(
                                     }
                                 } else {
                                     Text(
-                                        text = "Sign in to YT for Cloud sync",
+                                        text = stringResource(R.string.ui_label_sign_in_to_yt_for_cloud_sync),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                                         modifier = Modifier.align(Alignment.CenterVertically)

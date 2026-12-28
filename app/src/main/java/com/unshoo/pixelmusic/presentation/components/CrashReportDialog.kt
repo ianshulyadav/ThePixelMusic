@@ -96,7 +96,7 @@ fun CrashReportDialog(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            text = "version: ${crashLog.displayVersion} commit:#${crashLog.displayCommitId}",
+                            text = stringResource(R.string.ui_label_dynamic_version_1_s_commit_2_s, crashLog.displayVersion, crashLog.displayCommitId),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

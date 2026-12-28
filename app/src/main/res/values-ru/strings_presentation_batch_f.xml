@@ -131,7 +131,7 @@
     <string name="presentation_batch_f_exp_trigger_mode_locked">Включите хотя бы одну задержку, чтобы разблокировать этот выбор.</string>
     <string name="presentation_batch_f_exp_threshold_title">Порог (Threshold)</string>
     <string name="presentation_batch_f_exp_threshold_subtitle">Использует процент развертывания.</string>
-    <string name="presentation_batch_f_exp_drag_release_title">Drag release</string>
+    <string name="presentation_batch_f_exp_drag_release_title">Сброс с помощью перетаскивания</string>
     <string name="presentation_batch_f_exp_drag_release_subtitle">Переключение только после отпускания жеста.</string>
     <string name="presentation_batch_f_exp_expand_threshold_title">Порог развертывания</string>
     <string name="presentation_batch_f_exp_expand_threshold_subtitle">Насколько должна быть развернута панель, чтобы появился контент.</string>

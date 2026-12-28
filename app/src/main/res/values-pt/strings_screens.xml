@@ -232,7 +232,7 @@ Mix</string>
     <string name="toast_added_to_queue">Adicionado à fila</string>
     <string name="toast_playing_next">Jogando a seguir</string>
     <string name="error_share_song_format">Não foi possível compartilhar a música: %1$s</string>
-    <string name="song_info_resolving_format">Resolvendo formato de áudio...</string>
+    <string name="song_info_resolving_format">Resolvendo formato de áudio · %1$s • %2$s kbps • %3$s</string>
     <string name="cd_back">Voltar</string>
     <string name="cd_search">Pesquisar</string>
     <string name="search_results">Resultados da pesquisa</string>
@@ -387,7 +387,7 @@ Mix</string>
     <string name="about_i_understand">Entendi</string>
 
     <!-- Automated Comprehensive Translations -->
-    <string name="tab_playlists">PLAYLISTS</string>
+    <string name="tab_playlists">Playlists</string>
     <string name="tab_folders">PASTAS</string>
     <string name="tab_liked">CURTIDAS</string>
     <string name="home_todays_mix_subtitle">O mix de hoje para você</string>

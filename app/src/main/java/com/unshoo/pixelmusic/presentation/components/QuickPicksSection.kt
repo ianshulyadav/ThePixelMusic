@@ -169,11 +169,11 @@ fun QuickPicksSection(
 
     val handlePlayNext: (Song) -> Unit = onPlayNext ?: { song ->
         playerViewModel.addSongNextToQueue(song)
-        Toast.makeText(context, "Playing next", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, context.getString(R.string.ui_message_playing_next), Toast.LENGTH_SHORT).show()
     }
     val handleAddToQueue: (Song) -> Unit = onAddToQueue ?: { song ->
         playerViewModel.addSongToQueue(song)
-        Toast.makeText(context, "Added to queue", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, context.getString(R.string.ui_message_added_to_queue), Toast.LENGTH_SHORT).show()
     }
     val handleDownload: (Song) -> Unit = onDownload ?: { song ->
         if (song.telegramFileId != null && song.youtubeId == null) {
@@ -181,7 +181,7 @@ fun QuickPicksSection(
         } else {
             songInfoViewModel.downloadYoutubeSong(song)
         }
-        Toast.makeText(context, "Download started", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, context.getString(R.string.ui_message_download_started), Toast.LENGTH_SHORT).show()
     }
 
     Column(
@@ -840,7 +840,7 @@ private fun QuickPickOptionsMenu(
             DropdownMenuItem(
                 text = {
                     Text(
-                        text = "Play next",
+                        text = stringResource(R.string.ui_label_play_next),
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Medium
                     )
@@ -860,7 +860,7 @@ private fun QuickPickOptionsMenu(
             DropdownMenuItem(
                 text = {
                     Text(
-                        text = "Add to queue",
+                        text = stringResource(R.string.ui_label_add_to_queue),
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Medium
                     )
@@ -880,7 +880,7 @@ private fun QuickPickOptionsMenu(
             DropdownMenuItem(
                 text = {
                     Text(
-                        text = "Download",
+                        text = stringResource(R.string.ui_label_download),
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Medium
                     )

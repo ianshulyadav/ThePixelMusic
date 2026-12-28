@@ -618,7 +618,7 @@ private fun ExpressiveDailyMixHeader(
                 Icon(
                     modifier = Modifier.size(20.dp),
                     painter = painterResource(R.drawable.rounded_instant_mix_24),
-                    contentDescription = "Daily Mix Generator"
+                    contentDescription = stringResource(R.string.ui_label_daily_mix_generator)
                 )
             }
         }

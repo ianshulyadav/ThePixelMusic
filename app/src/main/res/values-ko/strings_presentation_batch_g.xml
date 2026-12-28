@@ -167,7 +167,7 @@
     <string name="presentation_batch_g_ai_token_output">출력</string>
     <string name="presentation_batch_g_ai_token_thought">생각</string>
     <string name="presentation_batch_g_ai_token_count">%1$s: %2$s</string>
-    <string name="presentation_batch_g_ai_usage_date_pattern">MM월 dd일, HH:mm</string>
+    <string name="presentation_batch_g_ai_usage_date_pattern">MMM dd, HH:mm</string>
     <string name="presentation_batch_g_artist_section_multi_parsing">멀티 아티스트 파싱</string>
     <string name="presentation_batch_g_artist_item_char_delimiters">문자 구분 기호</string>
     <string name="presentation_batch_g_artist_item_char_delimiters_current">현재: %1$s</string>
@@ -236,7 +236,7 @@
     <string name="presentation_batch_g_daily_mix_based_on_history">청취 기록 기반</string>
     <string name="presentation_batch_g_daily_mix_see_all">Daily Mix 전체 보기</string>
     <string name="presentation_batch_g_selection_one_song">곡 선택됨</string>
-    <string name="presentation_batch_g_selection_n_songs">곡 %1$d개 선택됨</string>
+    <string name="presentation_batch_g_selection_n_songs">곡 선택됨</string>
     <string name="presentation_batch_g_selection_cd_share">선택 항목 공유</string>
     <string name="presentation_batch_g_selection_cd_like">선택 항목 좋아요</string>
     <string name="presentation_batch_g_selection_play">재생</string>
@@ -334,11 +334,11 @@
     <string name="presentation_batch_g_backup_schema">스키마</string>
     <string name="presentation_batch_g_backup_device">기기</string>
     <string name="presentation_batch_g_backup_unknown">알 수 없음</string>
-    <string name="presentation_batch_g_backup_modules_selected">%2$개 중 %1$개 모듈 선택됨</string>
+    <string name="presentation_batch_g_backup_modules_selected">%2$d개 중 %1$d개 모듈 선택됨</string>
     <string name="presentation_batch_g_backup_transfer_progress">전송 중…</string>
     <string name="presentation_batch_g_backup_cd_select_all">모두 선택</string>
     <string name="presentation_batch_g_backup_cd_clear_selection">선택 해제</string>
-    <string name="presentation_batch_g_backup_entries_will_replace">%1$개 항목 · 현재 데이터를 대체합니다</string>
+    <string name="presentation_batch_g_backup_entries_will_replace">%1$d개 항목 · 현재 데이터를 대체합니다</string>
     <string name="presentation_batch_g_player_cd_cloud_stream">클라우드 스트림</string>
     <string name="presentation_batch_g_player_cd_collapse">플레이어 접기</string>
     <string name="presentation_batch_g_player_cd_cast">전송(Cast)</string>

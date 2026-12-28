@@ -449,7 +449,9 @@ fun AudioFormatInfoSheet(
     )
 
     val outputIcon = remember(activeAudioOutput) { outputIconFor(activeAudioOutput) }
+    val pipelineLocale = androidx.compose.ui.platform.LocalConfiguration.current.locales
     val pipelineStages = remember(
+        pipelineLocale,
         providerName, trackSizeText, channels,
         activeDecoderInfo, sampleRate, sampleRateText,
         nativeSampleRate, nativeRateText, isRateMatched,
@@ -461,8 +463,8 @@ fun AudioFormatInfoSheet(
             if (providerName != null || sourceDetail != null) {
                 add(
                     PipelineStage(
-                        label = "SOURCE",
-                        primaryLine = providerName ?: "Stream",
+                        label = context.getString(R.string.ui_label_source),
+                        primaryLine = providerName ?: context.getString(R.string.ui_label_stream),
                         secondaryLine = sourceDetail,
                         icon = if (source == StreamProvider.LOCAL) Icons.Rounded.AudioFile else Icons.Rounded.GraphicEq,
                         morph = PipelineMorphs.source,
@@ -473,9 +475,9 @@ fun AudioFormatInfoSheet(
             if (activeDecoderInfo != null) {
                 add(
                     PipelineStage(
-                        label = "DECODER",
+                        label = context.getString(R.string.ui_label_decoder),
                         primaryLine = activeDecoderInfo.name,
-                        secondaryLine = if (activeDecoderInfo.isHardware) "Hardware accelerated" else "Software decoder",
+                        secondaryLine = if (activeDecoderInfo.isHardware) context.getString(R.string.ui_label_hardware_accelerated) else context.getString(R.string.ui_label_software_decoder),
                         icon = Icons.Rounded.Memory,
                         morph = PipelineMorphs.decoder,
                         accent = palette.decoder,
@@ -484,15 +486,15 @@ fun AudioFormatInfoSheet(
             }
             if (sampleRateText != null || nativeRateText != null) {
                 val resamplerText = when {
-                    isRateMatched && nativeRateText != null -> "Direct match · $nativeRateText"
+                    isRateMatched && nativeRateText != null -> context.getString(R.string.ui_label_direct_match_1_s, nativeRateText)
                     sampleRateText != null && nativeRateText != null -> "$sampleRateText → $nativeRateText"
                     else -> nativeRateText ?: sampleRateText.orEmpty()
                 }
                 add(
                     PipelineStage(
-                        label = "RESAMPLER",
+                        label = context.getString(R.string.ui_label_resampler),
                         primaryLine = resamplerText,
-                        secondaryLine = if (isRateMatched) "No sample-rate conversion" else null,
+                        secondaryLine = if (isRateMatched) context.getString(R.string.ui_label_no_sample_rate_conversion) else null,
                         icon = Icons.Rounded.Tune,
                         morph = PipelineMorphs.resampler,
                         accent = palette.resampler,
@@ -501,9 +503,9 @@ fun AudioFormatInfoSheet(
             }
             add(
                 PipelineStage(
-                    label = "ENGINE",
+                    label = context.getString(R.string.ui_label_engine),
                     primaryLine = hifiStatusLabel,
-                    secondaryLine = if (isFloatActive) "Float32 processing" else null,
+                    secondaryLine = if (isFloatActive) context.getString(R.string.ui_label_float32_processing) else null,
                     icon = Icons.Rounded.AutoAwesome,
                     morph = PipelineMorphs.engine,
                     accent = palette.engine,
@@ -511,9 +513,9 @@ fun AudioFormatInfoSheet(
             )
             add(
                 PipelineStage(
-                    label = "OUTPUT",
+                    label = context.getString(R.string.ui_label_output),
                     primaryLine = activeAudioOutput,
-                    secondaryLine = nativeRateText?.let { "System output · $it" },
+                    secondaryLine = nativeRateText?.let { context.getString(R.string.ui_label_system_output_1_s, it) },
                     icon = outputIcon,
                     morph = PipelineMorphs.output,
                     accent = palette.output,
@@ -709,7 +711,7 @@ fun AudioFormatInfoSheet(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = "Done",
+                        text = stringResource(R.string.ui_label_done),
                         fontFamily = GoogleSansRounded,
                         fontWeight = FontWeight.Medium,
                         fontSize = 16.sp,
@@ -760,7 +762,7 @@ private fun StreamTrackCard(
                 color = colors.onSurfaceVariant,
             )
             Text(
-                text = providerName ?: "Stream",
+                text = providerName ?: stringResource(R.string.ui_label_stream),
                 style = MaterialTheme.typography.titleSmall,
                 fontFamily = GoogleSansRounded,
                 fontWeight = FontWeight.Bold,
@@ -1019,7 +1021,7 @@ private fun NeuralAudioPipelineCard(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Text(
-            text = "AUDIO PIPELINE",
+            text = stringResource(R.string.ui_label_audio_pipeline),
             style = MaterialTheme.typography.labelMedium,
             fontFamily = GoogleSansRounded,
             fontWeight = FontWeight.Bold,

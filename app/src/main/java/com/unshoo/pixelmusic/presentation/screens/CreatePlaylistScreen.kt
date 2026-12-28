@@ -1272,7 +1272,7 @@ private fun PlaylistFormContent(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            text = "Visibility",
+                            text = stringResource(R.string.ui_label_visibility),
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onSurface,
                             fontFamily = GoogleSansRounded,
@@ -1345,7 +1345,7 @@ private fun PlaylistFormContent(
                             }
                             if (!isYoutubeLoggedIn) {
                                 Text(
-                                    text = "Sign in to YT for Cloud sync",
+                                    text = stringResource(R.string.ui_label_sign_in_to_yt_for_cloud_sync),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
                                     modifier = Modifier.align(Alignment.CenterVertically).padding(start = 4.dp),

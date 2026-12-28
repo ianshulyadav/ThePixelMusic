@@ -18,7 +18,7 @@
     <string name="word_delimiter_toast_added">Pemisah kata ditambahkan</string>
     <string name="word_delimiter_toast_invalid">Sudah ada atau tidak valid</string>
     <string name="word_delimiter_toast_reset">Pemisah kata direset ke default</string>
-    <string name="action_reset">Reset</string>
+    <string name="action_reset">Atur ulang</string>
 
     <!-- Delimiter config (path separators) -->
     <string name="delimiter_section_title">Pemisah Saat Ini</string>
@@ -132,7 +132,7 @@
     <!-- Home / detail shared -->
     <string name="home_your_mix_title">Your\nMix</string>
     <string name="home_empty_placeholder_subtitle">Mix Anda akan muncul di sini saat PixelMusic menemukan lagu atau menyinkronkan sumber.</string>
-    <string name="home_empty_placeholder_refresh">Refresh</string>
+    <string name="home_empty_placeholder_refresh">Muat ulang</string>
     <string name="cd_shuffle_play">Putar Acak</string>
     <string name="cd_album_art_for_title">Sampul album untuk %1$s</string>
     <string name="cd_options">Opsi</string>
@@ -189,9 +189,9 @@
     <string name="about_spotlight_subtitle">Penghargaan untuk kolaborator dengan dampak besar.</string>
     <string name="about_contributors_section_title">Kontributor open source</string>
     <string name="about_contributors_section_subtitle">Daftar kontributor langsung dari GitHub.</string>
-    <string name="about_signal_open_source">Open source</string>
+    <string name="about_signal_open_source">Sumber terbuka</string>
     <string name="about_signal_community_first">Community-first</string>
-    <string name="about_signal_material3">Material 3 expressive</string>
+    <string name="about_signal_material3">Bahan 3 ekspresif</string>
     <string name="cd_open_github_profile">Buka profil GitHub</string>
     <string name="cd_open_telegram">Buka Telegram</string>
     <string name="cd_contributor_avatar">Avatar %1$s</string>
@@ -249,7 +249,7 @@
     <string name="dash_status_fetching_songs_from_format">Mengambil lagu dari %1$s...</string>
     <string name="dash_status_saving_songs_format">Menyimpan %1$d lagu ke database...</string>
     <string name="dash_status_no_songs_found">Tidak ada lagu pustaka ditemukan</string>
-    <string name="song_info_resolving_format">Menentukan format audio...</string>
+    <string name="song_info_resolving_format">Menentukan format audio · %1$s • %2$s kbps • %3$s</string>
     <string name="cd_back">Kembali</string>
     <string name="cd_search">Cari</string>
     <string name="search_results">Hasil Pencarian</string>

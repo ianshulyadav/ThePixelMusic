@@ -2,6 +2,8 @@
 
 package com.unshoo.pixelmusic.presentation.screens.podcast
 
+import com.unshoo.pixelmusic.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -97,18 +99,18 @@ fun PodcastHomeScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Podcasts", fontWeight = FontWeight.SemiBold, fontFamily = GoogleSansRounded) },
+                title = { Text(stringResource(R.string.ui_label_podcasts), fontWeight = FontWeight.SemiBold, fontFamily = GoogleSansRounded) },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStackSafely() }) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.ui_label_back))
                     }
                 },
                 actions = {
                     IconButton(onClick = { navController.navigateSafely(Screen.PodcastSearch.createRoute()) }) {
-                        Icon(Icons.Rounded.Search, contentDescription = "Search podcasts")
+                        Icon(Icons.Rounded.Search, contentDescription = stringResource(R.string.ui_label_search_podcasts))
                     }
                     IconButton(onClick = { viewModel.refresh(force = true) }) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = "Refresh")
+                        Icon(Icons.Rounded.Refresh, contentDescription = stringResource(R.string.ui_label_refresh))
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -134,7 +136,7 @@ fun PodcastHomeScreen(
                         Icon(Icons.Rounded.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.width(12.dp))
                         Text(
-                            "Search podcasts & episodes",
+                            stringResource(R.string.ui_label_search_podcasts_episodes),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontFamily = GoogleSansRounded,
                             style = MaterialTheme.typography.bodyLarge,
@@ -173,7 +175,7 @@ fun PodcastHomeScreen(
             if (showRecent) {
                 item(key = "recent_shows") {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        PodcastSectionHeader("Your shows", subtitle = "Jump back in")
+                        PodcastSectionHeader("Your shows", subtitle = stringResource(R.string.ui_label_jump_back_in))
                         PodcastShowRow(recentShows, openShow)
                     }
                 }
@@ -224,7 +226,7 @@ fun PodcastHomeScreen(
                     ) {
                         Text(state.error!!, color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = GoogleSansRounded)
                         Spacer(Modifier.height(12.dp))
-                        Button(onClick = { viewModel.refresh(force = true) }) { Text("Retry", fontFamily = GoogleSansRounded) }
+                        Button(onClick = { viewModel.refresh(force = true) }) { Text(stringResource(R.string.ui_label_retry), fontFamily = GoogleSansRounded) }
                     }
                 }
             }

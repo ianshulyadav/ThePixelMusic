@@ -23,7 +23,7 @@
     <string name="lyrics_more_show_romanization">Afficher la romanisation</string>
     <string name="lyrics_more_show_translations">Afficher les traductions</string>
     <string name="lyrics_more_disable_immersive_once">Désactiver l\'immersion (une fois)</string>
-    <string name="lyrics_more_keep_screen_on">Keep screen on</string>
+    <string name="lyrics_more_keep_screen_on">Gardez l\'écran allumé</string>
     <string name="cd_lyrics_align_left">Aligner les paroles à gauche</string>
     <string name="cd_lyrics_align_center">Aligner les paroles au centre</string>
     <string name="cd_lyrics_align_right">Aligner les paroles à droite</string>
@@ -66,11 +66,11 @@
     <string name="song_field_track_number">Numéro de piste</string>
     <string name="song_field_disc_number">Numéro de disque</string>
     <string name="song_field_replaygain_track_db">ReplayGain piste (dB)</string>
-    <string name="song_field_replaygain_album_db">ReplayGain album (dB)</string>
+    <string name="song_field_replaygain_album_db">Album de la réplique (dB)</string>
     <string name="placeholder_replaygain_track_example">-6.50</string>
     <string name="placeholder_replaygain_album_example">-8.20</string>
     <string name="cd_replaygain_track">ReplayGain piste</string>
-    <string name="cd_replaygain_album">ReplayGain album</string>
+    <string name="cd_replaygain_album">Album de la répétition</string>
     <string name="cd_song_title_icon">Titre</string>
     <string name="cd_track_number_icon">Numéro de piste</string>
     <string name="cd_disc_number_icon">Numéro de disque</string>

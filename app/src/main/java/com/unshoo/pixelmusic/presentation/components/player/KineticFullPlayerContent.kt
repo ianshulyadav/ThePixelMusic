@@ -72,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImagePainter
 import com.unshoo.pixelmusic.R
+import androidx.compose.ui.res.stringResource
 import com.unshoo.pixelmusic.data.model.Song
 import com.unshoo.pixelmusic.presentation.components.LocalMaterialTheme
 import com.unshoo.pixelmusic.presentation.components.SmartImage
@@ -281,7 +282,7 @@ private fun KineticHeader(queueName: String, actions: KineticPlayerActions) {
     ) {
         KineticIconButton(
             painter = R.drawable.rounded_keyboard_arrow_down_24,
-            contentDescription = "Collapse player",
+            contentDescription = stringResource(R.string.ui_label_collapse_player),
             tint = scheme.primary,
             onClick = actions.onCollapse
         )
@@ -290,7 +291,7 @@ private fun KineticHeader(queueName: String, actions: KineticPlayerActions) {
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
-                text = "Now Playing",
+                text = stringResource(R.string.ui_label_now_playing),
                 color = scheme.primary.copy(alpha = 0.85f),
                 fontSize = 15.sp,
                 maxLines = 1
@@ -308,7 +309,7 @@ private fun KineticHeader(queueName: String, actions: KineticPlayerActions) {
         }
         KineticIconButton(
             painter = R.drawable.rounded_more_vert_24,
-            contentDescription = "More options",
+            contentDescription = stringResource(R.string.ui_label_more_options),
             tint = scheme.primary,
             // Opens the player's options sheet (play next, add to playlist, sleep timer, share).
             onClick = actions.onMore
@@ -673,7 +674,7 @@ private fun KineticTitle(
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                    contentDescription = if (isFavorite) "Unlike" else "Like",
+                    contentDescription = if (isFavorite) stringResource(R.string.ui_state_unlike) else stringResource(R.string.ui_label_like),
                     tint = likeContent,
                     modifier = Modifier.size(26.dp)
                 )
@@ -819,7 +820,7 @@ private fun KineticTransport(
                 ) { tint, iconMod ->
                     Icon(
                         imageVector = Icons.Rounded.FastRewind,
-                        contentDescription = "Previous",
+                        contentDescription = stringResource(R.string.ui_label_previous),
                         tint = tint,
                         modifier = iconMod.size(32.dp)
                     )
@@ -955,7 +956,7 @@ private fun KineticTransport(
                 ) { tint, iconMod ->
                     Icon(
                         imageVector = Icons.Rounded.FastForward,
-                        contentDescription = "Next",
+                        contentDescription = stringResource(R.string.ui_label_next),
                         tint = tint,
                         modifier = iconMod.size(32.dp)
                     )
@@ -1008,8 +1009,8 @@ private fun KineticToolbar(
                 selected = repeatMode != androidx.media3.common.Player.REPEAT_MODE_OFF,
                 onClick = actions.onRepeatToggle
             )
-            KineticToolbarItem(painter = R.drawable.rounded_lyrics_24, description = "Lyrics", onClick = actions.onLyrics)
-            KineticToolbarItem(painter = R.drawable.rounded_queue_music_24, description = "Queue", onClick = actions.onShowQueue)
+            KineticToolbarItem(painter = R.drawable.rounded_lyrics_24, description = stringResource(R.string.ui_label_lyrics), onClick = actions.onLyrics)
+            KineticToolbarItem(painter = R.drawable.rounded_queue_music_24, description = stringResource(R.string.ui_label_queue), onClick = actions.onShowQueue)
         }
     }
 }

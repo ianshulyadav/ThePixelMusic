@@ -145,7 +145,7 @@ fun AppUpdateBottomSheet(
                             modifier = Modifier.size(13.dp)
                         )
                         Text(
-                            text = "UPDATE AVAILABLE",
+                            text = stringResource(R.string.ui_label_update_available),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary
@@ -164,7 +164,7 @@ fun AppUpdateBottomSheet(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
-                            contentDescription = "Close",
+                            contentDescription = stringResource(R.string.ui_label_close),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp)
                         )
@@ -298,7 +298,7 @@ fun AppUpdateBottomSheet(
                             textAlign = TextAlign.Center
                         )
                         Text(
-                            text = "Target ABI",
+                            text = stringResource(R.string.ui_label_target_abi),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
                             textAlign = TextAlign.Center
@@ -335,7 +335,7 @@ fun AppUpdateBottomSheet(
                             textAlign = TextAlign.Center
                         )
                         Text(
-                            text = "Package Size",
+                            text = stringResource(R.string.ui_label_package_size),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
                             textAlign = TextAlign.Center
@@ -364,7 +364,7 @@ fun AppUpdateBottomSheet(
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "Official",
+                            text = stringResource(R.string.ui_label_official),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface,
@@ -468,7 +468,7 @@ fun AppUpdateBottomSheet(
                             }
                         } else {
                             Text(
-                                text = "Performance enhancements and bug fixes.",
+                                text = stringResource(R.string.ui_label_performance_enhancements_and_bug_fixes),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -533,7 +533,7 @@ fun AppUpdateBottomSheet(
                                                 color = MaterialTheme.colorScheme.primary
                                             )
                                             Text(
-                                                text = "Downloading update...",
+                                                text = stringResource(R.string.ui_label_downloading_update),
                                                 style = MaterialTheme.typography.titleSmall,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = MaterialTheme.colorScheme.onSurface
@@ -594,7 +594,7 @@ fun AppUpdateBottomSheet(
                                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                                             ) {
                                                 Text(
-                                                    text = "Cancel",
+                                                    text = stringResource(R.string.ui_label_cancel),
                                                     style = MaterialTheme.typography.labelMedium,
                                                     color = MaterialTheme.colorScheme.error
                                                 )
@@ -628,7 +628,7 @@ fun AppUpdateBottomSheet(
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Text(
-                                        text = "Download Complete • Package verified",
+                                        text = stringResource(R.string.ui_label_download_complete_package_verified),
                                         style = MaterialTheme.typography.bodySmall,
                                         fontWeight = FontWeight.Medium,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer
@@ -680,7 +680,7 @@ fun AppUpdateBottomSheet(
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
-                                        text = "Install Update",
+                                        text = stringResource(R.string.ui_label_install_update),
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
                                         maxLines = 1
@@ -753,7 +753,7 @@ fun AppUpdateBottomSheet(
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
-                                        text = "Retry Download",
+                                        text = stringResource(R.string.ui_label_retry_download),
                                         style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.Bold,
                                         maxLines = 1
@@ -819,7 +819,7 @@ fun AppUpdateBottomSheet(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "Download Update",
+                                    text = stringResource(R.string.ui_label_download_update),
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1,
@@ -845,7 +845,7 @@ fun AppUpdateBottomSheet(
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
                     ) {
                         Text(
-                            text = "Ignore this version",
+                            text = stringResource(R.string.ui_label_ignore_this_version),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
                         )

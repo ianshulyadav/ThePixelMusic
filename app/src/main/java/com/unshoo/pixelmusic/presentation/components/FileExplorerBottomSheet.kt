@@ -628,7 +628,7 @@ private fun FileExplorerItem(
             verticalArrangement = Arrangement.Center
         ) {
             Text(
-                text = if (isBlocked) "Excluded" else "Included",
+                text = if (isBlocked) stringResource(R.string.ui_state_excluded) else stringResource(R.string.ui_state_included),
                 style = MaterialTheme.typography.labelMedium,
                 color = if (isBlocked) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurfaceVariant
             )

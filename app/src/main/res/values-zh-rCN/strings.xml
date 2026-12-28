@@ -31,7 +31,7 @@
     <string name="found_n_matches_format">找到 %d 个匹配结果</string>
     <string name="searched_for_x_format">已搜索 \"%s\"</string>
     <string name="searching_lyrics">正在搜索歌词……</string>
-    <string name="lyrics_already_available">Lyrics already available. Online fetch skipped.</string>
+    <string name="lyrics_already_available">现在已经有了歌词,在线购买已经跳过了.</string>
     <string name="lyrics_embedded_already_available">已找到内嵌歌词，已跳过在线获取。</string>
     <string name="local_lrc_already_available">已找到本地 (.lrc) 歌词，已跳过在线获取。</string>
     <string name="fetch_lyrics_show_options_title">显示歌词选项</string>
@@ -248,8 +248,7 @@ YT链接</string>
     <string name="share_action_copy_github_link">复制应用程序链接</string>
     <string name="share_card_saved">卡片保存到图片</string>
     <string name="share_link_copied">链接已复制到剪贴板</string>
-    <string name="share_text_format">现在正在听 %2$s 🎵
-%3$s</string>
+    <string name="share_text_format">正在收听 %2$s 的《%1$s》 🎵\n%3$s</string>
     <string name="player_menu_share_card">的“XTOK0X”分享故事卡</string>
     <string name="player_menu_download">下载歌曲</string>
     <string name="player_menu_add_to_playlist">添加到播放列表</string>

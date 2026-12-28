@@ -32,7 +32,7 @@
     <string name="presentation_batch_b_playlist_empty_folder_body">Folder ini tidak berisi lagu.</string>
     <string name="presentation_batch_b_playlist_empty_add_hint">Ketuk \'Tambah Lagu\' untuk memulai.</string>
     <string name="presentation_batch_b_playlist_options_title">Opsi playlist</string>
-    <string name="presentation_batch_b_edit_playlist">Edit playlist</string>
+    <string name="presentation_batch_b_edit_playlist">Mengedit daftar puter</string>
     <string name="presentation_batch_b_delete_playlist">Hapus playlist</string>
     <string name="presentation_batch_b_set_default_transition">Atur transisi default</string>
     <string name="presentation_batch_b_export_playlist">Ekspor Playlist</string>

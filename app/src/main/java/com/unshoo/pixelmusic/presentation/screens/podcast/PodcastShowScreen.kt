@@ -2,6 +2,8 @@
 
 package com.unshoo.pixelmusic.presentation.screens.podcast
 
+import com.unshoo.pixelmusic.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -92,7 +94,7 @@ fun PodcastShowScreen(
                 },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStackSafely() }) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.ui_label_back))
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -112,7 +114,7 @@ fun PodcastShowScreen(
                     Button(onClick = { viewModel.retry() }) {
                         Icon(Icons.Rounded.Refresh, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
-                        Text("Retry", fontFamily = GoogleSansRounded)
+                        Text(stringResource(R.string.ui_label_retry), fontFamily = GoogleSansRounded)
                     }
                 }
                 is PodcastShowUiState.Success -> {
@@ -186,7 +188,7 @@ fun PodcastShowScreen(
                                     ) {
                                         Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
                                         Spacer(Modifier.width(6.dp))
-                                        Text("Play", fontWeight = FontWeight.SemiBold, fontFamily = GoogleSansRounded)
+                                        Text(stringResource(R.string.ui_label_play), fontWeight = FontWeight.SemiBold, fontFamily = GoogleSansRounded)
                                     }
                                     FilledTonalButton(
                                         onClick = { if (songs.isNotEmpty()) playerViewModel.playSongsShuffled(songs, queueName = "${show.title} Shuffle") },
@@ -196,7 +198,7 @@ fun PodcastShowScreen(
                                     ) {
                                         Icon(Icons.Rounded.Shuffle, contentDescription = null, modifier = Modifier.size(20.dp))
                                         Spacer(Modifier.width(6.dp))
-                                        Text("Shuffle", fontWeight = FontWeight.SemiBold, fontFamily = GoogleSansRounded)
+                                        Text(stringResource(R.string.ui_label_shuffle), fontWeight = FontWeight.SemiBold, fontFamily = GoogleSansRounded)
                                     }
                                 }
                             }
@@ -208,7 +210,7 @@ fun PodcastShowScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    "Episodes",
+                                    stringResource(R.string.ui_label_episodes),
                                     modifier = Modifier.weight(1f),
                                     style = MaterialTheme.typography.titleLarge,
                                     fontWeight = FontWeight.Bold,

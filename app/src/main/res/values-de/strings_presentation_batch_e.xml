@@ -12,7 +12,7 @@
     <string name="presentation_batch_e_clear_queue_dialog_message">Alle Songs außer dem aktuellen entfernen?</string>
     <string name="presentation_batch_e_next_up">Als nächstes</string>
     <string name="presentation_batch_e_queue_subtitle_empty">Queue ist gerade leer.</string>
-    <string name="presentation_batch_e_queue_source_fallback">Queue</string>
+    <string name="presentation_batch_e_queue_source_fallback">Warteschlange</string>
     <string name="presentation_batch_e_cd_toggle_shuffle">Shuffle umschalten</string>
     <string name="presentation_batch_e_cd_toggle_repeat">Wiederholen umschalten</string>
     <string name="presentation_batch_e_cd_sleep_timer">Sleep Timer</string>
@@ -151,5 +151,5 @@
 
     <!-- Backfilled translations -->
     <string name="presentation_batch_e_action_locate_current_song">Aktuelles Lied suchen</string>
-    <string name="autoplay">Autoplay</string>
+    <string name="autoplay">Automatische Wiedergabe</string>
 </resources>

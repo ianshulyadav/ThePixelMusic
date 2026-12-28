@@ -16,7 +16,7 @@
     <string name="presentation_batch_e_queue_source_fallback">Antrean</string>
     <string name="presentation_batch_e_cd_toggle_shuffle">Alihkan acak</string>
     <string name="presentation_batch_e_cd_toggle_repeat">Alihkan ulangi</string>
-    <string name="presentation_batch_e_cd_sleep_timer">Sleep timer</string>
+    <string name="presentation_batch_e_cd_sleep_timer">Jam tidur</string>
     <string name="presentation_batch_e_save_as_playlist_sheet_title">Simpan sebagai playlist</string>
     <string name="presentation_batch_e_deselect_all">Batalkan pilihan semua</string>
     <string name="presentation_batch_e_playlist_name_label">Nama playlist</string>
@@ -53,7 +53,7 @@
 
     <!-- AI playlist lab -->
     <string name="presentation_batch_e_ai_playlist_lab_title">Lab Playlist AI</string>
-    <string name="presentation_batch_e_ai_reset">Reset</string>
+    <string name="presentation_batch_e_ai_reset">Atur ulang</string>
     <string name="presentation_batch_e_ai_generating">Menghasilkan…</string>
     <string name="presentation_batch_e_ai_generate">Hasilkan</string>
     <string name="presentation_batch_e_ai_section_intent">Tujuan</string>

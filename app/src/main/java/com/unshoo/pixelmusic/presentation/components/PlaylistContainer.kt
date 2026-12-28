@@ -554,7 +554,7 @@ fun PlaylistItem(
                         Spacer(modifier = Modifier.width(6.dp))
                         Icon(
                             imageVector = Icons.Rounded.PushPin,
-                            contentDescription = "Pinned",
+                            contentDescription = stringResource(R.string.ui_label_pinned),
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(16.dp)
                         )
@@ -563,7 +563,7 @@ fun PlaylistItem(
                         Spacer(modifier = Modifier.width(8.dp))
                         Icon(
                             painter = painterResource(R.drawable.gemini_ai),
-                            contentDescription = "AI Generated",
+                            contentDescription = stringResource(R.string.ui_label_ai_generated),
                             tint = MaterialTheme.colorScheme.tertiary,
                             modifier = Modifier.size(20.dp)
                         )
@@ -591,12 +591,12 @@ fun PlaylistItem(
                         }
                         Icon(
                             imageVector = Icons.Rounded.Sync,
-                            contentDescription = "Syncing",
+                            contentDescription = stringResource(R.string.ui_label_syncing),
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(13.dp)
                         )
                         Text(
-                            text = "Syncing ${syncProgress.first}/${syncProgress.second}",
+                            text = stringResource(R.string.ui_label_dynamic_syncing_1_s_2_s, syncProgress.first, syncProgress.second),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.Medium
@@ -733,7 +733,7 @@ fun CreatePlaylistDialogRedesigned(
                 )
 
                 Text(
-                    text = "Visibility",
+                    text = stringResource(R.string.ui_label_visibility),
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurface,
                     fontFamily = GoogleSansRounded,
@@ -753,7 +753,7 @@ fun CreatePlaylistDialogRedesigned(
                     FilterChip(
                         selected = isLocalSelected,
                         onClick = { privacyStatus = "LOCAL" },
-                        label = { Text("Local") },
+                        label = { Text(stringResource(R.string.ui_label_local)) },
                         leadingIcon = {
                             Icon(
                                 painter = painterResource(id = R.drawable.ic_phonef),
@@ -797,7 +797,7 @@ fun CreatePlaylistDialogRedesigned(
                         }
                     } else {
                         Text(
-                            text = "Sign in to YT for Cloud sync",
+                            text = stringResource(R.string.ui_label_sign_in_to_yt_for_cloud_sync),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                             modifier = Modifier.align(Alignment.CenterVertically).padding(start = 4.dp),

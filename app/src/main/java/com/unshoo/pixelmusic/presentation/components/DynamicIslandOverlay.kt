@@ -1,5 +1,7 @@
 package com.unshoo.pixelmusic.presentation.components
 
+import com.unshoo.pixelmusic.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -225,7 +227,7 @@ fun DynamicIslandOverlay(
                     if (expanded) {
                         IslandIconButton(
                             onClick = { playerViewModel.previousSong() },
-                            contentDescription = "Previous"
+                            contentDescription = stringResource(R.string.ui_label_previous)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.SkipPrevious,
@@ -237,7 +239,7 @@ fun DynamicIslandOverlay(
 
                     IslandIconButton(
                         onClick = { playerViewModel.playPause() },
-                        contentDescription = if (stablePlayerState.isPlaying) "Pause" else "Play"
+                        contentDescription = if (stablePlayerState.isPlaying) stringResource(R.string.ui_label_pause) else stringResource(R.string.ui_label_play)
                     ) {
                         Icon(
                             imageVector = if (stablePlayerState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
@@ -249,7 +251,7 @@ fun DynamicIslandOverlay(
                     if (expanded) {
                         IslandIconButton(
                             onClick = { playerViewModel.nextSong() },
-                            contentDescription = "Next"
+                            contentDescription = stringResource(R.string.ui_label_next)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.SkipNext,
@@ -259,7 +261,7 @@ fun DynamicIslandOverlay(
                         }
                         IslandIconButton(
                             onClick = { dismissed = true },
-                            contentDescription = "Close"
+                            contentDescription = stringResource(R.string.ui_label_close)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,

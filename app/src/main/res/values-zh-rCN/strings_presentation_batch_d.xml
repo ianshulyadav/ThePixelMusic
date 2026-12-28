@@ -59,8 +59,8 @@
     <string name="presentation_batch_d_mashup_volume">音量</string>
     <string name="presentation_batch_d_mashup_speed">速度</string>
     <string name="presentation_batch_d_mashup_crossfader">交叉推子</string>
-    <string name="presentation_batch_d_mashup_deck_1">Deck 1</string>
-    <string name="presentation_batch_d_mashup_deck_2">Deck 2</string>
+    <string name="presentation_batch_d_mashup_deck_1">甲板1</string>
+    <string name="presentation_batch_d_mashup_deck_2">甲板二</string>
     <string name="presentation_batch_d_mashup_select_song_title">选择一首歌曲</string>
 
     <!-- EqualizerScreen -->

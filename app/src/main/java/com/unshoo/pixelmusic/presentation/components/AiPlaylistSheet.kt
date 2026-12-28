@@ -232,7 +232,7 @@ fun AiPlaylistSheet(
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             painter = painterResource(R.drawable.rounded_instant_mix_24),
-                            contentDescription = "Mix Generator",
+                            contentDescription = stringResource(R.string.ui_label_mix_generator),
                             modifier = Modifier.size(32.dp),
                             tint = if (isGenerating) colors.onPrimaryContainer else colors.onTertiaryContainer
                         )
@@ -241,7 +241,7 @@ fun AiPlaylistSheet(
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (isSuccess) "Perfectly Curated" else "Daily Mix",
+                        text = if (isSuccess) stringResource(R.string.ui_state_perfectly_curated) else stringResource(R.string.ui_state_daily_mix),
                         style = ExpTitleTypography.displayMedium.copy(
                             fontSize = 26.sp,
                             fontWeight = FontWeight.Bold
@@ -249,7 +249,7 @@ fun AiPlaylistSheet(
                         color = if (isSuccess) colors.tertiary else colors.primary
                     )
                     Text(
-                        text = if (isSuccess) "Your sonic journey is ready" else "Based on your ListenBrainz history",
+                        text = if (isSuccess) stringResource(R.string.ui_state_your_sonic_journey_is_ready) else stringResource(R.string.ui_state_based_on_your_listenbrainz_history),
                         style = MaterialTheme.typography.titleMedium,
                         fontFamily = GoogleSansRounded,
                         color = if (isSuccess) colors.tertiary else colors.onSurfaceVariant
@@ -259,7 +259,7 @@ fun AiPlaylistSheet(
 
             // Description text
             Text(
-                text = "Generate a tailored mix based on your ListenBrainz profile directly into your Daily Mix.",
+                text = stringResource(R.string.ui_label_generate_a_tailored_mix_based_on_your_listenbrainz_profile_direct),
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.onSurfaceVariant,
                 modifier = Modifier.fillMaxWidth()
@@ -285,14 +285,14 @@ fun AiPlaylistSheet(
                     ) {
                         Column {
                             Text(
-                                text = "Playlist size",
+                                text = stringResource(R.string.ui_label_playlist_size),
                                 style = MaterialTheme.typography.labelLarge,
                                 fontFamily = GoogleSansRounded,
                                 fontWeight = FontWeight.SemiBold,
                                 color = colors.onSurface
                             )
                             Text(
-                                text = "Number of songs to generate",
+                                text = stringResource(R.string.ui_label_number_of_songs_to_generate),
                                 style = MaterialTheme.typography.bodySmall,
                                 fontFamily = GoogleSansRounded,
                                 color = colors.onSurfaceVariant
@@ -369,12 +369,12 @@ fun AiPlaylistSheet(
                     },
                     onValueChange = {},
                     readOnly = true,
-                    label = { Text("Generation Mode") },
+                    label = { Text(stringResource(R.string.ui_label_generation_mode)) },
                     trailingIcon = {
                         IconButton(onClick = { expandedModeDropdown = true }) {
                             Icon(
                                 painter = painterResource(R.drawable.rounded_keyboard_arrow_down_24),
-                                contentDescription = "Select Mode"
+                                contentDescription = stringResource(R.string.ui_label_select_mode)
                             )
                         }
                     },
@@ -456,13 +456,13 @@ fun AiPlaylistSheet(
                     OutlinedTextField(
                         value = seedTrackName,
                         onValueChange = { seedTrackName = it; seedTrackMbid = null },
-                        label = { Text("Seed Track Name") },
-                        placeholder = { Text("e.g. Blinding Lights") },
+                        label = { Text(stringResource(R.string.ui_label_seed_track_name)) },
+                        placeholder = { Text(stringResource(R.string.ui_label_e_g_blinding_lights)) },
                         trailingIcon = {
                             IconButton(onClick = {
                                 onSearchTrack(seedTrackName, seedArtistName)
                             }) {
-                                Icon(Icons.Rounded.Search, contentDescription = "Search", tint = colors.primary)
+                                Icon(Icons.Rounded.Search, contentDescription = stringResource(R.string.ui_label_search), tint = colors.primary)
                             }
                         },
                         modifier = Modifier.fillMaxWidth(),
@@ -473,8 +473,8 @@ fun AiPlaylistSheet(
                     OutlinedTextField(
                         value = seedArtistName,
                         onValueChange = { seedArtistName = it; seedTrackMbid = null },
-                        label = { Text("Seed Artist Name") },
-                        placeholder = { Text("e.g. The Weeknd") },
+                        label = { Text(stringResource(R.string.ui_label_seed_artist_name)) },
+                        placeholder = { Text(stringResource(R.string.ui_label_e_g_the_weeknd)) },
                         modifier = Modifier.fillMaxWidth(),
                         shape = smoothCornerShape,
                         colors = textFieldColors,
@@ -494,7 +494,7 @@ fun AiPlaylistSheet(
                     ) {
                         Icon(Icons.Rounded.LibraryMusic, contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Pick From My Top Tracks", fontFamily = GoogleSansRounded, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.ui_label_pick_from_my_top_tracks), fontFamily = GoogleSansRounded, fontWeight = FontWeight.Bold)
                     }
 
                     if (isSearchingSeeds || isSearchingTopSeeds) {
@@ -510,7 +510,7 @@ fun AiPlaylistSheet(
 
                     if (searchTrackResults.isNotEmpty()) {
                         Text(
-                            text = "Search Results",
+                            text = stringResource(R.string.ui_label_search_results),
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                             color = colors.primary
                         )
@@ -532,7 +532,7 @@ fun AiPlaylistSheet(
 
                     if (topTracks.isNotEmpty()) {
                         Text(
-                            text = "My Top Tracks",
+                            text = stringResource(R.string.ui_label_my_top_tracks),
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                             color = colors.primary
                         )
@@ -562,13 +562,13 @@ fun AiPlaylistSheet(
                     OutlinedTextField(
                         value = seedArtistInput,
                         onValueChange = { seedArtistInput = it },
-                        label = { Text("Seed Artist Name") },
-                        placeholder = { Text("e.g. Coldplay") },
+                        label = { Text(stringResource(R.string.ui_label_seed_artist_name)) },
+                        placeholder = { Text(stringResource(R.string.ui_label_e_g_coldplay)) },
                         trailingIcon = {
                             IconButton(onClick = {
                                 onSearchArtist(seedArtistInput)
                             }) {
-                                Icon(Icons.Rounded.Search, contentDescription = "Search", tint = colors.primary)
+                                Icon(Icons.Rounded.Search, contentDescription = stringResource(R.string.ui_label_search), tint = colors.primary)
                             }
                         },
                         modifier = Modifier.fillMaxWidth(),
@@ -590,7 +590,7 @@ fun AiPlaylistSheet(
                     ) {
                         Icon(Icons.Rounded.People, contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Pick From My Top Artists", fontFamily = GoogleSansRounded, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.ui_label_pick_from_my_top_artists), fontFamily = GoogleSansRounded, fontWeight = FontWeight.Bold)
                     }
 
                     if (isSearchingSeeds || isSearchingTopSeeds) {
@@ -606,7 +606,7 @@ fun AiPlaylistSheet(
 
                     if (searchArtistResults.isNotEmpty()) {
                         Text(
-                            text = "Search Results",
+                            text = stringResource(R.string.ui_label_search_results),
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                             color = colors.primary
                         )
@@ -614,7 +614,7 @@ fun AiPlaylistSheet(
                             for (artist in searchArtistResults) {
                                 SeedSearchResultItem(
                                     title = artist,
-                                    subtitle = "Artist",
+                                    subtitle = stringResource(R.string.ui_label_artist),
                                     onClick = {
                                         seedArtistInput = artist
                                     },
@@ -626,7 +626,7 @@ fun AiPlaylistSheet(
 
                     if (topArtists.isNotEmpty()) {
                         Text(
-                            text = "My Top Artists",
+                            text = stringResource(R.string.ui_label_my_top_artists),
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                             color = colors.primary
                         )
@@ -634,7 +634,7 @@ fun AiPlaylistSheet(
                             for (artist in topArtists) {
                                 SeedSearchResultItem(
                                     title = artist,
-                                    subtitle = "Artist",
+                                    subtitle = stringResource(R.string.ui_label_artist),
                                     onClick = {
                                         seedArtistInput = artist
                                     },
@@ -650,8 +650,8 @@ fun AiPlaylistSheet(
                 OutlinedTextField(
                     value = tagInput,
                     onValueChange = { tagInput = it },
-                    label = { Text("Genre or Tag") },
-                    placeholder = { Text("e.g. rock, lofi, jazz") },
+                    label = { Text(stringResource(R.string.ui_label_genre_or_tag)) },
+                    placeholder = { Text(stringResource(R.string.ui_label_e_g_rock_lofi_jazz)) },
                     modifier = Modifier.fillMaxWidth(),
                     shape = smoothCornerShape,
                     colors = textFieldColors,
@@ -674,12 +674,12 @@ fun AiPlaylistSheet(
                         },
                         onValueChange = {},
                         readOnly = true,
-                        label = { Text("Time Period") },
+                        label = { Text(stringResource(R.string.ui_label_time_period)) },
                         trailingIcon = {
                             IconButton(onClick = { expandedPeriodDropdown = true }) {
                                 Icon(
                                     painter = painterResource(R.drawable.rounded_keyboard_arrow_down_24),
-                                    contentDescription = "Select Time Period"
+                                    contentDescription = stringResource(R.string.ui_label_select_time_period)
                                 )
                             }
                         },
@@ -746,7 +746,7 @@ fun AiPlaylistSheet(
                         ) {
                             Icon(Icons.Rounded.Restore, null, tint = colors.error, modifier = Modifier.size(18.dp))
                             Text(
-                                text = "Tap to Retry",
+                                text = stringResource(R.string.ui_label_tap_to_retry),
                                 color = colors.error,
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold
@@ -841,7 +841,7 @@ fun AiPlaylistSheet(
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Text(
-                            text = "Ready to Play",
+                            text = stringResource(R.string.ui_label_ready_to_play),
                             style = MaterialTheme.typography.titleMedium,
                             fontFamily = GoogleSansRounded,
                             fontWeight = FontWeight.SemiBold,
@@ -873,7 +873,7 @@ fun AiPlaylistSheet(
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Text(
-                            text = "Generate Mix",
+                            text = stringResource(R.string.ui_label_generate_mix),
                             style = MaterialTheme.typography.titleMedium,
                             fontFamily = GoogleSansRounded,
                             fontWeight = FontWeight.SemiBold,

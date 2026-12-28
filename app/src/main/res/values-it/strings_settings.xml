@@ -176,7 +176,7 @@
 
     <!-- AI -->
     <string name="setcat_ai_provider_section">Provider AI</string>
-    <string name="setcat_ai_provider_label">Provider</string>
+    <string name="setcat_ai_provider_label">Fornitore</string>
     <string name="setcat_ai_provider_desc">Scegli il tuo provider AI</string>
     <string name="setcat_safe_token_title">Modalità token sicuri</string>
     <string name="setcat_safe_token_on">ATTIVA — Veloce ed economica. Invia dati minimi (~1K token) all\'AI.</string>

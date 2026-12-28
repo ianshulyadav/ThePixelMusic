@@ -181,15 +181,15 @@
     <string name="about_version_format">Versione v%1$s</string>
     <string name="about_contributions_format">%1$d contrib.</string>
     <string name="screen_about">Informazioni</string>
-    <string name="about_maintainer_title">Maintainer</string>
+    <string name="about_maintainer_title">Responsabile</string>
     <string name="about_maintainer_subtitle">La persona dietro PixelMusic.</string>
     <string name="about_spotlight_title">Riconoscimenti community</string>
     <string name="about_spotlight_subtitle">Riconoscimento per i collaboratori con impatto maggiore.</string>
     <string name="about_contributors_section_title">Contributori open source</string>
     <string name="about_contributors_section_subtitle">Lista contributori live da GitHub.</string>
-    <string name="about_signal_open_source">Open source</string>
+    <string name="about_signal_open_source">Fonte aperta</string>
     <string name="about_signal_community_first">Community-first</string>
-    <string name="about_signal_material3">Material 3 expressive</string>
+    <string name="about_signal_material3">Materiale 3 espressivo</string>
     <string name="cd_open_github_profile">Apri profilo GitHub</string>
     <string name="cd_open_telegram">Apri Telegram</string>
     <string name="cd_contributor_avatar">Avatar di %1$s</string>
@@ -251,7 +251,7 @@
     <string name="dash_status_saving_songs_format">Salvataggio dei brani %1$d nel database…</string>
     <string name="dash_status_no_songs_found">Nessun brano della libreria trovato</string>
     <string name="dash_status_library_sync_complete">Sincronizzazione della libreria completata</string>
-    <string name="song_info_resolving_format">Risoluzione del formato audio...</string>
+    <string name="song_info_resolving_format">Risoluzione del formato audio · %1$s • %2$s kbps • %3$s</string>
     <string name="cd_back">Indietro</string>
     <string name="cd_search">Cerca</string>
     <string name="search_results">Risultati di ricerca</string>

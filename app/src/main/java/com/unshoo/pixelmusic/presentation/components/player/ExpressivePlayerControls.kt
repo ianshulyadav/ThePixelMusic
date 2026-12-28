@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.media3.common.Player
 import com.unshoo.pixelmusic.R
+import androidx.compose.ui.res.stringResource
 import com.unshoo.pixelmusic.presentation.components.LocalMaterialTheme
 import com.unshoo.pixelmusic.ui.theme.LocalPixelMusicDarkTheme
 
@@ -336,7 +337,7 @@ internal fun ExpressivePlayerControls(
                     ) { tint, iconMod ->
                         Icon(
                             painter = painterResource(R.drawable.rounded_skip_previous_filled_24),
-                            contentDescription = "Previous",
+                            contentDescription = stringResource(R.string.ui_label_previous),
                             tint = tint,
                             modifier = iconMod.size(38.dp)
                         )
@@ -405,7 +406,7 @@ internal fun ExpressivePlayerControls(
                     ) { tint, iconMod ->
                         Icon(
                             painter = painterResource(R.drawable.rounded_skip_next_filled_24),
-                            contentDescription = "Next",
+                            contentDescription = stringResource(R.string.ui_label_next),
                             tint = tint,
                             modifier = iconMod.size(38.dp)
                         )
@@ -440,7 +441,7 @@ internal fun ExpressivePlayerControls(
                 ToolbarSegment(
                     position = SegmentPosition.First,
                     iconRes = R.drawable.rounded_shuffle_24,
-                    contentDescription = "Shuffle",
+                    contentDescription = stringResource(R.string.ui_label_shuffle),
                     active = isShuffleEnabled,
                     activeColor = segmentActive,
                     activeContent = segmentActiveContent,
@@ -451,7 +452,7 @@ internal fun ExpressivePlayerControls(
                 ToolbarSegment(
                     position = SegmentPosition.Middle,
                     iconRes = if (repeatMode == Player.REPEAT_MODE_ONE) R.drawable.rounded_repeat_one_24 else R.drawable.rounded_repeat_24,
-                    contentDescription = "Repeat",
+                    contentDescription = stringResource(R.string.ui_label_repeat),
                     active = repeatMode != Player.REPEAT_MODE_OFF,
                     activeColor = segmentActive,
                     activeContent = segmentActiveContent,
@@ -462,7 +463,7 @@ internal fun ExpressivePlayerControls(
                 ToolbarSegment(
                     position = SegmentPosition.Last,
                     iconRes = R.drawable.rounded_lyrics_24,
-                    contentDescription = "Lyrics",
+                    contentDescription = stringResource(R.string.ui_label_lyrics),
                     active = false,
                     activeColor = segmentActive,
                     activeContent = segmentActiveContent,
@@ -485,7 +486,7 @@ internal fun ExpressivePlayerControls(
             ) {
                 Icon(
                     painter = painterResource(R.drawable.rounded_more_vert_24),
-                    contentDescription = "More options",
+                    contentDescription = stringResource(R.string.ui_label_more_options),
                     tint = segmentInactiveContent,
                     modifier = Modifier.size(25.dp)
                 )

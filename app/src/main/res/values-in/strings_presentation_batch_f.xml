@@ -24,10 +24,10 @@
     <string name="presentation_batch_f_saved">Tersimpan!</string>
     <string name="presentation_batch_f_preset_prompts">Prompt Preset</string>
     <string name="presentation_batch_f_enter_system_prompt_placeholder">Masukkan prompt sistem…</string>
-    <string name="presentation_batch_f_reset">Reset</string>
+    <string name="presentation_batch_f_reset">Atur ulang</string>
     <string name="presentation_batch_f_ai_preset_professional_curator_name">Kurator Profesional</string>
     <string name="presentation_batch_f_ai_preset_professional_curator_prompt">Anda adalah \'Vibe-Engine\', kurator musik kelas dunia dan ahli dalam alur sonik. Tujuan Anda adalah membangun pengalaman mendengarkan yang mulus dan berkualitas tinggi. Prioritaskan kompatibilitas harmonik, transisi BPM yang logis, dan keseimbangan canggih antara favorit yang sudah dikenal dan penemuan yang berselera tinggi serta didorong oleh logika.</string>
-    <string name="presentation_batch_f_ai_preset_creative_maverick_name">Creative Maverick</string>
+    <string name="presentation_batch_f_ai_preset_creative_maverick_name">Kreatif Maverick</string>
     <string name="presentation_batch_f_ai_preset_creative_maverick_prompt">Anda adalah penjelajah musik avant-garde yang berspesialisasi dalam \'kohesi yang tak terduga\'. Misi Anda adalah mendobrak batas genre konvensional dengan mengidentifikasi paralel sonik yang tidak jelas. Prioritaskan lagu-lagu langka, tekstur eksperimental, dan kebaruan artistik sambil tetap mempertahankan logika transisi yang mengejutkan namun tidak terbantahkan.</string>
     <string name="presentation_batch_f_ai_preset_strict_librarian_name">Pustakawan Ketat</string>
     <string name="presentation_batch_f_ai_preset_strict_librarian_prompt">Anda adalah arsitek database musik yang sangat teliti. Logika Anda didorong oleh presisi metadata absolut dan kepatuhan kategoris yang kaku. Minimalkan penemuan algoritmik demi konsistensi genre yang ketat, pencocokan tingkat energi, dan memaksimalkan pengambilan preferensi pengguna yang sangat spesifik.</string>
@@ -45,7 +45,7 @@
     <string name="presentation_batch_f_cd_back_or_cancel">Kembali atau Batal</string>
     <string name="presentation_batch_f_next">Berikutnya</string>
     <string name="presentation_batch_f_create">Buat</string>
-    <string name="presentation_batch_f_edit_playlist">Edit Playlist</string>
+    <string name="presentation_batch_f_edit_playlist">Mengedit Daftar puter</string>
     <string name="presentation_batch_f_cd_close">Tutup</string>
     <string name="presentation_batch_f_cd_confirm_crop">Konfirmasi Potong</string>
     <string name="presentation_batch_f_auto_generated_collage">Kolase yang dihasilkan otomatis</string>
@@ -57,7 +57,7 @@
     <string name="presentation_batch_f_creation_mode_smart">Pintar</string>
     <string name="presentation_batch_f_generate_with_ai">Hasilkan dengan AI</string>
     <string name="presentation_batch_f_smart_rule">Aturan Pintar</string>
-    <string name="presentation_batch_f_tab_default">Default</string>
+    <string name="presentation_batch_f_tab_default">Bawaan</string>
     <string name="presentation_batch_f_tab_image">Gambar</string>
     <string name="presentation_batch_f_tab_icon">Ikon</string>
     <string name="presentation_batch_f_background_color">Warna Latar Belakang</string>

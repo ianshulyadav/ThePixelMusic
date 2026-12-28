@@ -917,7 +917,7 @@ fun ExploreScreen(
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text(text = "Retry", fontFamily = GoogleSansRounded)
+                            Text(text = stringResource(R.string.ui_label_retry), fontFamily = GoogleSansRounded)
                         }
                     }
                 }
@@ -1878,14 +1878,14 @@ fun ExploreScreen(
             },
             title = {
                 Text(
-                    text = "Not Interested",
+                    text = stringResource(R.string.ui_label_not_interested),
                     fontFamily = GoogleSansRounded,
                     fontWeight = FontWeight.Bold
                 )
             },
             text = {
                 Text(
-                    text = "Permanently hide \"${rel.title}\" by ${ytCard(rel).subtitle} from your new releases?",
+                    text = stringResource(R.string.ui_label_dynamic_permanently_hide_1_s_by_2_s_from_your_new_releases, rel.title, ytCard(rel).subtitle),
                     fontFamily = GoogleSansRounded
                 )
             },
@@ -1902,12 +1902,12 @@ fun ExploreScreen(
                         contentColor = MaterialTheme.colorScheme.onError
                     )
                 ) {
-                    Text("Block", fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.ui_label_block), fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { releaseToBlock = null }) {
-                    Text("Cancel")
+                    Text(stringResource(R.string.ui_label_cancel))
                 }
             }
         )
@@ -2095,7 +2095,7 @@ fun ExploreTopBar(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.AutoAwesome,
-                        contentDescription = "Smart Mix Studio"
+                        contentDescription = stringResource(R.string.ui_label_smart_mix_studio)
                     )
                 }
                 FilledIconButton(

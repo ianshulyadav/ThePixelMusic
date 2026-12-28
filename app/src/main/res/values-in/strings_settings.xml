@@ -106,7 +106,7 @@
     <string name="setcat_navigation_bar">Bilah Navigasi</string>
     <string name="setcat_navbar_style_label">Gaya NavBar</string>
     <string name="setcat_navbar_style_desc">Pilih tampilan untuk bilah navigasi.</string>
-    <string name="setcat_navbar_style_default">Default</string>
+    <string name="setcat_navbar_style_default">Bawaan</string>
     <string name="setcat_navbar_style_full_width">Lebar Penuh</string>
     <string name="setcat_navbar_style_floating_pill">Pil Ekspresif</string>
     <string name="setcat_compact_mode_title">Mode ringkas</string>
@@ -171,7 +171,7 @@
     <string name="setcat_tap_bg_closes_title">Ketuk latar belakang menutup pemutar</string>
     <string name="setcat_tap_bg_closes_subtitle">Ketuk latar belakang yang kabur untuk menutup panel pemutar.</string>
     <string name="setcat_haptics">Haptic</string>
-    <string name="setcat_haptic_feedback_title">Haptic feedback</string>
+    <string name="setcat_haptic_feedback_title">Ulasan Haptik</string>
     <string name="setcat_haptic_feedback_subtitle">Aktifkan haptic feedback di seluruh aplikasi.</string>
 
     <!-- AI -->

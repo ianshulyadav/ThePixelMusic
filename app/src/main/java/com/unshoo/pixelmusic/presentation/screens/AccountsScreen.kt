@@ -824,7 +824,7 @@ private fun YouTubeAccountCard(
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "YouTube Client",
+                        text = stringResource(R.string.ui_label_youtube_client),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = Color.White
@@ -848,7 +848,7 @@ private fun YouTubeAccountCard(
                         color = Color.White.copy(alpha = 0.2f)
                     ) {
                         Text(
-                            text = if (isExpanded) "Options ▲" else "Linked ▼",
+                            text = if (isExpanded) stringResource(R.string.ui_state_options_expanded) else stringResource(R.string.ui_state_linked_collapsed),
                             style = MaterialTheme.typography.labelMedium,
                             color = Color.White,
                             fontWeight = FontWeight.SemiBold,

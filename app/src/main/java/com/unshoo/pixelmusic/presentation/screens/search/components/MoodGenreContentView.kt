@@ -1,5 +1,7 @@
 package com.unshoo.pixelmusic.presentation.screens.search.components
 
+import com.unshoo.pixelmusic.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -280,7 +282,7 @@ fun MoodGenreContentView(
                             ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                    contentDescription = "Back",
+                                    contentDescription = stringResource(R.string.ui_label_back),
                                     modifier = Modifier.size(22.dp)
                                 )
                             }
@@ -290,7 +292,7 @@ fun MoodGenreContentView(
                                 color = if (isDark) Color.White.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceContainerHighest
                             ) {
                                 Text(
-                                    text = if (moodGenre.category == MoodGenreCategory.MOOD_MOMENT) "Mood & Moment" else "Genre",
+                                    text = if (moodGenre.category == MoodGenreCategory.MOOD_MOMENT) stringResource(R.string.ui_state_mood_moment) else stringResource(R.string.ui_state_genre),
                                     color = if (isDark) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontFamily = GoogleSansRounded,
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
@@ -360,7 +362,7 @@ fun MoodGenreContentView(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.PlayArrow,
-                                        contentDescription = "Play ${moodGenre.title}",
+                                        contentDescription = stringResource(R.string.ui_label_dynamic_play_1_s, moodGenre.title),
                                         modifier = Modifier.size(30.dp)
                                     )
                                 }
@@ -386,7 +388,7 @@ fun MoodGenreContentView(
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = "Shuffle",
+                                        text = stringResource(R.string.ui_label_shuffle),
                                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
                                     )
                                 }
@@ -497,7 +499,7 @@ fun MoodGenreContentView(
                 if (uniqueSongsList.isNotEmpty()) {
                     item(key = "songs_header") {
                         Text(
-                            text = "Popular in ${moodGenre.title}",
+                            text = stringResource(R.string.ui_label_dynamic_popular_in_1_s, moodGenre.title),
                             fontFamily = GoogleSansRounded,
                             style = MaterialTheme.typography.titleLarge.copy(
                                 fontWeight = FontWeight.Bold,
@@ -574,7 +576,7 @@ fun MoodGenreContentView(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Back",
+                            contentDescription = stringResource(R.string.ui_label_back),
                             modifier = Modifier.size(22.dp)
                         )
                     }

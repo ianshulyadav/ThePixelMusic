@@ -678,7 +678,7 @@ fun PlaylistDetailScreen(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(Modifier.width(6.dp))
-                                Text(text = "Done")
+                                Text(text = stringResource(R.string.ui_label_done))
                             }
                         }
                     }
@@ -696,9 +696,9 @@ fun PlaylistDetailScreen(
                                 if (isYoutubePlaylistHydrating) {
                                     CircularProgressIndicator(modifier = Modifier.size(42.dp))
                                     Spacer(Modifier.height(12.dp))
-                                    Text("Syncing playlist songs…", style = MaterialTheme.typography.titleMedium)
+                                    Text(stringResource(R.string.ui_label_syncing_playlist_songs), style = MaterialTheme.typography.titleMedium)
                                     Text(
-                                        "Songs will appear here automatically when YouTube Music hydration finishes.",
+                                        stringResource(R.string.ui_label_songs_will_appear_here_automatically_when_youtube_music_hydration),
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )

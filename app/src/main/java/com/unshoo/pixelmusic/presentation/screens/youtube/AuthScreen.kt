@@ -1,5 +1,6 @@
 package com.unshoo.pixelmusic.presentation.screens.youtube
 
+import com.unshoo.pixelmusic.R
 import android.annotation.SuppressLint
 import android.view.ViewGroup
 import android.net.Uri
@@ -31,11 +32,11 @@ fun AuthScreen(
         authViewModel.eventFlow.collectLatest { event ->
             when (event) {
                 AuthViewModel.ScreenEvent.Out.LoginCompleted -> {
-                    Toast.makeText(context, "Successfully logged in!", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, context.getString(R.string.ui_message_successfully_logged_in), Toast.LENGTH_SHORT).show()
                     onBack()
                 }
                 AuthViewModel.ScreenEvent.Out.LoginFailed -> {
-                    Toast.makeText(context, "Couldn't save your YouTube Music sign-in", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, context.getString(R.string.ui_message_couldn_t_save_your_youtube_music_sign_in), Toast.LENGTH_SHORT).show()
                 }
             }
         }

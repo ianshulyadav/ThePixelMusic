@@ -574,7 +574,7 @@ private fun StorageSummaryCard(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
-                        text = if (isAllOffline) "All Offline Storage" else stringResource(R.string.cloud_downloads_storage_used),
+                        text = if (isAllOffline) stringResource(R.string.ui_state_all_offline_storage) else stringResource(R.string.cloud_downloads_storage_used),
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -618,7 +618,7 @@ private fun StorageSummaryCard(
                     ) { allMode ->
                         Icon(
                             imageVector = if (allMode) Icons.Rounded.AllInclusive else Icons.Rounded.CloudDownload,
-                            contentDescription = if (allMode) "All offline audio" else "Downloaded only",
+                            contentDescription = if (allMode) stringResource(R.string.ui_state_all_offline_audio) else stringResource(R.string.ui_state_downloaded_only),
                             tint = if (allMode) MaterialTheme.colorScheme.onSecondaryContainer 
                                    else MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.size(28.dp)
@@ -704,7 +704,7 @@ private fun StorageSummaryCard(
                             ) {
                                 Icon(
                                     imageVector = if (uiState.isDownloadsPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
-                                    contentDescription = if (uiState.isDownloadsPaused) "Resume downloads" else "Pause downloads",
+                                    contentDescription = if (uiState.isDownloadsPaused) stringResource(R.string.ui_state_resume_downloads) else stringResource(R.string.ui_state_pause_downloads),
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(20.dp)
                                 )
@@ -716,7 +716,7 @@ private fun StorageSummaryCard(
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Close,
-                                    contentDescription = "Cancel all downloads",
+                                    contentDescription = stringResource(R.string.ui_label_cancel_all_downloads),
                                     tint = MaterialTheme.colorScheme.error,
                                     modifier = Modifier.size(20.dp)
                                 )

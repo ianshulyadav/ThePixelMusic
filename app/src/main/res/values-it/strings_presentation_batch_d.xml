@@ -59,8 +59,8 @@
     <string name="presentation_batch_d_mashup_volume">Volume</string>
     <string name="presentation_batch_d_mashup_speed">Velocità</string>
     <string name="presentation_batch_d_mashup_crossfader">Crossfader</string>
-    <string name="presentation_batch_d_mashup_deck_1">Deck 1</string>
-    <string name="presentation_batch_d_mashup_deck_2">Deck 2</string>
+    <string name="presentation_batch_d_mashup_deck_1">Scaffo 1</string>
+    <string name="presentation_batch_d_mashup_deck_2">Scaffo 2</string>
     <string name="presentation_batch_d_mashup_select_song_title">Seleziona un brano</string>
 
     <!-- EqualizerScreen -->

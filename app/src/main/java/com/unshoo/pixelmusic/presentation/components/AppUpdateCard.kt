@@ -1,5 +1,7 @@
 package com.unshoo.pixelmusic.presentation.components
 
+import com.unshoo.pixelmusic.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -241,7 +243,7 @@ fun AppUpdateCard(
                             )
                         } else {
                             Text(
-                                text = if (updateResult is UpdateCheckResult.Available) "Update" else "Check",
+                                text = if (updateResult is UpdateCheckResult.Available) stringResource(R.string.ui_state_update) else stringResource(R.string.ui_state_check),
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = if (updateResult is UpdateCheckResult.Available) {
@@ -268,13 +270,13 @@ fun AppUpdateCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Automatic Background Check",
+                        text = stringResource(R.string.ui_label_automatic_background_check),
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Notify when a new release is published to GitHub",
+                        text = stringResource(R.string.ui_label_notify_when_a_new_release_is_published_to_github),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

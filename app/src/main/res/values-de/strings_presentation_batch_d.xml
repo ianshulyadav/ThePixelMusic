@@ -70,7 +70,7 @@
     <string name="presentation_batch_d_eq_edit_tab_title">Bearbeiten</string>
     <string name="presentation_batch_d_eq_edit_presets_cd">Presets bearbeiten</string>
     <string name="presentation_batch_d_eq_custom_preset_cd">Eigenes Preset</string>
-    <string name="presentation_batch_d_eq_presets_cd">Presets</string>
+    <string name="presentation_batch_d_eq_presets_cd">Voreinstellungen</string>
     <string name="presentation_batch_d_action_update">Aktualisieren</string>
     <string name="presentation_batch_d_eq_bass_boost">Bass Boost</string>
     <string name="presentation_batch_d_eq_virtualizer">Virtualizer</string>

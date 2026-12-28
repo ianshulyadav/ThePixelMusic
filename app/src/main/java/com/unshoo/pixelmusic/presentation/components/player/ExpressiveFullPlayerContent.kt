@@ -2067,7 +2067,7 @@ private fun SongMetadataDisplaySection(
             ) {
                 Icon(
                     imageVector = if (isFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                    contentDescription = "Like",
+                    contentDescription = stringResource(R.string.ui_label_like),
                     tint = if (isFav) LocalMaterialTheme.current.primary else textColor,
                     modifier = Modifier
                         .size(30.dp)

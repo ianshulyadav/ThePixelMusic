@@ -285,7 +285,7 @@ fun StatsScreen(
                                     IconButton(onClick = { showRhythmInfo = !showRhythmInfo }) {
                                         Icon(
                                             imageVector = Icons.Outlined.Info,
-                                            contentDescription = "About this chart",
+                                            contentDescription = stringResource(R.string.ui_label_about_this_chart),
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
@@ -314,8 +314,8 @@ fun StatsScreen(
                     }
                     item(key = "rotation_header") {
                         StatsSectionHeader(
-                            title = "Heavy rotation",
-                            subtitle = "What you kept coming back to in this range.",
+                            title = stringResource(R.string.ui_label_heavy_rotation),
+                            subtitle = stringResource(R.string.ui_label_what_you_kept_coming_back_to_in_this_range),
                             modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp)
                         )
                     }
@@ -374,7 +374,7 @@ fun StatsScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Outlined.CalendarMonth,
-                                    contentDescription = "Listening insights"
+                                    contentDescription = stringResource(R.string.ui_label_listening_insights)
                                 )
                             }
                         }
@@ -438,7 +438,7 @@ private fun StatsHero(summary: PlaybackStatsSummary?, modifier: Modifier = Modif
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         HeroStatCard(
-            title = "Listening",
+            title = stringResource(R.string.ui_label_listening),
             value = if (hasData) formatListeningDurationCompact(summary?.totalDurationMs ?: 0L) else "--",
             chip = if (hasData) formatListeningDurationCompact(summary?.averageDailyDurationMs ?: 0L) + " / day" else null,
             icon = Icons.Rounded.Headphones,
@@ -449,7 +449,7 @@ private fun StatsHero(summary: PlaybackStatsSummary?, modifier: Modifier = Modif
                 .fillMaxHeight()
         )
         HeroStatCard(
-            title = "Plays",
+            title = stringResource(R.string.ui_label_plays),
             value = if (hasData) (summary?.totalPlayCount ?: 0).toString() else "--",
             chip = if (hasData) plural(summary?.uniqueSongs ?: 0, "track") else null,
             icon = Icons.Rounded.MusicNote,
@@ -531,7 +531,7 @@ private fun RhythmCard(
                 modifier = Modifier.weight(1f)
             )
             Text(
-                text = if (total > 0) "${(shownValue / total * 100).roundToInt()}% of total" else "No listening yet",
+                text = if (total > 0) stringResource(R.string.ui_state_1_s_of_total, (shownValue / total * 100).roundToInt()) else stringResource(R.string.ui_state_no_listening_yet),
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurface
             )
@@ -650,7 +650,7 @@ private fun TopPickCard(item: RotationItem, artistImages: Map<String, String>) {
         }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                text = "Top pick",
+                text = stringResource(R.string.ui_label_top_pick),
                 style = MaterialTheme.typography.labelLarge,
                 color = scheme.onSecondaryContainer.copy(alpha = 0.8f)
             )
@@ -698,7 +698,7 @@ private fun StatChip(text: String) {
 private fun ListeningHabits(summary: PlaybackStatsSummary?, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        StatsSectionHeader(title = "Listening habits")
+        StatsSectionHeader(title = stringResource(R.string.ui_label_listening_habits))
         if (summary == null || summary.totalDurationMs <= 0L) {
             EmptyStatsNote("Your habits show up once you've listened for a while.")
             return@Column
@@ -788,8 +788,8 @@ private fun ListeningVariety(summary: PlaybackStatsSummary?, modifier: Modifier 
     val scheme = MaterialTheme.colorScheme
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         StatsSectionHeader(
-            title = "Listening variety",
-            subtitle = "How your listening time is distributed across your top tracks."
+            title = stringResource(R.string.ui_label_listening_variety),
+            subtitle = stringResource(R.string.ui_label_how_your_listening_time_is_distributed_across_your_top_tracks)
         )
         val songs = summary?.songs.orEmpty().sortedByDescending { it.totalDurationMs }
         val total = songs.sumOf { it.totalDurationMs }

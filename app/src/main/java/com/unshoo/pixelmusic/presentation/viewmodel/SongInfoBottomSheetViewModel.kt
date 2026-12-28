@@ -1,5 +1,6 @@
 package com.unshoo.pixelmusic.presentation.viewmodel
 
+import com.unshoo.pixelmusic.R
 import android.content.Context
 import android.media.MediaMetadataRetriever
 import android.net.Uri
@@ -381,7 +382,7 @@ class SongInfoBottomSheetViewModel @Inject constructor(
                 downloadYoutubeSong(match)
             } else {
                 _isSongDownloading.value = false
-                android.widget.Toast.makeText(context, "Download not available for this song", android.widget.Toast.LENGTH_SHORT).show()
+                android.widget.Toast.makeText(context, context.getString(R.string.ui_message_download_not_available_for_this_song), android.widget.Toast.LENGTH_SHORT).show()
             }
         }
     }

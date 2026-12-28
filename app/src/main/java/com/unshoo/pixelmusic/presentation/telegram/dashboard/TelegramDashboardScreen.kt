@@ -680,7 +680,7 @@ private fun TopicRow(topic: TelegramTopicEntity) {
 //                )
 //            } else {
 //                Text(
-//                    text = "Sync to load songs",
+//                    text = stringResource(R.string.ui_label_sync_to_load_songs),
 //                    style = MaterialTheme.typography.labelSmall,
 //                    fontFamily = GoogleSansRounded,
 //                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)

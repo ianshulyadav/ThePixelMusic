@@ -2,6 +2,8 @@
 
 package com.unshoo.pixelmusic.presentation.screens.podcast
 
+import com.unshoo.pixelmusic.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.clip
@@ -120,18 +122,18 @@ fun PodcastSearchScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = { hideKeyboard(); navController.popBackStackSafely() }) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.ui_label_back))
             }
             TextField(
                 value = state.query,
                 onValueChange = viewModel::onQueryChange,
                 modifier = Modifier.weight(1f).focusRequester(focusRequester),
-                placeholder = { Text("Search podcasts", fontFamily = GoogleSansRounded) },
+                placeholder = { Text(stringResource(R.string.ui_label_search_podcasts), fontFamily = GoogleSansRounded) },
                 leadingIcon = { Icon(Icons.Rounded.Podcasts, contentDescription = null) },
                 trailingIcon = {
                     if (state.query.isNotEmpty()) {
                         IconButton(onClick = { viewModel.onQueryChange("") }) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Clear")
+                            Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.ui_label_clear))
                         }
                     }
                 },
@@ -163,13 +165,13 @@ fun PodcastSearchScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                "Recent podcast searches",
+                                stringResource(R.string.ui_label_recent_podcast_searches),
                                 modifier = Modifier.weight(1f),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 fontFamily = GoogleSansRounded,
                             )
-                            TextButton(onClick = viewModel::clearRecentQueries) { Text("Clear", fontFamily = GoogleSansRounded) }
+                            TextButton(onClick = viewModel::clearRecentQueries) { Text(stringResource(R.string.ui_label_clear), fontFamily = GoogleSansRounded) }
                         }
                     }
                     items(recentQueries, key = { "recent_$it" }) { q ->
@@ -303,7 +305,7 @@ fun PodcastSearchScreen(
                 if (!showShows && !showEpisodes) {
                     item(key = "empty_tab") {
                         Text(
-                            "No ${state.tab.label.lowercase()} found.",
+                            stringResource(R.string.ui_label_dynamic_no_1_s_found, state.tab.label.lowercase()),
                             modifier = Modifier.padding(24.dp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontFamily = GoogleSansRounded,

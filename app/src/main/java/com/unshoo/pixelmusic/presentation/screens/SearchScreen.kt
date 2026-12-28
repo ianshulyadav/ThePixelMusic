@@ -453,12 +453,12 @@ fun SearchScreen(
                                     ) {
                                         Icon(
                                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                            contentDescription = "Back",
+                                            contentDescription = stringResource(R.string.ui_label_back),
                                             tint = MaterialTheme.colorScheme.onSurface
                                         )
                                     }
                                     Text(
-                                        text = "Moods & Genres",
+                                        text = stringResource(R.string.ui_label_moods_genres),
                                         fontFamily = GoogleSansRounded,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 22.sp,
@@ -847,20 +847,20 @@ fun SearchScreen(
                                     if (searchSource == com.unshoo.pixelmusic.data.preferences.SearchSource.LOCAL) {
                                         Icon(
                                             painter = painterResource(id = R.drawable.rounded_library_music_24),
-                                            contentDescription = "Toggle Search Source",
+                                            contentDescription = stringResource(R.string.ui_label_toggle_search_source),
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                             modifier = Modifier.size(20.dp)
                                         )
                                     } else if (searchSource == com.unshoo.pixelmusic.data.preferences.SearchSource.JIOSAAVN) {
                                         Image(
                                             painter = painterResource(id = R.drawable.ic_jiosaavn),
-                                            contentDescription = "Toggle Search Source",
+                                            contentDescription = stringResource(R.string.ui_label_toggle_search_source),
                                             modifier = Modifier.size(22.dp)
                                         )
                                     } else {
                                         Image(
                                             painter = painterResource(id = R.drawable.ic_youtube),
-                                            contentDescription = "Toggle Search Source",
+                                            contentDescription = stringResource(R.string.ui_label_toggle_search_source),
                                             modifier = Modifier.size(20.dp)
                                         )
                                     }
@@ -1601,7 +1601,7 @@ private fun FeaturedSearchSong(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.MoreVert,
-                    contentDescription = "More options",
+                    contentDescription = stringResource(R.string.ui_label_more_options),
                 )
             }
         }
@@ -1665,7 +1665,7 @@ fun SearchResultAlbumItem(
         ) {
             SmartImage(
                 model = album.albumArtUriString,
-                contentDescription = "Album Art: ${album.title}",
+                contentDescription = stringResource(R.string.ui_label_dynamic_album_art_of_1_s, album.title),
                 targetSize = SmartImageListTargetSize,
                 modifier = Modifier
                     .size(56.dp)
@@ -1743,7 +1743,7 @@ fun SearchResultArtistItem(
             if (!artist.effectiveImageUrl.isNullOrBlank()) {
                 SmartImage(
                     model = artist.effectiveImageUrl,
-                    contentDescription = "Artist: ${artist.name}",
+                    contentDescription = stringResource(R.string.ui_label_dynamic_artist_1_s, artist.name),
                     targetSize = SmartImageListTargetSize,
                     modifier = Modifier
                         .size(56.dp)
@@ -1752,7 +1752,7 @@ fun SearchResultArtistItem(
             } else {
                 Icon(
                     painter = painterResource(id = R.drawable.rounded_artist_24),
-                    contentDescription = "Artist",
+                    contentDescription = stringResource(R.string.ui_label_artist),
                     modifier = Modifier
                         .size(56.dp)
                         .background(MaterialTheme.colorScheme.tertiaryContainer, CircleShape)
@@ -1784,7 +1784,7 @@ fun SearchResultArtistItem(
                     contentColor = MaterialTheme.colorScheme.onTertiary
                 )
             ) {
-                Icon(Icons.Rounded.PlayArrow, contentDescription = "Play Artist", modifier = Modifier.size(24.dp))
+                Icon(Icons.Rounded.PlayArrow, contentDescription = stringResource(R.string.ui_label_play_artist), modifier = Modifier.size(24.dp))
             }
         }
     }
@@ -1870,7 +1870,7 @@ fun SearchResultPlaylistItem(
                     contentColor = MaterialTheme.colorScheme.onPrimary
                 )
             ) {
-                Icon(Icons.Rounded.PlayArrow, contentDescription = "Play Playlist", modifier = Modifier.size(24.dp))
+                Icon(Icons.Rounded.PlayArrow, contentDescription = stringResource(R.string.ui_label_play_playlist), modifier = Modifier.size(24.dp))
             }
         }
     }
@@ -1904,7 +1904,7 @@ fun SearchFilterChip(
              {
                  Icon(
                      painter = painterResource(R.drawable.rounded_check_circle_24),
-                     contentDescription = "Selected",
+                     contentDescription = stringResource(R.string.ui_label_selected),
                      tint = MaterialTheme.colorScheme.onPrimary,
                      modifier = Modifier.size(FilterChipDefaults.IconSize)
                  )
@@ -1949,13 +1949,13 @@ fun SwipeActionWrapper(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.PlayArrow,
-                    contentDescription = "Play Next",
+                    contentDescription = stringResource(R.string.ui_label_play_next_alt),
                     tint = Color.White,
                     modifier = Modifier.size(28.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "Play Next",
+                    text = stringResource(R.string.ui_label_play_next_alt),
                     color = Color.White,
                     fontWeight = FontWeight.Bold,
                     style = MaterialTheme.typography.bodyMedium
@@ -1970,7 +1970,7 @@ fun SwipeActionWrapper(
                 horizontalArrangement = Arrangement.End
             ) {
                 Text(
-                    text = "Add to Queue",
+                    text = stringResource(R.string.ui_label_add_to_queue_alt),
                     color = Color.White,
                     fontWeight = FontWeight.Bold,
                     style = MaterialTheme.typography.bodyMedium
@@ -1978,7 +1978,7 @@ fun SwipeActionWrapper(
                 Spacer(modifier = Modifier.width(8.dp))
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.PlaylistPlay,
-                    contentDescription = "Add to Queue",
+                    contentDescription = stringResource(R.string.ui_label_add_to_queue_alt),
                     tint = Color.White,
                     modifier = Modifier.size(28.dp)
                 )

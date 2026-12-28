@@ -2,7 +2,7 @@
 <resources>
     <!-- Main settings screen -->
     <string name="settings_top_bar_title">Einstellungen</string>
-    <string name="settings_accounts_row_title">Accounts</string>
+    <string name="settings_accounts_row_title">Konten</string>
     <string name="settings_accounts_row_subtitle">Telegram, Google Drive, Netease und mehr verwalten</string>
 
     <!-- SettingsCategory enum (grid) -->
@@ -87,7 +87,7 @@
     <string name="setcat_player_theme_label">Player-Design</string>
     <string name="setcat_player_theme_desc">Wie der Player aussieht.</string>
     <string name="setcat_player_theme_album_art">Cover</string>
-    <string name="setcat_player_theme_dynamic">System Dynamic</string>
+    <string name="setcat_player_theme_dynamic">Systemdynamik</string>
     <string name="setcat_show_player_file_info_title">Dateiinfo im Player</string>
     <string name="setcat_show_player_file_info_subtitle">Codec, Bitrate und Sample Rate unter dem Fortschrittsbalken anzeigen.</string>
     <string name="setcat_album_art_palette_title">Cover-Palette</string>
@@ -114,7 +114,7 @@
     <string name="setcat_navbar_corner_title">NavBar-Eckenradius</string>
     <string name="setcat_navbar_corner_subtitle">Ecken der NavBar an dein Gerät anpassen.</string>
     <string name="setcat_lyrics_screen">Lyrics-Ansicht</string>
-    <string name="setcat_immersive_lyrics_title">Immersive Lyrics</string>
+    <string name="setcat_immersive_lyrics_title">Einflüssige Lieder</string>
     <string name="setcat_immersive_lyrics_subtitle">Steuerung automatisch ausblenden und Text im Vollbild genießen.</string>
     <string name="setcat_auto_hide_delay_label">Ausblend-Verzögerung</string>
     <string name="setcat_auto_hide_delay_desc">Wie lange die Steuerung sichtbar bleibt, bevor sie ausblendet.</string>
@@ -347,9 +347,9 @@
     <string name="setcat_ai_clear_logs">Protokolle löschen</string>
     <string name="setcat_ai_activity_log_title">AI-Aktivitätsprotokoll (%1$d)</string>
     <string name="cd_show">Zeige</string>
-    <string name="cd_hide"></string>
+    <string name="cd_hide">Ausblenden</string>
     <string name="setcat_select_export">ausblenden Auswählen und exportieren</string>
-    <string name="setcat_select_restore"></string>
+    <string name="setcat_select_restore">Auswählen und wiederherstellen</string>
     <string name="import_backup_toolbar_title">auswählen und wiederherstellen Sicherung importieren</string>
     <string name="import_inspecting">Inspizieren…</string>
     <string name="import_browse_file">Suchen Sie nach der Datei</string>

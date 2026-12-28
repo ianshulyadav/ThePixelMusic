@@ -265,7 +265,7 @@ fun ArtistSettingsScreen(
 
                         // Configure Filtered Words (Covers & Lo-Fi)
                         SettingsItem(
-                            title = "Filtered Words (Covers & Lo-Fi)",
+                            title = stringResource(R.string.ui_label_filtered_words_covers_lo_fi),
                             subtitle = if (uiState.filterKeywords.isEmpty()) {
                                 "No filter words configured"
                             } else {
@@ -338,8 +338,8 @@ fun ArtistSettingsScreen(
                         )
                         val groupByName by viewModel.groupByAlbumName.collectAsStateWithLifecycle(initialValue = false)
                         SwitchSettingItem(
-                            title = "Group by Album Name",
-                            subtitle = "Keep tracks with the same album name together on the next library scan.",
+                            title = stringResource(R.string.ui_label_group_by_album_name),
+                            subtitle = stringResource(R.string.ui_label_keep_tracks_with_the_same_album_name_together_on_the_next_library),
                             checked = groupByName,
                             onCheckedChange = viewModel::setGroupByAlbumName
                         )

@@ -230,7 +230,7 @@
 
     <!-- Backfilled translations -->
     <string name="share_sheet_title">공유</string>
-    <string name="share_sheet_chooser_title"></string>
+    <string name="share_sheet_chooser_title">공유 방법</string>
     <string name="share_card_tab_song">를 통해 공유 노래 카드</string>
     <string name="share_card_tab_lyrics">가사 카드</string>
     <string name="share_action_snapchat">스냅챗
@@ -248,8 +248,7 @@ YT 링크</string>
     <string name="share_action_copy_github_link">앱 링크 복사</string>
     <string name="share_card_saved">사진에 카드가 저장되었습니다</string>
     <string name="share_link_copied">링크가 클립보드에 복사되었습니다</string>
-    <string name="share_text_format">이제 %2$s 🎵
-%3$s</string>
+    <string name="share_text_format">지금 듣는 곡: %2$s의 “%1$s” 🎵\n%3$s</string>
     <string name="player_menu_share_card">의 \"XTOK0X\"를 듣고 있습니다. 스토리 카드 공유</string>
     <string name="player_menu_download">노래 다운로드</string>
     <string name="player_menu_add_to_playlist">재생목록에 추가</string>

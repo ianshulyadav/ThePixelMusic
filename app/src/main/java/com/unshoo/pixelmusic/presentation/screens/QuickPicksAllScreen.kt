@@ -196,7 +196,7 @@ fun QuickPicksAllScreen(
         ) {
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                contentDescription = "Back"
+                contentDescription = stringResource(R.string.ui_label_back)
             )
         }
     }

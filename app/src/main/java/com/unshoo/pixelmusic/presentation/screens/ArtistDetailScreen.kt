@@ -383,7 +383,7 @@ fun ArtistDetailScreen(
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Rounded.Radio,
-                                                contentDescription = "Mix Radio",
+                                                contentDescription = stringResource(R.string.ui_label_mix_radio),
                                                 modifier = Modifier.size(22.dp)
                                             )
                                         }
@@ -1032,7 +1032,7 @@ private fun ArtistPopularSongItem(
             ) {
                 Icon(
                     Icons.Rounded.ExpandMore,
-                    contentDescription = "More options",
+                    contentDescription = stringResource(R.string.ui_label_more_options),
                     modifier = Modifier.size(16.dp)
                 )
             }
@@ -1718,12 +1718,12 @@ private fun ArtistMixRadioButton(
         ) {
             Icon(
                 imageVector = Icons.Rounded.Radio,
-                contentDescription = "Mix Radio",
+                contentDescription = stringResource(R.string.ui_label_mix_radio),
                 modifier = Modifier.size(18.dp),
                 tint = contentColor
             )
             Text(
-                text = "Mix Radio",
+                text = stringResource(R.string.ui_label_mix_radio),
                 style = MaterialTheme.typography.labelLarge.copy(
                     fontFamily = GoogleSansRounded,
                     fontWeight = FontWeight.SemiBold,

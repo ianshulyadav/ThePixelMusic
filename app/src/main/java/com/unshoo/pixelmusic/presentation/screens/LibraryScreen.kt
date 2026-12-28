@@ -292,7 +292,7 @@ private const val FOLDER_NAVIGATION_BACKWARD = -1
 private const val PULL_REFRESH_MIN_VISIBLE_MS = 900L
 private const val INLINE_SYNC_MIN_VISIBLE_MS = 600L
 private val LibraryTabScrollSpec = tween<Float>(
-    durationMillis = 220,
+    durationMillis = 320,
     easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 )
 
@@ -862,12 +862,13 @@ fun LibraryScreen(
                             index = index,
                             title = tabId.storageKey,
                             selectedIndex = displayTabIndex,
+                            morphSelection = true,
                             onClick = onTabSelected
                         ) {
                             Text(
                                 text = stringResource(tabId.titleRes),
                                 style = MaterialTheme.typography.labelLarge,
-                                fontWeight = if (displayTabIndex == index) FontWeight.Bold else FontWeight.Medium
+                                fontWeight = FontWeight.SemiBold
                             )
                         }
                     }
@@ -2041,13 +2042,13 @@ fun LibraryScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.PushPin,
-                            contentDescription = if (isPinned) "Unpin" else "Pin",
+                            contentDescription = if (isPinned) stringResource(R.string.ui_state_unpin) else stringResource(R.string.ui_state_pin),
                             tint = MaterialTheme.colorScheme.primary
                         )
                     }
                     Spacer(modifier = Modifier.width(14.dp))
                     Text(
-                        text = if (isPinned) "Unpin Playlist" else "Pin Playlist",
+                        text = if (isPinned) stringResource(R.string.ui_state_unpin_playlist) else stringResource(R.string.ui_state_pin_playlist),
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -2219,7 +2220,7 @@ fun LibraryScreen(
                     playlistsToDelete = emptyList()
                 }) { Text(stringResource(R.string.delete_action)) }
             },
-            dismissButton = { TextButton(onClick = { playlistsToDelete = emptyList() }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { playlistsToDelete = emptyList() }) { Text(stringResource(R.string.ui_label_cancel)) } }
         )
     }
 
@@ -4451,7 +4452,7 @@ private fun ImportPlaylistFileDialog(
             },
             title = {
                 Text(
-                    text = if (effectiveIsCsv) "Import CSV Playlist" else "Import M3U Playlist",
+                    text = if (effectiveIsCsv) stringResource(R.string.ui_state_import_csv_playlist) else stringResource(R.string.ui_state_import_m3u_playlist),
                     fontFamily = GoogleSansRounded,
                     fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
                 )
@@ -4463,7 +4464,7 @@ private fun ImportPlaylistFileDialog(
                 ) {
                     if (isImporting) {
                         Text(
-                            text = "Importing tracks: ${importProgress.currentTrackIndex}/${importProgress.totalTracks}",
+                            text = stringResource(R.string.ui_label_dynamic_importing_tracks_1_s_2_s, importProgress.currentTrackIndex, importProgress.totalTracks),
                             style = MaterialTheme.typography.bodyMedium
                         )
                         if (importProgress.currentTrackName.isNotBlank()) {
@@ -4481,7 +4482,7 @@ private fun ImportPlaylistFileDialog(
                         )
                     } else {
                         Text(
-                            text = "Confirm playlist name:",
+                            text = stringResource(R.string.ui_label_confirm_playlist_name),
                             style = MaterialTheme.typography.bodyMedium
                         )
                         OutlinedTextField(
@@ -4514,7 +4515,7 @@ private fun ImportPlaylistFileDialog(
                                 resolvedSongIds = songIds
 
                                 if (songIds.isEmpty()) {
-                                    android.widget.Toast.makeText(context, "No playable songs found to import", android.widget.Toast.LENGTH_SHORT).show()
+                                    android.widget.Toast.makeText(context, context.getString(R.string.ui_message_no_playable_songs_found_to_import), android.widget.Toast.LENGTH_SHORT).show()
                                     resetState()
                                     onDismiss()
                                     return@launch
@@ -4527,13 +4528,13 @@ private fun ImportPlaylistFileDialog(
                                     showDuplicateDialog = true
                                 } else {
                                     playlistViewModel.playlistPreferencesRepository.createPlaylist(playlistNameInput, songIds)
-                                    android.widget.Toast.makeText(context, "Playlist imported successfully", android.widget.Toast.LENGTH_SHORT).show()
+                                    android.widget.Toast.makeText(context, context.getString(R.string.ui_message_playlist_imported_successfully), android.widget.Toast.LENGTH_SHORT).show()
                                     resetState()
                                     onDismiss()
                                 }
                             } catch (e: Exception) {
                                 e.printStackTrace()
-                                android.widget.Toast.makeText(context, "Import failed: ${e.localizedMessage}", android.widget.Toast.LENGTH_SHORT).show()
+                                android.widget.Toast.makeText(context, context.getString(R.string.ui_message_import_failed_1_s, e.localizedMessage), android.widget.Toast.LENGTH_SHORT).show()
                                 resetState()
                                 onDismiss()
                             } finally {
@@ -4605,18 +4606,18 @@ private fun ImportPlaylistFileDialog(
                                     val newSongIds = songIds.filterNot { it in existingSongIds }
 
                                     if (newSongIds.isEmpty()) {
-                                        android.widget.Toast.makeText(context, "Playlist is already up to date", android.widget.Toast.LENGTH_SHORT).show()
+                                        android.widget.Toast.makeText(context, context.getString(R.string.ui_message_playlist_is_already_up_to_date), android.widget.Toast.LENGTH_SHORT).show()
                                     } else {
                                         val mergedSongIds = existingPlaylist!!.songIds + newSongIds
                                         playlistViewModel.playlistPreferencesRepository.updatePlaylist(
                                             existingPlaylist!!.copy(songIds = mergedSongIds)
                                         )
-                                        android.widget.Toast.makeText(context, "Playlist updated with ${newSongIds.size} new songs", android.widget.Toast.LENGTH_SHORT).show()
+                                        android.widget.Toast.makeText(context, context.getString(R.string.ui_message_playlist_updated_with_1_s_new_songs, newSongIds.size), android.widget.Toast.LENGTH_SHORT).show()
                                     }
                                     resetState()
                                     onDismiss()
                                 } catch (e: Exception) {
-                                    android.widget.Toast.makeText(context, "Failed to update playlist: ${e.localizedMessage}", android.widget.Toast.LENGTH_SHORT).show()
+                                    android.widget.Toast.makeText(context, context.getString(R.string.ui_message_failed_to_update_playlist_1_s, e.localizedMessage), android.widget.Toast.LENGTH_SHORT).show()
                                     resetState()
                                     onDismiss()
                                 }
@@ -4635,11 +4636,11 @@ private fun ImportPlaylistFileDialog(
                                 try {
                                     val songIds = resolvedSongIds ?: emptyList()
                                     playlistViewModel.playlistPreferencesRepository.createPlaylist(playlistNameInput, songIds)
-                                    android.widget.Toast.makeText(context, "Playlist imported as a new copy", android.widget.Toast.LENGTH_SHORT).show()
+                                    android.widget.Toast.makeText(context, context.getString(R.string.ui_message_playlist_imported_as_a_new_copy), android.widget.Toast.LENGTH_SHORT).show()
                                     resetState()
                                     onDismiss()
                                 } catch (e: Exception) {
-                                    android.widget.Toast.makeText(context, "Failed to import playlist: ${e.localizedMessage}", android.widget.Toast.LENGTH_SHORT).show()
+                                    android.widget.Toast.makeText(context, context.getString(R.string.ui_message_failed_to_import_playlist_1_s, e.localizedMessage), android.widget.Toast.LENGTH_SHORT).show()
                                     resetState()
                                     onDismiss()
                                 }

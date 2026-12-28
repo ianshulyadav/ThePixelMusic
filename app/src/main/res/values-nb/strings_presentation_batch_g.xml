@@ -167,7 +167,7 @@
     <string name="presentation_batch_g_ai_token_output">Utdata</string>
     <string name="presentation_batch_g_ai_token_thought">Tanke</string>
     <string name="presentation_batch_g_ai_token_count">%1$s: %2$s</string>
-    <string name="presentation_batch_g_ai_usage_date_pattern">dd. MMM, HH:mm</string>
+    <string name="presentation_batch_g_ai_usage_date_pattern">MMM dd, HH:mm</string>
     <string name="presentation_batch_g_artist_section_multi_parsing">Multi-artist parsing</string>
     <string name="presentation_batch_g_artist_item_char_delimiters">Tegn-separatorer</string>
     <string name="presentation_batch_g_artist_item_char_delimiters_current">Gjeldende: %1$s</string>
@@ -314,7 +314,7 @@ Backslash (\\) kan brukes for å unngå tegn-separatorer.</string>
     <string name="presentation_batch_g_brick_stat_lvl">NIVÅ %1$d</string>
     <string name="presentation_batch_g_brick_stat_lives">LIV</string>
     <string name="presentation_batch_g_brick_level_complete">NIVÅ FULLFØRT!</string>
-    <string name="presentation_batch_g_brick_game_over">GAME OVER</string>
+    <string name="presentation_batch_g_brick_game_over">SLAVSKJER</string>
     <string name="presentation_batch_g_brick_score_line">Poeng: %1$d</string>
     <string name="presentation_batch_g_brick_try_again">Prøv igjen?</string>
     <string name="presentation_batch_g_brick_next_level">Neste nivå</string>

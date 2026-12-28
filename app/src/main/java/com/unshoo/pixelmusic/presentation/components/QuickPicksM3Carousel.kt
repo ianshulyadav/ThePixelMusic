@@ -215,9 +215,9 @@ private fun CarouselItemScope.QuickPicksFramedItem(
                     Icon(Icons.Rounded.MoreVert, contentDescription = stringResource(R.string.cd_player_more_options), modifier = Modifier.size(20.dp))
                 }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    DropdownMenuItem(text = { Text("Play next") }, onClick = { menuOpen = false; onPlayNext(song) })
-                    DropdownMenuItem(text = { Text("Add to queue") }, onClick = { menuOpen = false; onAddToQueue(song) })
-                    DropdownMenuItem(text = { Text("Download") }, onClick = { menuOpen = false; onDownload(song) })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.ui_label_play_next)) }, onClick = { menuOpen = false; onPlayNext(song) })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.ui_label_add_to_queue)) }, onClick = { menuOpen = false; onAddToQueue(song) })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.ui_label_download)) }, onClick = { menuOpen = false; onDownload(song) })
                 }
             }
         }
@@ -342,9 +342,9 @@ private fun CarouselItemScope.QuickPicksM3Item(
             )
         }
         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-            DropdownMenuItem(text = { Text("Play next") }, onClick = { menuOpen = false; onPlayNext(song) })
-            DropdownMenuItem(text = { Text("Add to queue") }, onClick = { menuOpen = false; onAddToQueue(song) })
-            DropdownMenuItem(text = { Text("Download") }, onClick = { menuOpen = false; onDownload(song) })
+            DropdownMenuItem(text = { Text(stringResource(R.string.ui_label_play_next)) }, onClick = { menuOpen = false; onPlayNext(song) })
+            DropdownMenuItem(text = { Text(stringResource(R.string.ui_label_add_to_queue)) }, onClick = { menuOpen = false; onAddToQueue(song) })
+            DropdownMenuItem(text = { Text(stringResource(R.string.ui_label_download)) }, onClick = { menuOpen = false; onDownload(song) })
         }
     }
 }

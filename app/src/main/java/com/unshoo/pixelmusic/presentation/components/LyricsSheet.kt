@@ -1002,7 +1002,7 @@ fun LyricsSheet(
                                 Icon(
                                     modifier = Modifier.size(32.dp),
                                     imageVector = Icons.Rounded.Pause,
-                                    contentDescription = "Pause",
+                                    contentDescription = stringResource(R.string.ui_label_pause),
                                     tint = onPlayPauseColor
                                 )
                             } else {
@@ -1158,7 +1158,7 @@ fun LyricsSheet(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.KeyboardArrowUp,
-                    contentDescription = "Show Controls"
+                    contentDescription = stringResource(R.string.ui_label_show_controls)
                 )
             }
         }
@@ -2569,7 +2569,7 @@ private fun LyricsTrackInfo(
         SmartImage(
             model = song.albumArtUriString ?: R.drawable.rounded_album_24,
             shape = albumShape,
-            contentDescription = "Cover Art",
+            contentDescription = stringResource(R.string.ui_label_cover_art),
             modifier = Modifier
                 .size(66.dp)
                 .padding(6.dp)

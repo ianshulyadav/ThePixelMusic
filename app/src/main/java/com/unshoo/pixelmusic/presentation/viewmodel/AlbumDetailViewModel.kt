@@ -189,7 +189,7 @@ class AlbumDetailViewModel @Inject constructor(
             throw e
         } catch (e: Exception) {
             timber.log.Timber.w(e, "Album library change failed")
-            android.widget.Toast.makeText(context, "Could not update the album. Check your YouTube Music connection.", android.widget.Toast.LENGTH_LONG).show()
+            android.widget.Toast.makeText(context, context.getString(R.string.ui_message_could_not_update_the_album_check_your_youtube_music_connection), android.widget.Toast.LENGTH_LONG).show()
         }
     }
 

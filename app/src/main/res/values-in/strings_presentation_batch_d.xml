@@ -11,8 +11,8 @@
     <string name="presentation_batch_d_view_section_view">Tampilan</string>
     <string name="presentation_batch_d_telegram_cloud_channels">Saluran Cloud Telegram</string>
     <string name="presentation_batch_d_playlist_view">Tampilan Playlist</string>
-    <string name="presentation_batch_d_view_grid">Grid</string>
-    <string name="presentation_batch_d_view_list">List</string>
+    <string name="presentation_batch_d_view_grid">Kisi</string>
+    <string name="presentation_batch_d_view_list">Daftar</string>
     <string name="presentation_batch_d_storage_internal">Internal</string>
     <string name="presentation_batch_d_storage_sd_card">Kartu SD</string>
     <string name="presentation_batch_d_sd_card_unavailable">Kartu SD tidak tersedia saat ini.</string>
@@ -81,11 +81,11 @@
     <string name="presentation_batch_d_eq_frequency_response">Respons Frekuensi</string>
     <string name="presentation_batch_d_eq_unit_hz">Hz</string>
     <string name="presentation_batch_d_eq_band_bass">Bass</string>
-    <string name="presentation_batch_d_eq_band_low_mids">Low Mids</string>
-    <string name="presentation_batch_d_eq_band_high_mids">High Mids</string>
+    <string name="presentation_batch_d_eq_band_low_mids">Mids rendah</string>
+    <string name="presentation_batch_d_eq_band_high_mids">Tinggi Mids</string>
     <string name="presentation_batch_d_eq_band_treble">Treble</string>
     <string name="presentation_batch_d_eq_band_bass_low">Bass / Low</string>
-    <string name="presentation_batch_d_eq_band_mid_high">Mid / High</string>
+    <string name="presentation_batch_d_eq_band_mid_high">Tengah / Tinggi</string>
     <string name="presentation_batch_d_eq_page_n">Halaman %1$d</string>
     <string name="presentation_batch_d_eq_reset_duration_cd">Reset durasi</string>
 
@@ -110,7 +110,7 @@
     <string name="presentation_batch_d_transition_mode_none">Tidak ada</string>
     <string name="presentation_batch_d_transition_duration_title">Durasi Transisi</string>
     <string name="presentation_batch_d_transition_duration_subtitle_format">Tumpang tindih total %1$ddtk</string>
-    <string name="presentation_batch_d_transition_reset_cd">Reset</string>
+    <string name="presentation_batch_d_transition_reset_cd">Atur ulang</string>
     <string name="presentation_batch_d_transition_visualizer_current">Lagu Saat Ini</string>
     <string name="presentation_batch_d_transition_visualizer_next">Lagu Berikutnya</string>
     <string name="presentation_batch_d_transition_overlap_explanation_format">Trek akan tumpang tindih selama %1$ddtk</string>

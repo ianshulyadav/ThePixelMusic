@@ -187,7 +187,7 @@
     <string name="about_spotlight_subtitle">Участники, внесшие огромный вклад.</string>
     <string name="about_contributors_section_title">Участники проекта</string>
     <string name="about_contributors_section_subtitle">Список участников из GitHub.</string>
-    <string name="about_signal_open_source">Open source</string>
+    <string name="about_signal_open_source">Открытый источник</string>
     <string name="about_signal_community_first">Для сообщества</string>
     <string name="about_signal_material3">Material 3 дизайн</string>
     <string name="cd_open_github_profile">Открыть профиль GitHub</string>
@@ -253,7 +253,7 @@
     <string name="home_empty_placeholder_title">Пока нечего показать</string>
     <string name="home_empty_placeholder_subtitle">Ваш микс появится здесь, когда PixelMusic найдёт треки или синхронизирует источник.</string>
     <string name="home_empty_placeholder_refresh">Обновить</string>
-    <string name="song_info_resolving_format">Определение аудиоформата...</string>
+    <string name="song_info_resolving_format">Определение аудиоформата · %1$s • %2$s kbps • %3$s</string>
     <string name="cd_back">Назад</string>
     <string name="cd_search">Поиск</string>
     <string name="search_results">Результаты поиска</string>

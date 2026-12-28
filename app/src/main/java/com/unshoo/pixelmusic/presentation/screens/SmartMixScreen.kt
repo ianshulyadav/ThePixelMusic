@@ -1,5 +1,7 @@
 package com.unshoo.pixelmusic.presentation.screens
 
+import com.unshoo.pixelmusic.R
+import androidx.compose.ui.res.stringResource
 import android.widget.Toast
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
@@ -100,7 +102,7 @@ fun SmartMixScreen(
             TopAppBar(
                 title = {
                     Text(
-                        text = "Smart Mix",
+                        text = stringResource(R.string.ui_label_smart_mix),
                         fontFamily = GoogleSansRounded,
                         fontWeight = FontWeight.ExtraBold,
                         color = MaterialTheme.colorScheme.primary
@@ -108,7 +110,7 @@ fun SmartMixScreen(
                 },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.ui_label_back))
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -176,14 +178,14 @@ private fun ListenBrainzLoggedOutState(
                 )
                 Spacer(modifier = Modifier.height(16.dp))
                 Text(
-                    text = "Connect ListenBrainz Account",
+                    text = stringResource(R.string.ui_label_connect_listenbrainz_account),
                     style = MaterialTheme.typography.titleLarge.copy(fontFamily = GoogleSansRounded, fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onSurface,
                     textAlign = TextAlign.Center
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "Smart Mix uses your ListenBrainz listening history, top tracks, recent listens, and favorite genres to build highly personalized discovery mixes for you.",
+                    text = stringResource(R.string.ui_label_smart_mix_uses_your_listenbrainz_listening_history_top_tracks_rec),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
@@ -200,7 +202,7 @@ private fun ListenBrainzLoggedOutState(
                 ) {
                     Icon(Icons.Rounded.Link, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Go to Linked Accounts", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.ui_label_go_to_linked_accounts), fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -260,7 +262,7 @@ private fun SmartMixConfigurator(
             // Section heading
             item {
                 Text(
-                    text = "Generation Mode",
+                    text = stringResource(R.string.ui_label_generation_mode),
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontWeight = FontWeight.Medium,
                         letterSpacing = 0.8.sp
@@ -417,7 +419,7 @@ private fun SmartMixConfigurator(
                                             colors = colors
                                         )
                                         "recent" -> Text(
-                                            text = "Fetches what you have listened to recently, as recorded on ListenBrainz.",
+                                            text = stringResource(R.string.ui_label_fetches_what_you_have_listened_to_recently_as_recorded_on_listenb),
                                             style = MaterialTheme.typography.bodyMedium,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -437,12 +439,12 @@ private fun SmartMixConfigurator(
                                             colors = colors
                                         )
                                         "mix" -> Text(
-                                            text = "A smart blend of your top tracks, recent plays, and tracks similar to your favorite artists.",
+                                            text = stringResource(R.string.ui_label_a_smart_blend_of_your_top_tracks_recent_plays_and_tracks_similar),
                                             style = MaterialTheme.typography.bodyMedium,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                         "recommendations" -> Text(
-                                            text = "Uses your ListenBrainz profile to score, filter, and balance familiar sounds with new discoveries.",
+                                            text = stringResource(R.string.ui_label_uses_your_listenbrainz_profile_to_score_filter_and_balance_famili),
                                             style = MaterialTheme.typography.bodyMedium,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -528,7 +530,7 @@ private fun SmartMixConfigurator(
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
-                        text = "Generate Mix",
+                        text = stringResource(R.string.ui_label_generate_mix),
                         fontFamily = GoogleSansRounded,
                         fontWeight = FontWeight.Bold,
                         fontSize = 16.sp
@@ -608,14 +610,14 @@ private fun TrackCountSliderCard(
             ) {
                 Column {
                     Text(
-                        text = "Track Count",
+                        text = stringResource(R.string.ui_label_track_count),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         fontFamily = GoogleSansRounded,
                         color = tone.onContainer
                     )
                     Text(
-                        text = "How many songs to generate",
+                        text = stringResource(R.string.ui_label_how_many_songs_to_generate),
                         style = MaterialTheme.typography.bodySmall,
                         color = tone.onContainer.copy(alpha = 0.75f)
                     )
@@ -681,7 +683,7 @@ private fun PeriodSelectionSection(
     )
 
     Text(
-        text = "Select Time Period",
+        text = stringResource(R.string.ui_label_select_time_period),
         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
         color = colors.second,
         modifier = Modifier.padding(bottom = 8.dp)
@@ -724,8 +726,8 @@ private fun SimilarTracksInputs(
         OutlinedTextField(
             value = uiState.seedTrackName,
             onValueChange = { viewModel.setSeedTrackName(it) },
-            label = { Text("Seed Track Name", fontFamily = GoogleSansRounded) },
-            placeholder = { Text("Enter track name...", fontFamily = GoogleSansRounded) },
+            label = { Text(stringResource(R.string.ui_label_seed_track_name), fontFamily = GoogleSansRounded) },
+            placeholder = { Text(stringResource(R.string.ui_label_enter_track_name), fontFamily = GoogleSansRounded) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(16.dp),
@@ -739,7 +741,7 @@ private fun SimilarTracksInputs(
                     keyboardController?.hide()
                     viewModel.searchSeedTrack()
                 }) {
-                    Icon(Icons.Rounded.Search, contentDescription = "Search", tint = colors.second)
+                    Icon(Icons.Rounded.Search, contentDescription = stringResource(R.string.ui_label_search), tint = colors.second)
                 }
             },
             colors = OutlinedTextFieldDefaults.colors(
@@ -758,8 +760,8 @@ private fun SimilarTracksInputs(
         OutlinedTextField(
             value = uiState.seedArtistName,
             onValueChange = { viewModel.setSeedArtistName(it) },
-            label = { Text("Seed Artist Name (Optional)", fontFamily = GoogleSansRounded) },
-            placeholder = { Text("Enter artist name...", fontFamily = GoogleSansRounded) },
+            label = { Text(stringResource(R.string.ui_label_seed_artist_name_optional), fontFamily = GoogleSansRounded) },
+            placeholder = { Text(stringResource(R.string.ui_label_enter_artist_name), fontFamily = GoogleSansRounded) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(16.dp),
@@ -790,7 +792,7 @@ private fun SimilarTracksInputs(
         ) {
             Icon(Icons.Rounded.LibraryMusic, contentDescription = null, tint = colors.first)
             Spacer(modifier = Modifier.width(8.dp))
-            Text("Pick From My Top Tracks", fontFamily = GoogleSansRounded, fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.ui_label_pick_from_my_top_tracks), fontFamily = GoogleSansRounded, fontWeight = FontWeight.Bold)
         }
 
         if (uiState.isSearchingTopSeeds || uiState.isSearchingSeed) {
@@ -806,7 +808,7 @@ private fun SimilarTracksInputs(
 
         if (uiState.searchTrackResults.isNotEmpty()) {
             Text(
-                text = "Search Results",
+                text = stringResource(R.string.ui_label_search_results),
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                 color = colors.second
             )
@@ -826,7 +828,7 @@ private fun SimilarTracksInputs(
 
         if (uiState.topTracksForSeed.isNotEmpty()) {
             Text(
-                text = "My Top Tracks",
+                text = stringResource(R.string.ui_label_my_top_tracks),
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                 color = colors.second
             )
@@ -860,8 +862,8 @@ private fun SimilarArtistsInputs(
         OutlinedTextField(
             value = uiState.seedArtistInput,
             onValueChange = { viewModel.setSeedArtistInput(it) },
-            label = { Text("Seed Artist Name", fontFamily = GoogleSansRounded) },
-            placeholder = { Text("Enter artist name...", fontFamily = GoogleSansRounded) },
+            label = { Text(stringResource(R.string.ui_label_seed_artist_name), fontFamily = GoogleSansRounded) },
+            placeholder = { Text(stringResource(R.string.ui_label_enter_artist_name), fontFamily = GoogleSansRounded) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(16.dp),
@@ -875,7 +877,7 @@ private fun SimilarArtistsInputs(
                     keyboardController?.hide()
                     viewModel.searchSeedArtist()
                 }) {
-                    Icon(Icons.Rounded.Search, contentDescription = "Search", tint = colors.second)
+                    Icon(Icons.Rounded.Search, contentDescription = stringResource(R.string.ui_label_search), tint = colors.second)
                 }
             },
             colors = OutlinedTextFieldDefaults.colors(
@@ -905,7 +907,7 @@ private fun SimilarArtistsInputs(
         ) {
             Icon(Icons.Rounded.People, contentDescription = null, tint = colors.first)
             Spacer(modifier = Modifier.width(8.dp))
-            Text("Pick From My Top Artists", fontFamily = GoogleSansRounded, fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.ui_label_pick_from_my_top_artists), fontFamily = GoogleSansRounded, fontWeight = FontWeight.Bold)
         }
 
         if (uiState.isSearchingTopSeeds || uiState.isSearchingSeed) {
@@ -921,7 +923,7 @@ private fun SimilarArtistsInputs(
 
         if (uiState.searchArtistResults.isNotEmpty()) {
             Text(
-                text = "Search Results",
+                text = stringResource(R.string.ui_label_search_results),
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                 color = colors.second
             )
@@ -929,7 +931,7 @@ private fun SimilarArtistsInputs(
                 for (artist in uiState.searchArtistResults) {
                     SeedSearchResultItem(
                         title = artist,
-                        subtitle = "Artist",
+                        subtitle = stringResource(R.string.ui_label_artist),
                         onClick = {
                             viewModel.setSeedArtistInput(artist)
                         },
@@ -941,7 +943,7 @@ private fun SimilarArtistsInputs(
 
         if (uiState.topArtistsForSeed.isNotEmpty()) {
             Text(
-                text = "My Top Artists",
+                text = stringResource(R.string.ui_label_my_top_artists),
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.primary
             )
@@ -949,7 +951,7 @@ private fun SimilarArtistsInputs(
                 for (artist in uiState.topArtistsForSeed) {
                     SeedSearchResultItem(
                         title = artist,
-                        subtitle = "Artist",
+                        subtitle = stringResource(R.string.ui_label_artist),
                         onClick = {
                             viewModel.setSeedArtistInput(artist)
                         },
@@ -977,8 +979,8 @@ private fun TagInputs(
         OutlinedTextField(
             value = uiState.tagInput,
             onValueChange = { viewModel.setTagInput(it) },
-            label = { Text("Genre / Tag", fontFamily = GoogleSansRounded) },
-            placeholder = { Text("e.g. lofi, rock...", fontFamily = GoogleSansRounded) },
+            label = { Text(stringResource(R.string.ui_label_genre_tag), fontFamily = GoogleSansRounded) },
+            placeholder = { Text(stringResource(R.string.ui_label_e_g_lofi_rock), fontFamily = GoogleSansRounded) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(16.dp),
@@ -998,7 +1000,7 @@ private fun TagInputs(
         )
 
         Text(
-            text = "Suggested Genres",
+            text = stringResource(R.string.ui_label_suggested_genres),
             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
             color = colors.second
         )
@@ -1099,7 +1101,7 @@ private fun GenerationProgressDialog(
                 )
                 Spacer(modifier = Modifier.height(24.dp))
                 Text(
-                    text = "Generating Mix",
+                    text = stringResource(R.string.ui_label_generating_mix),
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontFamily = GoogleSansRounded,
                         fontWeight = FontWeight.Bold
