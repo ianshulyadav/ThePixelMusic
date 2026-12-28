@@ -518,17 +518,21 @@ object AppModule {
         
         return OkHttpClient.Builder()
             .connectionPool(connectionPool)
-            .connectTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
-            .readTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
-            .writeTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
+            .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+            .writeTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
-            // Add User-Agent header (required by some APIs)
+            // Add default User-Agent header only when the caller didn't specify one
             .addInterceptor { chain ->
                 val originalRequest = chain.request()
-                val requestWithUserAgent = originalRequest.newBuilder()
-                    .header("User-Agent", "PixelMusic/1.0 (Android; Music Player)")
-                    .build()
-                chain.proceed(requestWithUserAgent)
+                val request = if (originalRequest.header("User-Agent").isNullOrBlank()) {
+                    originalRequest.newBuilder()
+                        .header("User-Agent", "PixelMusic/1.0 (Android; Music Player)")
+                        .build()
+                } else {
+                    originalRequest
+                }
+                chain.proceed(request)
             }
             .apply {
                 if (BuildConfig.DEBUG) {

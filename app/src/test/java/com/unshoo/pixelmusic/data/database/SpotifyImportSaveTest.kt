@@ -49,4 +49,35 @@ class SpotifyImportSaveTest {
             assertEquals(songs, dao.getSongIdsForPlaylist(src.id))
         }
     }
+
+    @Test
+    fun libraryShowsEmptyPlaylistsAndOnlyShrinksOnCompleteSync() = runBlocking {
+        val dao = MemoryPlaylistDao()
+        dao.addMissingSpotifyPlaylists(listOf(src))
+        assertEquals(src, dao.row)
+        dao.saveSpotifyImport(src, songs, 0)
+        dao.addMissingSpotifyPlaylists(listOf(src.copy(name = "Incoming")))
+        assertEquals(src, dao.row)
+        assertThrows(IllegalStateException::class.java) {
+            runBlocking { dao.saveSpotifyImport(src, songs.take(2), 1, librarySync = true) }
+        }
+        assertEquals(songs, dao.getSongIdsForPlaylist(src.id))
+        dao.saveSpotifyImport(src, songs.take(2), 0, librarySync = true)
+        assertEquals(songs.take(2), dao.getSongIdsForPlaylist(src.id))
+        dao.saveSpotifyImport(src, emptyList(), 0, librarySync = true)
+        assertEquals(emptyList<String>(), dao.getSongIdsForPlaylist(src.id))
+    }
+
+    @Test
+    fun checkpointsAppendInOrderAndNeverTruncateExistingTracks() = runBlocking {
+        val dao = MemoryPlaylistDao()
+        dao.addMissingSpotifyPlaylists(listOf(src))
+        dao.extendSpotifyImport(src.id, songs.take(5))
+        dao.extendSpotifyImport(src.id, songs.take(25))
+        dao.extendSpotifyImport(src.id, songs.reversed())
+        dao.extendSpotifyImport(src.id, songs.take(5))
+        assertEquals(songs.take(25), dao.getSongIdsForPlaylist(src.id))
+        dao.saveSpotifyImport(src, songs, 1, librarySync = true)
+        assertEquals(songs, dao.getSongIdsForPlaylist(src.id))
+    }
 }

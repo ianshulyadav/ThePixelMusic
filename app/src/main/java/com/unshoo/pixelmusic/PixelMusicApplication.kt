@@ -165,8 +165,20 @@ class PixelMusicApplication : Application(), ImageLoaderFactory, Configuration.P
         super.attachBaseContext(AppLocaleManager.wrapContext(base))
     }
 
+    @Inject lateinit var spotifyPreferences: com.unshoo.pixelmusic.data.spotify.SpotifyPreferences
+
     override fun onCreate() {
         super.onCreate()
+        startupScope.launch {
+            // Cancel any leftover SpotifyLibraryWorker jobs from earlier builds (on-demand sync only now).
+            runCatching {
+                val wm = androidx.work.WorkManager.getInstance(this@PixelMusicApplication)
+                wm.cancelUniqueWork("spotify-library-daily")
+                wm.cancelUniqueWork("spotify-library-sync")
+                getSharedPreferences("spotify-library-sync", Context.MODE_PRIVATE).edit().clear().apply()
+                java.io.File(cacheDir, "spotify_sync_cache").deleteRecursively()
+            }
+        }
         // The player needs both singletons in onStart. Open their preference
         // files and decode archived playlists while the activity is starting.
         startupScope.launch {

@@ -116,6 +116,7 @@ sealed class Screen(val route: String) {
     object Equalizer : Screen("equalizer")
     object DeviceCapabilities : Screen("device_capabilities")
     object YoutubeAuth : Screen("youtube_auth")
+    object SpotifyAuth : Screen("spotify_auth")
 
     // Lossless sources (ArchiveTune port) — provider sign-in WebViews
     object TidalLogin : Screen("lossless_tidal_login")

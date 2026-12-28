@@ -39,6 +39,7 @@ import com.unshoo.pixelmusic.data.preferences.LaunchTab
 import com.unshoo.pixelmusic.data.preferences.UserPreferencesRepository
 import com.unshoo.pixelmusic.presentation.screens.AlbumDetailScreen
 import com.unshoo.pixelmusic.presentation.screens.AccountsScreen
+import com.unshoo.pixelmusic.presentation.screens.SpotifyLoginScreen
 import com.unshoo.pixelmusic.presentation.screens.ArtistDetailScreen
 import com.unshoo.pixelmusic.presentation.screens.ArtistSettingsScreen
 import com.unshoo.pixelmusic.presentation.screens.DailyMixScreen
@@ -86,6 +87,7 @@ fun AppNavigation(
     onSearchBarActiveChange: (Boolean) -> Unit,
     onOpenSidebar: () -> Unit
 ) {
+    val appOwner = checkNotNull(androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner.current)
     var startDestination by remember { mutableStateOf<String?>(null) }
     val navBarStyle by playerViewModel.navBarStyle.collectAsStateWithLifecycle()
     val isFloatingPill = navBarStyle == NavBarStyle.FLOATING_PILL
@@ -354,15 +356,30 @@ fun AppNavigation(
             ) {
                 ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
                     AccountsScreen(
+                        playlistViewModel = hiltViewModel<PlaylistViewModel>(appOwner, key = "account-imports"),
                         onBackClick = { navController.popBackStackSafely() },
                         onOpenYoutubeAuth = {
                             navController.navigateSafely(Screen.YoutubeAuth.route)
                         },
                         onOpenListenBrainzSettings = {
                             navController.navigateSafely(Screen.SettingsCategory.createRoute("listenbrainz"))
+                        },
+                        onOpenSpotifyAuth = {
+                            navController.navigateSafely(Screen.SpotifyAuth.route)
                         }
                     )
                 }
+            }
+            composable(
+                Screen.SpotifyAuth.route,
+                enterTransition = { enterTransition() },
+                exitTransition = { exitTransition() },
+                popEnterTransition = { popEnterTransition() },
+                popExitTransition = { popExitTransition() },
+            ) {
+                SpotifyLoginScreen(
+                    onBackClick = { navController.popBackStackSafely() }
+                )
             }
             composable(
                 route = Screen.SettingsCategory.route,

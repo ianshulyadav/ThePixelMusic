@@ -19,6 +19,8 @@ import com.unshoo.pixelmusic.data.remote.youtube.DatastoreRepository
 import com.unshoo.pixelmusic.data.repository.MusicRepository
 import unshoo.ianshulyadav.pixelmusic.innertube.YouTube
 import unshoo.ianshulyadav.pixelmusic.innertube.models.SongItem
+import com.unshoo.pixelmusic.data.spotify.SpotifyPlaylistSyncCoordinator
+import com.unshoo.pixelmusic.data.playlist.SpotifyParsedPlaylist
 import com.unshoo.pixelmusic.data.playlist.SpotifyPlaylistParser
 import com.unshoo.pixelmusic.data.playlist.SpotifyCandidate
 import com.unshoo.pixelmusic.data.playlist.SpotifyTrackMatcher
@@ -131,6 +133,7 @@ class PlaylistViewModel @Inject constructor(
     private val datastoreRepository: DatastoreRepository,
     private val persistenceManager: YouTubeLibraryPersistenceManager,
     private val youtubeLibrarySync: com.unshoo.pixelmusic.data.worker.YouTubeLibrarySyncManager,
+    private val spotifySync: SpotifyPlaylistSyncCoordinator,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
 
@@ -142,6 +145,10 @@ class PlaylistViewModel @Inject constructor(
 
     private val _syncingPlaylists = MutableStateFlow<Set<String>>(emptySet())
     val syncingPlaylists: StateFlow<Set<String>> = _syncingPlaylists.asStateFlow()
+
+    val spotifySyncStatus = spotifySync.status
+    val isSyncingSpotifyLibrary = spotifySync.running
+    val spotifyActiveKey = spotifySync.activeKey
 
     private val _playlistSyncProgress = MutableStateFlow<Map<String, Pair<Int, Int>>>(emptyMap())
     val playlistSyncProgress: StateFlow<Map<String, Pair<Int, Int>>> = _playlistSyncProgress.asStateFlow()
@@ -269,6 +276,7 @@ class PlaylistViewModel @Inject constructor(
     }
 
     fun loadPlaylistDetails(playlistId: String) {
+        if (playlistId.startsWith("spotify_")) prioritizeSpotify(playlistId)
         loadPlaylistJob?.cancel()
         loadPlaylistJob = viewModelScope.launch(Dispatchers.IO) {
             val shouldKeepExisting = _uiState.value.currentPlaylistDetails?.id?.removePrefix("VL") == playlistId.removePrefix("VL")
@@ -880,6 +888,52 @@ class PlaylistViewModel @Inject constructor(
         }
     }
 
+    private suspend fun importSpotifyParsedPlaylist(
+        playlistId: String,
+        parsed: SpotifyParsedPlaylist,
+        onProgress: (Int, Int) -> Unit = { _, _ -> },
+    ): SpotifyImportResult {
+        onProgress(0, parsed.tracks.size)
+        val matches = SpotifyTrackMatcher.resolve(parsed, { done, total ->
+            _playlistSyncProgress.update { it + (playlistId to (done to total)) }
+            onProgress(done, total)
+        }) { query ->
+            delay(150)
+            withContext(Dispatchers.IO) {
+                YouTube.search(query, YouTube.SearchFilter.FILTER_SONG).getOrThrow()
+                    .items.filterIsInstance<SongItem>().map { item ->
+                        SpotifyCandidate(item.id, item.title, item.artists.map { it.name }, item.duration, item)
+                    }
+            }
+        }
+        check(matches.songs.isNotEmpty()) { "No matching songs found for ${parsed.sourceCount} Spotify entries." }
+        withContext(Dispatchers.IO) {
+            val songs = matches.songs.map { it.toNativeSong() }
+            if (songs.isNotEmpty()) musicRepository.insertYoutubeSongs(songs)
+            val ids = matches.songs.map { YouTubeIdUtils.toUnifiedYoutubeSongId(it.id).toString() }
+            val cover = parsed.coverUrl ?: songs.firstOrNull()?.albumArtUriString
+            val playlist = Playlist(
+                id = playlistId,
+                name = parsed.title,
+                songIds = ids,
+                coverImageUri = cover,
+                source = "SPOTIFY"
+            )
+            playlistPreferencesRepository.saveSpotifyImport(playlist, matches.unmatched) { url ->
+                saveCoverImageToInternalStorage(Uri.parse(url), playlistId, 1f, 0f, 0f)
+            }
+        }
+        return SpotifyImportResult(playlistId, matches.songs.size, parsed.sourceCount, matches.unmatched, matches.duplicates)
+    }
+
+    fun syncSpotifyLibrary() {
+        spotifySync.syncPlaylistList()
+    }
+
+    fun prioritizeSpotify(id: String, forceRefresh: Boolean = false) {
+        spotifySync.syncPlaylistOnOpen(id, forceRefresh = forceRefresh)
+    }
+
     fun importFromSpotifyUrl(
         url: String,
         onProgress: (Int, Int) -> Unit,
@@ -899,39 +953,7 @@ class PlaylistViewModel @Inject constructor(
         viewModelScope.launch {
             val result: Result<SpotifyImportResult> = try {
                 val parsed = SpotifyPlaylistParser.parse(id)
-                onProgress(0, parsed.tracks.size)
-                val matches = SpotifyTrackMatcher.resolve(parsed, { done, total ->
-                    _playlistSyncProgress.update { it + (playlistId to (done to total)) }
-                    onProgress(done, total)
-                }) { query ->
-                    delay(150)
-                    withContext(Dispatchers.IO) {
-                        YouTube.search(query, YouTube.SearchFilter.FILTER_SONG).getOrThrow()
-                            .items.filterIsInstance<SongItem>().map { item ->
-                                SpotifyCandidate(item.id, item.title, item.artists.map { it.name }, item.duration, item)
-                            }
-                    }
-                }
-                check(matches.songs.isNotEmpty()) { "No matching songs found for ${parsed.sourceCount} Spotify entries." }
-                withContext(Dispatchers.IO) {
-                    val songs = matches.songs.map { it.toNativeSong() }
-                    musicRepository.insertYoutubeSongs(songs)
-                    val ids = matches.songs.map { YouTubeIdUtils.toUnifiedYoutubeSongId(it.id).toString() }
-                    val cover = parsed.coverUrl ?: songs.first().albumArtUriString
-                    val playlist = Playlist(
-                        id = playlistId,
-                        name = parsed.title,
-                        songIds = ids,
-                        coverImageUri = cover,
-                        source = "SPOTIFY"
-                    )
-                    playlistPreferencesRepository.saveSpotifyImport(playlist, matches.unmatched) { url ->
-                        saveCoverImageToInternalStorage(Uri.parse(url), playlistId, 1f, 0f, 0f)
-                    }
-                }
-                Result.success(
-                    SpotifyImportResult(playlistId, matches.songs.size, parsed.sourceCount, matches.unmatched, matches.duplicates)
-                )
+                Result.success(importSpotifyParsedPlaylist(playlistId, parsed, onProgress = onProgress))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

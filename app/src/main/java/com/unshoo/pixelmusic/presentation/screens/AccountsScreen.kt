@@ -101,6 +101,7 @@ fun AccountsScreen(
     onBackClick: () -> Unit,
     onOpenYoutubeAuth: () -> Unit = {},
     onOpenListenBrainzSettings: () -> Unit = {},
+    onOpenSpotifyAuth: () -> Unit = {},
     viewModel: AccountsViewModel = hiltViewModel(),
     playlistViewModel: PlaylistViewModel = hiltViewModel()
 ) {
@@ -109,13 +110,20 @@ fun AccountsScreen(
     val isSyncing by viewModel.isSyncing.collectAsStateWithLifecycle(initialValue = false)
 
     val nonYoutubeConnected = remember(uiState.connectedAccounts) {
-        uiState.connectedAccounts.filter { it.service != ExternalServiceAccount.YOUTUBE }
+        uiState.connectedAccounts.filter {
+            it.service != ExternalServiceAccount.YOUTUBE && it.service != ExternalServiceAccount.SPOTIFY
+        }
     }
     val nonYoutubeDisconnected = remember(uiState.disconnectedServices) {
-        uiState.disconnectedServices.filter { it != ExternalServiceAccount.YOUTUBE }
+        uiState.disconnectedServices.filter {
+            it != ExternalServiceAccount.YOUTUBE && it != ExternalServiceAccount.SPOTIFY
+        }
     }
     val youtubeAccount = remember(uiState.connectedAccounts) {
         uiState.connectedAccounts.firstOrNull { it.service == ExternalServiceAccount.YOUTUBE }
+    }
+    val spotifyAccount = remember(uiState.connectedAccounts) {
+        uiState.connectedAccounts.firstOrNull { it.service == ExternalServiceAccount.SPOTIFY }
     }
 
     val density = LocalDensity.current
@@ -236,6 +244,26 @@ fun AccountsScreen(
                 )
             }
 
+            item {
+                val spotifyProgress by playlistViewModel.spotifySyncStatus.collectAsStateWithLifecycle()
+                val isSpotifySyncing by playlistViewModel.isSyncingSpotifyLibrary.collectAsStateWithLifecycle()
+                val syncPlaylistsAndLikes by viewModel.spotifySyncPlaylistsAndLikes.collectAsStateWithLifecycle()
+                val seedingEnabled by viewModel.spotifySeedingEnabled.collectAsStateWithLifecycle()
+
+                SpotifyAccountCard(
+                    account = spotifyAccount,
+                    isSyncing = isSpotifySyncing,
+                    syncStatus = spotifyProgress,
+                    syncPlaylistsAndLikes = syncPlaylistsAndLikes,
+                    seedingEnabled = seedingEnabled,
+                    onToggleSyncPlaylistsAndLikes = { viewModel.toggleSpotifySyncPlaylistsAndLikes(it) },
+                    onToggleSeedingEnabled = { viewModel.toggleSpotifySeedingEnabled(it) },
+                    onSignIn = { onOpenSpotifyAuth() },
+                    onSync = { playlistViewModel.syncSpotifyLibrary() },
+                    onLogout = { viewModel.logout(ExternalServiceAccount.SPOTIFY) }
+                )
+            }
+
             if (com.unshoo.pixelmusic.BuildConfig.DISCORD_ENABLED) {
                 item {
                     com.unshoo.pixelmusic.presentation.components.DiscordAccountCard()
@@ -273,13 +301,16 @@ fun AccountsScreen(
                                 context = context,
                                 service = account.service,
                                 onOpenYoutubeAuth = onOpenYoutubeAuth,
-                                onOpenListenBrainzSettings = onOpenListenBrainzSettings
+                                onOpenListenBrainzSettings = onOpenListenBrainzSettings,
+                                onOpenSpotifyAuth = onOpenSpotifyAuth
                             )
                         },
                         onLogout = { viewModel.logout(account.service) },
-                        painter = if (account.service == ExternalServiceAccount.TELEGRAM) {
-                            painterResource(R.drawable.telegram)
-                        } else null
+                        painter = when (account.service) {
+                            ExternalServiceAccount.TELEGRAM -> painterResource(R.drawable.telegram)
+                            ExternalServiceAccount.SPOTIFY -> painterResource(R.drawable.ic_spotify)
+                            else -> null
+                        }
                     )
                 }
             }
@@ -303,7 +334,8 @@ fun AccountsScreen(
                                 context = context,
                                 service = service,
                                 onOpenYoutubeAuth = onOpenYoutubeAuth,
-                                onOpenListenBrainzSettings = onOpenListenBrainzSettings
+                                onOpenListenBrainzSettings = onOpenListenBrainzSettings,
+                                onOpenSpotifyAuth = onOpenSpotifyAuth
                             )
                         },
                         title = stringResource(R.string.presentation_batch_b_accounts_no_linked_title),
@@ -614,6 +646,7 @@ private fun EmptyAccountsCard(
                     ExternalServiceAccount.GOOGLE_DRIVE -> painterResource(R.drawable.rounded_drive_export_24)
                     ExternalServiceAccount.YOUTUBE -> null
                     ExternalServiceAccount.LISTENBRAINZ -> null
+                    ExternalServiceAccount.SPOTIFY -> painterResource(R.drawable.ic_spotify)
                 }
                 FilledTonalButton(
                     onClick = { if (!isComingSoon) onConnect(service) },
@@ -696,6 +729,14 @@ private fun servicePalette(service: ExternalServiceAccount): ServicePalette {
             primaryActionContainer = Color(0xFF6B2E0E),
             primaryActionTint = Color(0xFFFFDBCB)
         )
+        ExternalServiceAccount.SPOTIFY -> ServicePalette(
+            iconContainer = Color(0xFFD7F5DF),
+            iconTint = Color(0xFF0E6027),
+            statusContainer = Color(0xFFC8F7D6),
+            statusTint = Color(0xFF0E6027),
+            primaryActionContainer = Color(0xFF1DB954),
+            primaryActionTint = Color.Black
+        )
     }
 }
 
@@ -705,6 +746,7 @@ private fun accountIcon(service: ExternalServiceAccount): ImageVector {
         ExternalServiceAccount.GOOGLE_DRIVE -> Icons.Rounded.CloudQueue
         ExternalServiceAccount.YOUTUBE -> Icons.Rounded.MusicNote
         ExternalServiceAccount.LISTENBRAINZ -> Icons.Rounded.MusicNote
+        ExternalServiceAccount.SPOTIFY -> Icons.Rounded.MusicNote
     }
 }
 
@@ -725,6 +767,7 @@ private fun serviceDisplayName(service: ExternalServiceAccount): String {
         ExternalServiceAccount.GOOGLE_DRIVE -> stringResource(R.string.auth_gdrive_title)
         ExternalServiceAccount.YOUTUBE -> "YouTube Client"
         ExternalServiceAccount.LISTENBRAINZ -> "ListenBrainz"
+        ExternalServiceAccount.SPOTIFY -> "Spotify"
     }
 }
 
@@ -732,7 +775,8 @@ private fun openService(
     context: Context,
     service: ExternalServiceAccount,
     onOpenYoutubeAuth: () -> Unit,
-    onOpenListenBrainzSettings: () -> Unit = {}
+    onOpenListenBrainzSettings: () -> Unit = {},
+    onOpenSpotifyAuth: () -> Unit = {}
 ) {
     when (service) {
         ExternalServiceAccount.TELEGRAM -> {
@@ -749,6 +793,9 @@ private fun openService(
         }
         ExternalServiceAccount.LISTENBRAINZ -> {
             onOpenListenBrainzSettings()
+        }
+        ExternalServiceAccount.SPOTIFY -> {
+            onOpenSpotifyAuth()
         }
     }
 }
@@ -1050,6 +1097,300 @@ private fun YouTubeOptionToggleRow(
             onCheckedChange = onCheckedChange,
             colors = androidx.compose.material3.SwitchDefaults.colors(
                 checkedThumbColor = Color(0xFF8C1D24),
+                checkedTrackColor = Color.White,
+                uncheckedThumbColor = Color.White,
+                uncheckedTrackColor = Color.White.copy(alpha = 0.3f)
+            )
+        )
+    }
+}
+
+@Composable
+private fun SpotifyAccountCard(
+    syncStatus: String,
+    account: ExternalAccountUiModel?,
+    isSyncing: Boolean,
+    syncPlaylistsAndLikes: Boolean,
+    seedingEnabled: Boolean,
+    onToggleSyncPlaylistsAndLikes: (Boolean) -> Unit,
+    onToggleSeedingEnabled: (Boolean) -> Unit,
+    onSignIn: () -> Unit,
+    onSync: () -> Unit,
+    onLogout: () -> Unit
+) {
+    val cardShape = RoundedCornerShape(28.dp)
+    val isConnected = account != null
+    var isExpanded by remember { mutableStateOf(false) }
+
+    Card(
+        shape = cardShape,
+        colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        Color(0xFF0A3D1F),
+                        Color(0xFF15883E),
+                        Color(0xFF1DB954)
+                    )
+                ),
+                shape = cardShape
+            ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(enabled = isConnected) { isExpanded = !isExpanded },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    val avatarUrl = account?.avatarUrl?.takeIf { it.isNotBlank() }
+                    var avatarLoadFailed by remember(avatarUrl) { mutableStateOf(false) }
+                    if (isConnected && avatarUrl != null && !avatarLoadFailed) {
+                        AsyncImage(
+                            model = avatarUrl,
+                            contentDescription = null,
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                            onError = { avatarLoadFailed = true },
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(androidx.compose.foundation.shape.CircleShape)
+                        )
+                    } else {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = Color.White.copy(alpha = 0.18f),
+                            modifier = Modifier.size(44.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_spotify),
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(26.dp)
+                                )
+                            }
+                        }
+                    }
+                    Column {
+                        Text(
+                            text = if (isConnected) "Spotify" else "Spotify",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = if (isConnected) {
+                                account.accountLabel
+                            } else {
+                                "Playlists, Liked Songs & seeding"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.85f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                if (isConnected) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = Color.White.copy(alpha = 0.22f)
+                    ) {
+                        Text(
+                            text = if (isExpanded) "Options ▲" else "Linked ▼",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+            }
+
+            if (isConnected) {
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = isExpanded,
+                    enter = androidx.compose.animation.expandVertically() + androidx.compose.animation.fadeIn(),
+                    exit = androidx.compose.animation.shrinkVertically() + androidx.compose.animation.fadeOut()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        HorizontalDivider(color = Color.White.copy(alpha = 0.2f))
+                        Text(
+                            text = "Sync & seeding",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                        SpotifyOptionToggleRow(
+                            title = "Sync Playlists & Liked Songs",
+                            subtitle = "Allow importing private playlists and Liked Songs from Spotify.",
+                            checked = syncPlaylistsAndLikes,
+                            onCheckedChange = onToggleSyncPlaylistsAndLikes
+                        )
+                        SpotifyOptionToggleRow(
+                            title = "Spotify seeding",
+                            subtitle = "Use Spotify recommendations for Start mix, Search playback, and AutoQueue (falls back automatically if unavailable).",
+                            checked = seedingEnabled,
+                            onCheckedChange = onToggleSeedingEnabled
+                        )
+                        TextButton(onClick = onSignIn) {
+                            Text("Manage Spotify session", color = Color.White)
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = Color.White.copy(alpha = 0.15f))
+
+                FilledTonalButton(
+                    onClick = onSync,
+                    enabled = !isSyncing && syncPlaylistsAndLikes,
+                    shape = RoundedCornerShape(18.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = Color.White,
+                        contentColor = Color(0xFF0A3D1F),
+                        disabledContainerColor = Color.White.copy(alpha = 0.3f),
+                        disabledContentColor = Color.White.copy(alpha = 0.6f)
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                ) {
+                    if (isSyncing) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            color = Color(0xFF0A3D1F),
+                            strokeWidth = 2.dp
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = syncStatus.ifBlank { stringResource(R.string.accounts_syncing_library) },
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.Sync,
+                            contentDescription = null
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.accounts_sync_library_now),
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = onLogout,
+                    enabled = !account.isLoggingOut,
+                    shape = RoundedCornerShape(18.dp),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.4f)),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                ) {
+                    if (account.isLoggingOut) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            color = Color.White,
+                            strokeWidth = 2.dp
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.Logout,
+                            contentDescription = null
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.dash_action_disconnect),
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            } else {
+                FilledTonalButton(
+                    onClick = onSignIn,
+                    shape = RoundedCornerShape(18.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = Color.White,
+                        contentColor = Color(0xFF0A3D1F)
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Link,
+                        contentDescription = null
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Sign in to Spotify",
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpotifyOptionToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color.White,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = Color.White.copy(alpha = 0.78f),
+                lineHeight = 14.sp
+            )
+        }
+
+        androidx.compose.material3.Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = androidx.compose.material3.SwitchDefaults.colors(
+                checkedThumbColor = Color(0xFF0A3D1F),
                 checkedTrackColor = Color.White,
                 uncheckedThumbColor = Color.White,
                 uncheckedTrackColor = Color.White.copy(alpha = 0.3f)

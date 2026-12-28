@@ -30,11 +30,14 @@ class SpotifyImportTest {
     @Test
     fun fortyTracksResolveInSourceOrderAndReportAllProgress() = runBlocking {
         val progress = mutableListOf<Pair<Int, Int>>()
-        val matches = SpotifyTrackMatcher.resolve(parse(40), { i, n -> progress.add(i to n) }) {
+        val checkpoints = mutableListOf<List<String>>()
+        val matches = SpotifyTrackMatcher.resolve(parse(40), { i, n -> progress.add(i to n) },
+            checkpoint = { checkpoints.add(it) }) {
             val title = it.removeSuffix(" Singer")
             listOf(candidate("wrong", "Other"), candidate(title, title))
         }
         assertEquals((0..39).map { "Song $it" }, matches.songs)
+        assertEquals(listOf(matches.songs.take(5), matches.songs.take(25)), checkpoints)
         assertEquals((1..40).map { it to 40 }, progress)
         assertEquals(0, matches.unmatched)
     }
@@ -222,5 +225,43 @@ class SpotifyImportTest {
                 100,
             )
         }
+    }
+
+    @Test
+    fun matcherCleansSpotifyTitlesVetoesWrongTakesAndSupportsRuntimeFallback() = runBlocking {
+        assertEquals("Song (feat. Guest)", SpotifyTrackMatcher.youTubeStyleTitle("Song (with Guest)"))
+        assertEquals("Song (Live)", SpotifyTrackMatcher.youTubeStyleTitle("Song - Live"))
+
+        val studio = SpotifyParsedTrack("Midnight", "Artist", 200_000L)
+        assertEquals(
+            "studio",
+            SpotifyTrackMatcher.best(
+                studio,
+                listOf(
+                    candidate("slowed", "Midnight (Slowed)", "Artist", 200),
+                    candidate("remix", "Midnight Remix", "Artist", 200),
+                    candidate("studio", "Midnight", "Artist", 201),
+                )
+            )?.id
+        )
+
+        val soundtrack = SpotifyParsedTrack("Kesariya", "Pritam", 268_000L)
+        assertEquals(
+            "ost",
+            SpotifyTrackMatcher.best(
+                soundtrack,
+                listOf(candidate("ost", "Kesariya", "Arijit Singh", 273))
+            )?.id
+        )
+    }
+
+    @Test
+    fun concurrentResolvePreservesSourceOrder() = runBlocking {
+        val matches = SpotifyTrackMatcher.resolve(parse(12), { _, _ -> }, concurrency = 3) { query ->
+            val title = query.removeSuffix(" Singer")
+            listOf(candidate(title, title))
+        }
+        assertEquals((0..11).map { "Song $it" }, matches.songs)
+        assertEquals(0, matches.unmatched)
     }
 }
