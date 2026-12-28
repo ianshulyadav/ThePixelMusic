@@ -319,7 +319,6 @@ fun SongInfoBottomSheet(
                         // prevent it from becoming an IME connection target.
                         // EditSongSheet owns a separate, unrestricted window.
                         window.addFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
-                        WindowCompat.setDecorFitsSystemWindows(window, false)
                         break
                     }
                     parent = parent.parent

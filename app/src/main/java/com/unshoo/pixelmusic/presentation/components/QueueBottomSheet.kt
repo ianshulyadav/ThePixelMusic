@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.WindowInsets
@@ -181,6 +182,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.wrapContentWidth
@@ -646,9 +648,19 @@ fun QueueBottomSheet(
             modifier = Modifier.fillMaxSize()
         ) {
             Column {
-                val headerTopPadding = WindowInsets.statusBarsIgnoringVisibility
-                    .asPaddingValues()
-                    .calculateTopPadding() + 10.dp
+                val statusResTopDp = with(LocalDensity.current) {
+                    val res = context.resources
+                    val id = res.getIdentifier("status_bar_height", "dimen", "android")
+                    if (id > 0) res.getDimensionPixelSize(id).toDp() else 0.dp
+                }
+                val liveStatusTopDp = maxOf(
+                    WindowInsets.statusBarsIgnoringVisibility.asPaddingValues().calculateTopPadding(),
+                    WindowInsets.displayCutout.asPaddingValues().calculateTopPadding(),
+                    statusResTopDp,
+                )
+                var pinnedStatusTopDp by remember { mutableStateOf(liveStatusTopDp) }
+                if (liveStatusTopDp > pinnedStatusTopDp) pinnedStatusTopDp = liveStatusTopDp
+                val headerTopPadding = pinnedStatusTopDp + 10.dp
 
                 QueueHeaderSection(
                     isPlaying = isPlaying,
@@ -1419,7 +1431,7 @@ private fun QueueControlsToolbar(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun SaveQueueAsPlaylistSheet(
     songs: List<Song>,
@@ -1478,7 +1490,9 @@ fun SaveQueueAsPlaylistSheet(
         Scaffold(
                 modifier = Modifier.fillMaxSize(),
                 containerColor = MaterialTheme.colorScheme.surface,
-                contentWindowInsets = WindowInsets.safeDrawing,
+                contentWindowInsets = WindowInsets.safeDrawing.union(
+                    WindowInsets.statusBarsIgnoringVisibility.only(WindowInsetsSides.Top)
+                ),
                 topBar = {
                     Column {
                         MediumTopAppBar(
