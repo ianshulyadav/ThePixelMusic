@@ -9,6 +9,7 @@ package com.unshoo.pixelmusic.presentation.components.player
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -60,14 +61,12 @@ import com.unshoo.pixelmusic.ui.theme.GoogleSansRounded
 import com.unshoo.pixelmusic.ui.theme.LocalPerformanceModeEnabled
 import kotlinx.coroutines.launch
 
-// Pure flat Material 3 Expressive tonal hierarchy — zero shadows or elevation halos.
+// Let the sheet carry the album tint and separate light action cards with white.
 private val ColorScheme.lightOptions: Boolean get() = surface.luminance() > 0.5f
 private val ColorScheme.optionSheet: Color
-    get() = if (lightOptions) surfaceContainerLow else surfaceContainerLow
+    get() = if (lightOptions) lerp(surfaceContainer, primaryContainer, 0.30f) else surfaceContainerLow
 private val ColorScheme.optionCard: Color
-    get() = if (lightOptions) surfaceContainerLowest else surfaceContainerHigh
-private val ColorScheme.optionHero: Color
-    get() = if (lightOptions) surfaceContainerHigh else surfaceContainerHighest
+    get() = if (lightOptions) Color.White else surfaceContainerHighest
 
 internal enum class OptionPage(val usesMenuHeight: Boolean = false) {
     Actions(true), Artists, Timer, Playlist(true), Share, Clear
@@ -137,8 +136,7 @@ internal fun PlayerOptionsSheet(
             properties = ModalBottomSheetProperties(shouldDismissOnBackPress = page == OptionPage.Actions),
             containerColor = MaterialTheme.colorScheme.optionSheet,
             contentColor = MaterialTheme.colorScheme.onSurface,
-            tonalElevation = 0.dp,
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp),
             dragHandle = null,
             contentWindowInsets = {
                 // The modal consumes top insets according to its animated offset. Feeding
@@ -160,15 +158,11 @@ internal fun PlayerOptionsSheet(
                 transitionSpec = {
                     if (reduced) (EnterTransition.None togetherWith ExitTransition.None).using(null)
                     else {
-                        val direction = if ((targetState == OptionPage.Actions) xor rtl) -1 else 1
-                        val resizingStory = targetState == OptionPage.Share || initialState == OptionPage.Share
-                        val enter = fadeIn(tween(165, if (resizingStory) 70 else 35)) + scaleIn(tween(245), initialScale = 0.975f) +
-                            slideInHorizontally(tween(245)) { direction * it / 16 }
-                        val exit = fadeOut(tween(105)) + scaleOut(tween(140), targetScale = 0.985f) +
-                            slideOutHorizontally(tween(140)) { -direction * it / 24 }
-                        // The story measures once at its expanded size while the outer sheet grows.
+                        val enter = fadeIn(tween(200, easing = FastOutSlowInEasing))
+                        val exit = fadeOut(tween(160, easing = FastOutSlowInEasing))
+                        // Single smooth height glide + crossfade (no blank delay, slide, or scale jump).
                         val resize = if (initialState.usesMenuHeight && targetState.usesMenuHeight) null
-                            else SizeTransform { _, _ -> tween(245) }
+                            else SizeTransform(clip = true) { _, _ -> tween(220, easing = FastOutSlowInEasing) }
                         (enter togetherWith exit).using(resize)
                     }
                 },
@@ -320,77 +314,24 @@ private fun SongActions(
             }
             Ratings(song, info, isFavoriteProvider, onFavoriteToggle)
         }
-        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             QuickAction(Icons.AutoMirrored.Filled.QueueMusic, R.string.player_play_next, onPlayNext)
             QuickAction(Icons.AutoMirrored.Rounded.PlaylistAdd, R.string.player_save_to_playlist) { onPage(OptionPage.Playlist) }
-            QuickAction(Icons.Rounded.Timer, R.string.sleep_timer_ui_title) { onPage(OptionPage.Timer) }
             QuickAction(Icons.Rounded.Share, R.string.action_share) { onPage(OptionPage.Share) }
         }
-        // Flat M3 Expressive "Start Mix from this" hero pill (no shadow, dark circle shuffle badge)
-        val mixBg = colors.optionHero
-        val mixBadgeBg = colors.onSurface
-        val mixBadgeFg = colors.surface
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 60.dp)
-                .optionPress(colors.primary, restingCorner = 30.dp, onClick = onMix)
-                .background(mixBg)
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .background(mixBadgeBg, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Shuffle,
-                    contentDescription = null,
-                    tint = mixBadgeFg,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-            Text(
-                text = stringResource(R.string.player_start_mix_from_this),
-                fontFamily = GoogleSansRounded,
-                fontWeight = FontWeight.Bold,
-                fontSize = 16.sp,
-                color = colors.onSurface,
-                modifier = Modifier.weight(1f),
-            )
-        }
-        val timerActive = timer != null || endOfTrack
-        if (timerActive) {
-            val timerLabel = timer ?: stringResource(R.string.sleep_timer_display_eot)
-            ActionRow(
-                icon = Icons.Rounded.Timer,
-                label = stringResource(R.string.sleep_timer_ui_title),
-                detail = timerLabel,
-                active = true,
-                navigate = true,
-                topCorner = 24.dp,
-                bottomCorner = 24.dp,
+        PlayerMixPill(stringResource(R.string.player_start_mix_from_this), Icons.Rounded.Shuffle, onMix)
+        val timerIsPill = timer != null || endOfTrack
+        val downloadIsPill = downloaded || downloading
+        Column(Modifier.clip(RoundedCornerShape(22.dp)), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            ActionRow(Icons.Rounded.Album, stringResource(R.string.player_go_to_album),
+                navigate = true, busy = resolving, onClick = onAlbum)
+            ActionRow(Icons.Rounded.Person, stringResource(R.string.player_go_to_artist),
+                navigate = true, bottomCorner = if (timerIsPill) 22.dp else 6.dp, onClick = onArtist)
+            ActionRow(Icons.Rounded.Timer, stringResource(R.string.sleep_timer_ui_title), navigate = true,
+                active = timerIsPill,
+                detail = timer ?: if (endOfTrack) stringResource(R.string.sleep_timer_display_eot) else null,
+                bottomCorner = if (downloadIsPill) 22.dp else 6.dp,
             ) { onPage(OptionPage.Timer) }
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            ActionRow(
-                Icons.Rounded.Album,
-                stringResource(R.string.player_go_to_album),
-                busy = resolving,
-                topCorner = 24.dp,
-                bottomCorner = 24.dp,
-                onClick = onAlbum,
-            )
-            ActionRow(
-                Icons.Rounded.Person,
-                stringResource(R.string.player_go_to_artist),
-                topCorner = 24.dp,
-                bottomCorner = 24.dp,
-                onClick = onArtist,
-            )
             ActionRow(
                 if (downloaded) Icons.Rounded.CheckCircle else Icons.Rounded.Download,
                 stringResource(when {
@@ -398,19 +339,12 @@ private fun SongActions(
                     downloading -> R.string.song_info_downloading
                     else -> R.string.song_info_download_for_offline
                 }),
-                busy = downloading,
-                active = downloaded,
-                enabled = !downloaded,
-                topCorner = 24.dp,
-                bottomCorner = 24.dp,
+                busy = downloading, active = downloaded, enabled = !downloaded,
+                topCorner = if (timerIsPill) 22.dp else 6.dp,
             ) { info.downloadYoutubeSong(song) }
-            ActionRow(
-                Icons.Rounded.DeleteOutline,
-                stringResource(R.string.player_clear_queue),
-                danger = false,
-                topCorner = 24.dp,
-                bottomCorner = 24.dp,
-            ) { onPage(OptionPage.Clear) }
+        }
+        ActionRow(Icons.Rounded.DeleteForever, stringResource(R.string.player_clear_queue), danger = true) {
+            onPage(OptionPage.Clear)
         }
     }
 }
@@ -419,23 +353,15 @@ private fun SongActions(
 private fun RowScope.QuickAction(icon: ImageVector, label: Int, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Column(
-        Modifier.weight(1f).fillMaxHeight().heightIn(min = 76.dp)
-            .optionPress(colors.onSurface, restingCorner = 20.dp, onClick = onClick)
-            .background(colors.optionCard).padding(horizontal = 4.dp, vertical = 12.dp),
+        Modifier.weight(1f).fillMaxHeight().heightIn(min = 68.dp)
+            .optionPress(colors.primary, restingCorner = 19.dp, onClick = onClick)
+            .background(colors.optionCard).padding(horizontal = 4.dp, vertical = 9.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
+        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
     ) {
-        Icon(icon, null, Modifier.size(22.dp), tint = colors.onSurface)
-        Text(
-            stringResource(label),
-            fontFamily = GoogleSansRounded,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 11.5.sp,
-            lineHeight = 14.sp,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            color = colors.onSurface,
-        )
+        Icon(icon, null, Modifier.size(21.dp), tint = colors.primary)
+        Text(stringResource(label), fontFamily = GoogleSansRounded, fontWeight = FontWeight.SemiBold,
+            fontSize = 12.sp, lineHeight = 15.sp, textAlign = TextAlign.Center, color = colors.onSurface)
     }
 }
 
@@ -456,24 +382,20 @@ private fun ActionRow(
     val colors = MaterialTheme.colorScheme
     val ink = when {
         danger -> colors.error
-        active -> colors.onPrimaryContainer
-        else -> colors.onSurface
+        colors.lightOptions -> colors.onPrimaryContainer
+        else -> colors.primary
     }
     val card = when {
-        danger -> colors.errorContainer.copy(alpha = 0.72f)
-        active -> colors.primaryContainer.copy(alpha = 0.65f)
-        else -> colors.optionCard
+        danger -> colors.error.copy(alpha = 0.09f)
+        colors.lightOptions -> Color.White
+        else -> colors.surfaceContainerHigh
     }
-    val badge = when {
-        danger -> colors.error.copy(alpha = 0.14f)
-        active -> colors.primary.copy(alpha = 0.16f)
-        else -> colors.optionHero
-    }
-    val baseCorner = 24.dp
+    val badge = if (colors.lightOptions && !danger) colors.primaryContainer else ink.copy(alpha = 0.11f)
+    val baseCorner = if (danger) null else 6.dp
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp)
+        Modifier.fillMaxWidth().heightIn(min = 52.dp)
             .optionPress(
-                if (danger) colors.error else colors.primary,
+                ink,
                 restingCorner = baseCorner,
                 restingTopCorner = topCorner ?: baseCorner,
                 restingBottomCorner = bottomCorner ?: baseCorner,
@@ -482,21 +404,23 @@ private fun ActionRow(
                 onClick = onClick
             )
             .background(card)
-            .padding(start = 12.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+            .padding(start = 10.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Box(Modifier.size(36.dp).background(badge, CircleShape), contentAlignment = Alignment.Center) {
-            Icon(icon, null, Modifier.size(19.dp), tint = ink)
+        Box(Modifier.size(34.dp).background(badge, CircleShape), contentAlignment = Alignment.Center) {
+            Icon(icon, null, Modifier.size(18.dp), tint = ink)
         }
         Column(Modifier.weight(1f)) {
             Text(label, fontFamily = GoogleSansRounded, fontWeight = FontWeight.SemiBold,
-                fontSize = 15.sp, lineHeight = 19.sp, color = if (danger) ink else colors.onSurface)
+                fontSize = 14.sp, lineHeight = 18.sp, color = if (danger) ink else colors.onSurface)
             if (detail != null) Text(detail, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         }
         if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
         else if (navigate) {
-            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
+            val arrow = if (colors.lightOptions) Modifier.size(26.dp).background(colors.optionSheet, CircleShape)
+                .padding(4.dp) else Modifier.size(20.dp)
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, arrow, tint = colors.onSurfaceVariant)
         }
     }
 }
@@ -517,10 +441,8 @@ private fun Ratings(
     }
     Surface(
         shape = CircleShape,
-        color = MaterialTheme.colorScheme.optionHero,
+        color = MaterialTheme.colorScheme.optionCard,
         contentColor = MaterialTheme.colorScheme.onSurface,
-        tonalElevation = 0.dp,
-        shadowElevation = 0.dp,
         modifier = Modifier.height(48.dp)
     ) {
         Row(

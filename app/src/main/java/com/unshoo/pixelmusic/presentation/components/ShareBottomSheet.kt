@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -214,8 +215,8 @@ internal fun ShareCardContent(
                 targetState = picking && lines.isNotEmpty(),
                 transitionSpec = {
                     if (performanceModeEnabled) fadeIn(tween(100)) togetherWith fadeOut(tween(80))
-                    else (fadeIn(tween(160, 40)) + androidx.compose.animation.scaleIn(tween(220), initialScale = 0.98f)) togetherWith
-                        fadeOut(tween(115))
+                    else fadeIn(tween(180, easing = FastOutSlowInEasing)) togetherWith
+                        fadeOut(tween(140, easing = FastOutSlowInEasing))
                 },
                 label = "shareLyricsEditor",
             ) { editing ->

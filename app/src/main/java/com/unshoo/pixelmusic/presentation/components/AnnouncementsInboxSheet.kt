@@ -149,21 +149,22 @@ fun AnnouncementsInboxSheet(
                         val active = tab == team
                         val dot = !active && if (tab) !visitedTeam && newest > readAt else music.unread.isNotEmpty()
                         Surface(
-                            modifier = Modifier.weight(if (tab) 1.55f else 1f),
+                            modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(
                                 topStart = if (tab) 6.dp else 28.dp, bottomStart = if (tab) 6.dp else 28.dp,
                                 topEnd = if (tab) 28.dp else 6.dp, bottomEnd = if (tab) 28.dp else 6.dp),
                             color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
                         ) {
                             Row(Modifier.selectable(active, role = Role.Tab) { team = tab }
-                                .heightIn(min = 56.dp).padding(horizontal = 8.dp, vertical = 6.dp),
+                                .height(56.dp).padding(horizontal = 8.dp, vertical = 6.dp),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                                 verticalAlignment = Alignment.CenterVertically) {
                                 Icon(if (tab) Icons.Rounded.Campaign else Icons.Rounded.MusicNote, null, Modifier.size(18.dp))
                                 if (dot) Surface(Modifier.size(8.dp), shape = CircleShape, color = MaterialTheme.colorScheme.primary) {}
                                 Text(stringResource(if (tab) R.string.inbox_team else R.string.inbox_songs),
                                     fontFamily = GoogleSansRounded, style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                                    fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+                                    maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
