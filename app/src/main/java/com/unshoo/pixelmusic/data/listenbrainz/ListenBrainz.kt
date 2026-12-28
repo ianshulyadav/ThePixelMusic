@@ -36,6 +36,7 @@ data class MixTrack(
     val imageUrl: String = "",
     val recordingMbid: String? = null,
     val durationMs: Long = 0L,
+    val spotifyTrackId: String? = null,
 )
 
 data class LbArtist(val name: String, val mbid: String?)

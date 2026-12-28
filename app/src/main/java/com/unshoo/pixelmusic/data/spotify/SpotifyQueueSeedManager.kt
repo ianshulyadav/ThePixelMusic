@@ -24,6 +24,7 @@ import timber.log.Timber
 import unshoo.ianshulyadav.pixelmusic.innertube.YouTube
 import unshoo.ianshulyadav.pixelmusic.innertube.models.SongItem
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -32,6 +33,24 @@ data class SpotifySeedSession(
     val spotifySeedTrackId: String,
     val pendingTracks: List<MixTrack>,
 )
+
+data class InstantSpotifyQueueEntry(
+    val displaySong: Song,
+    val mixTrack: MixTrack,
+    val isResolved: Boolean,
+)
+
+data class InstantSpotifyQueue(
+    val seedKey: String,
+    val spotifySeedTrackId: String,
+    val entries: List<InstantSpotifyQueueEntry>,
+)
+
+sealed class SingleTrackResolution {
+    data class Resolved(val song: Song) : SingleTrackResolution()
+    data object Unmatched : SingleTrackResolution()
+    data object BlockedByYoutubeCooldown : SingleTrackResolution()
+}
 
 data class SpotifySeedInitialResult(
     val seeded: Boolean,
@@ -58,10 +77,12 @@ class SpotifyQueueSeedManager @Inject constructor(
     private val music: MusicRepository,
 ) {
     private val policy = SpotifySeedPolicy(
+        refillMaxRemaining = REFILL_TRIGGER_REMAINING,
         diskStore = FileSpotifySeedDiskStore(File(context.cacheDir, SEED_CACHE_FILE)),
     )
     private val sessionLock = Any()
     private val sessionResolveMutex = Mutex()
+    private val hasInstantQueue = AtomicBoolean(false)
     private var activeSession: ActiveSession? = null
 
     private class ActiveSession(
@@ -71,11 +92,16 @@ class SpotifyQueueSeedManager @Inject constructor(
         val seenSignatures: MutableSet<String>,
     )
 
-    fun hasActiveSession(): Boolean = synchronized(sessionLock) {
+    fun hasActiveSession(): Boolean = hasInstantQueue.get() || synchronized(sessionLock) {
         activeSession?.pendingTracks?.isNotEmpty() == true
     }
 
+    fun setHasInstantQueue(active: Boolean) {
+        hasInstantQueue.set(active)
+    }
+
     fun clearActiveSession() {
+        hasInstantQueue.set(false)
         synchronized(sessionLock) {
             activeSession = null
         }
@@ -94,12 +120,197 @@ class SpotifyQueueSeedManager @Inject constructor(
         }
     }
 
+    /**
+     * Fetches the ~30-track Spotify recommendation list (~2s uncached, 0s on 24h cache hit),
+     * pre-resolves any entries already present in the persistent disk match cache + local DB
+     * (0 YouTube calls), and returns display-ready entries immediately so the full queue appears
+     * right away while YouTube video IDs are resolved lazily ahead of playback.
+     */
+    suspend fun fetchInstantQueue(
+        song: Song,
+        trigger: SpotifySeedTrigger,
+        filterCoverAndLofi: Boolean = true,
+        filterKeywords: List<String> = ContentFilterUtils.DEFAULT_FILTER_KEYWORDS,
+    ): InstantSpotifyQueue? = withContext(Dispatchers.IO) {
+        val seedingEnabled = preferences.seedingEnabled.first()
+        val isConnected = preferences.isConnected.first()
+        val isCooldownActive = preferences.spotifyRetryAt() > System.currentTimeMillis()
+        val isLibrarySyncActive = spotify.librarySync.isLocked
+
+        val outcome = policy.seed(
+            title = song.title,
+            artist = song.artist,
+            durationMs = song.duration,
+            trigger = trigger,
+            seedingEnabled = seedingEnabled,
+            isConnected = isConnected,
+            isCooldownActive = isCooldownActive,
+            isLibrarySyncActive = isLibrarySyncActive,
+            remainingUpcoming = 0,
+        ) {
+            withTimeoutOrNull(SEED_TIMEOUT_MS) {
+                spotify.seedMixWithId(song.title, song.artist, song.duration)
+            }
+        }
+
+        val seeded = when (outcome) {
+            is SpotifySeedFetchOutcome.Skipped -> {
+                Timber.d("SpotifyQueueSeed: skipped (%s)", outcome.reason)
+                return@withContext null
+            }
+            is SpotifySeedFetchOutcome.Seeded -> outcome.entry
+        }
+
+        val filteredTracks = filterCandidates(
+            seedTitle = song.title,
+            seedArtist = song.artist,
+            rawTracks = seeded.tracks,
+            filterCoverAndLofi = filterCoverAndLofi,
+            filterKeywords = filterKeywords,
+        )
+        if (filteredTracks.isEmpty()) return@withContext null
+
+        val seedIds = setOf(song.id, song.id.removePrefix("youtube_"))
+        val seedVideoIds = listOfNotNull(song.youtubeId, YouTubeIdUtils.extractVideoId(song.id))
+            .filter { it.isNotBlank() }
+            .toSet()
+        val seedSigs = setOfNotNull(trackSignature(song.title, song.artist))
+
+        // Batch-check persistent disk match cache + local DB with 0 YouTube requests.
+        val cachedIdsByIndex = mutableMapOf<Int, String>()
+        filteredTracks.forEachIndexed { idx, track ->
+            val parsed = SpotifyParsedTrack(track.name, track.artist, track.durationMs)
+            syncCoordinator.lookupCachedMatchId(parsed)?.let { cachedIdsByIndex[idx] = it }
+        }
+        val cachedSongsById = if (cachedIdsByIndex.isEmpty()) {
+            emptyMap()
+        } else {
+            music.getSongsByIdsOnce(cachedIdsByIndex.values.distinct()).associateBy { it.id }
+        }
+
+        val entries = mutableListOf<InstantSpotifyQueueEntry>()
+        val seenDisplayIds = hashSetOf<String>()
+        filteredTracks.forEachIndexed { idx, track ->
+            val cachedSong = cachedIdsByIndex[idx]?.let { cachedSongsById[it] }
+                ?.takeUnless { it.isExcluded(seedIds, seedIds, seedVideoIds, seedSigs) }
+            if (cachedSong != null && seenDisplayIds.add(cachedSong.id)) {
+                entries.add(InstantSpotifyQueueEntry(cachedSong, track, isResolved = true))
+            } else {
+                val pending = buildPendingSong(track, idx)
+                if (seenDisplayIds.add(pending.id)) {
+                    entries.add(InstantSpotifyQueueEntry(pending, track, isResolved = false))
+                }
+            }
+        }
+
+        if (entries.isEmpty()) null else InstantSpotifyQueue(seeded.seedKey, seeded.spotifySeedTrackId, entries)
+    }
+
+    /**
+     * Resolves one pending Spotify track to a playable YouTube [Song], checking the persistent
+     * disk match cache and network/IP-aware YouTube 403/429 cooldown first.
+     */
+    suspend fun resolveSingleTrack(
+        track: MixTrack,
+        excludeIds: Set<String> = emptySet(),
+        excludeVideoIds: Set<String> = emptySet(),
+        excludeSignatures: Set<String> = emptySet(),
+        applyDelay: Boolean = true,
+    ): SingleTrackResolution = withContext(Dispatchers.IO) {
+        val normalizedExcludes = excludeIds.mapTo(HashSet()) { it.removePrefix("youtube_") }
+        val parsed = SpotifyParsedTrack(track.name, track.artist, track.durationMs)
+
+        // 1. Check persistent disk match cache first (0 YouTube calls, 0ms delay).
+        val cachedId = syncCoordinator.lookupCachedMatchId(parsed)
+        if (cachedId != null) {
+            val cachedSong = music.getSongsByIdsOnce(listOf(cachedId)).firstOrNull()
+            if (cachedSong != null && !cachedSong.isExcluded(excludeIds, normalizedExcludes, excludeVideoIds, excludeSignatures)) {
+                return@withContext SingleTrackResolution.Resolved(cachedSong)
+            }
+        }
+
+        // 2. Check shared YouTube 403/429 cooldown.
+        if (syncCoordinator.checkYoutubeSearchCooldown(forceCheck = false) is YoutubeCooldownDecision.Blocked) {
+            return@withContext SingleTrackResolution.BlockedByYoutubeCooldown
+        }
+
+        if (applyDelay) {
+            delay(SEARCH_DELAY_MS)
+            if (syncCoordinator.checkYoutubeSearchCooldown(forceCheck = false) is YoutubeCooldownDecision.Blocked) {
+                return@withContext SingleTrackResolution.BlockedByYoutubeCooldown
+            }
+        }
+
+        // 3. Single paced exactQuery=true YouTube search.
+        val query = "${SpotifyTrackMatcher.youTubeStyleTitle(track.name)} ${track.artist}".trim()
+        val result = try {
+            YouTube.search(
+                query,
+                YouTube.SearchFilter.FILTER_SONG,
+                exactQuery = true,
+            ).getOrThrow()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: ClientRequestException) {
+            val code = e.response.status.value
+            if (code == 403 || code == 429) {
+                val mins = syncCoordinator.recordYoutubeSearchBlock(code, e.response.headers["Retry-After"])
+                Timber.w("SpotifyQueueSeed: YouTube search blocked (HTTP %d), paused for %d min", code, mins)
+                return@withContext SingleTrackResolution.BlockedByYoutubeCooldown
+            }
+            return@withContext SingleTrackResolution.Unmatched
+        } catch (_: Exception) {
+            return@withContext SingleTrackResolution.Unmatched
+        }
+
+        val items = result.items.filterIsInstance<SongItem>().map {
+            SpotifyCandidate(it.id, it.title, it.artists.map { artist -> artist.name }, it.duration, it)
+        }
+        val match = SpotifyTrackMatcher.best(parsed, items) ?: return@withContext SingleTrackResolution.Unmatched
+        val native = match.value.toNativeSong()
+        val album = native.album.takeIf { it.isNotBlank() && it != "YouTube Music" } ?: "YouTube Music"
+        val resolvedSong = native.copy(album = album)
+        val unifiedId = YouTubeIdUtils.toUnifiedYoutubeSongId(match.value.id).toString()
+        syncCoordinator.putCachedMatchId(parsed, unifiedId)
+        syncCoordinator.flushMatchCache()
+        music.insertYoutubeSongs(listOf(resolvedSong))
+
+        if (resolvedSong.isExcluded(excludeIds, normalizedExcludes, excludeVideoIds, excludeSignatures)) {
+            SingleTrackResolution.Unmatched
+        } else {
+            SingleTrackResolution.Resolved(resolvedSong)
+        }
+    }
+
+    private fun buildPendingSong(track: MixTrack, index: Int): Song {
+        val uniqueSuffix = track.spotifyTrackId?.takeIf { it.isNotBlank() }
+            ?: "${SpotifySeedKey.from(track.name, track.artist, track.durationMs)}_$index"
+        val id = "$SPOTIFY_PENDING_ID_PREFIX$uniqueSuffix"
+        return Song(
+            id = id,
+            title = track.name,
+            artist = track.artist,
+            artistId = -1L,
+            album = "Spotify",
+            albumId = -1L,
+            path = "",
+            contentUriString = "spotify_pending://$uniqueSuffix",
+            albumArtUriString = track.imageUrl.takeIf { it.isNotBlank() },
+            duration = track.durationMs.coerceAtLeast(0L),
+            genre = "Spotify",
+            mimeType = null,
+            bitrate = null,
+            sampleRate = null,
+        )
+    }
+
     suspend fun seedAndResolveInitialBatch(
         song: Song,
         trigger: SpotifySeedTrigger,
         filterCoverAndLofi: Boolean = true,
         filterKeywords: List<String> = ContentFilterUtils.DEFAULT_FILTER_KEYWORDS,
         activateSessionImmediately: Boolean = true,
+        onBatchReady: (suspend (batch: List<Song>, isFirstBatch: Boolean) -> Unit)? = null,
     ): SpotifySeedInitialResult = withContext(Dispatchers.IO) {
         val seedingEnabled = preferences.seedingEnabled.first()
         val isConnected = preferences.isConnected.first()
@@ -151,24 +362,57 @@ class SpotifyQueueSeedManager @Inject constructor(
             )
         }
 
-        val resolution = resolveBatchInternal(
-            candidates = filteredTracks,
-            batchSize = LAZY_BATCH_SIZE,
-            excludeIds = setOf(song.id, song.id.removePrefix("youtube_")),
-            excludeVideoIds = listOfNotNull(song.youtubeId, YouTubeIdUtils.extractVideoId(song.id))
-                .filter { it.isNotBlank() }
-                .toSet(),
-            excludeSignatures = setOfNotNull(trackSignature(song.title, song.artist)),
-        )
+        val excludeIds = mutableSetOf(song.id, song.id.removePrefix("youtube_"))
+        val excludeVideoIds = listOfNotNull(song.youtubeId, YouTubeIdUtils.extractVideoId(song.id))
+            .filter { it.isNotBlank() }
+            .toMutableSet()
+        val excludeSignatures = listOfNotNull(trackSignature(song.title, song.artist)).toMutableSet()
 
-        if (resolution.songs.isNotEmpty()) {
-            music.insertYoutubeSongs(resolution.songs)
+        val allResolved = mutableListOf<Song>()
+        var cursor = 0
+        var blocked = false
+        var firstBatchEmitted = false
+
+        while (allResolved.size < TARGET_UPCOMING_COUNT && cursor < filteredTracks.size) {
+            val remainingTarget = TARGET_UPCOMING_COUNT - allResolved.size
+            val chunkSize = if (onBatchReady != null) minOf(PROGRESSIVE_CHUNK_SIZE, remainingTarget) else remainingTarget
+            val slice = filteredTracks.subList(cursor, filteredTracks.size)
+            val chunk = resolveBatchInternal(
+                candidates = slice,
+                batchSize = chunkSize,
+                excludeIds = excludeIds,
+                excludeVideoIds = excludeVideoIds,
+                excludeSignatures = excludeSignatures,
+            )
+            cursor += chunk.consumedCount
+            if (chunk.songs.isNotEmpty()) {
+                music.insertYoutubeSongs(chunk.songs)
+                for (resolvedSong in chunk.songs) {
+                    excludeIds.add(resolvedSong.id)
+                    excludeIds.add(resolvedSong.id.removePrefix("youtube_"))
+                    val vid = resolvedSong.youtubeId ?: YouTubeIdUtils.extractVideoId(resolvedSong.id)
+                    if (vid.isNotBlank()) excludeVideoIds.add(vid)
+                    trackSignature(resolvedSong.title, resolvedSong.artist)?.let(excludeSignatures::add)
+                }
+                allResolved.addAll(chunk.songs)
+                if (onBatchReady != null) {
+                    onBatchReady(chunk.songs, !firstBatchEmitted)
+                    firstBatchEmitted = true
+                }
+            }
+            if (chunk.blockedByYoutubeCooldown) {
+                blocked = true
+                break
+            }
+            if (chunk.consumedCount == 0 || (chunk.songs.isEmpty() && cursor >= filteredTracks.size)) {
+                break
+            }
         }
 
-        val remaining = if (resolution.blockedByYoutubeCooldown || resolution.songs.isEmpty()) {
+        val remaining = if (blocked || allResolved.isEmpty() || cursor >= filteredTracks.size) {
             emptyList()
         } else {
-            filteredTracks.drop(resolution.consumedCount)
+            filteredTracks.drop(cursor)
         }
 
         val session = if (remaining.isNotEmpty()) {
@@ -187,9 +431,9 @@ class SpotifyQueueSeedManager @Inject constructor(
 
         SpotifySeedInitialResult(
             seeded = true,
-            songs = resolution.songs,
+            songs = allResolved,
             session = session,
-            blockedByYoutubeCooldown = resolution.blockedByYoutubeCooldown,
+            blockedByYoutubeCooldown = blocked,
         )
     }
 
@@ -205,9 +449,10 @@ class SpotifyQueueSeedManager @Inject constructor(
         filterKeywords: List<String>,
         isStillValid: suspend () -> Boolean,
     ): List<Song> = withContext(Dispatchers.IO) {
-        if (remainingUpcoming > SpotifySeedPolicy.DEFAULT_REFILL_MAX_REMAINING) {
+        if (remainingUpcoming > REFILL_TRIGGER_REMAINING) {
             return@withContext emptyList()
         }
+        val neededCount = (TARGET_UPCOMING_COUNT - remainingUpcoming).coerceIn(1, TARGET_UPCOMING_COUNT)
         val seedingEnabled = preferences.seedingEnabled.first()
         val isConnected = preferences.isConnected.first()
         if (!seedingEnabled || !isConnected) {
@@ -233,7 +478,7 @@ class SpotifyQueueSeedManager @Inject constructor(
                         val sig = trackSignature(track.name, track.artist)
                         sig != null && sig in excludeSignatures
                     },
-                    batchSize = LAZY_BATCH_SIZE,
+                    batchSize = neededCount,
                     excludeIds = excludeIds,
                     excludeVideoIds = excludeVideoIds,
                     excludeSignatures = excludeSignatures,
@@ -327,7 +572,7 @@ class SpotifyQueueSeedManager @Inject constructor(
 
             val resolution = resolveBatchInternal(
                 candidates = filtered,
-                batchSize = LAZY_BATCH_SIZE,
+                batchSize = neededCount,
                 excludeIds = excludeIds,
                 excludeVideoIds = excludeVideoIds,
                 excludeSignatures = excludeSignatures,
@@ -365,7 +610,7 @@ class SpotifyQueueSeedManager @Inject constructor(
             return resolveSeedBatchSequentially(
                 tracks = candidates,
                 batchSize = batchSize,
-                maxSearchAttempts = batchSize + 2,
+                maxSearchAttempts = batchSize + MAX_EXTRA_SEARCH_ATTEMPTS,
                 delayMs = SEARCH_DELAY_MS,
                 isYoutubeCooldownBlocked = {
                     syncCoordinator.checkYoutubeSearchCooldown(forceCheck = false) is YoutubeCooldownDecision.Blocked
@@ -488,7 +733,10 @@ class SpotifyQueueSeedManager @Inject constructor(
     private companion object {
         const val SEED_CACHE_FILE = "spotify_seed_mix_cache.json"
         const val SEED_TIMEOUT_MS = 8_000L
-        const val LAZY_BATCH_SIZE = 4
+        const val TARGET_UPCOMING_COUNT = 30
+        const val PROGRESSIVE_CHUNK_SIZE = 5
+        const val REFILL_TRIGGER_REMAINING = 9
+        const val MAX_EXTRA_SEARCH_ATTEMPTS = 4
         const val SEARCH_DELAY_MS = 450L
         const val REFILL_DEBOUNCE_MS = 1_500L
         const val MAX_TRACKS_PER_ARTIST = 3

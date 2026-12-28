@@ -42,6 +42,7 @@ class SpotifyAccountRepository @Inject constructor(
     private suspend fun <T> requestOnce(
         request: Request,
         maxRetries: Int = 2,
+        minSpacingMs: Long = 1_500L,
         read: (okhttp3.Response) -> T,
     ): T =
         requests.withLock {
@@ -51,7 +52,7 @@ class SpotifyAccountRepository @Inject constructor(
                 val waitMs = nextRequest - android.os.SystemClock.elapsedRealtime()
                 if (waitMs > 0L) delay(waitMs)
                 currentCoroutineContext().ensureActive()
-                nextRequest = android.os.SystemClock.elapsedRealtime() + 1_500L
+                nextRequest = android.os.SystemClock.elapsedRealtime() + minSpacingMs
                 try {
                     okHttpClient.newCall(request).execute().use { response ->
                         preferences.checkSpotifyResponse(response)
@@ -92,7 +93,7 @@ class SpotifyAccountRepository @Inject constructor(
 
         suspend fun getJsonOrNull(url: HttpUrl): JSONObject? {
             val request = spotifyWebRequest(url, token, clientToken)
-            return requestOnce(request, maxRetries = 0) { response ->
+            return requestOnce(request, maxRetries = 0, minSpacingMs = SEED_REQUEST_SPACING_MS) { response ->
                 if (!response.isSuccessful) {
                     Timber.d("SpotifySeed: HTTP %d from %s", response.code, url.encodedPath)
                     return@requestOnce null
@@ -101,22 +102,131 @@ class SpotifyAccountRepository @Inject constructor(
             }
         }
 
-        val searchUrl = spotifySearchUrl(title, artist)
-        val candidates = getJsonOrNull(searchUrl)?.optJSONObject("tracks")?.radioTracks().orEmpty()
-        val seed = SpotifyTrackMatcher.best(SpotifyParsedTrack(title, artist, durationMs), candidates)
-            ?: return@withContext null
-        val cleanSeedId = seed.id.removePrefix("spotify:track:").trim()
-        if (cleanSeedId.isBlank()) return@withContext null
+        val parsedSeedTrack = SpotifyParsedTrack(title, artist, durationMs)
+        val candidateQueries = spotifySeedQueries(title, artist)
+        var pathfinderReturnedHttp200ZeroMatches = false
+
+        suspend fun runPathfinderSearchGet(
+            operationName: String,
+            variables: JSONObject,
+            sha256Hash: String,
+        ): Pair<Boolean, List<SpotifyCandidate<MixTrack>>> {
+            val url = pathfinderSearchGetUrl(operationName, variables, sha256Hash)
+            val request = spotifyPathfinderGetRequest(url, token, clientToken)
+            return requestOnce(request, maxRetries = 0, minSpacingMs = SEED_REQUEST_SPACING_MS) { response ->
+                if (!response.isSuccessful) {
+                    Timber.d("SpotifySeed: pathfinder %s HTTP %d", operationName, response.code)
+                    return@requestOnce false to emptyList()
+                }
+                val body = response.body.string()
+                val root = runCatching { JSONObject(body) }.getOrNull()
+                if (root == null) {
+                    Timber.d("SpotifySeed: pathfinder %s returned non-JSON body", operationName)
+                    return@requestOnce false to emptyList()
+                }
+                val errors = root.optJSONArray("errors")
+                if (errors != null && errors.length() > 0) {
+                    val firstMsg = errors.optJSONObject(0)?.optString("message").orEmpty().ifBlank { "unknown" }
+                    val dataKeys = root.optJSONObject("data")?.keys()?.asSequence()?.toList().orEmpty()
+                    Timber.w(
+                        "SpotifySeed: pathfinder %s GraphQL error (%d): %s | dataKeys=%s",
+                        operationName,
+                        errors.length(),
+                        firstMsg,
+                        dataKeys,
+                    )
+                    return@requestOnce false to emptyList()
+                }
+                val candidates = root.pathfinderSearchTracks(operationName)
+                true to candidates
+            }
+        }
+
+        val cleanSeedId = fetchSpotifySeedTrackIdWithFallback(
+            pathfinderSearch = {
+                if (clientToken.isNullOrBlank()) return@fetchSpotifySeedTrackIdWithFallback null
+
+                suspend fun tryOperation(
+                    operationName: String,
+                    sha256Hash: String,
+                    buildVariables: (String) -> JSONObject,
+                ): String? {
+                    for (candidateQuery in candidateQueries) {
+                        val (cleanHttp200, candidates) = try {
+                            runPathfinderSearchGet(operationName, buildVariables(candidateQuery), sha256Hash)
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: SpotifySyncStopped) {
+                            if (e.isHardStop || e.statusCode == 401 || e.statusCode == 403 || e.statusCode == 429) {
+                                throw e
+                            }
+                            Timber.d("SpotifySeed: pathfinder %s stopped: %s", operationName, e.message)
+                            return null
+                        }
+                        if (cleanHttp200 && candidates.isEmpty()) {
+                            pathfinderReturnedHttp200ZeroMatches = true
+                            continue
+                        }
+                        if (candidates.isNotEmpty()) {
+                            val matched = matchSpotifySeedCandidate(parsedSeedTrack, candidates)
+                            if (matched != null) return matched.id
+                            pathfinderReturnedHttp200ZeroMatches = true
+                            Timber.d(
+                                "SpotifySeed: pathfinder %s returned %d items but none matched",
+                                operationName,
+                                candidates.size,
+                            )
+                            return null
+                        }
+                        // Non-200 or GraphQL error (e.g. PersistedQueryNotFound): move to next operation.
+                        return null
+                    }
+                    return null
+                }
+
+                // 1. Primary: searchTracks via GET (live bundle hash if present, else known hash).
+                val searchTracksHash = SpotifyWebPlayer.operationHash(okHttpClient, SEARCH_TRACKS_OPERATION)
+                    ?: FALLBACK_SEARCH_TRACKS_HASH
+                tryOperation(SEARCH_TRACKS_OPERATION, searchTracksHash) { q ->
+                    pathfinderSearchTracksVariables(q)
+                }?.let { return@fetchSpotifySeedTrackIdWithFallback it }
+
+                // 2. Secondary: assistedCurationSearch via GET (live bundle hash, limit=3, term=...).
+                val curationHash = SpotifyWebPlayer.operationHash(okHttpClient, SpotifyWebPlayer.SEARCH_OPERATION)
+                    ?: return@fetchSpotifySeedTrackIdWithFallback null
+                tryOperation(SpotifyWebPlayer.SEARCH_OPERATION, curationHash) { q ->
+                    assistedCurationSearchVariables(q)
+                }
+            },
+            webApiSearch = {
+                if (librarySync.isLocked || !preferences.seedingEnabled.first() ||
+                    preferences.getPersonalToken() != token) return@fetchSpotifySeedTrackIdWithFallback null
+                val fallbackQuery = candidateQueries.firstOrNull() ?: "$title $artist".trim()
+                val request = spotifyFallbackSearchRequest(spotifySearchUrl(fallbackQuery), token)
+                val candidates = requestOnce(request, maxRetries = 0) { response ->
+                    if (!response.isSuccessful) {
+                        Timber.d("SpotifySeed: HTTP %d from /v1/search fallback", response.code)
+                        return@requestOnce emptyList()
+                    }
+                    runCatching {
+                        JSONObject(response.body.string()).optJSONObject("tracks")?.radioTracks().orEmpty()
+                    }.getOrDefault(emptyList())
+                }
+                matchSpotifySeedCandidate(parsedSeedTrack, candidates)?.id
+            },
+            allowFallback = { pathfinderReturnedHttp200ZeroMatches },
+        ) ?: return@withContext null
         if (librarySync.isLocked || !preferences.seedingEnabled.first() ||
             preferences.getPersonalToken() != token) return@withContext null
 
         val safeLimit = limit.coerceIn(1, SEED_RECOMMENDATION_LIMIT)
+        var apolloReturnedHttp200 = false
         val tracks = fetchSpotifyRecommendationsWithFallback(
             seedTrackId = cleanSeedId,
             apolloRadio = { id ->
-                getJsonOrNull(spotifyApolloRadioUrl(id, safeLimit))
-                    ?.radioTracks()
-                    .orEmpty()
+                val json = getJsonOrNull(spotifyApolloRadioUrl(id, safeLimit)) ?: return@fetchSpotifyRecommendationsWithFallback emptyList()
+                apolloReturnedHttp200 = true
+                json.radioTracks(source = "radio-apollo")
                     .filter { it.id != id }
                     .distinctBy { it.id }
                     .take(safeLimit)
@@ -126,13 +236,14 @@ class SpotifyAccountRepository @Inject constructor(
                 if (librarySync.isLocked || !preferences.seedingEnabled.first() ||
                     preferences.getPersonalToken() != token) return@fetchSpotifyRecommendationsWithFallback emptyList()
                 getJsonOrNull(spotifyRecommendationsUrl(id, safeLimit))
-                    ?.radioTracks()
+                    ?.radioTracks(source = "v1/recommendations")
                     .orEmpty()
                     .filter { it.id != id }
                     .distinctBy { it.id }
                     .take(safeLimit)
                     .map { it.value }
             },
+            allowFallback = { !apolloReturnedHttp200 },
         )
 
         if (tracks.isEmpty()) null else SpotifySeedResult(cleanSeedId, tracks)
@@ -447,9 +558,14 @@ class SpotifyAccountRepository @Inject constructor(
         }
     }
 
-    private suspend fun postPathfinder(payload: JSONObject, personalToken: String, clientToken: String?): String {
+    private suspend fun postPathfinder(
+        payload: JSONObject,
+        personalToken: String,
+        clientToken: String?,
+        maxRetries: Int = 2,
+    ): String {
         val request = spotifyQueryRequest(payload, personalToken, clientToken)
-        return requestOnce(request) { response ->
+        return requestOnce(request, maxRetries = maxRetries) { response ->
             if (!response.isSuccessful) {
                 error("Spotify API returned HTTP ${response.code}")
             }
@@ -479,12 +595,78 @@ class SpotifyAccountRepository @Inject constructor(
                 .build()
         }
 
-        internal fun spotifySearchUrl(title: String, artist: String): HttpUrl =
+        internal fun spotifySearchUrl(query: String): HttpUrl =
             "https://api.spotify.com/v1/search".toHttpUrl().newBuilder()
                 .addQueryParameter("type", "track")
-                .addQueryParameter("q", "$title $artist".trim())
+                .addQueryParameter("q", query.trim())
                 .addQueryParameter("limit", "5")
                 .build()
+
+        internal fun spotifySearchUrl(title: String, artist: String): HttpUrl =
+            spotifySearchUrl("$title $artist")
+
+        /** Matches LastWave's searchTrackFallback: omit Client-Token and web-player headers on v1/search. */
+        internal fun spotifyFallbackSearchRequest(url: HttpUrl, personalToken: String): Request =
+            Request.Builder()
+                .url(url)
+                .header("Authorization", "Bearer $personalToken")
+                .header("User-Agent", USER_AGENT)
+                .header("Accept", "application/json")
+                .build()
+
+        internal fun spotifyPathfinderGetRequest(url: HttpUrl, personalToken: String, clientToken: String?): Request =
+            Request.Builder()
+                .url(url)
+                .header("Authorization", "Bearer $personalToken")
+                .apply { if (!clientToken.isNullOrBlank()) header("Client-Token", clientToken) }
+                .header("User-Agent", USER_AGENT)
+                .header("Accept", "application/json")
+                .build()
+
+        internal fun pathfinderSearchTracksVariables(query: String, limit: Int = 5): JSONObject =
+            JSONObject()
+                .put("searchTerm", query)
+                .put("offset", 0)
+                .put("limit", limit.coerceIn(1, 20))
+                .put("numberOfTopResults", limit.coerceIn(1, 20))
+                .put("includeAudiobooks", false)
+                .put("includePreReleases", false)
+
+        internal fun assistedCurationSearchVariables(query: String, limit: Int = 3): JSONObject =
+            JSONObject()
+                .put("term", query)
+                .put("offset", 0)
+                .put("limit", limit.coerceIn(1, 20))
+                .put("numberOfTopResults", limit.coerceIn(1, 20))
+
+        internal fun pathfinderSearchGetUrl(
+            operationName: String,
+            variables: JSONObject,
+            sha256Hash: String,
+        ): HttpUrl {
+            val extensions = JSONObject().put(
+                "persistedQuery",
+                JSONObject()
+                    .put("version", 1)
+                    .put("sha256Hash", sha256Hash),
+            )
+            return PATHFINDER_URL.toHttpUrl().newBuilder()
+                .addQueryParameter("operationName", operationName)
+                .addQueryParameter("variables", variables.toString())
+                .addQueryParameter("extensions", extensions.toString())
+                .build()
+        }
+
+        internal fun spotifySeedQueries(title: String, artist: String): List<String> {
+            val cleanTitle = title.replace(CLEAN_SEED_TITLE_REGEX, "").trim()
+            val primaryArtist = artist.split(", ", " • ").firstOrNull()?.trim().orEmpty().ifBlank { artist.trim() }
+            val cleaned = "$cleanTitle $primaryArtist".trim()
+            val raw = "$title $artist".trim()
+            return buildList {
+                if (cleaned.isNotBlank()) add(cleaned)
+                if (raw.isNotBlank() && raw != cleaned) add(raw)
+            }
+        }
 
         internal fun spotifyApolloRadioUrl(seedTrackId: String, limit: Int = SEED_RECOMMENDATION_LIMIT): HttpUrl {
             val cleanId = seedTrackId.removePrefix("spotify:track:").trim()
@@ -503,12 +685,35 @@ class SpotifyAccountRepository @Inject constructor(
                 .build()
         }
 
+        internal fun pathfinderSearchPayload(query: String, sha256Hash: String, limit: Int = 5): JSONObject =
+            JSONObject()
+                .put("operationName", SpotifyWebPlayer.SEARCH_OPERATION)
+                .put(
+                    "variables",
+                    JSONObject()
+                        .put("term", query)
+                        .put("offset", 0)
+                        .put("limit", limit.coerceIn(1, 20))
+                        .put("numberOfTopResults", limit.coerceIn(1, 20)),
+                )
+                .put(
+                    "extensions",
+                    JSONObject().put(
+                        "persistedQuery",
+                        JSONObject()
+                            .put("version", 1)
+                            .put("sha256Hash", sha256Hash),
+                    ),
+                )
+
         internal fun spotifyQueryRequest(payload: JSONObject, personalToken: String, clientToken: String?): Request {
             return Request.Builder()
                 .url(PATHFINDER_URL)
                 .header("Authorization", "Bearer $personalToken")
                 .apply { if (!clientToken.isNullOrBlank()) header("Client-Token", clientToken) }
                 .header("App-platform", "WebPlayer")
+                .header("Origin", SPOTIFY_ORIGIN)
+                .header("Referer", "$SPOTIFY_ORIGIN/")
                 .header("User-Agent", USER_AGENT)
                 .header("Accept", "application/json")
                 .post(payload.toString().toRequestBody(jsonMediaType))
@@ -517,7 +722,14 @@ class SpotifyAccountRepository @Inject constructor(
 
         private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
         private const val SPOTIFY_ORIGIN = "https://open.spotify.com"
-        private const val SEED_RECOMMENDATION_LIMIT = 20
+        private const val SEED_RECOMMENDATION_LIMIT = 30
+        private const val SEED_REQUEST_SPACING_MS = 300L
+        private const val SEARCH_TRACKS_OPERATION = "searchTracks"
+        private const val FALLBACK_SEARCH_TRACKS_HASH = "bc1ca2fcd0ba1013a0fc88e6cc4f190af501851e3dafd3e1ef85840297694428"
+        private val CLEAN_SEED_TITLE_REGEX = Regex(
+            """\s*[\(\[](?:feat\.?|ft\.?|official|video|audio|remastered|lyric|lyrics|hd|4k)[^\)\]]*[\)\]]""",
+            RegexOption.IGNORE_CASE,
+        )
         private const val PATHFINDER_URL = "https://api-partner.spotify.com/pathfinder/v1/query"
         private const val FALLBACK_HASH_PROFILE_ATTRIBUTES = "08ffb4730af3746e04a8301396f20875dbbce10c75243803091a9274eacc8ac0"
         private const val HASH_FETCH_PLAYLIST = "21ea11a6ac75a5f3e01fd365d29c18e0a4a8b7dc09f89bbb5d73910190c6acaf"
@@ -559,25 +771,259 @@ internal fun parseSpotifyTrack(entry: JSONObject): SpotifyParsedTrack? {
 }
 
 
-internal fun JSONObject.radioTracks(): List<SpotifyCandidate<MixTrack>> {
-    val rows = optJSONArray("tracks")?.takeIf { it.length() > 0 } ?: optJSONArray("items")
-        ?: return emptyList()
+internal fun matchSpotifySeedCandidate(
+    wanted: SpotifyParsedTrack,
+    candidates: List<SpotifyCandidate<MixTrack>>,
+): SpotifyCandidate<MixTrack>? {
+    if (candidates.isEmpty()) return null
+    SpotifyTrackMatcher.best(wanted, candidates)?.let { return it }
+
+    val cleanWantedTitle = wanted.title
+        .replace(Regex("""\s*[\(\[](?:feat\.?|ft\.?|official|video|audio|remastered|lyric|lyrics|hd|4k)[^\)\]]*[\)\]]""", RegexOption.IGNORE_CASE), "")
+        .trim()
+        .lowercase()
+    val wantedTitleNorm = cleanWantedTitle.replace(Regex("[^\\p{L}\\p{N}]"), "")
+    val wantedArtists = wanted.artist.split(", ", " • ")
+        .map { it.trim().lowercase().replace(Regex("[^\\p{L}\\p{N}]"), "") }
+        .filter { it.isNotBlank() }
+
+    val plausible = candidates.filter { cand ->
+        if (cand.id.isBlank()) return@filter false
+        val candTitleNorm = cand.title.lowercase().replace(Regex("[^\\p{L}\\p{N}]"), "")
+        val titleOk = wantedTitleNorm.isNotBlank() && (
+            candTitleNorm == wantedTitleNorm ||
+                candTitleNorm.contains(wantedTitleNorm) ||
+                wantedTitleNorm.contains(candTitleNorm)
+            )
+        if (!titleOk) return@filter false
+        if (wantedArtists.isEmpty()) return@filter true
+        val candArtists = cand.artists.map { it.lowercase().replace(Regex("[^\\p{L}\\p{N}]"), "") }
+            .filter { it.isNotBlank() }
+        wantedArtists.any { wa -> candArtists.any { ca -> ca == wa || ca.contains(wa) || wa.contains(ca) } }
+    }
+    if (plausible.isEmpty()) return null
+    if (wanted.durationMs > 0L) {
+        return plausible.minByOrNull { cand ->
+            val sec = cand.durationSeconds
+            if (sec != null && sec > 0) kotlin.math.abs(sec * 1000L - wanted.durationMs) else Long.MAX_VALUE
+        }?.takeIf { cand ->
+            val sec = cand.durationSeconds
+            sec == null || sec <= 0 || kotlin.math.abs(sec * 1000L - wanted.durationMs) <= 60_000L
+        } ?: plausible.firstOrNull()
+    }
+    return plausible.firstOrNull()
+}
+
+internal fun JSONObject.pathfinderSearchTracks(operationName: String = "pathfinder"): List<SpotifyCandidate<MixTrack>> {
+    val dataObj = optJSONObject("data")
+    val searchV2 = dataObj?.optJSONObject("searchV2")
+    val rows = searchV2
+        ?.optJSONObject("tracksV2")
+        ?.optJSONArray("items")
+    if (rows == null || rows.length() == 0) {
+        val firstError = optJSONArray("errors")?.optJSONObject(0)?.optString("message").orEmpty()
+        val dataKeys = dataObj?.keys()?.asSequence()?.toList().orEmpty()
+        val searchKeys = searchV2?.keys()?.asSequence()?.toList().orEmpty()
+        Timber.w(
+            "SpotifySeed: empty pathfinder %s result | error=%s | dataKeys=%s | searchV2Keys=%s",
+            operationName,
+            firstError.ifBlank { "none" },
+            dataKeys,
+            searchKeys,
+        )
+        return emptyList()
+    }
     return (0 until rows.length()).mapNotNull { index ->
         val row = rows.optJSONObject(index) ?: return@mapNotNull null
-        val id = row.optString("id", "").ifBlank { row.optString("uri").removePrefix("spotify:track:") }
-        val title = row.optString("name", "").trim()
-        val credits = row.optJSONArray("artists") ?: return@mapNotNull null
-        val artists = (0 until credits.length()).mapNotNull {
-            credits.optJSONObject(it)?.optString("name", "")?.trim()?.takeIf(String::isNotBlank)
+        val data = row.optJSONObject("item")?.optJSONObject("data")
+            ?: row.optJSONObject("data")
+            ?: return@mapNotNull null
+        val uri = data.optString("uri")
+        if (uri.isNotBlank() && !uri.contains(":track:")) return@mapNotNull null
+        if (data.optString("__typename") in setOf("LocalTrack", "Episode")) return@mapNotNull null
+        val idFromUri = if (uri.contains(":track:")) uri.substringAfterLast(":track:") else ""
+        val id = data.optString("id", "").ifBlank { idFromUri }.trim()
+        val title = data.optString("name", "").trim()
+        val artistItems = data.optJSONObject("artists")?.optJSONArray("items") ?: return@mapNotNull null
+        val artists = (0 until artistItems.length()).mapNotNull { i ->
+            val artist = artistItems.optJSONObject(i) ?: return@mapNotNull null
+            (artist.optJSONObject("profile") ?: artist).optString("name", "").trim().takeIf(String::isNotBlank)
         }
         if (id.isBlank() || title.isBlank() || artists.isEmpty()) return@mapNotNull null
-        val duration = row.optLong("duration_ms", row.optLong("durationMs", 0L))
+        val durationObj = data.optJSONObject("duration") ?: data.optJSONObject("trackDuration")
+        val durationMs = durationObj?.optLong("totalMilliseconds", 0L) ?: 0L
         SpotifyCandidate(
             id,
             title,
             artists,
-            duration.takeIf { it > 0 }?.let { (it / 1000).toInt() },
-            MixTrack(title, artists.joinToString(", "), durationMs = duration.coerceAtLeast(0L)),
+            durationMs.takeIf { it > 0 }?.let { (it / 1000).toInt() },
+            MixTrack(title, artists.joinToString(", "), durationMs = durationMs.coerceAtLeast(0L)),
         )
     }
+}
+
+internal fun JSONObject.radioTracks(source: String = "radio"): List<SpotifyCandidate<MixTrack>> {
+    val (rowsKey, rows) = sequenceOf(
+        "tracks" to optJSONArray("tracks"),
+        "items" to optJSONArray("items"),
+        "mediaItems" to optJSONArray("mediaItems"),
+        "data.tracks" to optJSONObject("data")?.optJSONArray("tracks"),
+        "data.items" to optJSONObject("data")?.optJSONArray("items"),
+    ).firstOrNull { (_, arr) -> arr != null && arr.length() > 0 } ?: (null to null)
+
+    if (rows == null || rows.length() == 0) {
+        val topKeys = keys().asSequence().toList()
+        Timber.w("SpotifySeed: %s returned no track rows | topKeys=%s", source, topKeys)
+        return emptyList()
+    }
+
+    val parsed = (0 until rows.length()).mapNotNull { index ->
+        val row = rows.optJSONObject(index) ?: return@mapNotNull null
+        val obj = row.optJSONObject("track")
+            ?: row.optJSONObject("item")?.optJSONObject("data")
+            ?: row
+        val meta = obj.optJSONObject("metadata") ?: row.optJSONObject("metadata")
+        val uri = obj.optString("uri").ifBlank { row.optString("uri") }
+        if (uri.isNotBlank() && !uri.contains(":track:")) return@mapNotNull null
+        val idFromUri = if (uri.contains(":track:")) uri.substringAfterLast(":track:") else ""
+        val id = obj.optString("id", "").ifBlank { row.optString("id", "") }.ifBlank { idFromUri }.trim()
+
+        val title = obj.optString("name")
+            .ifBlank { obj.optString("title") }
+            .ifBlank { meta?.optString("title").orEmpty() }
+            .ifBlank { meta?.optString("name").orEmpty() }
+            .trim()
+
+        val artists = extractRadioArtists(obj, meta)
+        if (id.isBlank() || title.isBlank() || artists.isEmpty()) return@mapNotNull null
+
+        val durationMs = obj.optLong("duration_ms", obj.optLong("durationMs", 0L)).takeIf { it > 0L }
+            ?: obj.optJSONObject("duration")?.optLong("totalMilliseconds", 0L)?.takeIf { it > 0L }
+            ?: meta?.optString("duration")?.toLongOrNull()?.takeIf { it > 0L }
+            ?: meta?.optLong("duration_ms", meta.optLong("duration", 0L))?.takeIf { it > 0L }
+            ?: 0L
+
+        val imageUrl = extractRadioImageUrl(obj, meta)
+
+        SpotifyCandidate(
+            id,
+            title,
+            artists,
+            durationMs.takeIf { it > 0L }?.let { (it / 1000L).toInt() },
+            MixTrack(
+                name = title,
+                artist = artists.joinToString(", "),
+                imageUrl = imageUrl,
+                durationMs = durationMs.coerceAtLeast(0L),
+                spotifyTrackId = id,
+            ),
+        )
+    }
+
+    if (parsed.isEmpty()) {
+        val firstRow = rows.optJSONObject(0)
+        val firstKeys = firstRow?.keys()?.asSequence()?.toList().orEmpty()
+        val metaObj = firstRow?.optJSONObject("metadata") ?: firstRow?.optJSONObject("track")?.optJSONObject("metadata")
+        val metaKeys = metaObj?.keys()?.asSequence()?.toList().orEmpty()
+        val sampleUriType = firstRow?.optString("uri").orEmpty().substringBeforeLast(':', missingDelimiterValue = "")
+        Timber.w(
+            "SpotifySeed: %s parsed 0/%d rows | rowsKey=%s | firstKeys=%s | metaKeys=%s | uriPrefix=%s",
+            source,
+            rows.length(),
+            rowsKey,
+            firstKeys,
+            metaKeys,
+            sampleUriType.ifBlank { "none" },
+        )
+    }
+
+    return parsed
+}
+
+private fun extractRadioArtists(obj: JSONObject, meta: JSONObject?): List<String> {
+    obj.optJSONArray("artists")?.let { arr ->
+        val names = (0 until arr.length()).mapNotNull { i ->
+            val elem = arr.opt(i)
+            when (elem) {
+                is JSONObject -> (elem.optJSONObject("profile") ?: elem)
+                    .optString("name", "")
+                    .trim()
+                    .takeIf(String::isNotBlank)
+                is String -> elem.trim().takeIf(String::isNotBlank)
+                else -> null
+            }
+        }
+        if (names.isNotEmpty()) return names
+    }
+    obj.optJSONObject("artists")?.optJSONArray("items")?.let { arr ->
+        val names = (0 until arr.length()).mapNotNull { i ->
+            val item = arr.optJSONObject(i) ?: return@mapNotNull null
+            (item.optJSONObject("profile") ?: item)
+                .optString("name", "")
+                .trim()
+                .takeIf(String::isNotBlank)
+        }
+        if (names.isNotEmpty()) return names
+    }
+    meta?.optJSONArray("artists")?.let { arr ->
+        val names = (0 until arr.length()).mapNotNull { i ->
+            val elem = arr.opt(i)
+            when (elem) {
+                is JSONObject -> elem.optString("name", "").trim().takeIf(String::isNotBlank)
+                is String -> elem.trim().takeIf(String::isNotBlank)
+                else -> null
+            }
+        }
+        if (names.isNotEmpty()) return names
+    }
+    val metaArtistNames = buildList {
+        meta?.optString("artist_name")?.trim()?.takeIf(String::isNotBlank)?.let(::add)
+        for (i in 1..4) {
+            meta?.optString("artist_name:$i")?.trim()?.takeIf(String::isNotBlank)?.let(::add)
+        }
+    }
+    if (metaArtistNames.isNotEmpty()) return metaArtistNames
+    return listOfNotNull(
+        obj.optString("artist").trim().takeIf(String::isNotBlank),
+        obj.optString("artistName").trim().takeIf(String::isNotBlank),
+    )
+}
+
+private fun normalizeSpotifyImageUrl(raw: String?): String {
+    val value = raw?.trim().orEmpty()
+    if (value.isBlank() || value == "null") return ""
+    if (value.startsWith("https://") || value.startsWith("http://")) return value
+    if (value.startsWith("spotify:image:")) {
+        val hex = value.removePrefix("spotify:image:").trim()
+        if (hex.isNotBlank()) return "https://i.scdn.co/image/$hex"
+    }
+    return ""
+}
+
+private fun extractRadioImageUrl(obj: JSONObject, meta: JSONObject?): String {
+    obj.optJSONObject("album")?.optJSONArray("images")?.let { images ->
+        var bestUrl = ""
+        var bestWidth = -1
+        for (i in 0 until images.length()) {
+            val img = images.optJSONObject(i) ?: continue
+            val url = normalizeSpotifyImageUrl(img.optString("url"))
+            if (url.isBlank()) continue
+            val w = img.optInt("width", 0)
+            if (w >= bestWidth) {
+                bestWidth = w
+                bestUrl = url
+            }
+        }
+        if (bestUrl.isNotBlank()) return bestUrl
+    }
+    obj.optJSONObject("albumOfTrack")?.optJSONObject("coverArt")?.optJSONArray("sources")?.let { sources ->
+        val src = (0 until sources.length()).mapNotNull { sources.optJSONObject(it) }
+            .maxByOrNull { it.optInt("width", 0) }
+            ?.optString("url")
+        normalizeSpotifyImageUrl(src).takeIf { it.isNotBlank() }?.let { return it }
+    }
+    for (key in listOf("image_xlarge_url", "image_large_url", "image_url", "image_small_url")) {
+        normalizeSpotifyImageUrl(meta?.optString(key)).takeIf { it.isNotBlank() }?.let { return it }
+    }
+    return ""
 }

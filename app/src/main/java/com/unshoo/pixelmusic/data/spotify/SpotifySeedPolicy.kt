@@ -58,7 +58,9 @@ internal class FileSpotifySeedDiskStore(
                             MixTrack(
                                 name = name,
                                 artist = artist,
+                                imageUrl = row.optString("imageUrl").trim(),
                                 durationMs = row.optLong("durationMs", 0L).coerceAtLeast(0L),
+                                spotifyTrackId = row.optString("spotifyTrackId").trim().takeIf { it.isNotBlank() },
                             ),
                         )
                     }
@@ -84,7 +86,13 @@ internal class FileSpotifySeedDiskStore(
                             JSONObject()
                                 .put("name", track.name)
                                 .put("artist", track.artist)
-                                .put("durationMs", track.durationMs.coerceAtLeast(0L)),
+                                .put("imageUrl", track.imageUrl)
+                                .put("durationMs", track.durationMs.coerceAtLeast(0L))
+                                .apply {
+                                    if (!track.spotifyTrackId.isNullOrBlank()) {
+                                        put("spotifyTrackId", track.spotifyTrackId)
+                                    }
+                                },
                         )
                     }
                     root.put(
@@ -131,10 +139,44 @@ internal sealed class SpotifySeedFetchOutcome {
     data class Skipped(val reason: String) : SpotifySeedFetchOutcome()
 }
 
+const val SPOTIFY_PENDING_ID_PREFIX = "spotify_pending_"
+
+fun Song.isSpotifyPending(): Boolean = id.startsWith(SPOTIFY_PENDING_ID_PREFIX)
+
 internal fun isSearchQueueName(queueName: String): Boolean =
     queueName.startsWith("Search: ") ||
         queueName == "Search Results" ||
         queueName == "Recent searches"
+
+/**
+ * Resolves the Spotify seed track ID via Pathfinder first (far less rate-limited than v1/search
+ * on web-player tokens), falling back at most once to /v1/search only when [allowFallback] returns
+ * true (i.e., Pathfinder genuinely returned HTTP 200 without GraphQL errors and yielded no match).
+ * Hard-stops (401/403/429, Retry-After, active cooldown) abort immediately with zero fallback.
+ */
+internal suspend fun fetchSpotifySeedTrackIdWithFallback(
+    pathfinderSearch: suspend () -> String?,
+    webApiSearch: suspend () -> String?,
+    allowFallback: () -> Boolean = { true },
+): String? {
+    val fromPathfinder = try {
+        pathfinderSearch()?.removePrefix("spotify:track:")?.trim()?.takeIf { it.isNotBlank() }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: SpotifySyncStopped) {
+        if (e.isHardStop || e.statusCode == 401 || e.statusCode == 403 || e.statusCode == 429) {
+            throw e
+        }
+        null
+    } catch (_: Exception) {
+        null
+    }
+
+    if (fromPathfinder != null) return fromPathfinder
+    if (!allowFallback()) return null
+
+    return webApiSearch()?.removePrefix("spotify:track:")?.trim()?.takeIf { it.isNotBlank() }
+}
 
 /**
  * Fetches Spotify recommendations from radio-apollo first, falling back at most once to
@@ -145,6 +187,7 @@ internal suspend fun fetchSpotifyRecommendationsWithFallback(
     seedTrackId: String,
     apolloRadio: suspend (String) -> List<MixTrack>,
     webRecommendations: suspend (String) -> List<MixTrack>,
+    allowFallback: () -> Boolean = { true },
 ): List<MixTrack> {
     val cleanSeedId = seedTrackId.removePrefix("spotify:track:").trim()
     if (cleanSeedId.isBlank()) return emptyList()
@@ -164,6 +207,9 @@ internal suspend fun fetchSpotifyRecommendationsWithFallback(
 
     if (apolloTracks.isNotEmpty()) {
         return apolloTracks
+    }
+    if (!allowFallback()) {
+        return emptyList()
     }
 
     return webRecommendations(cleanSeedId)
@@ -349,7 +395,7 @@ internal class SpotifySeedPolicy(
         const val DEFAULT_EMPTY_SEED_BACKOFF_MS = 10L * 60L * 1000L
         const val DEFAULT_MAX_CACHED_ENTRIES = 150
         const val DEFAULT_REFILL_MAX_REMAINING = 2
-        const val DEFAULT_MAX_TRACKS_PER_SEED = 20
+        const val DEFAULT_MAX_TRACKS_PER_SEED = 30
     }
 }
 

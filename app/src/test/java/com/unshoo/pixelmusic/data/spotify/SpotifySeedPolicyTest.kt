@@ -338,6 +338,20 @@ class SpotifySeedPolicyTest {
         assertEquals(listOf(recsTrack), fromTransientFallback)
         assertEquals(1, webCalls)
 
+        // 3b. Apollo returned HTTP 200 with 0 parsed tracks (allowFallback = false) -> skips /v1/recommendations to avoid 429.
+        webCalls = 0
+        val skippedAfter200 = fetchSpotifyRecommendationsWithFallback(
+            seedTrackId = "seed1",
+            apolloRadio = { emptyList() },
+            webRecommendations = {
+                webCalls++
+                listOf(recsTrack)
+            },
+            allowFallback = { false },
+        )
+        assertTrue(skippedAfter200.isEmpty())
+        assertEquals(0, webCalls)
+
         // 4. Hard-stop (401/403/429) -> aborts immediately without calling /v1/recommendations.
         for (code in listOf(401, 403, 429)) {
             webCalls = 0
@@ -428,6 +442,197 @@ class SpotifySeedPolicyTest {
         assertEquals(2, midBatchSearches)
         assertEquals(listOf(429 to "900"), recordedBlocks)
         assertEquals(1, midBlocked.songs.size)
+    }
+
+    @Test
+    fun pathfinderSeedLookupParsesTracksAndFallsBackOnlyOnNonAuthFailure() = runBlocking {
+        val sampleJson = org.json.JSONObject(
+            """
+            {
+              "data": {
+                "searchV2": {
+                  "tracksV2": {
+                    "items": [
+                      {
+                        "item": {
+                          "data": {
+                            "uri": "spotify:episode:skipme",
+                            "name": "Podcast",
+                            "artists": {"items": [{"profile": {"name": "Host"}}]},
+                            "duration": {"totalMilliseconds": 500000}
+                          }
+                        }
+                      },
+                      {
+                        "item": {
+                          "data": {
+                            "uri": "spotify:track:pf123",
+                            "name": "Guess It's Love",
+                            "artists": {"items": [{"profile": {"name": "Balbir"}}]},
+                            "duration": {"totalMilliseconds": 195000}
+                          }
+                        }
+                      },
+                      {
+                        "data": {
+                          "uri": "spotify:track:pf456",
+                          "name": "Guess It's Love (Acoustic)",
+                          "artists": {"items": [{"profile": {"name": "Balbir"}}]},
+                          "duration": {"totalMilliseconds": 210000}
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+            """.trimIndent(),
+        )
+        val parsed = sampleJson.pathfinderSearchTracks("searchTracks")
+        assertEquals(2, parsed.size)
+        assertEquals("pf123", parsed[0].id)
+        assertEquals("pf456", parsed[1].id)
+        assertEquals("Guess It's Love", parsed[0].title)
+        assertEquals(listOf("Balbir"), parsed[0].artists)
+        assertEquals(195, parsed[0].durationSeconds)
+        assertEquals(195_000L, parsed[0].value.durationMs)
+
+        // Two-step query cleaning matches LastWave.
+        assertEquals(
+            listOf("Blinding Lights The Weeknd", "Blinding Lights (Official Video) The Weeknd, Daft Punk"),
+            SpotifyAccountRepository.spotifySeedQueries("Blinding Lights (Official Video)", "The Weeknd, Daft Punk"),
+        )
+
+        // GET URLs for searchTracks and assistedCurationSearch use matching variable names/limits.
+        val searchTracksVars = SpotifyAccountRepository.pathfinderSearchTracksVariables("Blinding Lights The Weeknd")
+        assertEquals("Blinding Lights The Weeknd", searchTracksVars.getString("searchTerm"))
+        assertEquals(5, searchTracksVars.getInt("limit"))
+        assertFalse(searchTracksVars.getBoolean("includeAudiobooks"))
+        assertFalse(searchTracksVars.getBoolean("includePreReleases"))
+        val getUrl = SpotifyAccountRepository.pathfinderSearchGetUrl("searchTracks", searchTracksVars, "a".repeat(64))
+        assertEquals("/pathfinder/v1/query", getUrl.encodedPath)
+        assertEquals("searchTracks", getUrl.queryParameter("operationName"))
+
+        val curationVars = SpotifyAccountRepository.assistedCurationSearchVariables("Blinding Lights The Weeknd")
+        assertEquals("Blinding Lights The Weeknd", curationVars.getString("term"))
+        assertEquals(3, curationVars.getInt("limit"))
+        assertEquals(3, curationVars.getInt("numberOfTopResults"))
+
+        // Fallback /v1/search omits Client-Token and web-player headers.
+        val fallbackReq = SpotifyAccountRepository.spotifyFallbackSearchRequest(
+            SpotifyAccountRepository.spotifySearchUrl("Blinding Lights The Weeknd"),
+            "tok",
+        )
+        assertEquals("Bearer tok", fallbackReq.header("Authorization"))
+        assertEquals("application/json", fallbackReq.header("Accept"))
+        assertNull(fallbackReq.header("Client-Token"))
+        assertNull(fallbackReq.header("App-platform"))
+        assertNull(fallbackReq.header("Origin"))
+        assertNull(fallbackReq.header("Referer"))
+
+        // Slightly looser seed matcher picks closest duration on plausible title+artist match.
+        val loosePick = matchSpotifySeedCandidate(
+            com.unshoo.pixelmusic.data.playlist.SpotifyParsedTrack("Guess It's Love (Slowed)", "Balbir", 196_000L),
+            parsed,
+        )
+        assertEquals("pf123", loosePick?.id)
+
+        // 1. Pathfinder hit -> never calls v1/search fallback.
+        var webCalls = 0
+        assertEquals(
+            "pf123",
+            fetchSpotifySeedTrackIdWithFallback(
+                pathfinderSearch = { "spotify:track:pf123" },
+                webApiSearch = { webCalls++; "fallback" },
+                allowFallback = { true },
+            ),
+        )
+        assertEquals(0, webCalls)
+
+        // 2. Pathfinder error / non-200 (allowFallback = false) -> skips v1/search to avoid 429.
+        webCalls = 0
+        assertNull(
+            fetchSpotifySeedTrackIdWithFallback(
+                pathfinderSearch = { null },
+                webApiSearch = { webCalls++; "fallback" },
+                allowFallback = { false },
+            ),
+        )
+        assertEquals(0, webCalls)
+
+        // 3. Pathfinder clean HTTP 200 with zero matches (allowFallback = true) -> falls back once to v1/search.
+        webCalls = 0
+        assertEquals(
+            "fallback",
+            fetchSpotifySeedTrackIdWithFallback(
+                pathfinderSearch = { null },
+                webApiSearch = { webCalls++; "fallback" },
+                allowFallback = { true },
+            ),
+        )
+        assertEquals(1, webCalls)
+
+        // 4. Pathfinder hard stop (401/403/429) -> aborts immediately without calling v1/search.
+        for (code in listOf(401, 403, 429)) {
+            webCalls = 0
+            val thrown = try {
+                fetchSpotifySeedTrackIdWithFallback(
+                    pathfinderSearch = { throw SpotifySyncStopped("stop", statusCode = code, isHardStop = true) },
+                    webApiSearch = { webCalls++; "fallback" },
+                    allowFallback = { true },
+                )
+                null
+            } catch (e: SpotifySyncStopped) {
+                e
+            }
+            assertNotNull(thrown)
+            assertEquals(code, thrown?.statusCode)
+            assertEquals(0, webCalls)
+        }
+    }
+
+    @Test
+    fun radioTracksParsesApolloMetadataAndWrappedTrackShapes() {
+        val apolloPayload = org.json.JSONObject(
+            """
+            {
+              "tracks": [
+                {
+                  "uri": "spotify:episode:skip",
+                  "metadata": {"title": "Ep", "artist_name": "Host"}
+                },
+                {
+                  "uri": "spotify:track:ap1",
+                  "metadata": {
+                    "title": "Tu Hai Kahan",
+                    "artist_name": "AUR",
+                    "artist_name:1": "Raffey",
+                    "duration": "263000"
+                  }
+                },
+                {
+                  "track": {
+                    "uri": "spotify:track:ap2",
+                    "name": "Long Time No See",
+                    "artists": [{"name": "Taimour Baig"}],
+                    "duration_ms": 210000
+                  }
+                }
+              ]
+            }
+            """.trimIndent(),
+        )
+        val parsed = apolloPayload.radioTracks(source = "radio-apollo")
+        assertEquals(2, parsed.size)
+        assertEquals("ap1", parsed[0].id)
+        assertEquals("Tu Hai Kahan", parsed[0].title)
+        assertEquals(listOf("AUR", "Raffey"), parsed[0].artists)
+        assertEquals(263, parsed[0].durationSeconds)
+        assertEquals(263_000L, parsed[0].value.durationMs)
+        assertEquals("ap2", parsed[1].id)
+        assertEquals("Long Time No See", parsed[1].title)
+        assertEquals(listOf("Taimour Baig"), parsed[1].artists)
+        assertEquals(210, parsed[1].durationSeconds)
     }
 
     @Test

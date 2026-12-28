@@ -5,6 +5,7 @@ import kotlinx.coroutines.sync.withLock
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import timber.log.Timber
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Reads persisted-query hashes and the one-time-password secret directly from
@@ -21,6 +22,9 @@ object SpotifyWebPlayer {
 
     @Volatile private var script: String? = null
     @Volatile private var readAt = 0L
+    @Volatile private var allBundlesScanned = false
+    private val cachedHashes = ConcurrentHashMap<String, String>()
+    private val missingOperations = ConcurrentHashMap.newKeySet<String>()
     private val lock = Mutex()
 
     data class Secret(val value: String, val version: Int)
@@ -37,10 +41,59 @@ object SpotifyWebPlayer {
             if (!forceRefresh && again != null && readAt != 0L && againAge < CACHE_TTL_MS) {
                 return@withLock again
             }
+            cachedHashes.clear()
+            missingOperations.clear()
+            allBundlesScanned = false
             val found = read(okHttpClient)
             readAt = System.currentTimeMillis()
             script = found
             found
+        }
+    }
+
+    suspend fun operationHash(okHttpClient: OkHttpClient, operation: String): String? {
+        val now = System.currentTimeMillis()
+        if (readAt != 0L && now - readAt < CACHE_TTL_MS) {
+            cachedHashes[operation]?.let { return it }
+            if (allBundlesScanned || operation in missingOperations) return null
+            script?.let { queryHash(it, operation) }?.let { hash ->
+                cachedHashes[operation] = hash
+                return hash
+            }
+        }
+        return lock.withLock {
+            val lockedNow = System.currentTimeMillis()
+            if (readAt != 0L && lockedNow - readAt < CACHE_TTL_MS) {
+                cachedHashes[operation]?.let { return@withLock it }
+                if (allBundlesScanned || operation in missingOperations) return@withLock null
+            } else {
+                cachedHashes.clear()
+                missingOperations.clear()
+                allBundlesScanned = false
+                script = null
+                readAt = 0L
+            }
+            val page = get(okHttpClient, PLAYER_PAGE) ?: return@withLock null
+            val bundles = scripts(page)
+            for (bundle in bundles.take(MAX_SCRIPTS)) {
+                val body = get(okHttpClient, bundle) ?: continue
+                indexHashes(body)
+                if (script == null && (queryHash(body, CANVAS_OPERATION) != null || secrets(body).isNotEmpty())) {
+                    script = body
+                    readAt = System.currentTimeMillis()
+                }
+            }
+            allBundlesScanned = bundles.isNotEmpty()
+            if (readAt == 0L) readAt = System.currentTimeMillis()
+            val found = cachedHashes[operation]
+            if (found == null) missingOperations.add(operation)
+            found
+        }
+    }
+
+    private fun indexHashes(body: String) {
+        OPERATION_DECLARATION.findAll(body).forEach { match ->
+            cachedHashes.putIfAbsent(match.groupValues[1], match.groupValues[2])
         }
     }
 
@@ -51,14 +104,19 @@ object SpotifyWebPlayer {
             Timber.w("SpotifyWebPlayer: player page named no bundles")
             return null
         }
+        var foundScript: String? = null
         for (bundle in bundles.take(MAX_SCRIPTS)) {
             val body = get(okHttpClient, bundle) ?: continue
-            if (queryHash(body, CANVAS_OPERATION) != null || secrets(body).isNotEmpty()) {
-                return body
+            indexHashes(body)
+            if (foundScript == null && (queryHash(body, CANVAS_OPERATION) != null || secrets(body).isNotEmpty())) {
+                foundScript = body
             }
         }
-        Timber.w("SpotifyWebPlayer: none of the player's bundles carried a query hash or secret")
-        return null
+        allBundlesScanned = true
+        if (foundScript == null) {
+            Timber.w("SpotifyWebPlayer: none of the player's bundles carried a query hash or secret")
+        }
+        return foundScript
     }
 
     private fun get(okHttpClient: OkHttpClient, url: String): String? = try {

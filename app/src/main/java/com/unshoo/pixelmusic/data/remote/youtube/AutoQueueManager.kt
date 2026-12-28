@@ -36,7 +36,7 @@ import com.unshoo.pixelmusic.utils.MediaItemBuilder
 object AutoQueueManager {
     private const val TAG = "AutoQueueMgr"
     private const val REFILL_THRESHOLD = 15 
-    private const val SPOTIFY_REFILL_THRESHOLD = 2
+    private const val SPOTIFY_REFILL_THRESHOLD = 9
     private const val REFILL_BATCH_SIZE = 20
     private const val MAX_EMPTY_RETRIES = 4
     private const val MAX_REFILL_BATCH_ATTEMPTS = 6
@@ -262,6 +262,10 @@ object AutoQueueManager {
         refillGeneration.incrementAndGet()
     }
 
+    fun clearRefillSuppression() {
+        suppressRefillUntilMs = 0L
+    }
+
     fun disableAndTrimQueue() {
         val now = System.currentTimeMillis()
         if (now - lastTrimRequestAtMs < DUPLICATE_CALL_DEBOUNCE_MS) {
@@ -443,8 +447,8 @@ object AutoQueueManager {
 
         val spotifySeedManager = spotifyQueueSeedManagerRef
         if (spotifySeedManager != null && !offlineSessionActive) {
-            // When a lazy Spotify seed session is active, wait until <= 2 tracks remain so we
-            // don't flood the small 4-track initial batch with YouTube Music radio tracks.
+            // When a lazy Spotify seed session is active, wait until < 10 upcoming tracks remain
+            // so we keep at least 10 songs queued without flooding with YouTube Music radio tracks.
             if (spotifySeedManager.hasActiveSession() && remaining > SPOTIFY_REFILL_THRESHOLD) {
                 return
             }
