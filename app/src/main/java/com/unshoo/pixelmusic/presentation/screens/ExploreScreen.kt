@@ -987,6 +987,7 @@ fun ExploreScreen(
                                     displayMode = quickPicksDisplayMode,
                                     playerViewModel = playerViewModel,
                                     showHeader = false,
+                                    autoAdvanceClassic = false,
                                 )
                             }
                         }

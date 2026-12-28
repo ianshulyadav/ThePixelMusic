@@ -16,6 +16,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -58,12 +59,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.ColorProducer
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -83,10 +87,15 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.unshoo.pixelmusic.presentation.components.SmartImage
+import com.unshoo.pixelmusic.presentation.components.SmartImageBuckets
+import com.unshoo.pixelmusic.presentation.components.SmartImageIntermediateBucket
+import com.unshoo.pixelmusic.presentation.components.SmartImageListBucket
+import com.unshoo.pixelmusic.presentation.components.cards.rememberSharedCardPaletteState
 import com.unshoo.pixelmusic.presentation.components.SmartImageCompactListTargetSize
 import com.unshoo.pixelmusic.presentation.components.SmartImageExploreCardTargetSize
 import com.unshoo.pixelmusic.presentation.components.bounceClick
 import com.unshoo.pixelmusic.presentation.components.cards.CardPlaybackState
+import com.unshoo.pixelmusic.presentation.components.cards.CardPalette
 import com.unshoo.pixelmusic.presentation.components.cards.MediaCardData
 import com.unshoo.pixelmusic.presentation.components.cards.MediaTrackRow
 import com.unshoo.pixelmusic.presentation.components.cards.SectionHeaderAction
@@ -283,18 +292,29 @@ private fun Artwork(
             Icon(Icons.Rounded.Album, contentDescription = null, tint = colors.content.copy(alpha = 0.6f))
         }
     } else {
-        SmartImage(
-            model = url,
-            contentDescription = title,
-            contentScale = ContentScale.Crop,
-            shape = shape,
-            targetSize = if (large) SmartImageExploreCardTargetSize else SmartImageCompactListTargetSize,
-            placeholderResId = 0,
-            errorResId = 0,
-            crossfadeDurationMillis = 0,
-            modifier = modifier,
-        )
+        ArtworkImage(url, title, shape, modifier, if (large) SmartImageExploreCardTargetSize else SmartImageCompactListTargetSize)
     }
+}
+
+@Composable
+private fun ArtworkImage(
+    url: String,
+    title: String,
+    shape: androidx.compose.ui.graphics.Shape,
+    modifier: Modifier,
+    targetSize: coil.size.Size,
+) {
+    SmartImage(
+        model = url,
+        contentDescription = title,
+        contentScale = ContentScale.Crop,
+        shape = shape,
+        targetSize = targetSize,
+        placeholderResId = 0,
+        errorResId = 0,
+        crossfadeDurationMillis = 0,
+        modifier = modifier,
+    )
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -627,6 +647,13 @@ fun ExploreTintedTileRail(
     val availableWidth = (screenWidth() - 32.dp).coerceAtLeast(180.dp)
     val tileWidth = ((availableWidth - targetSmallWidth - itemSpacing * 2f) / 2f)
         .coerceIn(128.dp, 212.dp)
+    // Use the unmasked width once per shelf. Never change Coil keys as the pill grows.
+    val tilePx = with(density) { tileWidth.roundToPx() }
+    val artSize = when {
+        tilePx <= SmartImageBuckets.LIST_ROW_PX -> SmartImageListBucket
+        tilePx <= SmartImageBuckets.INTERMEDIATE_PX -> SmartImageIntermediateBucket
+        else -> SmartImageExploreCardTargetSize
+    }
     if (items.size <= 2) {
         Row(
             modifier = modifier
@@ -637,6 +664,7 @@ fun ExploreTintedTileRail(
             items.forEachIndexed { index, item ->
                 ExploreTintedTile(
                     item = item,
+                    artworkSize = artSize,
                     modifier = Modifier.width(tileWidth),
                     onLongClick = onItemLongClick?.let { { it(index) } },
                     onClick = { onItemClick(index) },
@@ -667,6 +695,7 @@ fun ExploreTintedTileRail(
         val item = items[index]
         ExploreTintedTile(
             item = item,
+            artworkSize = artSize,
             boundedHeight = true,
             applyOwnClip = false,
             modifier = Modifier
@@ -676,9 +705,13 @@ fun ExploreTintedTileRail(
                 .maskClip(pillMaskShape),
             textModifier = Modifier.graphicsLayer {
                 val info = carouselItemDrawInfo
-                val max = info.maxSize.coerceAtLeast(1f)
-                val fraction = ((info.size - max * 0.58f) / (max * 0.24f)).coerceIn(0f, 1f)
-                alpha = fraction
+                val width = info.size
+                val fullWidth = info.maxSize.coerceAtLeast(1f)
+                alpha = when {
+                    width >= fullWidth * 0.82f -> 1f
+                    width <= fullWidth * 0.58f -> 0f
+                    else -> (width / fullWidth - 0.58f) / 0.24f
+                }
             },
             onLongClick = onItemLongClick?.let { { it(index) } },
             onClick = { onItemClick(index) },
@@ -697,19 +730,24 @@ fun ExploreTintedTile(
     textModifier: Modifier = Modifier,
     boundedHeight: Boolean = false,
     applyOwnClip: Boolean = true,
+    artworkSize: coil.size.Size = SmartImageExploreCardTargetSize,
     onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
-    val colors = rememberExploreCardColors(item.artworkUrl)
-    val t = rememberCurrentProgress(item.isCurrent)
-    val corner = lerp(26.dp, 30.dp, t)
-    val shape = if (item.isCurrent) RoundedCornerShape(corner) else ExploreCardShapes.Card26
-    val surfaceModifier = if (applyOwnClip) modifier.clip(shape) else modifier
+    val palette = rememberSharedCardPaletteState(item.artworkUrl, LocalExplorePaletteStyle.current)
+    val surfaceModifier = if (applyOwnClip) {
+        val progress = rememberCurrentProgressState(item.isCurrent)
+        modifier.graphicsLayer {
+            shape = if (progress.value == 0f) ExploreCardShapes.Card26
+                else RoundedCornerShape(lerp(26.dp, 30.dp, progress.value))
+            clip = true
+        }
+    } else modifier
 
     Column(
         modifier = surfaceModifier
-            .background(colors.container)
+            .drawBehind { drawRect(palette.value.container) }
             .bounceClick(
                 scaleDown = 0.97f,
                 onLongClick = onLongClick?.let { action ->
@@ -730,34 +768,12 @@ fun ExploreTintedTile(
             Modifier.fillMaxWidth().aspectRatio(1f)
         }
         Box(artworkBoxModifier) {
-            Artwork(
-                url = item.artworkUrl,
-                title = item.title,
-                shape = ExploreCardShapes.Zero,
-                colors = colors,
-                modifier = Modifier.fillMaxSize(),
-                large = true,
-            )
-            if (item.badge != null) {
-                Surface(
-                    shape = CircleShape,
-                    color = colors.accent,
-                    shadowElevation = 0.dp,
-                    tonalElevation = 0.dp,
-                    modifier = Modifier.align(Alignment.TopStart).padding(10.dp),
-                ) {
-                    Text(
-                        item.badge,
-                        color = colors.onAccent,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Black,
-                        letterSpacing = 0.6.sp,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                    )
-                }
+            val url = item.artworkUrl
+            if (!url.isNullOrBlank()) {
+                ArtworkImage(url, item.title, ExploreCardShapes.Zero, Modifier.fillMaxSize(), artworkSize)
             }
-            if (item.isCurrent) {
-                NowPlayingBadge(colors, Modifier.align(Alignment.TopEnd).padding(10.dp), isPlaying = item.isPlaying)
+            if (url.isNullOrBlank() || item.badge != null || item.isCurrent) {
+                TileOverlays(item, palette)
             }
         }
         Column(
@@ -767,7 +783,7 @@ fun ExploreTintedTile(
         ) {
             Text(
                 text = item.title,
-                color = colors.content,
+                color = ColorProducer { palette.value.content },
                 fontFamily = GoogleSansRounded,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 15.sp,
@@ -779,7 +795,7 @@ fun ExploreTintedTile(
             Spacer(Modifier.height(2.dp))
             Text(
                 text = item.subtitle.ifBlank { " " },
-                color = if (item.subtitle.isBlank()) Color.Transparent else colors.subContent,
+                color = ColorProducer { palette.value.subContent },
                 fontFamily = GoogleSansRounded,
                 fontWeight = FontWeight.Normal,
                 fontSize = 12.5.sp,
@@ -787,6 +803,39 @@ fun ExploreTintedTile(
                 overflow = TextOverflow.Ellipsis,
             )
         }
+    }
+}
+
+@Composable
+private fun BoxScope.TileOverlays(
+    item: ExploreCardItem,
+    palette: State<CardPalette>,
+) {
+    val p = palette.value
+    val colors = PodcastCardColors(p.container, p.content, p.subContent, p.accent, p.onAccent)
+    if (item.artworkUrl.isNullOrBlank()) {
+        Artwork(null, item.title, ExploreCardShapes.Zero, colors, Modifier.fillMaxSize())
+    }
+    if (item.badge != null) {
+        Surface(
+            shape = CircleShape,
+            color = colors.accent,
+            shadowElevation = 0.dp,
+            tonalElevation = 0.dp,
+            modifier = Modifier.align(Alignment.TopStart).padding(10.dp),
+        ) {
+            Text(
+                item.badge,
+                color = colors.onAccent,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Black,
+                letterSpacing = 0.6.sp,
+                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+            )
+        }
+    }
+    if (item.isCurrent) {
+        NowPlayingBadge(colors, Modifier.align(Alignment.TopEnd).padding(10.dp), isPlaying = item.isPlaying)
     }
 }
 

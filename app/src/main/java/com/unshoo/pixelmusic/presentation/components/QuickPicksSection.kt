@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -138,6 +137,7 @@ fun QuickPicksSection(
     songInfoViewModel: SongInfoBottomSheetViewModel = hiltViewModel(),
     /** False when the caller draws its own section header (Explore). */
     showHeader: Boolean = true,
+    autoAdvanceClassic: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     if (songs.isEmpty()) return
@@ -335,8 +335,8 @@ fun QuickPicksSection(
             }
 
             // Pause automatic movement during manual scrolling.
-            LaunchedEffect(limitSongs) {
-                if (limitSongs.isEmpty()) return@LaunchedEffect
+            LaunchedEffect(limitSongs, autoAdvanceClassic) {
+                if (!autoAdvanceClassic || limitSongs.isEmpty()) return@LaunchedEffect
                 while (isActive) {
                     snapshotFlow { lazyListState.isScrollInProgress }
                         .filter { !it }

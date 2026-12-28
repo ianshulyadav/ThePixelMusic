@@ -25,12 +25,16 @@ internal val LocalFeedTint = staticCompositionLocalOf { FeedTint.Default }
 
 // Only cold loads enter this group. Recycled cards with a cached palette skip it entirely.
 @Composable
-internal fun rememberFeedTintProgress(artwork: String, variant: Any, theme: Any): Float {
+internal fun rememberFeedTintProgress(artwork: String, variant: Any, theme: Any): Float =
+    rememberFeedTintProgressState(artwork, variant, theme).value
+
+@Composable
+internal fun rememberFeedTintProgressState(artwork: String, variant: Any, theme: Any): androidx.compose.runtime.State<Float> {
     val progress = remember(artwork, variant, theme) { androidx.compose.animation.core.Animatable(0f) }
     androidx.compose.runtime.LaunchedEffect(progress) {
         progress.animateTo(1f, androidx.compose.animation.core.tween(340, easing = androidx.compose.animation.core.FastOutSlowInEasing))
     }
-    return progress.value
+    return progress.asState()
 }
 
 internal val LocalFeedArtworkMotion = staticCompositionLocalOf<FeedArtworkMotion?> { null }

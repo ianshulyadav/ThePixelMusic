@@ -281,7 +281,10 @@ fun SmartImage(
         val shouldCheckCrossfadeCache = crossfadeDurationMillis > 0 && !performanceModeEnabled && !isThumbnail
         // Only check on request creation. Existing artwork stays attached throughout the fling.
         val fastScroll = feedMotion?.isFastScroll() == true && memoryCacheKey != null
-        val isInMemoryCache = if ((fastScroll || shouldCheckCrossfadeCache) && useMemoryCache && memoryCacheKey != null) {
+        // A warm full-size hit also avoids scanning lower-resolution placeholder keys.
+        val checkPlaceholder = !isThumbnail && (requestTargetSize.width as? coil.size.Dimension.Pixels)?.px
+            ?.let { it > SmartImageBuckets.COMPACT_PX } == true
+        val isInMemoryCache = if ((fastScroll || shouldCheckCrossfadeCache || checkPlaceholder) && useMemoryCache && memoryCacheKey != null) {
             context.imageLoader.memoryCache?.get(memoryCacheKey) != null
         } else {
             false
