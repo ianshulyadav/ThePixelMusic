@@ -29,6 +29,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.FilterChip
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -1019,13 +1023,37 @@ fun LibraryScreen(
                         }
 
                         val playlistUiState by playlistViewModel.uiState.collectAsStateWithLifecycle()
+                        var playlistSource by rememberSaveable { mutableStateOf("ALL") }
+                        var likedSource by rememberSaveable { mutableStateOf("YOUTUBE") }
+                        val spotifyLikes = playlistUiState.playlists.firstOrNull { it.id == "spotify_liked_songs" }?.songIds.orEmpty()
+                        val likedSort = playerUiState.currentFavoriteSortOption
+                        val likedQueueTitle = when (likedSource) {
+                            "SPOTIFY" -> "Spotify Liked Songs"
+                            "LOCAL" -> "Local Liked Songs"
+                            else -> "YouTube Liked Songs"
+                        }
+                        val likedSongs = if (currentTab == LibraryTabId.LIKED) {
+                            androidx.compose.runtime.key(likedSource) {
+                                val sourceFlow = remember(likedSource, likedSort, spotifyLikes) {
+                                    libraryViewModel.sourceFavorites(likedSource, likedSort, spotifyLikes)
+                                }
+                                sourceFlow.collectAsStateWithLifecycle(initialValue = emptyList()).value
+                            }
+                        } else emptyList()
                         val visiblePlaylists = remember(
+                            playlistSource,
                             playlistUiState.playlists,
                             playlistUiState.showTelegramCloudPlaylists,
                             playlistUiState.telegramTopicDisplayMode
                         ) {
                             val mode = playlistUiState.telegramTopicDisplayMode
-                            val allPlaylists = playlistUiState.playlists
+                            val allPlaylists = playlistUiState.playlists.filterNot {
+                                it.id == "spotify_liked_songs" ||
+                                    (it.source == "YOUTUBE" && it.id.removePrefix("VL") in setOf("LM", "liked_songs"))
+                            }
+                            if (playlistSource != "ALL") {
+                                return@remember allPlaylists.filter { it.source == playlistSource }
+                            }
 
                             // When Telegram cloud is hidden, remove all Telegram playlists
                             if (!playlistUiState.showTelegramCloudPlaylists) {
@@ -1198,11 +1226,7 @@ fun LibraryScreen(
                                         onSelectAll = {
                                             when (tabTitles.getOrNull(currentTabIndex)?.toLibraryTabIdOrNull()) {
                                                 LibraryTabId.LIKED -> {
-                                                    scope.launch {
-                                                        val songsToSelect =
-                                                            playerViewModel.getFavoriteSongsForCurrentSelection()
-                                                        multiSelectionState.selectAll(songsToSelect)
-                                                    }
+                                                    multiSelectionState.selectAll(likedSongs)
                                                 }
                                                 LibraryTabId.FOLDERS -> {
                                                     val songsToSelect =
@@ -1231,7 +1255,9 @@ fun LibraryScreen(
                                     onMainActionClick = {
                                         when (tabTitles.getOrNull(currentTabIndex)?.toLibraryTabIdOrNull()) {
                                             LibraryTabId.PLAYLISTS -> showPlaylistCreationTypeDialog = true
-                                            LibraryTabId.LIKED -> playerViewModel.shuffleFavoriteSongs()
+                                            LibraryTabId.LIKED -> if (likedSongs.isNotEmpty()) {
+                                                playerViewModel.playSongsShuffled(likedSongs, likedQueueTitle)
+                                            }
                                             LibraryTabId.ALBUMS -> playerViewModel.shuffleRandomAlbum()
                                             LibraryTabId.ARTISTS -> playerViewModel.shuffleRandomArtist()
                                             else -> playerViewModel.shuffleAllSongs()
@@ -1255,7 +1281,6 @@ fun LibraryScreen(
                                     showStorageFilterButton = currentTab == LibraryTabId.SONGS ||
                                             currentTab == LibraryTabId.ALBUMS ||
                                             currentTab == LibraryTabId.ARTISTS ||
-                                            currentTab == LibraryTabId.LIKED ||
                                             (ENABLE_FOLDERS_STORAGE_FILTER && currentTab == LibraryTabId.FOLDERS),
                                     currentStorageFilter = playerUiState.currentStorageFilter,
                                     onStorageFilterClick = { playerViewModel.toggleStorageFilter() }
@@ -1586,47 +1611,93 @@ fun LibraryScreen(
                                     }
 
                                     LibraryTabId.PLAYLISTS -> {
-                                        LibraryPlaylistsTab(
-                                            playlistUiState = playlistUiState,
-                                            filteredPlaylists = visiblePlaylists,
-                                            navController = navController,
-                                            playerViewModel = playerViewModel,
-                                            bottomBarHeight = bottomBarHeightDp,
-                                            isRefreshing = isRefreshing,
-                                            onRefresh = onRefresh,
-                                            // Playlist multi-selection
-                                            isSelectionMode = isPlaylistSelectionMode,
-                                            selectedPlaylistIds = selectedPlaylistIds,
-                                            onPlaylistLongPress = onPlaylistLongPress,
-                                            onPlaylistSelectionToggle = onPlaylistSelectionToggle,
-                                            onPlaylistOptionsClick = { showPlaylistMultiSelectionSheet = true }
-                                        )
+                                        Column(Modifier.fillMaxSize()) {
+                                            Row(
+                                                modifier = Modifier.horizontalScroll(rememberScrollState())
+                                                    .padding(horizontal = 16.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                for ((source, label) in listOf(
+                                                    "ALL" to R.string.library_playlist_source_all,
+                                                    "SPOTIFY" to R.string.library_playlist_source_spotify,
+                                                    "YOUTUBE" to R.string.library_playlist_source_youtube
+                                                )) {
+                                                    FilterChip(
+                                                        selected = playlistSource == source,
+                                                        enabled = !isPlaylistSelectionMode,
+                                                        onClick = { playlistSource = source },
+                                                        label = { Text(stringResource(label)) }
+                                                    )
+                                                }
+                                            }
+                                            LibraryPlaylistsTab(
+                                                playlistUiState = playlistUiState,
+                                                filteredPlaylists = visiblePlaylists,
+                                                navController = navController,
+                                                playerViewModel = playerViewModel,
+                                                bottomBarHeight = bottomBarHeightDp,
+                                                isRefreshing = isRefreshing,
+                                                onRefresh = onRefresh,
+                                                // Playlist multi-selection
+                                                isSelectionMode = isPlaylistSelectionMode,
+                                                selectedPlaylistIds = selectedPlaylistIds,
+                                                onPlaylistLongPress = onPlaylistLongPress,
+                                                onPlaylistSelectionToggle = onPlaylistSelectionToggle,
+                                                onPlaylistOptionsClick = { showPlaylistMultiSelectionSheet = true }
+                                            )
+                                        }
                                     }
 
                                     LibraryTabId.LIKED -> {
-                                        val favoritePagingItems = libraryViewModel.favoritesPagingFlow.collectAsLazyPagingItems()
-                                        LibraryFavoritesTab(
-                                            favoriteSongs = favoritePagingItems,
-                                            isLoading = isLibraryLoading || (playerUiState.isLoadingLibraryCategories && favoritePagingItems.itemCount == 0),
-                                            playerViewModel = playerViewModel,
-                                            bottomBarHeight = bottomBarHeightDp,
-                                            onMoreOptionsClick = stableOnMoreOptionsClick,
-                                            isRefreshing = isRefreshing,
-                                            onRefresh = {
-                                                onRefresh()
-                                                favoritePagingItems.refresh()
-                                            },
-                                            isSelectionMode = isSelectionMode,
-                                            selectedSongIds = selectedSongIds,
-                                            onSongLongPress = onSongLongPress,
-                                            onSongSelectionToggle = onSongSelectionToggle,
-                                            getSelectionIndex = playerViewModel.multiSelectionStateHolder::getSelectionIndex,
-                                            sortOption = playerUiState.currentFavoriteSortOption,
-                                            onLocateCurrentSongVisibilityChanged = { likedShowLocateButton = it },
-                                            onRegisterLocateCurrentSongAction = { likedLocateAction = it },
-                                            storageFilter = if (playerUiState.hideLocalMedia) StorageFilter.ONLINE else playerUiState.currentStorageFilter,
-                                            hasCurrentSong = hasCurrentSong
-                                        )
+                                        Column(Modifier.fillMaxSize()) {
+                                            Row(
+                                                modifier = Modifier.horizontalScroll(rememberScrollState())
+                                                    .padding(horizontal = 16.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                for ((source, label) in listOf(
+                                                    "YOUTUBE" to R.string.liked_source_youtube,
+                                                    "LOCAL" to R.string.liked_source_local,
+                                                    "SPOTIFY" to R.string.liked_source_spotify
+                                                )) {
+                                                    FilterChip(
+                                                        selected = likedSource == source,
+                                                        enabled = !isSelectionMode,
+                                                        onClick = {
+                                                            likedSource = source
+                                                            if (source == "SPOTIFY") playlistViewModel.prioritizeSpotify("liked_songs")
+                                                        },
+                                                        label = { Text(stringResource(label)) }
+                                                    )
+                                                }
+                                            }
+                                            val favoritePagingItems = remember(likedSongs) {
+                                                kotlinx.coroutines.flow.flowOf(androidx.paging.PagingData.from(likedSongs))
+                                            }.collectAsLazyPagingItems()
+                                            LibraryFavoritesTab(
+                                                favoriteSongs = favoritePagingItems,
+                                                onPlaySong = { playerViewModel.playSongs(likedSongs, it, likedQueueTitle) },
+                                                isLoading = isLibraryLoading || (playerUiState.isLoadingLibraryCategories && favoritePagingItems.itemCount == 0),
+                                                playerViewModel = playerViewModel,
+                                                bottomBarHeight = bottomBarHeightDp,
+                                                onMoreOptionsClick = stableOnMoreOptionsClick,
+                                                isRefreshing = isRefreshing,
+                                                onRefresh = {
+                                                    onRefresh()
+                                                    favoritePagingItems.refresh()
+                                                },
+                                                isSelectionMode = isSelectionMode,
+                                                selectedSongIds = selectedSongIds,
+                                                onSongLongPress = onSongLongPress,
+                                                onSongSelectionToggle = onSongSelectionToggle,
+                                                getSelectionIndex = playerViewModel.multiSelectionStateHolder::getSelectionIndex,
+                                                sortOption = playerUiState.currentFavoriteSortOption,
+                                                onLocateCurrentSongVisibilityChanged = { likedShowLocateButton = it },
+                                                onRegisterLocateCurrentSongAction = { likedLocateAction = it },
+                                                storageFilter = if (likedSource == "LOCAL") StorageFilter.LOCAL else StorageFilter.YOUTUBE,
+                                                hasCurrentSong = hasCurrentSong
+                                            )
+                                        }
                                     }
 
                                     LibraryTabId.CACHED, LibraryTabId.DOWNLOADS -> {

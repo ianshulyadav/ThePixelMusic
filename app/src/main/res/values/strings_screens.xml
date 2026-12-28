@@ -532,4 +532,10 @@
     <string name="album_remove_saved">Remove saved album</string>
     <string name="widget_studio_title">Widget Studio</string>
     <string name="widget_studio_desc">Create and pin custom home-screen widgets</string>
+    <string name="library_playlist_source_all">All</string>
+    <string name="library_playlist_source_spotify">Spotify Playlists</string>
+    <string name="library_playlist_source_youtube">YT Playlists</string>
+    <string name="liked_source_youtube">YouTube</string>
+    <string name="liked_source_local">Local</string>
+    <string name="liked_source_spotify">Spotify</string>
 </resources>

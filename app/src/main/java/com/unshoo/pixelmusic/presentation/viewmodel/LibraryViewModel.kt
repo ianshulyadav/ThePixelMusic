@@ -13,6 +13,11 @@ import kotlinx.coroutines.withContext
 
 import androidx.lifecycle.viewModelScope
 import androidx.paging.cachedIn
+import com.unshoo.pixelmusic.data.model.SortOption
+import com.unshoo.pixelmusic.data.model.StorageFilter
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.flowOn
 import androidx.lifecycle.ViewModel
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -33,6 +38,28 @@ class LibraryViewModel @Inject constructor(
     val artistsPagingFlow = libraryStateHolder.artistsPagingFlow.cachedIn(viewModelScope)
 
     val favoritesPagingFlow = libraryStateHolder.favoritesPagingFlow.cachedIn(viewModelScope)
+
+    fun sourceFavorites(source: String, sort: SortOption, spotifyIds: List<String>): Flow<List<Song>> {
+        if (source == "SPOTIFY") {
+            return musicRepository.getSongsByIds(spotifyIds).map { songs ->
+                when (sort) {
+                    SortOption.LikedSongTitleAZ -> songs.sortedBy { it.title.lowercase() }
+                    SortOption.LikedSongTitleZA -> songs.sortedByDescending { it.title.lowercase() }
+                    SortOption.LikedSongArtist -> songs.sortedBy { it.artist.lowercase() }
+                    SortOption.LikedSongArtistDesc -> songs.sortedByDescending { it.artist.lowercase() }
+                    SortOption.LikedSongAlbum -> songs.sortedBy { it.album.lowercase() }
+                    SortOption.LikedSongAlbumDesc -> songs.sortedByDescending { it.album.lowercase() }
+                    SortOption.LikedSongDateLikedAsc -> songs.reversed()
+                    else -> songs
+                }
+            }.flowOn(Dispatchers.Default)
+        }
+        val filter = if (source == "YOUTUBE") StorageFilter.YOUTUBE else StorageFilter.LOCAL
+        return musicRepository.getFavoriteSongCountFlow(filter).map {
+            musicRepository.getFavoriteSongsPage(Int.MAX_VALUE, 0, sort, filter)
+                .filter { if (source == "YOUTUBE") it.isYouTube else it.isLocal }
+        }.flowOn(Dispatchers.IO)
+    }
 
     val favoriteSongCountFlow = libraryStateHolder.favoriteSongCountFlow
 

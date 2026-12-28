@@ -14,6 +14,7 @@ import com.unshoo.pixelmusic.presentation.viewmodel.PlayerViewModel
 @Composable
 fun LibraryFavoritesTab(
     favoriteSongs: LazyPagingItems<Song>,
+    onPlaySong: (Song) -> Unit,
     isLoading: Boolean = false,
     playerViewModel: PlayerViewModel,
     bottomBarHeight: Dp,
@@ -50,6 +51,6 @@ fun LibraryFavoritesTab(
         storageFilter = storageFilter,
         hasCurrentSong = hasCurrentSong,
         tabId = LibraryTabId.LIKED,
-        onPlaySong = { playerViewModel.showAndPlaySongFromFavorites(it) }
+        onPlaySong = onPlaySong
     )
 }

@@ -15,6 +15,9 @@ import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import com.unshoo.pixelmusic.data.model.SortOption
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.io.TempDir
@@ -23,6 +26,26 @@ import java.io.File
 @OptIn(ExperimentalCoroutinesApi::class)
 @ExtendWith(MainCoroutineExtension::class)
 class LibraryCachedSongsTest {
+    @Test
+    fun spotifyMatchesRemainSeparateFromYouTubeAndDeviceLikes() = runBlocking<Unit> {
+        val repository = mockk<MusicRepository>()
+        val sort = SortOption.LikedSongDateLiked
+        val online = mockk<Song>()
+        val local = mockk<Song>()
+        val spotify = mockk<Song>()
+        every { online.isYouTube } returns true
+        every { online.isLocal } returns false
+        every { local.isYouTube } returns false
+        every { local.isLocal } returns true
+        every { repository.getSongsByIds(listOf("-3")) } returns flowOf(listOf(spotify))
+        every { repository.getFavoriteSongCountFlow(any()) } returns flowOf(2)
+        coEvery { repository.getFavoriteSongsPage(Int.MAX_VALUE, 0, sort, any()) } returns listOf(online, local)
+        val vm = LibraryViewModel(mockk(relaxed = true), mockk(), repository, mockk())
+        assertThat(vm.sourceFavorites("SPOTIFY", sort, listOf("-3")).first()).containsExactly(spotify)
+        assertThat(vm.sourceFavorites("YOUTUBE", sort, emptyList()).first()).containsExactly(online)
+        assertThat(vm.sourceFavorites("LOCAL", sort, emptyList()).first()).containsExactly(local)
+    }
+
     @Test
     fun cachedTabLooksUpAutomaticAndStreamingAudioIndependentlyOfSongs(@TempDir cache: File) = runBlocking {
         val context = mockk<Context>()
