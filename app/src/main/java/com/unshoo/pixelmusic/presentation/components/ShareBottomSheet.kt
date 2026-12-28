@@ -614,9 +614,9 @@ private fun LyricsMiniCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(3.dp),
         ) {
-            Icon(painterResource(R.drawable.ic_pixelmusic_logo_monochrome), null, Modifier.size(10.dp), tint = ink)
+            Icon(painterResource(R.drawable.pixelmusic_base_monochrome), null, Modifier.size(14.dp), tint = ink)
             Text("PixelMusic", fontFamily = GoogleSansRounded, fontWeight = FontWeight.SemiBold,
-                color = ink, fontSize = 8.sp, lineHeight = 11.sp)
+                color = ink, fontSize = 9.5.sp, lineHeight = 14.sp)
             Spacer(Modifier.weight(1f))
             Box(Modifier.size(15.dp, 4.dp).background(ink, CircleShape))
             Box(Modifier.size(4.dp).background(ink.copy(alpha = 0.62f), CircleShape))
