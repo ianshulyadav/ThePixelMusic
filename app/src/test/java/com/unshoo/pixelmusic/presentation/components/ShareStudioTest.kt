@@ -6,8 +6,15 @@ import com.unshoo.pixelmusic.utils.ShareLinks
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import com.unshoo.pixelmusic.presentation.components.player.playerDisplayDuration
 
 class ShareStudioTest {
+    @Test fun previewUsesThePlayerDurationEvenAtASecondBoundary() {
+        assertEquals(205999L, playerDisplayDuration(205999L, 206000L))
+        assertEquals(206000L, playerDisplayDuration(0L, 206000L))
+        assertEquals(0L, playerDisplayDuration(-1L, 0L))
+    }
+
     @Test fun repeatedLinesCanBeSelectedIndependentlyAndStayInOrder() {
         val lines = listOf("A", "B", "A")
         val selected = toggleShareLine(toggleShareLine(listOf(2), 0), 1)

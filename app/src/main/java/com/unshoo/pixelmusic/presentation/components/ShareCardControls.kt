@@ -98,7 +98,7 @@ internal fun ShareStudio(
                     Row(
                         Modifier.weight(1f).heightIn(min = 42.dp)
                             .semantics { selected = active }
-                            .optionPress(ink, restingCorner = 10.dp, active = active) { onModeChange(lyrics) }
+                            .optionPress(ink, restingCorner = 21.dp, active = active) { onModeChange(lyrics) }
                             .background(bg).padding(horizontal = 8.dp, vertical = 6.dp),
                         horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally),
                         verticalAlignment = Alignment.CenterVertically,
@@ -201,7 +201,7 @@ internal fun ShareActions(
         instagram?.let { Triple(it, R.string.share_action_instagram, onInstagram) },
     )
     val count = targets.size + listOf(canCopyApp, canCopyMusic).count { it } + 2
-    BoxWithConstraints(Modifier.fillMaxWidth().background(colors.surfaceContainerHigh, RoundedCornerShape(30.dp))
+    BoxWithConstraints(Modifier.fillMaxWidth().background(colors.surfaceContainerHigh, RoundedCornerShape(28.dp))
         .padding(4.dp)) {
         // A single dock for regular phones. Wrap before targets shrink below 48 dp.
         val wrap = maxWidth < (count * 52 - 4).dp
@@ -256,7 +256,7 @@ private fun RowScope.CopyLinkButton(allowLabel: Boolean, onClick: () -> Unit) {
     val width = if (allowLabel) Modifier.weight(1f) else Modifier.width(48.dp)
     BoxWithConstraints(
         width.height(48.dp)
-            .optionPress(colors.onSurface, restingCorner = 16.dp, onClick = onClick)
+            .optionPress(colors.onSurface, restingCorner = 24.dp, onClick = onClick)
             .background(colors.surfaceContainerHighest)
             .padding(5.dp),
         contentAlignment = Alignment.Center,
@@ -293,7 +293,7 @@ private fun RowScope.DockButton(
     val title = label.replace('\n', ' ')
     val width = if (showLabel) Modifier.weight(1f) else Modifier.width(48.dp)
     Row(width.heightIn(min = 48.dp)
-        .optionPress(ink, restingCorner = if (primary) null else 16.dp, onClick = onClick)
+        .optionPress(ink, restingCorner = 24.dp, onClick = onClick)
         .background(if (primary) colors.primary else colors.surfaceContainerHighest)
         .padding(horizontal = 5.dp, vertical = 5.dp),
         horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),

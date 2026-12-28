@@ -111,6 +111,8 @@ object LyricCleaner {
 @Composable
 internal fun ShareCardContent(
     onClose: () -> Unit,
+    positionMs: Long,
+    playing: Boolean,
     song: Song,
     colorScheme: ColorScheme = MaterialTheme.colorScheme,
     lyrics: Lyrics?,
@@ -244,6 +246,8 @@ internal fun ShareCardContent(
                                         CompositionLocalProvider(LocalDensity provides androidx.compose.ui.unit.Density(artDensity, 1f)) {
                                             ShareableCard(
                                                 modifier = Modifier.fillMaxSize().capturable(captureController),
+                                                positionMs = positionMs,
+                                                playing = playing,
                                                 song = song,
                                                 isLyricsMode = showLyrics,
                                                 selectedLyrics = selected,
@@ -359,6 +363,8 @@ private suspend fun saveStory(context: Context, bitmap: Bitmap) = withContext(Di
 @Composable
 private fun ShareableCard(
     modifier: Modifier = Modifier,
+    positionMs: Long,
+    playing: Boolean,
     song: Song,
     isLyricsMode: Boolean,
     selectedLyrics: List<String>,
@@ -526,11 +532,14 @@ private fun ShareableCard(
         ) {
             if (!isLyricsMode) {
                 // ── SONG CARD (Full Player Sheet Layout) ──────────────────────
+                // Outer radius matches inner 9.dp padding + 17.dp artwork/transport pill corners.
+                val outerCardColor = if (isBlurEnabled && isCardDark) Color(0xFF090D13)
+                    else activeCardScheme.primaryContainer
                 Box(
                     modifier = Modifier
                         .fillMaxWidth(0.84f)
-                        .clip(AbsoluteSmoothCornerShape(18.dp, 60))
-                        .background(activeCardScheme.primaryContainer),
+                        .clip(RoundedCornerShape(26.dp))
+                        .background(outerCardColor),
                     contentAlignment = Alignment.Center
                 ) {
                     if (isBlurEnabled) {
@@ -545,6 +554,8 @@ private fun ShareableCard(
                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 9.dp)
                     ) {
                         SongMiniCard(
+                            positionMs = positionMs,
+                            playing = playing,
                             song = song,
                             albumScheme = activeCardScheme,
                         )
@@ -617,19 +628,23 @@ private fun ShareableCard(
 @OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun SongMiniCard(
+    positionMs: Long,
+    playing: Boolean,
     song: Song,
     albumScheme: ColorScheme,
 ) {
-    val durationMs = remember(song.duration) { if (song.duration > 0) song.duration else 180000L }
+    val durationMs = song.duration.coerceAtLeast(0L)
     val formattedDuration = remember(durationMs) {
+        if (durationMs == 0L) return@remember "--:--"
         val totalSecs = durationMs / 1000
         val mins = totalSecs / 60
         val secs = totalSecs % 60
         String.format("%02d:%02d", mins, secs)
     }
-    val progressRatio = 0.31f
-    val formattedProgress = remember(durationMs, progressRatio) {
-        val progressSecs = ((durationMs * progressRatio) / 1000).toLong()
+    val elapsed = positionMs.coerceIn(0L, durationMs.takeIf { it > 0L } ?: Long.MAX_VALUE)
+    val progressRatio = if (durationMs > 0L) elapsed.toFloat() / durationMs else 0f
+    val formattedProgress = remember(elapsed) {
+        val progressSecs = elapsed / 1000
         val mins = progressSecs / 60
         val secs = progressSecs % 60
         String.format("%02d:%02d", mins, secs)
@@ -642,12 +657,12 @@ private fun SongMiniCard(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        // ── 1. Album Artwork (Rounded corners matching full player sheet) ─────
+        // ── 1. Album Artwork (Concentric with outer 26.dp card minus 9.dp padding) ──
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
-                .clip(RoundedCornerShape(14.dp))
+                .clip(RoundedCornerShape(17.dp))
                 .background(albumScheme.surfaceContainerHighest),
             contentAlignment = Alignment.Center
         ) {
@@ -841,7 +856,7 @@ private fun SongMiniCard(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Pause,
+                    imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                     contentDescription = null,
                     tint = playPauseTint,
                     modifier = Modifier.size(17.dp)
@@ -886,7 +901,7 @@ private fun BoxScope.MiniCardAtmosphereBackdrop(
             .graphicsLayer {
                 scaleX = 1.20f
                 scaleY = 1.20f
-                alpha = if (isCardDark) 0.65f else 0.45f
+                alpha = if (isCardDark) 0.72f else 0.45f
             }
     ) {
         ShareBackdrop(albumArtUri, 16, Modifier.fillMaxSize())
@@ -902,7 +917,7 @@ private fun BoxScope.MiniCardAtmosphereBackdrop(
                     )
                 } else {
                     drawRect(
-                        color = Color(0xFF090D14).copy(alpha = 0.28f)
+                        color = Color(0xFF090D13).copy(alpha = 0.26f)
                     )
                     drawRect(
                         brush = Brush.verticalGradient(
@@ -914,10 +929,10 @@ private fun BoxScope.MiniCardAtmosphereBackdrop(
                     drawRect(
                         brush = Brush.verticalGradient(
                             0.0f to Color.Transparent,
-                            0.65f to Color.Transparent,
-                            0.82f to Color.Black.copy(alpha = 0.42f),
-                            0.92f to Color.Black.copy(alpha = 0.68f),
-                            1.0f to Color(0xFF090D13).copy(alpha = 0.82f)
+                            0.62f to Color.Transparent,
+                            0.80f to Color.Black.copy(alpha = 0.48f),
+                            0.92f to Color(0xFF090D13).copy(alpha = 0.78f),
+                            1.0f to Color(0xFF090D13).copy(alpha = 0.92f)
                         )
                     )
                 }

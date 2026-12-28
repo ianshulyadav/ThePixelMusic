@@ -1298,8 +1298,13 @@ internal fun ExpressiveFullPlayerContent(
             onFavoriteToggle = onFavoriteToggle,
             shareContent = { closeShare ->
                 ShareCardContent(
+                    positionMs = remember(song.id) { playerViewModel.currentPlaybackPosition.value },
+                    playing = remember(song.id) { playerViewModel.stablePlayerState.value.isPlaying },
                     onClose = closeShare,
-                    song = song,
+                    song = remember(song) {
+                        val duration = playerViewModel.stablePlayerState.value.totalDuration
+                        song.copy(duration = playerDisplayDuration(duration, song.duration))
+                    },
                     colorScheme = LocalMaterialTheme.current,
                     lyrics = playerState.lyrics,
                 )
@@ -2104,15 +2109,7 @@ private fun PlayerProgressBarSection(
     }
     val shouldRunRealtimeUpdates = allowRealtimeUpdates && isVisible
 
-    val reportedDuration = totalDurationValue.coerceAtLeast(0L)
-    val hintDuration = songDurationHintMs.coerceAtLeast(0L)
-    val displayDurationValue = when {
-        reportedDuration <= 0L && hintDuration <= 0L -> 0L
-        reportedDuration <= 0L -> hintDuration
-        hintDuration <= 0L -> reportedDuration
-        kotlin.math.abs(reportedDuration - hintDuration) <= 1500L -> reportedDuration
-        else -> minOf(reportedDuration, hintDuration)
-    }
+    val displayDurationValue = playerDisplayDuration(totalDurationValue, songDurationHintMs)
     val displayAudioMetaLabel = rememberPlayerAudioDetails(
         showAudioFileInfo, audioMimeType, audioBitrate, audioSampleRate, audioBitDepth, audioFormatTag
     )
