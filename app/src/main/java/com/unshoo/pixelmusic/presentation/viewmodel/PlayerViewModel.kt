@@ -733,6 +733,13 @@ class PlayerViewModel @Inject constructor(
             initialValue = "SAGE"
         )
 
+    val appThemeMode: StateFlow<String> = themePreferencesRepository.appThemeModeFlow
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = com.unshoo.pixelmusic.data.preferences.AppThemeMode.FOLLOW_SYSTEM
+        )
+
 
 
     val navBarCornerRadius: StateFlow<Int> = userPreferencesRepository.navBarCornerRadiusFlow.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 32)

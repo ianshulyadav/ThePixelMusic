@@ -362,59 +362,100 @@
             android:name="com.google.android.gms.car.application"
             android:resource="@xml/automotive_app_desc" />
 
-        <receiver
-            android:name=".ui.glancewidget.PixelMusicGlanceWidgetReceiver"
-            android:exported="false">
+        <receiver android:name=".ui.glancewidget.BloomProvider"
+            android:label="@string/pm_bloom" android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/pixelmusic_glance_widget_info" />
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/pm_bloom" />
         </receiver>
 
-        <receiver
-            android:name=".ui.glancewidget.BarWidget4x1Receiver"
-            android:exported="false">
+        <receiver android:name=".ui.glancewidget.PetalProvider"
+            android:label="@string/pm_petal" android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/bar_widget_4x1_info" />
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/pm_petal" />
         </receiver>
 
-        <receiver
-            android:name=".ui.glancewidget.ControlWidget4x2Receiver"
-            android:exported="false">
+        <receiver android:name=".ui.glancewidget.MiniProvider"
+            android:label="@string/pm_mini" android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/control_widget_4x2_info" />
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/pm_mini" />
         </receiver>
 
-        <receiver
-            android:name=".ui.glancewidget.GridWidget2x2Receiver"
-            android:exported="false">
+        <receiver android:name=".ui.glancewidget.RibbonProvider"
+            android:label="@string/pm_ribbon" android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/grid_widget_2x2_info" />
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/pm_ribbon" />
         </receiver>
 
-        <receiver
-            android:name=".ui.glancewidget.StudioGlanceWidgetReceiver"
-            android:exported="false">
+        <receiver android:name=".ui.glancewidget.DeckProvider"
+            android:label="@string/pm_deck" android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/studio_widget_info" />
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/pm_deck" />
+        </receiver>
+
+        <receiver android:name=".ui.glancewidget.ControlsProvider"
+            android:label="@string/pm_controls" android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/pm_controls" />
+        </receiver>
+
+        <receiver android:name=".ui.glancewidget.PosterProvider"
+            android:label="@string/pm_poster" android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/pm_poster" />
+        </receiver>
+
+        <receiver android:name=".ui.glancewidget.FrameProvider"
+            android:label="@string/pm_frame" android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/pm_frame" />
+        </receiver>
+
+        <receiver android:name=".ui.glancewidget.TileProvider"
+            android:label="@string/pm_tile" android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/pm_tile" />
+        </receiver>
+
+        <receiver android:name=".ui.glancewidget.CarouselProvider"
+            android:label="@string/pm_carousel" android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/pm_carousel" />
+        </receiver>
+
+        <receiver android:name=".ui.glancewidget.VinylProvider"
+            android:label="@string/pm_vinyl" android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/pm_vinyl" />
+        </receiver>
+
+        <receiver android:name=".ui.glancewidget.DiscProvider"
+            android:label="@string/pm_disc" android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/pm_disc" />
         </receiver>
 
         <receiver android:name=".data.service.SleepTimerReceiver" android:exported="false" />
@@ -450,11 +491,7 @@
                 tools:node="remove" />
         </provider>
 
-        <receiver android:name=".ui.glancewidget.WidgetUpdateReceiver" android:exported="false">
-            <intent-filter>
-                <action android:name="com.unshoo.pixelmusic.ACTION_WIDGET_UPDATE_PLAYBACK_STATE" />
-            </intent-filter>
-        </receiver>
+        <receiver android:name=".ui.glancewidget.WidgetControlReceiver" android:exported="false" />
 
         <service
             android:name=".data.service.http.MediaFileHttpServerService"

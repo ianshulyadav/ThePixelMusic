@@ -50,8 +50,35 @@ data class WidgetThemeColors(
     val darkPlayPauseBackground: Int,
     val darkPlayPauseIcon: Int,
     val darkPrevNextBackground: Int,
-    val darkPrevNextIcon: Int
-)
+    val darkPrevNextIcon: Int,
+
+    // Optional expressive slots for artwork/theme-adaptive widget controls (defaults keep old snapshots valid)
+    val lightTertiaryFixedDim: Int = 0,
+    val lightOnTertiaryFixed: Int = 0,
+    val lightSecondaryFixedDim: Int = 0,
+    val lightOnSecondaryFixed: Int = 0,
+    val lightPrimaryFixedDim: Int = 0,
+    val lightOnPrimaryFixed: Int = 0,
+    val lightPrimaryContainer: Int = 0,
+    val lightOnPrimaryContainer: Int = 0,
+    val lightSecondaryContainer: Int = 0,
+    val lightOnSecondaryContainer: Int = 0,
+    val lightPrimary: Int = 0,
+
+    val darkTertiaryFixedDim: Int = 0,
+    val darkOnTertiaryFixed: Int = 0,
+    val darkSecondaryFixedDim: Int = 0,
+    val darkOnSecondaryFixed: Int = 0,
+    val darkPrimaryFixedDim: Int = 0,
+    val darkOnPrimaryFixed: Int = 0,
+    val darkPrimaryContainer: Int = 0,
+    val darkOnPrimaryContainer: Int = 0,
+    val darkSecondaryContainer: Int = 0,
+    val darkOnSecondaryContainer: Int = 0,
+    val darkPrimary: Int = 0,
+) {
+    companion object
+}
 
 @Serializable
 data class PlayerInfo(
@@ -67,6 +94,12 @@ data class PlayerInfo(
     val isLoadingLyrics: Boolean = false,
     val queue: List<QueueItem> = emptyList(),
     val themeColors: WidgetThemeColors? = null,
+    val appThemeColors: WidgetThemeColors? = null,
+    val isDarkTheme: Boolean = true,
+    val outputDeviceName: String = "",
+    val outputDeviceType: Int = 0, // 0 = Phone, 1 = Bluetooth, 2 = Headphones/USB
+    val prevArtUri: String? = null,
+    val nextArtUri: String? = null,
     val isShuffleEnabled: Boolean = false,
     val repeatMode: Int = 0, // 0 = OFF, 1 = ONE, 2 = ALL
 ) {
@@ -89,6 +122,12 @@ data class PlayerInfo(
         if (lyrics != other.lyrics) return false
         if (isLoadingLyrics != other.isLoadingLyrics) return false
         if (themeColors != other.themeColors) return false
+        if (appThemeColors != other.appThemeColors) return false
+        if (isDarkTheme != other.isDarkTheme) return false
+        if (outputDeviceName != other.outputDeviceName) return false
+        if (outputDeviceType != other.outputDeviceType) return false
+        if (prevArtUri != other.prevArtUri) return false
+        if (nextArtUri != other.nextArtUri) return false
         if (isShuffleEnabled != other.isShuffleEnabled) return false
         if (repeatMode != other.repeatMode) return false
 
@@ -108,6 +147,12 @@ data class PlayerInfo(
         result = 31 * result + (lyrics?.hashCode() ?: 0)
         result = 31 * result + isLoadingLyrics.hashCode()
         result = 31 * result + (themeColors?.hashCode() ?: 0)
+        result = 31 * result + (appThemeColors?.hashCode() ?: 0)
+        result = 31 * result + isDarkTheme.hashCode()
+        result = 31 * result + outputDeviceName.hashCode()
+        result = 31 * result + outputDeviceType
+        result = 31 * result + (prevArtUri?.hashCode() ?: 0)
+        result = 31 * result + (nextArtUri?.hashCode() ?: 0)
         result = 31 * result + isShuffleEnabled.hashCode()
         result = 31 * result + repeatMode
         return result

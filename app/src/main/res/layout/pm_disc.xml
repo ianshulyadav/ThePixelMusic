@@ -1,0 +1,170 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/pm_root"
+    android:layoutDirection="ltr"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:paddingVertical="4dp"
+    android:paddingHorizontal="2dp">
+    <!-- Right Material 3 info & controls card tucked under the overlapping circular album art -->
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_marginStart="34dp">
+        <ImageView
+            android:id="@+id/pm_card_bg"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:src="@drawable/pm_m_card_rounded"
+            android:scaleType="fitXY"
+            android:tint="#051E16"
+            android:contentDescription="@null" />
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:orientation="vertical"
+            android:gravity="center_vertical"
+            android:paddingStart="46dp"
+            android:paddingEnd="12dp"
+            android:paddingVertical="6dp">
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+                    <TextView
+                        android:id="@+id/pm_title"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/widget_preview_song_title"
+                        android:textColor="#ECFFEF"
+                        android:fontFamily="sans-serif-medium"
+                        android:textSize="13sp"
+                        android:textStyle="bold"
+                        android:maxLines="1"
+                        android:ellipsize="end"
+                        android:includeFontPadding="false" />
+                    <TextView
+                        android:id="@+id/pm_artist"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/widget_preview_artist"
+                        android:textColor="#CDE6D4"
+                        android:fontFamily="sans-serif"
+                        android:textSize="11sp"
+                        android:maxLines="1"
+                        android:ellipsize="end"
+                        android:includeFontPadding="false"
+                        android:layout_marginTop="1dp" />
+                </LinearLayout>
+                <ImageView
+                    android:id="@+id/pm_device_icon"
+                    android:layout_width="16dp"
+                    android:layout_height="16dp"
+                    android:src="@drawable/pm_device"
+                    android:tint="#9CD6E2"
+                    android:layout_marginStart="6dp"
+                    android:contentDescription="@null" />
+            </LinearLayout>
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="26dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:layout_marginTop="4dp">
+                <ImageView
+                    android:id="@+id/pm_prev"
+                    android:background="@drawable/pm_ripple_circle"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:src="@drawable/pm_prev"
+                    android:tint="#B7EABF"
+                    android:scaleType="centerInside"
+                    android:padding="2dp"
+                    android:contentDescription="@string/pm_previous" />
+                <FrameLayout
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1.2"
+                    android:layout_marginHorizontal="6dp">
+                    <ImageView
+                        android:id="@+id/pm_play_bg"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:src="@drawable/pm_m_card_pill"
+                        android:scaleType="fitXY"
+                        android:tint="#A1DBAB"
+                        android:contentDescription="@null" />
+                    <ImageView
+                        android:id="@+id/pm_play"
+                        android:background="@drawable/pm_ripple_rect"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:src="@drawable/pm_pause"
+                        android:tint="#07331F"
+                        android:scaleType="centerInside"
+                        android:padding="3dp"
+                        android:contentDescription="@string/cd_pause" />
+                </FrameLayout>
+                <ImageView
+                    android:id="@+id/pm_next"
+                    android:background="@drawable/pm_ripple_circle"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:src="@drawable/pm_next"
+                    android:tint="#B5E8F3"
+                    android:scaleType="centerInside"
+                    android:padding="2dp"
+                    android:contentDescription="@string/pm_next" />
+            </LinearLayout>
+        </LinearLayout>
+    </FrameLayout>
+    <!-- Overlapping circular vinyl/album art on the left -->
+    <FrameLayout
+        android:layout_width="70dp"
+        android:layout_height="70dp"
+        android:layout_gravity="center_vertical|start">
+        <ImageView
+            android:id="@+id/pm_disc_ring"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:src="@drawable/pm_m_circle"
+            android:tint="#A1DBAB"
+            android:contentDescription="@null" />
+        <ImageView
+            android:id="@+id/pm_art_prev"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:padding="2dp"
+            android:scaleType="fitCenter"
+            android:visibility="gone"
+            android:contentDescription="@null" />
+        <ImageView
+            android:id="@+id/pm_art"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:padding="2dp"
+            android:src="@drawable/pm_m_circle"
+            android:scaleType="fitCenter"
+            android:contentDescription="@string/widget_album_art" />
+        <ProgressBar
+            android:id="@+id/pm_vinyl_spin"
+            style="?android:attr/progressBarStyle"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:padding="2dp"
+            android:indeterminate="true"
+            android:indeterminateOnly="true"
+            android:indeterminateBehavior="repeat"
+            android:indeterminateDuration="9000"
+            android:indeterminateDrawable="@drawable/pm_spin_vinyl"
+            android:visibility="gone" />
+    </FrameLayout>
+</FrameLayout>

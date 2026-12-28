@@ -105,12 +105,10 @@ sealed class Screen(val route: String) {
     object BlurSettings : Screen("blur_settings")
     object CustomizeHome : Screen("customize_home")
     object WidgetStudio : Screen("widget_studio")
-    object WidgetEditor : Screen("widget_editor?widgetId={widgetId}") {
-        fun createRoute(widgetId: String? = null): String =
-            if (widgetId.isNullOrBlank()) "widget_editor"
-            else "widget_editor?widgetId=${android.net.Uri.encode(widgetId)}"
+    object WidgetEditor : Screen("widget_editor?widgetStyle={widgetStyle}") {
+        fun createRoute(widgetStyle: String = "Deck"): String =
+            "widget_editor?widgetStyle=${android.net.Uri.encode(widgetStyle)}"
     }
-
     object ArtistSettings : Screen("artist_settings")
     object DelimiterConfig : Screen("delimiter_config")
     object WordDelimiterConfig : Screen("word_delimiter_config")

@@ -26,8 +26,6 @@ import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.graphics.drawable.toBitmap
-import androidx.glance.appwidget.GlanceAppWidgetManager
-import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
@@ -68,10 +66,8 @@ import com.unshoo.pixelmusic.data.repository.MusicRepository
 import com.unshoo.pixelmusic.data.service.player.DualPlayerEngine
 import com.unshoo.pixelmusic.data.service.player.PlaybackNavigationHistory
 import com.unshoo.pixelmusic.data.service.player.TransitionController
-import com.unshoo.pixelmusic.ui.glancewidget.ControlWidget4x2
-import com.unshoo.pixelmusic.ui.glancewidget.PixelMusicGlanceWidget
 import com.unshoo.pixelmusic.ui.glancewidget.PlayerActions
-import com.unshoo.pixelmusic.ui.glancewidget.PlayerInfoStateDefinition
+import com.unshoo.pixelmusic.ui.glancewidget.MusicWidgets
 import com.unshoo.pixelmusic.utils.AlbumArtUtils
 import com.unshoo.pixelmusic.utils.YouTubeIdUtils
 import dagger.hilt.android.AndroidEntryPoint
@@ -83,7 +79,6 @@ import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
@@ -99,16 +94,14 @@ import com.unshoo.pixelmusic.data.equalizer.EqualizerManager
 import com.unshoo.pixelmusic.data.model.WidgetThemeColors
 import com.unshoo.pixelmusic.data.preferences.AlbumArtColorAccuracy
 import com.unshoo.pixelmusic.data.preferences.AlbumArtPaletteStyle
-import com.unshoo.pixelmusic.presentation.viewmodel.ColorSchemeProcessor
-import androidx.compose.ui.graphics.toArgb
-import com.unshoo.pixelmusic.ui.glancewidget.BarWidget4x1
-import com.unshoo.pixelmusic.ui.glancewidget.GridWidget2x2
-import com.unshoo.pixelmusic.ui.glancewidget.StudioGlanceWidget
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
+import com.unshoo.pixelmusic.data.preferences.AppThemeMode
 import com.unshoo.pixelmusic.data.preferences.ThemePreference
+import com.unshoo.pixelmusic.presentation.viewmodel.ColorSchemeProcessor
+import com.unshoo.pixelmusic.ui.glancewidget.WidgetDesignStore
+import com.unshoo.pixelmusic.ui.glancewidget.fromColorSchemePair
+import com.unshoo.pixelmusic.ui.glancewidget.isAppDarkTheme
+import com.unshoo.pixelmusic.ui.glancewidget.resolveAppThemeWidgetColors
 import com.unshoo.pixelmusic.data.service.auto.CarLibraryTree
-import com.unshoo.pixelmusic.presentation.viewmodel.ColorSchemePair
 import com.unshoo.pixelmusic.utils.ArtworkTransportSanitizer
 import com.unshoo.pixelmusic.utils.MediaItemBuilder
 import com.unshoo.pixelmusic.di.AppScope
@@ -292,8 +285,6 @@ class MusicService : MediaLibraryService() {
         private const val EXTRA_RECENT = "androidx.media.MediaBrowserCompat.EXTRA_RECENT"
         private const val EXTRA_RECENT_COMPAT = "android.service.media.extra.RECENT"
         private const val DEFAULT_STREAM_BUFFER_SIZE = 8 * 1024
-        private const val WIDGET_ART_FAILURE_RETRY_MS = 30_000L
-        private const val WIDGET_QUEUE_PREVIEW_LIMIT = 4
         private const val HEADSET_RECONNECT_RESUME_WINDOW_MS = 15_000L
 
         fun markPendingMediaButtonForegroundStart() {
@@ -1221,27 +1212,28 @@ class MusicService : MediaLibraryService() {
             requestWidgetFullUpdate()
         }
 
-        // React to theme preference changes by force-updating the widget and Wear OS state immediately
         serviceScope.launch {
-            themePreferencesRepository.playerThemePreferenceFlow.drop(1).collect {
-                requestWidgetFullUpdate()
+            kotlinx.coroutines.flow.combine(
+                themePreferencesRepository.appThemeModeFlow,
+                themePreferencesRepository.playerThemePreferenceFlow,
+                themePreferencesRepository.colorPalettePreferenceFlow,
+                themePreferencesRepository.albumArtPaletteStyleFlow,
+                themePreferencesRepository.albumArtColorAccuracyFlow,
+            ) { mode, playerTheme, palette, style, accuracy ->
+                WidgetThemePrefsSnapshot(mode, playerTheme, palette, style, accuracy)
+            }.collect { snap ->
+                val prev = cachedWidgetThemePrefs
+                cachedWidgetThemePrefs = snap
+                if (prev != null && prev != snap) {
+                    if (prev.paletteStyle != snap.paletteStyle || prev.colorAccuracy != snap.colorAccuracy) {
+                        cachedWidgetArtworkColors = null
+                        cachedWidgetArtworkThemeKey = null
+                    }
+                    requestWidgetFullUpdate(immediate = true)
+                }
             }
         }
-        serviceScope.launch {
-            themePreferencesRepository.colorPalettePreferenceFlow.drop(1).collect {
-                requestWidgetFullUpdate()
-            }
-        }
-        serviceScope.launch {
-            themePreferencesRepository.albumArtPaletteStyleFlow.drop(1).collect {
-                requestWidgetFullUpdate()
-            }
-        }
-        serviceScope.launch {
-            themePreferencesRepository.albumArtColorAccuracyFlow.drop(1).collect {
-                requestWidgetFullUpdate()
-            }
-        }
+
         serviceScope.launch {
             themePreferencesRepository.appLauncherIconFlow.drop(1).collect { iconId ->
                 try {
@@ -2005,6 +1997,9 @@ class MusicService : MediaLibraryService() {
             if (reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION ||
                 reason == Player.DISCONTINUITY_REASON_SEEK
             ) {
+                if (reason == Player.DISCONTINUITY_REASON_SEEK) {
+                    requestWidgetFullUpdate(immediate = true)
+                }
                 val currentItem = mediaSession?.player?.currentMediaItem
                 val oldMediaId = oldPosition.mediaItem?.mediaId
                 val newMediaId = newPosition.mediaItem?.mediaId
@@ -2383,9 +2378,7 @@ class MusicService : MediaLibraryService() {
         if (nextIndex != androidx.media3.common.C.INDEX_UNSET) {
             runCatching { prefetchReplayGain(engine.masterPlayer.getMediaItemAt(nextIndex)) }
         }
-        // BUG 3 FIX: Force an immediate widget update (not debounced) on track transition
-        // so album art and song info appear without the 300-800ms blank period.
-        requestWidgetFullUpdate()
+        requestWidgetFullUpdate(immediate = true)
         mediaSession?.let { refreshMediaSessionUi(it, force = true) }
         schedulePlaybackSnapshotPersist(immediate = true)
 
@@ -2762,6 +2755,11 @@ class MusicService : MediaLibraryService() {
         super.onDestroy()
     }
 
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        requestWidgetFullUpdate(immediate = true)
+    }
+
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         // Release in-process bitmap caches when the system signals memory pressure.
@@ -2775,7 +2773,9 @@ class MusicService : MediaLibraryService() {
         // (TRIM_MEMORY_BACKGROUND = 40, TRIM_MEMORY_COMPLETE = 80, etc.).
         if (level >= 10 /* TRIM_MEMORY_RUNNING_LOW */) {
             Timber.tag(TAG).d("onTrimMemory(level=%d): releasing widget bitmap caches", level)
-            invalidateCachedWidgetArtwork()
+            MusicWidgets.trimMemory()
+            // UI_HIDDEN is when the home screen becomes visible. Keep pending cover work alive.
+            if (coverJob?.isActive != true && level != TRIM_MEMORY_UI_HIDDEN) invalidateCachedWidgetArtwork()
             // Drop the stale PlayerInfo copy so its embedded ByteArray is GC-eligible.
             // The next widget update will rebuild it from scratch.
             widgetDelivery.invalidate()
@@ -2797,13 +2797,19 @@ class MusicService : MediaLibraryService() {
                     primed = true
                     return
                 }
-                if (addedDevices.any { it.isSink }) verifyEqualizerOnRouteChange()
+                if (addedDevices.any { it.isSink }) {
+                    verifyEqualizerOnRouteChange()
+                    requestWidgetFullUpdate(immediate = true)
+                }
                 if (!addedDevices.any(::isReconnectableHeadsetOutput)) return
                 maybeResumeAfterHeadsetReconnect()
             }
 
             override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
-                if (removedDevices.any { it.isSink }) verifyEqualizerOnRouteChange()
+                if (removedDevices.any { it.isSink }) {
+                    verifyEqualizerOnRouteChange()
+                    requestWidgetFullUpdate(immediate = true)
+                }
             }
         }
 
@@ -3306,6 +3312,7 @@ class MusicService : MediaLibraryService() {
 
     // Widget and media session updates
     private var debouncedWidgetUpdateJob: Job? = null
+    private var deckProgressJob: Job? = null
     private var followUpWidgetUpdateJob: Job? = null
     @Volatile
     private var widgetRefreshDirty: Boolean = false
@@ -3331,7 +3338,14 @@ class MusicService : MediaLibraryService() {
                 widgetRefreshDirty = false
                 widgetRefreshImmediate = false
                 if (!skipDelay) delay(WIDGET_STATE_DEBOUNCE_MS)
-                refreshGlanceWidgets()
+                try {
+                    refreshWidgets()
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (e: Exception) {
+                    widgetDelivery.invalidate()
+                    Timber.w(e, "Widget delivery failed")
+                }
             }
         }
     }
@@ -3346,188 +3360,201 @@ class MusicService : MediaLibraryService() {
     }
 
     // Called on the service's main scope. Snapshot the session before any I/O.
-    private suspend fun buildPlayerInfo(): PlayerInfo {
+    private suspend fun buildPlayerInfo(includeArtworkBytes: Boolean, includeArtworkPalette: Boolean): PlayerInfo {
         val player = mediaSession?.player ?: engine.masterPlayer
         val currentItem = player.currentMediaItem
         val isPlaying = player.isPlaying
         val repeatMode = player.repeatMode
         val currentPosition = player.currentPosition
         val totalDuration = player.duration.coerceAtLeast(0)
-        val snapshotWindowIndex = player.currentMediaItemIndex
-        val snapshotTimeline = player.currentTimeline
         val shuffleEnabled = isManualShuffleEnabled
         val metadata = player.mediaMetadata
         val original = currentItem?.mediaMetadata
         val title = (metadata.title ?: original?.title)?.toString().orEmpty()
         val artist = (metadata.artist ?: original?.artist)?.toString().orEmpty()
         val mediaId = currentItem?.mediaId
-        val artworkData = metadata.artworkData ?: original?.artworkData
-        val artworkCandidates = (resolveWidgetArtworkUriCandidates(metadata, metadata.artworkUri) +
-            resolveWidgetArtworkUriCandidates(original)).distinct()
-        val (artBytes, artUriString) = getAlbumArtForWidget(
-            mediaId = mediaId,
-            embeddedArt = artworkData,
-            artUris = artworkCandidates,
+        val themePrefs = cachedWidgetThemePrefs ?: WidgetThemePrefsSnapshot()
+        val isDark = isAppDarkTheme(applicationContext, themePrefs.appThemeMode)
+        val appColors = resolveAppThemeWidgetColors(
+            context = applicationContext,
+            playerTheme = themePrefs.playerTheme,
+            colorPalette = themePrefs.colorPalette,
         )
-
-        // Merge theme preference reads into a single context switch
-        data class ThemeParams(
-            val playerTheme: String,
-            val paletteStyle: AlbumArtPaletteStyle,
-            val colorAccuracyLevel: Int,
-            val colorPalette: String
-        )
-        val params = withContext(Dispatchers.IO) {
-            ThemeParams(
-                playerTheme = themePreferencesRepository.playerThemePreferenceFlow.first(),
-                paletteStyle = AlbumArtPaletteStyle.fromStorageKey(themePreferencesRepository.albumArtPaletteStyleFlow.first().storageKey),
-                colorAccuracyLevel = AlbumArtColorAccuracy.clamp(themePreferencesRepository.albumArtColorAccuracyFlow.first()),
-                colorPalette = themePreferencesRepository.colorPalettePreferenceFlow.first()
+        val artwork = if ((includeArtworkBytes || includeArtworkPalette) && currentItem != null) {
+            WidgetCover(
+                mediaId = mediaId,
+                embedded = metadata.artworkData ?: original?.artworkData,
+                uris = (resolveWidgetArtworkUriCandidates(metadata, metadata.artworkUri) +
+                    resolveWidgetArtworkUriCandidates(original)).distinct(),
+                needBytes = includeArtworkBytes,
+                needPalette = includeArtworkPalette,
+                paletteStyle = themePrefs.paletteStyle,
+                colorAccuracy = themePrefs.colorAccuracy,
             )
-        }
-        val playerTheme = params.playerTheme
-        val paletteStyle = params.paletteStyle
-        val colorAccuracyLevel = params.colorAccuracyLevel
-        val colorPalette = params.colorPalette
+        } else null
+        if (artwork != requestedCover) {
+            invalidateCachedWidgetArtwork()
+            requestedCover = artwork
+            if (artwork != null) {
+                val job = serviceScope.launch {
+                    val artUriForPalette = artwork.uris.firstOrNull()?.toString()
+                        ?: withContext(Dispatchers.IO) { resolveRepositoryArtworkUri(artwork.mediaId)?.toString() }
+                    val paletteDeferred = if (artwork.needPalette && !artUriForPalette.isNullOrBlank()) {
+                        async(Dispatchers.IO) {
+                            runCatching {
+                                colorSchemeProcessor.getOrGenerateColorScheme(
+                                    albumArtUri = artUriForPalette,
+                                    paletteStyle = artwork.paletteStyle,
+                                    colorAccuracyLevel = artwork.colorAccuracy,
+                                )
+                            }.onFailure { err ->
+                                if (err is CancellationException) throw err
+                                Timber.w(err, "Widget artwork palette unavailable")
+                            }.getOrNull()
+                        }
+                    } else null
+                    val bytesDeferred = if (artwork.needBytes) {
+                        async(Dispatchers.IO) {
+                            for (wait in listOf(0L, 600L, 2500L)) {
+                                if (wait > 0) delay(wait)
+                                val result = try {
+                                    loadWidgetCover(artwork)
+                                } catch (cancel: CancellationException) {
+                                    throw cancel
+                                } catch (e: Exception) {
+                                    Timber.w(e, "Widget cover unavailable")
+                                    null
+                                }
+                                if (result != null) return@async result
+                            }
+                            null
+                        }
+                    } else null
 
-        val schemePair: ColorSchemePair? = when {
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && playerTheme == ThemePreference.DYNAMIC ->
-                ColorSchemePair(
-                    light = dynamicLightColorScheme(applicationContext),
-                    dark = dynamicDarkColorScheme(applicationContext)
-                )
-            playerTheme == ThemePreference.GLOBAL -> {
-                if (colorPalette == "DYNAMIC" && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    ColorSchemePair(
-                        light = dynamicLightColorScheme(applicationContext),
-                        dark = dynamicDarkColorScheme(applicationContext)
-                    )
-                } else {
-                    val darkScheme = com.unshoo.pixelmusic.ui.theme.getStaticColorScheme(colorPalette, true)
-                    val lightScheme = com.unshoo.pixelmusic.ui.theme.getStaticColorScheme(colorPalette, false)
-                    ColorSchemePair(light = lightScheme, dark = darkScheme)
-                }
-            }
-            artUriString != null ->
-                // Skip heavy palette recomputation when art, style, and accuracy haven't changed
-                if (
-                    artUriString == cachedSchemeArtUri &&
-                    paletteStyle == cachedSchemePaletteStyle &&
-                    colorAccuracyLevel == cachedSchemeColorAccuracy
-                ) {
-                    cachedColorSchemePair
-                } else {
-                    colorSchemeProcessor.getOrGenerateColorScheme(
-                        albumArtUri = artUriString,
-                        paletteStyle = paletteStyle,
-                        colorAccuracyLevel = colorAccuracyLevel
-                    ).also {
-                        cachedSchemeArtUri = artUriString
-                        cachedSchemePaletteStyle = paletteStyle
-                        cachedSchemeColorAccuracy = colorAccuracyLevel
-                        cachedColorSchemePair = it
+                    // Wait for BOTH artwork bytes and its palette so widgets swap atomically in one
+                    // single frame (eliminating the old-palette -> new-palette double flash on skip).
+                    val pair = paletteDeferred?.await()
+                    val artBytes = bytesDeferred?.await()
+                    if (requestedCover !== artwork || !isActive) return@launch
+                    var changed = false
+                    if (pair != null) {
+                        cachedWidgetArtworkColors = WidgetThemeColors.fromColorSchemePair(pair)
+                        cachedWidgetArtworkThemeKey = "$artUriForPalette|${artwork.paletteStyle}|${artwork.colorAccuracy}"
+                        changed = true
+                    }
+                    if (artBytes != null) {
+                        cachedWidgetArtBytes = artBytes
+                        changed = true
+                    }
+                    if (changed && !coverAwaitedByCaller) {
+                        requestWidgetFullUpdate(immediate = true)
                     }
                 }
-            else -> null
-        }
-
-        val widgetColors = schemePair?.let {
-            WidgetThemeColors(
-                lightSurfaceContainer = it.light.surfaceContainer.toArgb(),
-                lightSurfaceContainerLowest = it.light.surfaceContainerLowest.toArgb(),
-                lightSurfaceContainerLow = it.light.surfaceContainerLow.toArgb(),
-                lightSurfaceContainerHigh = it.light.surfaceContainerHigh.toArgb(),
-                lightSurfaceContainerHighest = it.light.surfaceContainerHighest.toArgb(),
-                lightTitle = it.light.onSurface.toArgb(),
-                lightArtist = it.light.onSurfaceVariant.toArgb(),
-                lightPlayPauseBackground = it.light.primary.toArgb(),
-                lightPlayPauseIcon = it.light.onPrimary.toArgb(),
-                lightPrevNextBackground = it.light.onPrimary.toArgb(),
-                lightPrevNextIcon = it.light.primary.toArgb(),
-                
-                darkSurfaceContainer = it.dark.surfaceContainer.toArgb(),
-                darkSurfaceContainerLowest = it.dark.surfaceContainerLowest.toArgb(),
-                darkSurfaceContainerLow = it.dark.surfaceContainerLow.toArgb(),
-                darkSurfaceContainerHigh = it.dark.surfaceContainerHigh.toArgb(),
-                darkSurfaceContainerHighest = it.dark.surfaceContainerHighest.toArgb(),
-                darkTitle = it.dark.onSurface.toArgb(),
-                darkArtist = it.dark.onSurfaceVariant.toArgb(),
-                darkPlayPauseBackground = it.dark.primary.toArgb(),
-                darkPlayPauseIcon = it.dark.onPrimary.toArgb(),
-                darkPrevNextBackground = it.dark.onPrimary.toArgb(),
-                darkPrevNextIcon = it.dark.primary.toArgb()
-            )
-        }
-        val isFavorite = isSongFavorite(mediaId)
-
-        val queueItems = mutableListOf<com.unshoo.pixelmusic.data.model.QueueItem>()
-        // Reuse snapshotTimeline / snapshotWindowIndex captured at the top â€” no extra main-thread hop
-        if (!snapshotTimeline.isEmpty) {
-            val window = Timeline.Window()
-
-            // Empezar desde la siguiente canciÃ³n en la cola
-            val startIndex = if (snapshotWindowIndex + 1 < snapshotTimeline.windowCount) snapshotWindowIndex + 1 else 0
-
-            // Limitar el nÃºmero de elementos de la cola a 4
-            val endIndex = (startIndex + 4).coerceAtMost(snapshotTimeline.windowCount)
-            for (i in startIndex until endIndex) {
-                snapshotTimeline.getWindow(i, window)
-                val mediaItem = window.mediaItem
-                val songId = mediaItem.mediaId.toLongOrNull()
-                if (songId != null) {
-                    val initialQueueArtworkUri = resolveWidgetArtworkUriCandidates(mediaItem.mediaMetadata)
-                        .firstOrNull()
-                    val queueArtworkUri = when {
-                        initialQueueArtworkUri == null -> resolveRepositoryArtworkUri(mediaItem.mediaId)
-                        initialQueueArtworkUri.scheme?.lowercase() == "content" &&
-                            initialQueueArtworkUri.authority == "$packageName.provider" ->
-                            resolveRepositoryArtworkUri(mediaItem.mediaId) ?: initialQueueArtworkUri
-                        else -> initialQueueArtworkUri
-                    }
-                    queueItems.add(
-                        com.unshoo.pixelmusic.data.model.QueueItem(
-                            id = songId,
-                            albumArtUri = queueArtworkUri?.toString()
-                        )
-                    )
+                coverJob = job
+                // Give cached/local artwork + palette up to 280ms to finish together before publishing
+                // the first frame of the new song. On slow networks we fall through and show the new
+                // title immediately so the previous track never stays stuck.
+                coverAwaitedByCaller = true
+                kotlinx.coroutines.withTimeoutOrNull(280L) { job.join() }
+                coverAwaitedByCaller = false
+                if (requestedCover !== artwork) {
+                    // Another skip happened while waiting — let the next loop iteration publish it.
+                    return buildPlayerInfo(includeArtworkBytes, includeArtworkPalette)
                 }
             }
         }
 
+        val currentThemeColors = if (title.isNotBlank()) cachedWidgetArtworkColors else null
+        val (outputName, outputType) = com.unshoo.pixelmusic.ui.glancewidget.resolveActiveOutputDevice(applicationContext)
+        val prevIdx = player.previousMediaItemIndex
+        val nextIdx = player.nextMediaItemIndex
+        val prevArt = if (prevIdx != androidx.media3.common.C.INDEX_UNSET) {
+            runCatching {
+                resolveWidgetArtworkUriCandidates(player.getMediaItemAt(prevIdx).mediaMetadata).firstOrNull()?.toString()
+            }.getOrNull()
+        } else null
+        val nextArt = if (nextIdx != androidx.media3.common.C.INDEX_UNSET) {
+            runCatching {
+                resolveWidgetArtworkUriCandidates(player.getMediaItemAt(nextIdx).mediaMetadata).firstOrNull()?.toString()
+            }.getOrNull()
+        } else null
         return PlayerInfo(
             songTitle = title,
             artistName = artist,
             isPlaying = isPlaying,
-            albumArtUri = artUriString,
-            albumArtBitmapData = artBytes,
+            albumArtUri = if (cachedWidgetArtBytes != null) artwork?.uris?.firstOrNull()?.toString() else null,
+            albumArtBitmapData = cachedWidgetArtBytes,
             currentPositionMs = currentPosition,
             totalDurationMs = totalDuration,
-            isFavorite = isFavorite,
-            queue = queueItems,
-            themeColors = widgetColors,
+            isFavorite = isSongFavorite(mediaId),
+            themeColors = currentThemeColors,
+            appThemeColors = appColors,
+            isDarkTheme = isDark,
+            outputDeviceName = outputName,
+            outputDeviceType = outputType,
+            prevArtUri = prevArt,
+            nextArtUri = nextArt,
             isShuffleEnabled = shuffleEnabled,
             repeatMode = repeatMode,
         )
     }
 
-    // Color scheme cache: skip recomputation when art URI, palette style, and accuracy haven't changed
-    private var cachedSchemeArtUri: String? = null
-    private var cachedSchemePaletteStyle: AlbumArtPaletteStyle? = null
-    private var cachedSchemeColorAccuracy: Int = AlbumArtColorAccuracy.DEFAULT
-    private var cachedColorSchemePair: ColorSchemePair? = null
-    private var cachedWidgetArtSourceKey: String? = null
-    private var cachedWidgetArtResolvedUri: String? = null
+    private data class WidgetThemePrefsSnapshot(
+        val appThemeMode: String = AppThemeMode.FOLLOW_SYSTEM,
+        val playerTheme: String = ThemePreference.ALBUM_ART,
+        val colorPalette: String = "SAGE",
+        val paletteStyle: AlbumArtPaletteStyle = AlbumArtPaletteStyle.default,
+        val colorAccuracy: Int = AlbumArtColorAccuracy.DEFAULT,
+    )
+
+    private data class WidgetCover(
+        val mediaId: String?,
+        val embedded: ByteArray?,
+        val uris: List<Uri>,
+        val needBytes: Boolean,
+        val needPalette: Boolean,
+        val paletteStyle: AlbumArtPaletteStyle,
+        val colorAccuracy: Int,
+    ) {
+        override fun equals(other: Any?): Boolean {
+            if (this === other) return true
+            if (other !is WidgetCover) return false
+            return mediaId == other.mediaId &&
+                embedded.contentEquals(other.embedded) &&
+                uris == other.uris &&
+                needBytes == other.needBytes &&
+                needPalette == other.needPalette &&
+                paletteStyle == other.paletteStyle &&
+                colorAccuracy == other.colorAccuracy
+        }
+
+        override fun hashCode(): Int {
+            var result = mediaId?.hashCode() ?: 0
+            result = 31 * result + (embedded?.contentHashCode() ?: 0)
+            result = 31 * result + uris.hashCode()
+            result = 31 * result + needBytes.hashCode()
+            result = 31 * result + needPalette.hashCode()
+            result = 31 * result + paletteStyle.hashCode()
+            result = 31 * result + colorAccuracy
+            return result
+        }
+    }
+    @Volatile
+    private var cachedWidgetThemePrefs: WidgetThemePrefsSnapshot? = null
+    private var cachedWidgetArtworkColors: WidgetThemeColors? = null
+    private var cachedWidgetArtworkThemeKey: String? = null
+    private var requestedCover: WidgetCover? = null
+    private var coverJob: Job? = null
+    private var coverAwaitedByCaller: Boolean = false
     private var cachedWidgetArtBytes: ByteArray? = null
-    private var cachedWidgetArtLoadFailureKey: String? = null
-    private var cachedWidgetArtLoadFailureAtMs: Long = 0L
     private val queueArtworkUriCache = androidx.collection.LruCache<String, Uri>(16)
 
     private fun invalidateCachedWidgetArtwork() {
-        cachedWidgetArtSourceKey = null
-        cachedWidgetArtResolvedUri = null
+        coverJob?.cancel()
+        requestedCover = null
         cachedWidgetArtBytes = null
-        cachedWidgetArtLoadFailureKey = null
-        cachedWidgetArtLoadFailureAtMs = 0L
+        cachedWidgetArtworkColors = null
+        cachedWidgetArtworkThemeKey = null
     }
 
     private fun isCurrentWidgetArtworkBackedByTelegram(): Boolean {
@@ -3540,80 +3567,17 @@ class MusicService : MediaLibraryService() {
             artworkUriString?.startsWith("telegram_art://") == true
     }
 
-    private suspend fun getAlbumArtForWidget(
-        mediaId: String?,
-        embeddedArt: ByteArray?,
-        artUris: List<Uri>,
-    ): Pair<ByteArray?, String?> = withContext(Dispatchers.IO) {
-        // Try embedded art first â€” but fall through to URI loading if sanitization fails
-        val sanitizedFromEmbedded = embeddedArt?.takeIf { it.isNotEmpty() }?.let { bytes ->
+    private suspend fun loadWidgetCover(cover: WidgetCover): ByteArray? {
+        cover.embedded?.takeIf { it.isNotEmpty() }?.let { bytes ->
             runCatching {
-                ArtworkTransportSanitizer.sanitizeEncodedBytes(
-                    data = bytes,
-                    config = ArtworkTransportSanitizer.WIDGET_CONFIG,
-                )
-            }.getOrNull()
+                ArtworkTransportSanitizer.sanitizeEncodedBytes(bytes, ArtworkTransportSanitizer.WIDGET_CONFIG)
+            }.getOrNull()?.let { return it }
         }
-        val candidateUriStrings = LinkedHashSet<String>().apply {
-            artUris.forEach { candidate ->
-                candidate.toString()
-                    .takeIf { it.isNotBlank() }
-                    ?.let(::add)
-            }
-        }.toList()
-        val preferredUriString = candidateUriStrings.firstOrNull()
-        val sourceKey = buildWidgetArtworkSourceKey(
-            mediaId = mediaId,
-            candidateUriStrings = candidateUriStrings,
-        )
-
-        if (sanitizedFromEmbedded != null) {
-            cachedWidgetArtSourceKey = sourceKey
-            cachedWidgetArtResolvedUri = preferredUriString
-            cachedWidgetArtBytes = sanitizedFromEmbedded
-            cachedWidgetArtLoadFailureKey = null
-            cachedWidgetArtLoadFailureAtMs = 0L
-            return@withContext sanitizedFromEmbedded to preferredUriString
+        for (uri in cover.uris) {
+            loadArtworkBytesForWidget(uri)?.let { return it }
         }
-
-        if (sourceKey != null && sourceKey == cachedWidgetArtSourceKey && cachedWidgetArtBytes != null) {
-            return@withContext cachedWidgetArtBytes to (cachedWidgetArtResolvedUri ?: preferredUriString)
-        }
-        if (sourceKey != null && sourceKey == cachedWidgetArtLoadFailureKey) {
-            val failureAgeMs = SystemClock.elapsedRealtime() - cachedWidgetArtLoadFailureAtMs
-            if (failureAgeMs < WIDGET_ART_FAILURE_RETRY_MS) {
-                return@withContext null to preferredUriString
-            }
-        }
-
-        val repositoryArtUriString = if (mediaId.isNullOrBlank()) {
-            null
-        } else {
-            resolveRepositoryArtworkUri(mediaId)?.toString()
-        }
-        val resolvedUriStrings = LinkedHashSet<String>().apply {
-            addAll(candidateUriStrings)
-            repositoryArtUriString
-                ?.takeIf { it.isNotBlank() }
-                ?.let(::add)
-        }
-
-        for (candidateUriString in resolvedUriStrings) {
-            val candidateUri = parseArtworkUriString(candidateUriString) ?: continue
-            val loadedBytes = loadArtworkBytesForWidget(candidateUri)
-            if (loadedBytes != null) {
-                cachedWidgetArtSourceKey = sourceKey
-                cachedWidgetArtResolvedUri = candidateUriString
-                cachedWidgetArtBytes = loadedBytes
-                cachedWidgetArtLoadFailureKey = null
-                cachedWidgetArtLoadFailureAtMs = 0L
-                return@withContext loadedBytes to candidateUriString
-            }
-        }
-
-        cachedWidgetArtLoadFailureKey = sourceKey
-        cachedWidgetArtLoadFailureAtMs = SystemClock.elapsedRealtime()
-        return@withContext null to (repositoryArtUriString ?: preferredUriString)
+        return resolveRepositoryArtworkUri(cover.mediaId)?.takeUnless { it in cover.uris }
+            ?.let { loadArtworkBytesForWidget(it) }
     }
 
     private fun resolveStoredArtworkUriString(metadata: MediaMetadata?): String? {
@@ -3656,26 +3620,6 @@ class MusicService : MediaLibraryService() {
             }
     }
 
-    private fun buildWidgetArtworkSourceKey(
-        mediaId: String?,
-        candidateUriStrings: List<String>,
-    ): String? {
-        val normalizedMediaId = mediaId?.takeIf { it.isNotBlank() }
-        if (normalizedMediaId == null && candidateUriStrings.isEmpty()) {
-            return null
-        }
-        return buildString {
-            normalizedMediaId?.let {
-                append("mediaId=")
-                append(it)
-            }
-            if (candidateUriStrings.isNotEmpty()) {
-                if (isNotEmpty()) append('|')
-                append(candidateUriStrings.joinToString(separator = ","))
-            }
-        }
-    }
-
     private fun resolveArtworkUri(metadata: MediaMetadata?): Uri? {
         metadata ?: return null
         metadata.artworkUri?.let { return it }
@@ -3708,6 +3652,25 @@ class MusicService : MediaLibraryService() {
 
     private suspend fun loadArtworkBytesForWidget(uri: Uri): ByteArray? {
         val uriString = uri.toString()
+        val remote = com.unshoo.pixelmusic.data.provider.SharedArtworkContentProvider.unwrapRemoteUrl(uriString)
+        if (remote != null && (remote.startsWith("https://") || remote.startsWith("http://"))) {
+            val playerSize = com.unshoo.pixelmusic.presentation.components.smartImageRequestSize(
+                com.unshoo.pixelmusic.presentation.components.PlayerCoverTargetSize
+            )
+            val optimized = com.unshoo.pixelmusic.presentation.components.smartImageOptimizedModel(
+                remote, playerSize, isThumbnail = false
+            ) as? String
+            val candidates = buildList {
+                if (!optimized.isNullOrBlank()) {
+                    addAll(com.unshoo.pixelmusic.data.image.YouTubeThumbnailCache.fallbackCandidates(optimized))
+                }
+                addAll(com.unshoo.pixelmusic.data.image.YouTubeThumbnailCache.fallbackCandidates(remote))
+            }.distinct()
+            for (candidate in candidates) {
+                loadArtworkBytesViaCoil(Uri.parse(candidate))?.let { return it }
+            }
+            return null
+        }
         val scheme = uri.scheme?.lowercase()
         val isLocalArtworkUri = com.unshoo.pixelmusic.utils.LocalArtworkUri.isLocalArtworkUri(uriString)
         return when {
@@ -3723,6 +3686,7 @@ class MusicService : MediaLibraryService() {
                             }
                     }
                 }.getOrElse { error ->
+                    if (error is CancellationException) throw error
                     Timber.tag(TAG).w(error, "Widget artwork read failed for local uri=%s", uri)
                     null
                 }
@@ -3745,7 +3709,7 @@ class MusicService : MediaLibraryService() {
             .build()
 
         return runCatching {
-            val drawable = applicationContext.imageLoader.execute(request).drawable ?: return@runCatching null
+            val drawable = (applicationContext.imageLoader.execute(request) as? coil.request.SuccessResult)?.drawable ?: return@runCatching null
             val fallbackSizePx = ArtworkTransportSanitizer.WIDGET_CONFIG.maxDimensionPx
             val bitmap = drawable.toBitmap(
                 width = drawable.intrinsicWidth.takeIf { it > 0 } ?: fallbackSizePx,
@@ -3761,6 +3725,7 @@ class MusicService : MediaLibraryService() {
                 config = ArtworkTransportSanitizer.WIDGET_CONFIG,
             )
         }.getOrElse { error ->
+            if (error is CancellationException) throw error
             Timber.tag(TAG).w(error, "Widget artwork read failed via Coil for uri=%s", uri)
             null
         }
@@ -3780,61 +3745,43 @@ class MusicService : MediaLibraryService() {
         return output.toByteArray().takeIf { it.isNotEmpty() }
     }
 
-    private suspend fun refreshGlanceWidgets() {
-        // Resolve recipients before loading artwork, palettes, preferences and queue
-        // metadata. Most playback events need no widget snapshot at all.
-        var complete = true
-        val targets = withContext(Dispatchers.IO) {
-            val manager = GlanceAppWidgetManager(applicationContext)
-            val widgets = listOf(PixelMusicGlanceWidget(), BarWidget4x1(), ControlWidget4x2(), GridWidget2x2(), StudioGlanceWidget())
-            widgets.mapNotNull { widget ->
-                try {
-                    val ids = manager.getGlanceIds(widget.javaClass)
-                    if (ids.isEmpty()) null else widget to ids
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Timber.tag(TAG).e(e, "Cannot list %s widgets", widget.javaClass.simpleName)
-                    complete = false
-                    null
-                }
-            }
-        }
-        if (!complete || targets.isEmpty()) widgetDelivery.invalidate()
-        if (targets.isEmpty()) return
-
-        widgetDelivery.publish(buildPlayerInfo()) { info ->
-            withContext(Dispatchers.IO) {
-                val state = info.toWidgetTransportState()
-                val allSent = kotlinx.coroutines.coroutineScope {
-                    targets.flatMap { (widget, ids) ->
-                        ids.map { id ->
-                            async {
-                                try {
-                                    updateAppWidgetState(applicationContext, PlayerInfoStateDefinition, id) { state }
-                                    widget.update(applicationContext, id)
-                                    true
-                                } catch (e: CancellationException) {
-                                    throw e
-                                } catch (e: Exception) {
-                                    Timber.tag(TAG).e(e, "Cannot update widget %s", id)
-                                    false
-                                }
-                            }
+    private suspend fun refreshWidgets() {
+        val targets = withContext(Dispatchers.IO) { MusicWidgets.targets(applicationContext) }
+        val deck = targets[com.unshoo.pixelmusic.ui.glancewidget.MusicWidget.Deck]
+        val vinyl = targets[com.unshoo.pixelmusic.ui.glancewidget.MusicWidget.Vinyl]
+        deckProgressJob?.cancel()
+        if ((deck != null || vinyl != null) && mediaSession?.player?.isPlaying == true) {
+            deckProgressJob = serviceScope.launch {
+                while (isActive) {
+                    delay(5_000)
+                    val player = mediaSession?.player ?: break
+                    if (!player.isPlaying) break
+                    val position = player.currentPosition
+                    val duration = player.duration
+                    val activeDeck = if (deck != null) {
+                        withContext(Dispatchers.IO) {
+                            MusicWidgets.updateProgress(applicationContext, deck, position, duration)
                         }
-                    }.awaitAll().all { it }
+                    } else false
+                    val activeVinyl = if (vinyl != null) {
+                        withContext(Dispatchers.IO) {
+                            MusicWidgets.updateVinylTime(applicationContext, vinyl, position, duration)
+                        }
+                    } else false
+                    if (!activeDeck && !activeVinyl) break
                 }
-                complete && allSent
             }
         }
-    }
-
-    private fun PlayerInfo.toWidgetTransportState(): PlayerInfo {
-        return copy(
-            lyrics = null,
-            isLoadingLyrics = false,
-            queue = queue.take(WIDGET_QUEUE_PREVIEW_LIMIT),
-        )
+        if (targets.isEmpty()) {
+            invalidateCachedWidgetArtwork()
+            widgetDelivery.invalidate()
+            return
+        }
+        val needBytes = targets.keys.any { it.hasArt }
+        val needPalette = WidgetDesignStore.anyUsesArtwork(applicationContext, targets.keys.map { it.name })
+        widgetDelivery.publish(buildPlayerInfo(includeArtworkBytes = needBytes, includeArtworkPalette = needPalette)) { info ->
+            withContext(Dispatchers.IO) { MusicWidgets.update(applicationContext, targets, info) }
+        }
     }
 
     private fun getEquivalentSongIds(songId: String?): Set<String> {
@@ -3955,6 +3902,8 @@ class MusicService : MediaLibraryService() {
         mediaSessionButtonRefreshJob?.cancel()
         followUpWidgetUpdateJob?.cancel()
         debouncedWidgetUpdateJob?.cancel()
+        deckProgressJob?.cancel()
+        invalidateCachedWidgetArtwork()
         playbackSnapshotPersistJob?.cancel()
 
         val sessionToRelease = mediaSession
@@ -4311,8 +4260,10 @@ class MusicService : MediaLibraryService() {
                 }
             }
         }
-        targetPackages.forEach { pkg ->
-            grantArtworkUriPermissions(pkg, listOf(currentItem))
+        // Package manager IPC can stall a track transition on the player looper.
+        serviceScope.launch(Dispatchers.IO) {
+            val items = listOf(currentItem)
+            targetPackages.forEach { pkg -> grantArtworkUriPermissions(pkg, items) }
         }
     }
 

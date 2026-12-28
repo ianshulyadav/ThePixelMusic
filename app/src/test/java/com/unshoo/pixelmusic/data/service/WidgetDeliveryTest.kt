@@ -14,6 +14,14 @@ class WidgetDeliveryTest {
     private val delivery = WidgetDelivery()
     private val song = PlayerInfo(songTitle = "A", albumArtBitmapData = byteArrayOf(1, 2, 3))
 
+    @Test fun titleThenCoverAreDeliveredEvenWithinTheProgressDebounce() = runBlocking {
+        val pending = song.copy(songTitle = "B", albumArtBitmapData = null)
+        val ready = pending.copy(albumArtBitmapData = byteArrayOf(9))
+        val sent = mutableListOf<PlayerInfo>()
+        for (state in listOf(song, pending, ready)) delivery.publish(state) { sent.add(it) }
+        assertEquals(listOf(song, pending, ready), sent)
+    }
+
     @Test fun newArtWithSameLengthAndEdgesReachesWidget() = runBlocking {
         val changed = song.copy(albumArtBitmapData = byteArrayOf(1, 9, 3))
         assertNotEquals(song, changed)

@@ -1,8 +1,12 @@
 package com.unshoo.pixelmusic.presentation.screens
 
+import android.appwidget.AppWidgetManager
 import android.widget.Toast
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,13 +32,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -56,50 +61,58 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.unshoo.pixelmusic.R
+import com.unshoo.pixelmusic.data.service.MusicService
 import com.unshoo.pixelmusic.presentation.components.MiniPlayerHeight
 import com.unshoo.pixelmusic.presentation.viewmodel.PlayerViewModel
-import com.unshoo.pixelmusic.ui.glancewidget.StudioWidgetColorMode
-import com.unshoo.pixelmusic.ui.glancewidget.StudioWidgetConfig
-import com.unshoo.pixelmusic.ui.glancewidget.StudioWidgetShape
-import com.unshoo.pixelmusic.ui.glancewidget.StudioWidgetSize
-import com.unshoo.pixelmusic.ui.glancewidget.StudioWidgetStyle
-import com.unshoo.pixelmusic.ui.glancewidget.WidgetStudioStore
-import com.unshoo.pixelmusic.ui.glancewidget.notifyStudioWidgetsUpdated
-import com.unshoo.pixelmusic.ui.glancewidget.pinStudioWidgetToHomeScreen
+import com.unshoo.pixelmusic.ui.glancewidget.MusicWidget
+import com.unshoo.pixelmusic.ui.glancewidget.WidgetColorMode
+import com.unshoo.pixelmusic.ui.glancewidget.WidgetDesignStore
+import com.unshoo.pixelmusic.ui.glancewidget.WidgetShape
 import com.unshoo.pixelmusic.ui.theme.GoogleSansRounded
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun WidgetEditorScreen(
-    widgetId: String?,
+    widgetStyle: String?,
     playerViewModel: PlayerViewModel,
     onBackClick: () -> Unit,
 ) {
     val context = LocalContext.current
-    LaunchedEffect(Unit) { WidgetStudioStore.ensureLoaded(context) }
+    LaunchedEffect(Unit) { WidgetDesignStore.ensureLoaded(context) }
 
-    val existing = remember(widgetId) { WidgetStudioStore.getConfigById(context, widgetId) }
-    val isEditing = existing != null
-    var draft by remember(widgetId) {
-        mutableStateOf(
-            existing ?: StudioWidgetConfig(
-                name = WidgetStudioStore.nextDefaultName(context),
-                size = StudioWidgetSize.SIZE_4X3,
-                style = StudioWidgetStyle.BENTO,
-                shape = StudioWidgetShape.ROUNDED,
-                colorMode = StudioWidgetColorMode.OBSIDIAN,
-            )
-        )
+    val initialDesign = remember(widgetStyle) {
+        MusicWidget.entries.firstOrNull { it.name == widgetStyle } ?: MusicWidget.Deck
+    }
+    var selectedDesign by remember(initialDesign) { mutableStateOf(initialDesign) }
+    var draft by remember(selectedDesign) {
+        mutableStateOf(WidgetDesignStore.get(context, selectedDesign.name))
     }
     var selectedTab by remember { mutableIntStateOf(0) } // 0 = Style, 1 = Shape, 2 = Color
+
     val stableState by playerViewModel.stablePlayerState.collectAsStateWithLifecycle()
+    val isFavorite by playerViewModel.isCurrentSongFavorite.collectAsStateWithLifecycle()
+    val themeState = rememberWidgetPreviewThemeState(playerViewModel)
+    var previewPlaying by remember(stableState.isPlaying) { mutableStateOf(stableState.isPlaying) }
+    var previewFavorite by remember(isFavorite) { mutableStateOf(isFavorite) }
+    var previewRepeat by remember(stableState.repeatMode) { mutableIntStateOf(stableState.repeatMode) }
+    var previewProgress by remember { mutableStateOf(0.36f) }
+
+    fun saveCurrent(showToast: Boolean) {
+        WidgetDesignStore.save(context, draft.copy(style = selectedDesign.name))
+        MusicService.requestImmediateWidgetSync()
+        if (showToast) {
+            Toast.makeText(context, "Saved ${context.getString(selectedDesign.label)}", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surface,
@@ -108,10 +121,10 @@ fun WidgetEditorScreen(
                 windowInsets = TopAppBarDefaults.windowInsets.union(WindowInsets.statusBarsIgnoringVisibility),
                 title = {
                     Text(
-                        text = if (isEditing) "Edit Widget" else "New Widget",
+                        text = "Customize ${stringResource(selectedDesign.label)}",
                         fontFamily = GoogleSansRounded,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 23.sp,
+                        fontSize = 22.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -125,21 +138,14 @@ fun WidgetEditorScreen(
                             contentColor = MaterialTheme.colorScheme.onSurface,
                         ),
                     ) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.auth_cd_back))
                     }
                 },
                 actions = {
                     Button(
                         onClick = {
-                            WidgetStudioStore.saveConfig(context, draft)
-                            if (isEditing) {
-                                notifyStudioWidgetsUpdated(context)
-                                Toast.makeText(context, "Saved ${draft.name}", Toast.LENGTH_SHORT).show()
-                                onBackClick()
-                            } else {
-                                pinStudioWidgetToHomeScreen(context, draft)
-                                onBackClick()
-                            }
+                            saveCurrent(showToast = true)
+                            onBackClick()
                         },
                         shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(
@@ -149,17 +155,9 @@ fun WidgetEditorScreen(
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                         modifier = Modifier.padding(end = 12.dp),
                     ) {
-                        Icon(
-                            imageVector = if (isEditing) Icons.Rounded.Check else Icons.Rounded.Add,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
+                        Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = if (isEditing) "Save" else "Add",
-                            fontFamily = GoogleSansRounded,
-                            fontWeight = FontWeight.Bold,
-                        )
+                        Text("Save", fontFamily = GoogleSansRounded, fontWeight = FontWeight.Bold)
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -179,7 +177,7 @@ fun WidgetEditorScreen(
                 ),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            // Live Preview + Size Strip Card
+            // Live interactive preview card
             Surface(
                 shape = RoundedCornerShape(28.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -198,7 +196,7 @@ fun WidgetEditorScreen(
                                 .padding(horizontal = 14.dp, vertical = 6.dp),
                         ) {
                             Text(
-                                text = if (isEditing) "${draft.name} preview" else "New widget preview",
+                                text = if (stableState.currentSong != null) "Live song preview" else "Theme preview",
                                 fontFamily = GoogleSansRounded,
                                 fontWeight = FontWeight.Bold,
                                 style = MaterialTheme.typography.labelLarge,
@@ -212,7 +210,7 @@ fun WidgetEditorScreen(
                                 .padding(horizontal = 12.dp, vertical = 6.dp),
                         ) {
                             Text(
-                                text = draft.size.label,
+                                text = "${selectedDesign.columns} × ${selectedDesign.rows}",
                                 fontFamily = GoogleSansRounded,
                                 fontWeight = FontWeight.SemiBold,
                                 style = MaterialTheme.typography.labelLarge,
@@ -221,48 +219,88 @@ fun WidgetEditorScreen(
                         }
                     }
 
+                    val previewFraction = when (selectedDesign) {
+                        MusicWidget.Petal -> 0.36f
+                        MusicWidget.Bloom, MusicWidget.Tile, MusicWidget.Vinyl -> 0.60f
+                        MusicWidget.Mini -> 0.72f
+                        MusicWidget.Poster -> 0.74f
+                        MusicWidget.Frame -> 0.86f
+                        else -> 1f
+                    }
+                    val aspect = when (selectedDesign) {
+                        MusicWidget.Bloom, MusicWidget.Petal, MusicWidget.Tile -> 1f
+                        MusicWidget.Vinyl -> 0.92f
+                        MusicWidget.Mini -> 2.0f
+                        MusicWidget.Ribbon -> 3.8f
+                        MusicWidget.Deck -> 1.95f
+                        MusicWidget.Carousel -> 2.2f
+                        MusicWidget.Controls -> 4.0f
+                        MusicWidget.Disc -> 3.9f
+                        MusicWidget.Poster -> 1.0f
+                        MusicWidget.Frame -> 1.52f
+                    }
+
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(250.dp),
+                            .height(248.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        StudioWidgetPreviewCard(
+                        WidgetDesignPreview(
+                            design = selectedDesign,
                             config = draft,
                             song = stableState.currentSong,
-                            isPlaying = stableState.isPlaying,
+                            isPlaying = previewPlaying,
+                            isFavorite = previewFavorite,
+                            repeatMode = previewRepeat,
+                            progressFraction = previewProgress,
+                            themeState = themeState,
+                            onPlayClick = { previewPlaying = !previewPlaying },
+                            onPrevClick = { previewProgress = (previewProgress - 0.14f).coerceAtLeast(0.04f) },
+                            onNextClick = { previewProgress = (previewProgress + 0.14f).coerceAtMost(0.96f) },
+                            onHeartClick = { previewFavorite = !previewFavorite },
+                            onRepeatClick = { previewRepeat = (previewRepeat + 1) % 3 },
                             modifier = Modifier
-                                .aspectRatio(draft.size.aspectRatio.coerceIn(1.04f, 3.4f))
-                                .padding(vertical = 2.dp),
+                                .fillMaxWidth(previewFraction)
+                                .aspectRatio(aspect),
                         )
                     }
 
-                    // Size selector pills
+                    // Quick style switcher strip
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
                             .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                             .padding(4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        StudioWidgetSize.entries.forEach { sizeOption ->
-                            val selected = draft.size == sizeOption
+                        MusicWidget.entries.forEach { option ->
+                            val selected = option == selectedDesign
+                            val bg by animateColorAsState(
+                                if (selected) MaterialTheme.colorScheme.onSurface else Color.Transparent,
+                                label = "styleBg",
+                            )
+                            val fg by animateColorAsState(
+                                if (selected) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurface,
+                                label = "styleFg",
+                            )
                             Box(
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .height(38.dp)
+                                    .height(36.dp)
                                     .clip(CircleShape)
-                                    .background(if (selected) MaterialTheme.colorScheme.onSurface else Color.Transparent)
-                                    .clickable { draft = draft.copy(size = sizeOption) },
+                                    .background(bg)
+                                    .clickable { selectedDesign = option }
+                                    .padding(horizontal = 14.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
-                                    text = sizeOption.label,
+                                    text = stringResource(option.label),
                                     fontFamily = GoogleSansRounded,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                     style = MaterialTheme.typography.labelLarge,
-                                    color = if (selected) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurface,
+                                    color = fg,
                                     maxLines = 1,
                                 )
                             }
@@ -302,7 +340,7 @@ fun WidgetEditorScreen(
                 }
             }
 
-            // Active tab panel
+            // Active option panel
             Surface(
                 shape = RoundedCornerShape(28.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -310,20 +348,17 @@ fun WidgetEditorScreen(
             ) {
                 when (selectedTab) {
                     0 -> {
-                        // Style grid (3 balanced columns)
                         Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth().padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            StudioWidgetStyle.entries.chunked(3).forEach { rowItems ->
+                            MusicWidget.entries.chunked(4).forEach { rowItems ->
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
                                     rowItems.forEach { style ->
-                                        val selected = draft.style == style
+                                        val selected = style == selectedDesign
                                         Box(
                                             modifier = Modifier
                                                 .weight(1f)
@@ -331,14 +366,14 @@ fun WidgetEditorScreen(
                                                 .clip(CircleShape)
                                                 .background(
                                                     if (selected) MaterialTheme.colorScheme.onSurface
-                                                    else MaterialTheme.colorScheme.surfaceContainerHigh
+                                                    else MaterialTheme.colorScheme.surfaceContainerHigh,
                                                 )
-                                                .clickable { draft = draft.copy(style = style) }
-                                                .padding(horizontal = 8.dp),
+                                                .clickable { selectedDesign = style }
+                                                .padding(horizontal = 6.dp),
                                             contentAlignment = Alignment.Center,
                                         ) {
                                             Text(
-                                                text = style.label,
+                                                text = stringResource(style.label),
                                                 fontFamily = GoogleSansRounded,
                                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                                 fontSize = 12.sp,
@@ -349,41 +384,57 @@ fun WidgetEditorScreen(
                                             )
                                         }
                                     }
-                                    repeat(3 - rowItems.size) {
-                                        Spacer(Modifier.weight(1f))
-                                    }
+                                    repeat(4 - rowItems.size) { Spacer(Modifier.weight(1f)) }
                                 }
+                            }
+
+                            if (selectedDesign.hasArtist) {
+                                EditorToggleRow(
+                                    label = "Show artist name",
+                                    checked = draft.showArtist,
+                                    onCheckedChange = { draft = draft.copy(showArtist = it) },
+                                )
+                            }
+                            if (selectedDesign.hasBranding) {
+                                EditorToggleRow(
+                                    label = "Show PixelMusic label",
+                                    checked = draft.showBranding,
+                                    onCheckedChange = { draft = draft.copy(showBranding = it) },
+                                )
+                            }
+                            if (selectedDesign.hasDeviceBadge) {
+                                EditorToggleRow(
+                                    label = "Show device badge",
+                                    checked = draft.showDeviceBadge,
+                                    onCheckedChange = { draft = draft.copy(showDeviceBadge = it) },
+                                )
                             }
                         }
                     }
 
                     1 -> {
                         Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(14.dp),
+                            modifier = Modifier.fillMaxWidth().padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            StudioWidgetShape.entries.chunked(2).forEach { rowItems ->
+                            WidgetShape.entries.chunked(2).forEach { rowItems ->
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
                                     rowItems.forEach { shapeOption ->
                                         val selected = draft.shape == shapeOption
-                                        Row(
+                                        Box(
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .height(52.dp)
-                                                .clip(RoundedCornerShape(shapeOption.containerRadiusDp.coerceAtMost(24).dp))
+                                                .height(54.dp)
+                                                .clip(RoundedCornerShape(shapeOption.containerRadiusDp.coerceAtMost(28).dp))
                                                 .background(
                                                     if (selected) MaterialTheme.colorScheme.onSurface
-                                                    else MaterialTheme.colorScheme.surfaceContainerHigh
+                                                    else MaterialTheme.colorScheme.surfaceContainerHigh,
                                                 )
-                                                .clickable { draft = draft.copy(shape = shapeOption) }
-                                                .padding(horizontal = 14.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.Center,
+                                                .clickable { draft = draft.copy(shape = shapeOption) },
+                                            contentAlignment = Alignment.Center,
                                         ) {
                                             Text(
                                                 text = shapeOption.label,
@@ -393,9 +444,7 @@ fun WidgetEditorScreen(
                                             )
                                         }
                                     }
-                                    repeat(2 - rowItems.size) {
-                                        Spacer(Modifier.weight(1f))
-                                    }
+                                    repeat(2 - rowItems.size) { Spacer(Modifier.weight(1f)) }
                                 }
                             }
                         }
@@ -403,9 +452,7 @@ fun WidgetEditorScreen(
 
                     else -> {
                         Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(14.dp),
+                            modifier = Modifier.fillMaxWidth().padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             FlowRow(
@@ -413,68 +460,125 @@ fun WidgetEditorScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                StudioWidgetColorMode.entries.forEach { mode ->
+                                WidgetColorMode.entries.forEach { mode ->
                                     val selected = draft.colorMode == mode
-                                    Box(
+                                    val swatchPalette = resolvePreviewPalette(
+                                        config = draft.copy(colorMode = mode),
+                                        design = selectedDesign,
+                                        hasSong = stableState.currentSong != null,
+                                        themeState = themeState,
+                                    )
+                                    Row(
                                         modifier = Modifier
                                             .clip(CircleShape)
                                             .background(
-                                                if (selected) MaterialTheme.colorScheme.onSurface
-                                                else MaterialTheme.colorScheme.surfaceContainerHigh
+                                                if (selected) MaterialTheme.colorScheme.primaryContainer
+                                                else MaterialTheme.colorScheme.surfaceContainerHigh,
                                             )
                                             .clickable { draft = draft.copy(colorMode = mode) }
-                                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy((-4).dp)) {
+                                            listOf(
+                                                Color(swatchPalette.cardBg),
+                                                Color(swatchPalette.playBg),
+                                                Color(swatchPalette.nextBg),
+                                                Color(swatchPalette.heartBg),
+                                            ).forEach { dot ->
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(14.dp)
+                                                        .clip(CircleShape)
+                                                        .background(dot)
+                                                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), CircleShape),
+                                                )
+                                            }
+                                        }
                                         Text(
                                             text = mode.label,
                                             fontFamily = GoogleSansRounded,
                                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (selected) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurface,
+                                            color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
                                         )
                                     }
                                 }
                             }
-
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(18.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                    .padding(horizontal = 14.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text(
-                                    text = "Show artist / subtitle",
-                                    fontFamily = GoogleSansRounded,
-                                    fontWeight = FontWeight.Medium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                                Switch(
-                                    checked = draft.showSubtitle,
-                                    onCheckedChange = { draft = draft.copy(showSubtitle = it) },
-                                )
-                            }
+                            Text(
+                                text = "Artwork follows the playing song and falls back to your selected app theme when nothing is playing.",
+                                fontFamily = GoogleSansRounded,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 4.dp),
+                            )
                         }
                     }
                 }
             }
 
-            if (isEditing) {
-                Button(
+            // Bottom action buttons
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                FilledTonalButton(
                     onClick = {
-                        WidgetStudioStore.saveConfig(context, draft)
-                        notifyStudioWidgetsUpdated(context)
-                        pinStudioWidgetToHomeScreen(context, draft)
+                        WidgetDesignStore.reset(context, selectedDesign.name)
+                        draft = WidgetDesignStore.defaultConfig(selectedDesign.name)
+                        MusicService.requestImmediateWidgetSync()
                     },
                     shape = CircleShape,
-                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                    modifier = Modifier.height(52.dp),
+                ) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Reset", fontFamily = GoogleSansRounded, fontWeight = FontWeight.Bold)
+                }
+                Button(
+                    onClick = {
+                        saveCurrent(showToast = false)
+                        val manager = AppWidgetManager.getInstance(context)
+                        if (!manager.isRequestPinAppWidgetSupported ||
+                            !manager.requestPinAppWidget(selectedDesign.component(context), null, null)
+                        ) {
+                            Toast.makeText(context, R.string.pm_picker, Toast.LENGTH_LONG).show()
+                        }
+                    },
+                    shape = CircleShape,
+                    modifier = Modifier.weight(1f).height(52.dp),
                 ) {
                     Icon(Icons.Rounded.PushPin, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Pin to Home screen", fontFamily = GoogleSansRounded, fontWeight = FontWeight.Bold)
+                    Text("Add to Home screen", fontFamily = GoogleSansRounded, fontWeight = FontWeight.Bold)
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun EditorToggleRow(
+    label: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .clickable { onCheckedChange(!checked) }
+            .padding(horizontal = 14.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = label,
+            fontFamily = GoogleSansRounded,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }

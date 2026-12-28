@@ -433,23 +433,20 @@ fun AppNavigation(
                     com.unshoo.pixelmusic.presentation.screens.WidgetStudioScreen(
                         playerViewModel = playerViewModel,
                         onBackClick = { navController.popBackStackSafely() },
-                        onAddWidgetClick = {
-                            navController.navigateSafely(Screen.WidgetEditor.createRoute())
+                        onEditWidgetClick = { style ->
+                            navController.navigateSafely(Screen.WidgetEditor.createRoute(style))
                         },
-                        onEditWidgetClick = { id ->
-                            navController.navigateSafely(Screen.WidgetEditor.createRoute(id))
-                        }
                     )
                 }
             }
             composable(
                 route = Screen.WidgetEditor.route,
                 arguments = listOf(
-                    navArgument("widgetId") {
+                    navArgument("widgetStyle") {
                         type = NavType.StringType
                         nullable = true
-                        defaultValue = null
-                    }
+                        defaultValue = "Deck"
+                    },
                 ),
                 enterTransition = { enterTransition() },
                 exitTransition = { exitTransition() },
@@ -458,9 +455,9 @@ fun AppNavigation(
             ) { backStackEntry ->
                 ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
                     com.unshoo.pixelmusic.presentation.screens.WidgetEditorScreen(
-                        widgetId = backStackEntry.arguments?.getString("widgetId"),
+                        widgetStyle = backStackEntry.arguments?.getString("widgetStyle"),
                         playerViewModel = playerViewModel,
-                        onBackClick = { navController.popBackStackSafely() }
+                        onBackClick = { navController.popBackStackSafely() },
                     )
                 }
             }

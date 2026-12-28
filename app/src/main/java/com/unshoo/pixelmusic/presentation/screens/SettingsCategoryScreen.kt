@@ -867,7 +867,7 @@ fun SettingsCategoryScreen(
                                 )
                                 SettingsItem(
                                     title = stringResource(R.string.widget_studio_title),
-                                    subtitle = stringResource(R.string.widget_studio_desc),
+                                    subtitle = stringResource(R.string.pm_desc),
                                     leadingIcon = { Icon(Icons.Outlined.Widgets, null, tint = MaterialTheme.colorScheme.secondary) },
                                     trailingIcon = { Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
                                     onClick = { navController.navigateSafely(Screen.WidgetStudio.route) }

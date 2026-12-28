@@ -1,0 +1,20 @@
+<resources>
+    <string name="pm_previous">Previous track</string>
+    <string name="pm_next">Next track</string>
+    <string name="pm_phone">Phone</string>
+    <string name="pm_pin">Add to Home screen</string>
+    <string name="pm_picker">Long-press your Home screen and choose Widgets, then PixelMusic.</string>
+    <string name="pm_desc">Choose a player and add it to your Home screen</string>
+    <string name="pm_bloom" translatable="false">Bloom</string>
+    <string name="pm_petal" translatable="false">Petal</string>
+    <string name="pm_mini" translatable="false">Mini</string>
+    <string name="pm_ribbon" translatable="false">Ribbon</string>
+    <string name="pm_deck" translatable="false">Deck</string>
+    <string name="pm_controls" translatable="false">Controls</string>
+    <string name="pm_poster" translatable="false">Poster</string>
+    <string name="pm_frame" translatable="false">Frame</string>
+    <string name="pm_tile" translatable="false">Tile</string>
+    <string name="pm_carousel" translatable="false">Carousel</string>
+    <string name="pm_vinyl" translatable="false">Vinyl</string>
+    <string name="pm_disc" translatable="false">Disc</string>
+</resources>

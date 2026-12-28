@@ -1,0 +1,162 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/pm_root"
+    android:layoutDirection="ltr"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+    <ImageView
+        android:id="@+id/pm_art_bg_prev"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="fitXY"
+        android:visibility="gone"
+        android:contentDescription="@null" />
+    <ImageView
+        android:id="@+id/pm_art_bg"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:src="@drawable/pm_m_card_rounded"
+        android:scaleType="fitXY"
+        android:contentDescription="@null" />
+    <ImageView
+        android:id="@+id/pm_glass_bg"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:src="@drawable/pm_m_card_rounded"
+        android:scaleType="fitXY"
+        android:tint="#032318"
+        android:contentDescription="@null" />
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingHorizontal="12dp"
+        android:paddingVertical="10dp">
+        <FrameLayout
+            android:layout_width="48dp"
+            android:layout_height="48dp">
+            <ImageView
+                android:id="@+id/pm_art_prev"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:scaleType="fitCenter"
+                android:visibility="gone"
+                android:contentDescription="@null" />
+            <ImageView
+                android:id="@+id/pm_art"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:src="@drawable/pm_garden"
+                android:scaleType="fitCenter"
+                android:contentDescription="@string/widget_album_art" />
+        </FrameLayout>
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:gravity="center_vertical"
+            android:layout_weight="1"
+            android:layout_marginHorizontal="10dp">
+            <TextView
+                android:id="@+id/pm_title"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/widget_preview_song_title"
+                android:textColor="#ECFFEF"
+                android:fontFamily="sans-serif-medium"
+                android:textSize="15sp"
+                android:textStyle="bold"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:includeFontPadding="false" />
+            <TextView
+                android:id="@+id/pm_artist"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/widget_preview_artist"
+                android:textColor="#CDE6D4"
+                android:fontFamily="sans-serif"
+                android:textSize="12sp"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:includeFontPadding="false"
+                android:layout_marginTop="2dp" />
+        </LinearLayout>
+        <LinearLayout
+            android:layout_width="46dp"
+            android:layout_height="match_parent"
+            android:orientation="vertical">
+            <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1">
+                <ImageView
+                    android:id="@+id/pm_heart_bg"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:src="@drawable/pm_m_btn_rounded"
+                    android:scaleType="fitXY"
+                    android:tint="#F6BAB7"
+                    android:contentDescription="@null" />
+                <ImageView
+                    android:id="@+id/pm_heart"
+        android:background="@drawable/pm_ripple_rect"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:src="@drawable/pm_heart"
+                    android:tint="#591914"
+                    android:scaleType="centerInside"
+                    android:padding="5dp"
+                    android:contentDescription="@string/cd_favorite" />
+            </FrameLayout>
+            <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:layout_marginTop="4dp">
+                <ImageView
+                    android:id="@+id/pm_next_bg"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:src="@drawable/pm_m_btn_rounded"
+                    android:scaleType="fitXY"
+                    android:tint="#204E58"
+                    android:contentDescription="@null" />
+                <ImageView
+                    android:id="@+id/pm_next"
+        android:background="@drawable/pm_ripple_rect"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:src="@drawable/pm_next"
+                    android:tint="#B5E8F3"
+                    android:scaleType="centerInside"
+                    android:padding="5dp"
+                    android:contentDescription="@string/pm_next" />
+            </FrameLayout>
+        </LinearLayout>
+        <FrameLayout
+            android:layout_width="50dp"
+            android:layout_height="match_parent"
+            android:layout_marginStart="4dp">
+            <ImageView
+                android:id="@+id/pm_play_bg"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:src="@drawable/pm_m_cap_r_rounded"
+                android:scaleType="fitXY"
+                android:tint="#A1DBAB"
+                android:contentDescription="@null" />
+            <ImageView
+                android:id="@+id/pm_play"
+        android:background="@drawable/pm_ripple_rect"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:src="@drawable/pm_pause"
+                android:tint="#07331F"
+                android:scaleType="centerInside"
+                android:padding="10dp"
+                android:contentDescription="@string/cd_pause" />
+        </FrameLayout>
+    </LinearLayout>
+</FrameLayout>

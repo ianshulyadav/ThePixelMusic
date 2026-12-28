@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/pm_root"
+    android:layoutDirection="ltr"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:padding="2dp">
+    <ImageView
+        android:id="@+id/pm_play_outer"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:src="@drawable/pm_m_flower"
+        android:scaleType="fitCenter"
+        android:tint="#052217"
+        android:contentDescription="@null" />
+    <ProgressBar
+        android:id="@+id/pm_play_outer_spin"
+        style="?android:attr/progressBarStyle"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:indeterminate="true"
+        android:indeterminateOnly="true"
+        android:indeterminateBehavior="repeat"
+        android:indeterminateDuration="18000"
+        android:indeterminateDrawable="@drawable/pm_spin_flower_rev"
+        android:indeterminateTint="#052217"
+        android:visibility="gone" />
+    <ImageView
+        android:id="@+id/pm_play_bg"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:src="@drawable/pm_m_flower"
+        android:scaleType="fitCenter"
+        android:padding="6dp"
+        android:tint="#A1DBAB"
+        android:contentDescription="@null" />
+    <ProgressBar
+        android:id="@+id/pm_play_spin"
+        style="?android:attr/progressBarStyle"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:padding="6dp"
+        android:indeterminate="true"
+        android:indeterminateOnly="true"
+        android:indeterminateBehavior="repeat"
+        android:indeterminateDuration="12000"
+        android:indeterminateDrawable="@drawable/pm_spin_flower"
+        android:indeterminateTint="#A1DBAB"
+        android:visibility="gone" />
+    <ImageView
+        android:id="@+id/pm_play"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_margin="6dp"
+        android:background="@drawable/pm_ripple_flower"
+        android:src="@drawable/pm_pause"
+        android:tint="#07331F"
+        android:scaleType="centerInside"
+        android:padding="12dp"
+        android:contentDescription="@string/cd_pause" />
+</FrameLayout>
