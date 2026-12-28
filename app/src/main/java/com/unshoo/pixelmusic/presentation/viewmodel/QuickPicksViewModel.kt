@@ -17,6 +17,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -68,62 +70,45 @@ class QuickPicksViewModel @Inject constructor(
     private var cachedTimestampMs: Long = 0L
     private var loadJob: Job? = null
 
+    private var cacheLoaded = false
+    private var allPicks: ImmutableList<Song> = persistentListOf()
+
     init {
-        // Immediately populate from cache on Dispatchers.IO so UI thread is never blocked
-        viewModelScope.launch(Dispatchers.IO) {
-            loadFromCache()
-            loadQuickPicks(_selectedCategory.value, forceRefresh = isCacheExpired())
-        }
         viewModelScope.launch {
-            userPreferencesRepository.discoverFlow.collect { _ ->
-                if (_selectedCategory.value == "All") {
-                    loadQuickPicks("All", forceRefresh = isCacheExpired())
+            loadFromCache()
+            cacheLoaded = true
+            var initial = true
+            userPreferencesRepository.discoverFlow.collect {
+                if (_selectedCategory.value == "All" && (!initial || loadJob == null)) {
+                    loadQuickPicks("All", forceRefresh = !initial)
                 }
+                initial = false
             }
         }
     }
 
     fun setCategory(category: String) {
-        if (_selectedCategory.value == category && !_isLoading.value) return
+        if (!isQuickPicksMusicCategory(category) || _selectedCategory.value == category) return
         _selectedCategory.value = category
+        _quickPicks.value = if (category == "All") allPicks else persistentListOf()
         loadQuickPicks(category)
     }
 
     fun refresh(force: Boolean = false): Job? {
         if (!force && !isCacheExpired() && _quickPicks.value.isNotEmpty()) return null
-        invalidateCacheFile()
         return loadQuickPicks(_selectedCategory.value, forceRefresh = true)
     }
 
-    /**
-     * Lifecycle-aware auto-refresh: silently reloads quickpicks in the background
-     * when the cache TTL (4 hours) has lapsed. Unlike refresh(), the old cached data
-     * stays visible while the new data loads — no visible loading state unless cache
-     * was already empty.
-     */
     fun refreshIfStale() {
-        viewModelScope.launch(Dispatchers.IO) {
-            if (isCacheExpired() && !_isLoading.value) {
-                loadQuickPicks(_selectedCategory.value, forceRefresh = true)
-            }
+        if (isCacheExpired() && loadJob?.isActive != true && cacheLoaded) {
+            loadQuickPicks(_selectedCategory.value, forceRefresh = true)
         }
     }
-
-    // ─────────────────────────────────────────────────────────────────────────
-    // Cache helpers
-    // ─────────────────────────────────────────────────────────────────────────
 
     private fun isCacheExpired(): Boolean {
         val timestamp = cachedTimestampMs
         if (timestamp == 0L) return true
         return (System.currentTimeMillis() - timestamp) > CACHE_MAX_AGE_MS
-    }
-
-    private fun invalidateCacheFile() {
-        cachedTimestampMs = 0L
-        viewModelScope.launch(Dispatchers.IO) {
-            runCatching { if (cacheFile.exists()) cacheFile.delete() }
-        }
     }
 
     private suspend fun loadFromCache() = withContext(Dispatchers.IO) {
@@ -143,13 +128,14 @@ class QuickPicksViewModel @Inject constructor(
             for (i in 0 until songsArray.length()) {
                 songs.add(songFromJson(songsArray.getJSONObject(i)))
             }
-            if (songs.isNotEmpty()) _quickPicks.value = songs.toImmutableList()
-
             val catArray = root.optJSONArray("categories")
-            if (catArray != null) {
-                val cats = mutableListOf<String>()
-                for (i in 0 until catArray.length()) cats.add(catArray.getString(i))
-                if (cats.isNotEmpty()) _categories.value = cats.toImmutableList()
+            val cats = List(catArray?.length() ?: 0) { catArray!!.getString(it) }
+            withContext(Dispatchers.Main.immediate) {
+                if (loadJob == null) {
+                    allPicks = songs.toImmutableList()
+                    _quickPicks.value = allPicks
+                    _categories.value = musicChips(cats).toImmutableList()
+                }
             }
         } catch (e: Exception) {
             Timber.tag("QuickPicks").w(e, "Failed to load cache")
@@ -167,7 +153,7 @@ class QuickPicksViewModel @Inject constructor(
                 .put("timestamp", now)
                 .put("songs", songsArray)
                 .put("categories", catArray)
-            val tmpFile = java.io.File(cacheFile.parentFile, "$CACHE_FILE_NAME.tmp")
+            val tmpFile = java.io.File.createTempFile(CACHE_FILE_NAME, ".tmp", cacheFile.parentFile)
             tmpFile.writeText(payload.toString(), Charsets.UTF_8)
             if (!tmpFile.renameTo(cacheFile)) {
                 cacheFile.writeText(payload.toString(), Charsets.UTF_8)
@@ -223,6 +209,13 @@ class QuickPicksViewModel @Inject constructor(
     // Main load entry point
     // ─────────────────────────────────────────────────────────────────────────
 
+    private suspend fun publishAll(songs: List<Song>) {
+        currentCoroutineContext().ensureActive()
+        allPicks = songs.toImmutableList()
+        _quickPicks.value = allPicks
+        saveToCache(songs, _categories.value)
+    }
+
     private fun loadQuickPicks(category: String, forceRefresh: Boolean = false): Job {
         loadJob?.cancel()
         val job = viewModelScope.launch {
@@ -232,10 +225,7 @@ class QuickPicksViewModel @Inject constructor(
                 _isLoading.value = false
                 return@launch
             }
-            if (cacheExpired) {
-                invalidateCacheFile()
-            }
-            if (_quickPicks.value.isEmpty()) {
+            if (forceRefresh || _quickPicks.value.isEmpty()) {
                 _isLoading.value = true
             }
             try {
@@ -243,13 +233,13 @@ class QuickPicksViewModel @Inject constructor(
                     val discover = userPreferencesRepository.discoverFlow.first()
                     when (discover) {
                         QuickPicks.DONT_SHOW -> {
-                            _quickPicks.value = persistentListOf()
+                            allPicks = persistentListOf()
+                            _quickPicks.value = allPicks
                         }
                         QuickPicks.QUICK_PICKS -> {
-                            val songs = applyContentFilters(loadEnhancedQuickPicks())
+                            val songs = applyContentFilters(loadEnhancedQuickPicks(forceRefresh))
                             if (songs.isNotEmpty()) {
-                                _quickPicks.value = songs.toImmutableList()
-                                saveToCache(songs, _categories.value)
+                                publishAll(songs)
                             }
                         }
                         QuickPicks.LAST_LISTEN -> {
@@ -265,19 +255,17 @@ class QuickPicksViewModel @Inject constructor(
 
                             if (related.isNotEmpty()) {
                                 val songs = related.shuffled().take(20)
-                                _quickPicks.value = songs.toImmutableList()
-                                saveToCache(songs, _categories.value)
+                                publishAll(songs)
                             } else {
-                                val songs = loadEnhancedQuickPicks()
+                                val songs = loadEnhancedQuickPicks(forceRefresh)
                                 if (songs.isNotEmpty()) {
-                                    _quickPicks.value = songs.toImmutableList()
-                                    saveToCache(songs, _categories.value)
+                                    publishAll(songs)
                                 }
                             }
                         }
                     }
                 } else {
-                    loadCategoryQuickPicks(category)
+                    loadCategoryQuickPicks(category, forceRefresh)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -318,7 +306,7 @@ class QuickPicksViewModel @Inject constructor(
     // Final output: flat shuffled list of ~20 songs
     // ─────────────────────────────────────────────────────────────────────────
 
-    private suspend fun loadEnhancedQuickPicks(): List<Song> = coroutineScope {
+    private suspend fun loadEnhancedQuickPicks(forceRefresh: Boolean): List<Song> = coroutineScope {
         val pureYtMusicOnly = userPreferencesRepository.pureYtMusicOnlyFlow.first()
 
         // 1. Gather historical seeds from user's local/online history and favorites
@@ -469,14 +457,14 @@ class QuickPicksViewModel @Inject constructor(
         // Bucket C: YouTube Music personalized Home page sections + Trending
         val ytHomeRecommendationsDeferred = async(Dispatchers.IO) {
             try {
-                val homePage = YouTube.home().getOrNull()
+                val homePage = YouTube.home(forceRefresh = forceRefresh).getOrNull()
                 val homeSections = homePage?.sections.orEmpty().filterNot {
-                    com.unshoo.pixelmusic.utils.ContentFilterUtils.isBlockedExploreSection(it.title)
+                    !isQuickPicksMusicCategory(it.title) || com.unshoo.pixelmusic.utils.ContentFilterUtils.isBlockedExploreSection(it.title)
                 }
-                val chipTitles = homePage?.chips?.map { it.title }
+                val chipTitles = homePage?.chips?.filter { !it.endpoint?.params.isNullOrBlank() }?.map { it.title }
                     ?.filterNot { com.unshoo.pixelmusic.utils.ContentFilterUtils.isBlockedExploreCategory(it) } ?: emptyList()
-                val updatedCategories = (listOf("All", "Local") + chipTitles).distinct()
-                _categories.value = updatedCategories.toImmutableList()
+                ensureActive()
+                if (homePage != null) _categories.value = musicChips(chipTitles).toImmutableList()
 
                 val items = mutableListOf<SongItem>()
                 val quickPicksShelf = homeSections.firstOrNull {
@@ -566,12 +554,14 @@ class QuickPicksViewModel @Inject constructor(
         }
 
         // Shuffle completely to make it dynamic on every view/refresh
-        notDisliked.shuffled().take(20)
+        if (forceRefresh) {
+            prioritizeNewPicks(notDisliked.shuffled(), allPicks.mapTo(hashSetOf()) { it.id }, 20) { it.id }
+        } else notDisliked.shuffled().take(20)
     }
 
     private suspend fun loadAllOfflineAndDownloadedSongs(): List<Song> = withContext(Dispatchers.IO) {
         try {
-            val localSongs = musicRepository.getAllSongsOnce()
+            val localSongs = musicRepository.getAllSongsOnce().filter { it.isLocal }
             val downloadedYtSongs = com.unshoo.pixelmusic.data.database.youtube.AppDatabase
                 .getInstance(context)
                 .songRepository()
@@ -593,7 +583,7 @@ class QuickPicksViewModel @Inject constructor(
     // Category-specific fetch (genre chips from YouTube home)
     // ─────────────────────────────────────────────────────────────────────────
 
-    private suspend fun loadCategoryQuickPicks(category: String) {
+    private suspend fun loadCategoryQuickPicks(category: String, forceRefresh: Boolean) {
         if (category.equals("Local", ignoreCase = true)) {
             val localSongs = withContext(Dispatchers.IO) {
                 try {
@@ -612,8 +602,8 @@ class QuickPicksViewModel @Inject constructor(
                     val (favoriteLocal, otherLocal) = musicRepository.getAllSongsOnce()
                         .partition { it.isFavorite }
 
-                    val pool = (preferredLocalSongs + favoriteLocal.shuffled() + otherLocal.shuffled()).distinctBy { it.id }
-                    pool.shuffled().take(25)
+                    val pool = (preferredLocalSongs + favoriteLocal + otherLocal).distinctBy { it.id }
+                    pool.filter { it.isLocal }.shuffled().take(25)
                 } catch (e: Exception) {
                     Timber.tag("QuickPicks").e(e, "Local category fetch failed")
                     emptyList()
@@ -628,49 +618,52 @@ class QuickPicksViewModel @Inject constructor(
         }
 
         val pureYtMusicOnly = userPreferencesRepository.pureYtMusicOnlyFlow.first()
+        val previous = _quickPicks.value.mapTo(hashSetOf()) { it.id }
         val songs = withContext(Dispatchers.IO) {
-            try {
-                val defaultHome = YouTube.home().getOrNull() ?: return@withContext emptyList<Song>()
-                val matchingChip = defaultHome.chips?.firstOrNull {
-                    it.title.equals(category, ignoreCase = true)
-                }
-                val targetHome = if (matchingChip?.endpoint?.params != null) {
-                    YouTube.home(params = matchingChip.endpoint.params).getOrNull() ?: defaultHome
-                } else defaultHome
-
-                targetHome.sections
-                    .filter {
-                        !it.title.contains("listen again", ignoreCase = true) &&
-                        !it.title.contains("recently played", ignoreCase = true)
+            val home = YouTube.home(forceRefresh = forceRefresh).getOrNull()
+            val params = home?.chips?.firstOrNull { it.title.trim().equals(category, ignoreCase = true) }
+                ?.endpoint?.params?.takeIf { it.isNotBlank() } ?: return@withContext emptyList<Song>()
+            val page = YouTube.home(params = params).getOrNull() ?: return@withContext emptyList<Song>()
+            val shelves = page.sections.filter { isQuickPicksShelf(it.title) }
+            val direct = shelves.flatMap { it.items.filterIsInstance<SongItem>() }
+            // Some moods only have playlist tiles. Stay within that mood even then.
+            val candidates = direct.ifEmpty {
+                shelves.flatMap { it.items.filterIsInstance<unshoo.ianshulyadav.pixelmusic.innertube.models.PlaylistItem>() }
+                    .filter { isQuickPicksMusicCategory(it.title) }
+                    .distinctBy { it.id }.take(2).flatMap {
+                        ensureActive()
+                        YouTube.playlist(it.id).getOrNull()?.songs.orEmpty().take(25)
                     }
-                    .flatMap { it.items.filterIsInstance<SongItem>() }
-                    .filterVideo(pureYtMusicOnly)
-                    .distinctBy { it.id }
-                    .take(25)
-                    .map { it.toNativeSong() }
-                    .shuffled()
-            } catch (e: Exception) {
-                Timber.tag("QuickPicks").e(e, "Category fetch failed: $category")
-                emptyList()
             }
+                .filterVideo(pureYtMusicOnly)
+                .distinctBy { it.id }
+                .map { it.toNativeSong() }
+            val filtered = applyContentFilters(candidates)
+            if (forceRefresh) prioritizeNewPicks(filtered.shuffled(), previous, 25) { it.id }
+            else filtered.take(25)
         }
-        if (songs.isNotEmpty()) {
-            val dislikedYtIds = runCatching { musicRepository.getDislikedYoutubeIds() }.getOrNull() ?: emptySet()
-            val notInterestedIds = runCatching { userPreferencesRepository.notInterestedSongIdsFlow.first() }.getOrNull() ?: emptySet()
-            val filtered = songs.filter { song ->
-                val yId = song.youtubeId ?: if (song.contentUriString.startsWith("youtube://")) {
-                    song.contentUriString.removePrefix("youtube://")
-                } else if (song.id.startsWith("youtube_")) {
-                    song.id.removePrefix("youtube_")
-                } else null
-                (yId == null || !dislikedYtIds.contains(yId)) &&
-                song.id !in notInterestedIds &&
-                (yId == null || !notInterestedIds.contains(yId))
-            }
-            _quickPicks.value = filtered.toImmutableList()
-        } else {
-            // Offline fallback for categories if net is unreachable
-            _quickPicks.value = loadAllOfflineAndDownloadedSongs().take(25).toImmutableList()
-        }
+        currentCoroutineContext().ensureActive()
+        if (songs.isNotEmpty() || !forceRefresh) _quickPicks.value = songs.toImmutableList()
     }
+}
+
+internal fun isQuickPicksMusicCategory(title: String): Boolean =
+    title.isNotBlank() && !title.contains("podcast", ignoreCase = true) &&
+        !title.contains("पॉडकास्ट") && !title.contains("पॉडकास्‍ट")
+
+internal fun musicChips(titles: List<String>): List<String> =
+    (listOf("All", "Local") + titles.map { it.trim() })
+        .filter(::isQuickPicksMusicCategory).distinctBy { it.lowercase() }
+
+internal fun isQuickPicksShelf(title: String): Boolean =
+    isQuickPicksMusicCategory(title) &&
+        !com.unshoo.pixelmusic.utils.ContentFilterUtils.isBlockedExploreSection(title) &&
+        !title.contains("listen again", ignoreCase = true) &&
+        !title.contains("recently played", ignoreCase = true)
+
+internal fun <T> prioritizeNewPicks(
+    shuffled: List<T>, previous: Set<String>, limit: Int, id: (T) -> String
+): List<T> {
+    val (fresh, repeats) = shuffled.partition { id(it) !in previous }
+    return fresh.take(limit) + repeats.take((limit - fresh.size).coerceAtLeast(0))
 }

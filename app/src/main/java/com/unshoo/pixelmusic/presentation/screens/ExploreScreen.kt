@@ -160,14 +160,19 @@ fun ExploreScreen(
     val selectedCategory = exploreUiState.selectedFilter
     val quickPicksRaw by quickPicksViewModel.quickPicks.collectAsStateWithLifecycle()
     val ytHomeQuickPicks = exploreUiState.preparedYtHomeQuickPicks
+    val picksCategory by quickPicksViewModel.selectedCategory.collectAsStateWithLifecycle()
+    LaunchedEffect(selectedCategory, isLocalMode) {
+        quickPicksViewModel.setCategory(if (isLocalMode) "Local" else selectedCategory)
+    }
     val effectiveQuickPicks = when {
+        !selectedCategory.equals("All", ignoreCase = true) ->
+            if (picksCategory == selectedCategory) quickPicksRaw else emptyList()
         !isEffectivelyOnline -> ytHomeQuickPicks.ifEmpty { quickPicksRaw }
-        !selectedCategory.equals("All", ignoreCase = true) -> quickPicksRaw.ifEmpty { ytHomeQuickPicks }
         ytHomeQuickPicks.isNotEmpty() -> ytHomeQuickPicks
         else -> quickPicksRaw
     }
     val quickPicks by produceState(
-        initialValue = if (!isEffectivelyOnline && ytHomeQuickPicks.isNotEmpty()) ytHomeQuickPicks else effectiveQuickPicks,
+        initialValue = effectiveQuickPicks,
         effectiveQuickPicks,
         isEffectivelyOnline
     ) {
@@ -189,7 +194,6 @@ fun ExploreScreen(
             "Party",
             "Romance",
             "Feel good",
-            "Podcasts",
             "Sleep",
             "Local"
         )
@@ -198,6 +202,7 @@ fun ExploreScreen(
         val fetchedTitles = exploreUiState.moodChips.map { it.title }
         (listOf("All") + fetchedTitles + defaultYouTubeCategories + categories)
             .distinct()
+            .filter { com.unshoo.pixelmusic.presentation.viewmodel.isQuickPicksMusicCategory(it) }
             .filterNot { com.unshoo.pixelmusic.utils.ContentFilterUtils.isBlockedExploreCategory(it) }
     }
     val isLocalSelected = isLocalMode || selectedCategory.equals("Local", ignoreCase = true)
