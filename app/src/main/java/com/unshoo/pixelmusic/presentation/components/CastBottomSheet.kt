@@ -91,7 +91,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
@@ -671,7 +670,6 @@ private fun CastSheetContent(
                         pagerState.animateScrollToPage(0)
                     }
                 },
-                transformOrigin = TransformOrigin(0f, 0.5f)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
@@ -697,7 +695,6 @@ private fun CastSheetContent(
                         pagerState.animateScrollToPage(1)
                     }
                 },
-                transformOrigin = TransformOrigin(1f, 0.5f)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(

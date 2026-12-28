@@ -1,12 +1,22 @@
 package com.unshoo.pixelmusic.presentation.screens
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LocalRippleConfiguration
@@ -19,18 +29,61 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
 
 private val TabSmoothMorphEasing = CubicBezierEasing(0.32f, 0f, 0.18f, 1f)
 private val TabColorAnimSpec = tween<Color>(durationMillis = 260, easing = TabSmoothMorphEasing)
 
-/**
- * Morph library tabs without changing the measured bounds of their neighbors.
- */
+// Clip the fill and its contrasting label together. Pager offsets only invalidate drawing.
+@Composable
+internal fun LibraryTabPill(
+    selected: Boolean,
+    label: String,
+    pageDistance: (() -> Float)?,
+    onClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val haptic = LocalHapticFeedback.current
+    val style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
+    Box(
+        modifier = Modifier.padding(4.dp)
+            .graphicsLayer {
+                val pulse = pageDistance?.let { libraryTabPulse(it()) } ?: 0f
+                translationY = pulse * 2.dp.toPx()
+                scaleY = 1f - pulse * 0.04f
+            }
+            .clip(CircleShape)
+            .background(scheme.surface)
+            .selectable(selected, role = Role.Tab, interactionSource = null, indication = null) {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            }
+            .height(48.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, Modifier.padding(horizontal = 16.dp), color = scheme.onSurface, style = style)
+        Box(
+            Modifier.matchParentSize().clearAndSetSemantics {}.drawWithContent {
+                val fill = pageDistance?.let { libraryTabFill(it()) } ?: if (selected) 1f else 0f
+                if (fill > 0f) clipRect(bottom = size.height * fill) {
+                    drawRect(scheme.primary)
+                    this@drawWithContent.drawContent()
+                }
+            },
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(label, color = scheme.onPrimary, style = style)
+        }
+    }
+}
+
+internal fun libraryTabFill(distance: Float): Float {
+    val t = (1f - 2f * kotlin.math.abs(distance)).coerceIn(0f, 1f)
+    return t * t * (3f - 2f * t)
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TabAnimation(
@@ -43,31 +96,19 @@ fun TabAnimation(
     title: String,
     selectedIndex: Int,
     onClick: () -> Unit,
-    transformOrigin: TransformOrigin = TransformOrigin.Center,
-    pageDistance: (() -> Float)? = null,
     content: @Composable () -> Unit
 ) {
     val hapticFeedback = LocalHapticFeedback.current
     val isSelected = index == selectedIndex
 
-    val colorSpec = if (pageDistance == null) TabColorAnimSpec else tween<Color>(200)
-    val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
-    val motion = if (pageDistance == null) Modifier else Modifier.graphicsLayer {
-        // Track the finger in the layer only. Reversing a swipe reverses the same curve.
-        val distance = pageDistance()
-        val pulse = libraryTabPulse(distance)
-        scaleX = 1f + 0.05f * pulse
-        translationX = direction * distance * pulse * 4.dp.toPx()
-        this.transformOrigin = transformOrigin
-    }
     val backgroundColorState = animateColorAsState(
         targetValue = if (isSelected) selectedColor else unselectedColor,
-        animationSpec = colorSpec,
+        animationSpec = TabColorAnimSpec,
         label = "Tab Background Color",
     )
     val contentColor by animateColorAsState(
         targetValue = if (isSelected) onSelectedColor else onUnselectedColor,
-        animationSpec = colorSpec,
+        animationSpec = TabColorAnimSpec,
         label = "Tab Content Color",
     )
     val onTabClick = remember(hapticFeedback, onClick) {
@@ -81,7 +122,6 @@ fun TabAnimation(
         Tab(
             modifier = modifier
                 .padding(all = 4.dp)
-                .then(motion)
                 .clip(CircleShape)
                 .drawBehind { drawRect(backgroundColorState.value) },
             selected = isSelected,

@@ -155,7 +155,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Surface
-import androidx.compose.ui.graphics.TransformOrigin
 import com.unshoo.pixelmusic.data.model.StorageFilter
 import com.unshoo.pixelmusic.presentation.viewmodel.PlayerViewModel
 import com.unshoo.pixelmusic.presentation.viewmodel.PlaylistViewModel
@@ -570,7 +569,6 @@ private fun CreatePlaylistContent(
                                  title = stringResource(labelRes),
                                  selectedIndex = selectedTabIndex,
                                  onClick = { playerViewModel.setPlaylistPickerStorageFilter(filter) },
-                                 transformOrigin = if (index == 0) TransformOrigin(0f, 0.5f) else TransformOrigin(1f, 0.5f)
                              ) {
                                  when (filter) {
                                      StorageFilter.LOCAL -> {

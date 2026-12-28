@@ -102,7 +102,6 @@ import com.unshoo.pixelmusic.presentation.viewmodel.PlayerViewModel
 import androidx.compose.material.icons.rounded.Shuffle
 import kotlinx.coroutines.launch
 
-import androidx.compose.ui.graphics.TransformOrigin
 import com.unshoo.pixelmusic.presentation.screens.TabAnimation
 import com.unshoo.pixelmusic.ui.theme.GoogleSansRounded
 import com.unshoo.pixelmusic.utils.AudioMetaUtils
@@ -1006,7 +1005,6 @@ fun SongInfoBottomSheet(
                                 pagerState.animateScrollToPage(0)
                             }
                         },
-                        transformOrigin = TransformOrigin(0f, 0.5f)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -1040,7 +1038,6 @@ fun SongInfoBottomSheet(
                                 pagerState.animateScrollToPage(1)
                             }
                         },
-                        transformOrigin = TransformOrigin(1f, 0.5f)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,

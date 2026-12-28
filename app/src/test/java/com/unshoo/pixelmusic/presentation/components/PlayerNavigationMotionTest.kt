@@ -1,6 +1,7 @@
 package com.unshoo.pixelmusic.presentation.components
 
 import com.unshoo.pixelmusic.presentation.components.player.OptionPage
+import com.unshoo.pixelmusic.presentation.screens.libraryTabFill
 import com.unshoo.pixelmusic.presentation.screens.libraryTabPulse
 import com.unshoo.pixelmusic.utils.YouTubeIdUtils
 import org.junit.Assert.assertEquals
@@ -8,6 +9,18 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PlayerNavigationMotionTest {
+    @Test fun libraryHighlightsNeverOverlap() {
+        for (step in 0..100) {
+            val offset = step / 100f
+            val left = libraryTabFill(offset)
+            val right = libraryTabFill(offset - 1f)
+            assertEquals(0f, left * right, 0f)
+            assertEquals(left, libraryTabFill(-offset), 0f)
+        }
+        assertEquals(1f, libraryTabFill(0f), 0f)
+        assertEquals(0f, libraryTabFill(1f), 0f)
+    }
+
     @Test fun playlistBackThenShareExpandsBeyondTheMenu() {
         val route = listOf(OptionPage.Actions, OptionPage.Playlist, OptionPage.Actions, OptionPage.Share)
         assertEquals(listOf(true, true, true, false), route.map { it.usesMenuHeight })

@@ -84,7 +84,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -797,21 +796,12 @@ fun LibraryScreen(
     // list keeps most of the ~360dp window height.
     val isLandscapeHeader = com.unshoo.pixelmusic.presentation.components.LocalAppWindowLayout.current.isLandscape
     val libraryTabRow: @Composable (Modifier) -> Unit = { tabRowModifier ->
-                val showTabIndicator = false
                 PrimaryScrollableTabRow(
                     modifier = tabRowModifier,
                     selectedTabIndex = currentTabIndex,
                     containerColor = Color.Transparent,
                     edgePadding = 12.dp,
-                    indicator = {
-                        if (showTabIndicator) {
-                            TabRowDefaults.PrimaryIndicator(
-                                modifier = Modifier.tabIndicatorOffset(selectedTabIndex = currentTabIndex),
-                                height = 3.dp,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                    },
+                    indicator = {},
                     divider = {}
                 ) {
                     tabTitles.forEachIndexed { index, rawId ->
@@ -819,21 +809,14 @@ fun LibraryScreen(
                         val onTabSelected = remember(index, selectLibraryTab) {
                             { selectLibraryTab(index) }
                         }
-                        TabAnimation(
-                            index = index,
-                            title = tabId.storageKey,
-                            selectedIndex = currentTabIndex,
+                        LibraryTabPill(
+                            selected = index == currentTabIndex,
+                            label = stringResource(tabId.titleRes),
                             pageDistance = if (reducedMotion) null else {
-                                { (index - pagerState.currentPage) - pagerState.currentPageOffsetFraction }
+                                { (index - currentTabIndex) - pagerState.currentPageOffsetFraction }
                             },
-                            onClick = onTabSelected
-                        ) {
-                            Text(
-                                text = stringResource(tabId.titleRes),
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
+                            onClick = onTabSelected,
+                        )
                     }
                     TabAnimation(
                         index = -1,
