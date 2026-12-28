@@ -28,6 +28,7 @@ import unshoo.ianshulyadav.pixelmusic.innertube.models.WatchEndpoint
 import com.unshoo.pixelmusic.data.model.Song
 import com.unshoo.pixelmusic.data.database.MusicDao
 import com.unshoo.pixelmusic.data.preferences.UserPreferencesRepository
+import com.unshoo.pixelmusic.data.spotify.SpotifyQueueSeedManager
 import com.unshoo.pixelmusic.utils.ContentFilterUtils
 import com.unshoo.pixelmusic.data.lossless.audiosource.TitleMatch
 import com.unshoo.pixelmusic.utils.MediaItemBuilder
@@ -35,6 +36,7 @@ import com.unshoo.pixelmusic.utils.MediaItemBuilder
 object AutoQueueManager {
     private const val TAG = "AutoQueueMgr"
     private const val REFILL_THRESHOLD = 15 
+    private const val SPOTIFY_REFILL_THRESHOLD = 2
     private const val REFILL_BATCH_SIZE = 20
     private const val MAX_EMPTY_RETRIES = 4
     private const val MAX_REFILL_BATCH_ATTEMPTS = 6
@@ -51,6 +53,7 @@ object AutoQueueManager {
     private var contextRef: Context? = null
     private var datastoreRepository: DatastoreRepository? = null
     private var userPreferencesRepository: UserPreferencesRepository? = null
+    private var spotifyQueueSeedManagerRef: SpotifyQueueSeedManager? = null
 
     // playerRef is kept ONLY for listener add/remove bookkeeping (you must call
     // addListener/removeListener on the exact instance that has the listener).
@@ -140,13 +143,15 @@ object AutoQueueManager {
         musicDao: MusicDao,
         engagementDao: com.unshoo.pixelmusic.data.database.EngagementDao,
         onQueueItemsAdded: (() -> Unit)? = null,
-        userPreferencesRepo: UserPreferencesRepository? = null
+        userPreferencesRepo: UserPreferencesRepository? = null,
+        spotifyQueueSeedManager: SpotifyQueueSeedManager? = null
     ) {
         runOnMain {
             scope = coroutineScope
             contextRef = context.applicationContext
             datastoreRepository = datastoreRepo
             userPreferencesRepository = userPreferencesRepo
+            spotifyQueueSeedManagerRef = spotifyQueueSeedManager
             this.playerProvider = playerProvider
             val initialPlayer = playerProvider()
             playerRef = initialPlayer
@@ -194,6 +199,8 @@ object AutoQueueManager {
             scope = null
             contextRef = null
             datastoreRepository = null
+            userPreferencesRepository = null
+            spotifyQueueSeedManagerRef = null
             musicDaoRef = null
             engagementDaoRef = null
             onQueueItemsAddedCallback = null
@@ -210,6 +217,7 @@ object AutoQueueManager {
         currentQueue = EmptyQueue
         lastNonManualSeedId = null
         history = next
+        spotifyQueueSeedManagerRef?.clearActiveSession()
     }
 
     // Called on the session player thread. Avoid controller-side indices that may
@@ -426,16 +434,113 @@ object AutoQueueManager {
         if (generation != refillGeneration.get()) return
         if (requestHistory.isExhausted(activeSeedId)) return
 
-        if ((forceRefresh || currentQueue === EmptyQueue) && activeSeedId != null) {
-            seedFromMediaId(activeSeedId, generation)
-        }
-
         val filterCoverLofi = runCatching { userPreferencesRepository?.filterCoverAndLofiFlow?.first() }.getOrNull() ?: true
         val filterKeywords = runCatching { userPreferencesRepository?.filterKeywordsFlow?.first() }.getOrNull() ?: ContentFilterUtils.DEFAULT_FILTER_KEYWORDS
         val pureYtMusic = runCatching { userPreferencesRepository?.pureYtMusicOnlyFlow?.first() }.getOrNull() ?: true
         val dislikedYtIds = runCatching { musicDaoRef?.getDislikedYoutubeIds()?.toSet() }.getOrNull() ?: emptySet()
         val dislikedSongIds = runCatching { musicDaoRef?.getDislikedSongIds()?.map { it.toString() }?.toSet() }.getOrNull() ?: emptySet()
         val notInterestedIds = runCatching { userPreferencesRepository?.notInterestedSongIdsFlow?.first() }.getOrNull() ?: emptySet()
+
+        val spotifySeedManager = spotifyQueueSeedManagerRef
+        if (spotifySeedManager != null && !offlineSessionActive) {
+            // When a lazy Spotify seed session is active, wait until <= 2 tracks remain so we
+            // don't flood the small 4-track initial batch with YouTube Music radio tracks.
+            if (spotifySeedManager.hasActiveSession() && remaining > SPOTIFY_REFILL_THRESHOLD) {
+                return
+            }
+            if (remaining <= SPOTIFY_REFILL_THRESHOLD) {
+                loadSessionRecentPlayedOnce()
+                val snapshot = withContext(Dispatchers.Main) {
+                    val p = livePlayer() ?: return@withContext null
+                    val ids = HashSet<String>(p.mediaItemCount * 2)
+                    val vIds = HashSet<String>(p.mediaItemCount * 2)
+                    val sigs = HashSet<String>(p.mediaItemCount)
+                    for (i in 0 until p.mediaItemCount) {
+                        val mi = p.getMediaItemAt(i)
+                        ids.add(mi.mediaId)
+                        ids.add(mi.mediaId.removePrefix("youtube_"))
+                        val extracted = YouTubeIdUtils.extractVideoId(mi.mediaId)
+                        if (extracted.isNotBlank()) vIds.add(extracted)
+                        val uriId = mi.localConfiguration?.uri?.toString()?.let(YouTubeIdUtils::extractVideoId).orEmpty()
+                        if (uriId.isNotBlank()) vIds.add(uriId)
+                        val t = mi.mediaMetadata.title?.toString()?.trim()?.lowercase().orEmpty()
+                        val a = mi.mediaMetadata.artist?.toString()?.trim()?.lowercase().orEmpty()
+                        if (t.isNotBlank() && a.isNotBlank()) sigs.add("$t|$a")
+                    }
+                    val cur = p.currentMediaItem
+                    val curTitle = cur?.mediaMetadata?.title?.toString()?.trim().orEmpty()
+                    val curArtist = cur?.mediaMetadata?.artist?.toString()?.trim().orEmpty()
+                    val curDurationMs = p.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: 0L
+                    Triple(
+                        Triple(curTitle, curArtist, curDurationMs),
+                        cur?.mediaId,
+                        QueueFilterSnapshot(ids, vIds, null, null, sigs),
+                    )
+                }
+                if (snapshot != null && generation == refillGeneration.get()) {
+                    val (seedMeta, curMediaId, filterSnap) = snapshot
+                    val excludeIds = HashSet<String>(filterSnap.existingIds).apply {
+                        addAll(dislikedSongIds)
+                        addAll(notInterestedIds)
+                        addAll(sessionQueuedIds)
+                        addAll(sessionRecentPlayedIds)
+                    }
+                    val excludeVideoIds = HashSet<String>(filterSnap.existingVideoIds).apply {
+                        addAll(dislikedYtIds)
+                        addAll(notInterestedIds)
+                        addAll(sessionQueuedIds)
+                        addAll(sessionRecentPlayedIds)
+                    }
+                    val spotifySongs = try {
+                        spotifySeedManager.resolveNextBatchForRefill(
+                            seedTitle = seedMeta.first,
+                            seedArtist = seedMeta.second,
+                            seedDurationMs = seedMeta.third,
+                            remainingUpcoming = remaining,
+                            excludeIds = excludeIds,
+                            excludeVideoIds = excludeVideoIds,
+                            excludeSignatures = filterSnap.existingSignatures,
+                            filterCoverAndLofi = filterCoverLofi,
+                            filterKeywords = filterKeywords,
+                            isStillValid = {
+                                if (generation != refillGeneration.get()) return@resolveNextBatchForRefill false
+                                withContext(Dispatchers.Main) {
+                                    val p = livePlayer() ?: return@withContext false
+                                    (p.isPlaying || p.playWhenReady) &&
+                                        p.currentMediaItem?.mediaId == curMediaId &&
+                                        computeRemainingUpcoming(p) <= SPOTIFY_REFILL_THRESHOLD
+                                }
+                            },
+                        )
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Timber.tag(TAG).d(e, "Spotify queue refill unavailable, falling back")
+                        emptyList()
+                    }
+                    if (generation != refillGeneration.get()) return
+                    if (spotifySongs.isNotEmpty()) {
+                        val spotifyItems = spotifySongs.map { MediaItemBuilder.build(it) }
+                        for (item in spotifyItems) {
+                            val yt = YouTubeIdUtils.extractVideoId(item.mediaId)
+                            if (yt.isNotBlank()) sessionQueuedIds.add(yt)
+                            sessionQueuedIds.add(item.mediaId)
+                        }
+                        withContext(Dispatchers.Main) {
+                            if (generation != refillGeneration.get()) return@withContext
+                            livePlayer()?.addMediaItems(spotifyItems)
+                            onQueueItemsAddedCallback?.invoke()
+                        }
+                        Timber.tag(TAG).d("Spotify refill appended %d items", spotifyItems.size)
+                        return
+                    }
+                }
+            }
+        }
+
+        if ((forceRefresh || currentQueue === EmptyQueue) && activeSeedId != null) {
+            seedFromMediaId(activeSeedId, generation)
+        }
 
         loadSessionRecentPlayedOnce()
 

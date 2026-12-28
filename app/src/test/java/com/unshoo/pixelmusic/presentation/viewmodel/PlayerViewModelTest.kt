@@ -273,6 +273,8 @@ class PlayerViewModelTest {
         playerViewModel = PlayerViewModel(
             mockContext,
             mockMusicRepository,
+            mockk(relaxed = true), // SpotifyAccountRepository
+            mockk(relaxed = true), // SpotifyQueueSeedManager
             mockArtistImageRepository,
             mockUserPreferencesRepository,
             mockYoutubeDatastoreRepository,

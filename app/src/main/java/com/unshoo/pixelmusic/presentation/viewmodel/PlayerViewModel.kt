@@ -277,6 +277,8 @@ private data class ResolvedAlbumSelection(
 class PlayerViewModel @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val musicRepository: MusicRepository,
+    private val spotifyAccountRepository: com.unshoo.pixelmusic.data.spotify.SpotifyAccountRepository,
+    private val spotifyQueueSeedManager: com.unshoo.pixelmusic.data.spotify.SpotifyQueueSeedManager,
     private val artistImageRepository: ArtistImageRepository,
     val userPreferencesRepository: UserPreferencesRepository,
     private val youtubeDatastoreRepository: com.unshoo.pixelmusic.data.remote.youtube.DatastoreRepository,
@@ -3141,22 +3143,85 @@ class PlayerViewModel @Inject constructor(
         similarMixToken += 1L
         val requestToken = similarMixToken
 
-        val currentMediaId = dualPlayerEngine.masterPlayer.currentMediaItem?.mediaId
-        val isAlreadyPlaying = (currentMediaId != null && (
-            currentMediaId == song.id ||
-            (song.youtubeId != null && currentMediaId == song.youtubeId) ||
-            currentMediaId.removePrefix("youtube_") == song.id.removePrefix("youtube_")
-        ))
-
         similarMixJob = viewModelScope.launch {
             val isSmartMixEnabled = runCatching { userPreferencesRepository.listenBrainzSmartMixEnabledFlow.first() }.getOrDefault(true)
-            if (!isSmartMixEnabled) {
-                sendToast("ListenBrainz Smart Mix disabled. Starting YouTube Music mix...")
-                playWithArchiveTuneQueueBuilder(song, "Mix: ${song.title}")
+            val filterCoverAndLofi = runCatching { userPreferencesRepository.filterCoverAndLofiFlow.first() }.getOrDefault(true)
+            val filterKeywords = runCatching { userPreferencesRepository.filterKeywordsFlow.first() }.getOrDefault(ContentFilterUtils.DEFAULT_FILTER_KEYWORDS)
+
+            val spotifyResult = try {
+                spotifyQueueSeedManager.seedAndResolveInitialBatch(
+                    song = song,
+                    trigger = com.unshoo.pixelmusic.data.spotify.SpotifySeedTrigger.START_MIX,
+                    filterCoverAndLofi = filterCoverAndLofi,
+                    filterKeywords = filterKeywords,
+                    activateSessionImmediately = false,
+                )
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.w("Spotify seeding unavailable, using default mix")
+                com.unshoo.pixelmusic.data.spotify.SpotifySeedInitialResult(
+                    seeded = false,
+                    songs = emptyList(),
+                    session = null,
+                    blockedByYoutubeCooldown = false,
+                )
+            }
+            if (requestToken != similarMixToken) return@launch
+
+            if (spotifyResult.songs.isNotEmpty()) {
+                val spotifySongs = spotifyResult.songs
+                val player = dualPlayerEngine.masterPlayer
+                withContext(Dispatchers.Main.immediate) {
+                    if (requestToken != similarMixToken) return@withContext
+                    val activeIndex = player.currentMediaItemIndex
+                    val activeItem = player.currentMediaItem
+                    val currentSongForQueue: Song = if (activeItem != null) {
+                        _playerUiState.value.currentPlaybackQueue
+                            .firstOrNull { it.id == activeItem.mediaId } ?: song
+                    } else {
+                        song
+                    }
+
+                    val totalCount = player.mediaItemCount
+                    if (activeIndex >= 0 && activeIndex < totalCount) {
+                        if (totalCount > activeIndex + 1) {
+                            player.removeMediaItems(activeIndex + 1, totalCount)
+                        }
+                        if (activeIndex > 0) {
+                            player.removeMediaItems(0, activeIndex)
+                        }
+                    } else if (totalCount > 1) {
+                        player.removeMediaItems(1, totalCount)
+                    }
+
+                    val mediaItems = spotifySongs.map { MediaItemBuilder.build(it) }
+                    player.addMediaItems(mediaItems)
+                    spotifyQueueSeedManager.activateSession(spotifyResult.session)
+                    _playerUiState.update {
+                        it.copy(
+                            currentPlaybackQueue = (listOf(currentSongForQueue) + spotifySongs).toPlaybackQueue(),
+                            currentQueueSourceName = "Mix: ${song.title}"
+                        )
+                    }
+                }
+                sendToast("Spotify mix ready — ${spotifySongs.size} tracks queued")
                 return@launch
             }
 
-            sendToast("Generating ListenBrainz mix for '${song.title}'...")
+            if (spotifyResult.blockedByYoutubeCooldown) {
+                playWithArchiveTuneQueueBuilder(song, "Mix: ${song.title}", allowSpotifySeeding = false)
+                return@launch
+            }
+
+            val provider = "ListenBrainz"
+            if (!isSmartMixEnabled) {
+                sendToast("ListenBrainz Smart Mix disabled. Starting YouTube Music mix...")
+                playWithArchiveTuneQueueBuilder(song, "Mix: ${song.title}", allowSpotifySeeding = false)
+                return@launch
+            }
+
+            sendToast("Generating $provider mix for '${song.title}'...")
 
             var similarFailed = false
             var similarFailReason = ""
@@ -3196,8 +3261,6 @@ class PlayerViewModel @Inject constructor(
                         artistCounts[tArtistNorm] = count + 1
                     }
 
-                    val filterCoverAndLofi = runCatching { userPreferencesRepository.filterCoverAndLofiFlow.first() }.getOrDefault(true)
-                    val filterKeywords = runCatching { userPreferencesRepository.filterKeywordsFlow.first() }.getOrDefault(ContentFilterUtils.DEFAULT_FILTER_KEYWORDS)
                     if (filterCoverAndLofi) {
                         filteredTracks.removeAll { ContentFilterUtils.isCoverOrLofi(it.name, it.artist, filterKeywords = filterKeywords) }
                     }
@@ -3273,15 +3336,15 @@ class PlayerViewModel @Inject constructor(
                         )
                     }
                 }
-                sendToast("ListenBrainz mix ready — ${songs.size} tracks queued")
+                sendToast("$provider mix ready — ${songs.size} tracks queued")
             } else {
                 if (requestToken == similarMixToken) {
                     if (similarFailed) {
-                        sendToast("ListenBrainz mix failed ($similarFailReason). Starting YouTube Music mix...")
+                        sendToast("$provider mix failed ($similarFailReason). Starting YouTube Music mix...")
                     } else {
-                        sendToast("ListenBrainz mix failed. Starting YouTube Music mix...")
+                        sendToast("$provider mix failed. Starting YouTube Music mix...")
                     }
-                    playWithArchiveTuneQueueBuilder(song, "Mix: ${song.title}")
+                    playWithArchiveTuneQueueBuilder(song, "Mix: ${song.title}", allowSpotifySeeding = false)
                 }
             }
         }
@@ -3923,7 +3986,8 @@ class PlayerViewModel @Inject constructor(
     fun playWithArchiveTuneQueueBuilder(
         song: Song,
         queueName: String = "Current Context",
-        playlistId: String? = null
+        playlistId: String? = null,
+        allowSpotifySeeding: Boolean = com.unshoo.pixelmusic.data.spotify.isSearchQueueName(queueName),
     ) {
         Log.i("ArchiveTuneBuilder", "playWithArchiveTuneQueueBuilder: starting for song '${song.title}' (${song.id})")
         val requestToken = beginDirectPlaybackRequest()
@@ -3982,19 +4046,98 @@ class PlayerViewModel @Inject constructor(
 
         // 2. Fetch related recommendations in the background and update the player's queue.
         directPlaybackRecommendationsJob = viewModelScope.launch {
+            _playerUiState.update { it.copy(isLoadingInitialSongs = true) }
+            val filterCoverAndLofi = runCatching { userPreferencesRepository.filterCoverAndLofiFlow.first() }.getOrDefault(true)
+            val filterKeywords = runCatching { userPreferencesRepository.filterKeywordsFlow.first() }.getOrDefault(ContentFilterUtils.DEFAULT_FILTER_KEYWORDS)
+
+            if (allowSpotifySeeding && !isAlreadyPlaying) {
+                val spotifyResult = try {
+                    spotifyQueueSeedManager.seedAndResolveInitialBatch(
+                        song = song,
+                        trigger = com.unshoo.pixelmusic.data.spotify.SpotifySeedTrigger.EXPLICIT_SEARCH_PLAY,
+                        filterCoverAndLofi = filterCoverAndLofi,
+                        filterKeywords = filterKeywords,
+                        activateSessionImmediately = false,
+                    )
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    _playerUiState.update { it.copy(isLoadingInitialSongs = false) }
+                    throw e
+                } catch (e: Exception) {
+                    Timber.d(e, "Spotify search queue seeding unavailable, falling back")
+                    null
+                }
+                if (isDirectPlaybackRequestStale(requestToken)) {
+                    _playerUiState.update { it.copy(isLoadingInitialSongs = false) }
+                    return@launch
+                }
+                if (spotifyResult != null && spotifyResult.songs.isNotEmpty()) {
+                    val fullQueue = listOf(song) + spotifyResult.songs
+                    val mediaItems = spotifyResult.songs.map { MediaItemBuilder.build(it) }.toMutableList()
+                    if (mediaItems.isNotEmpty()) {
+                        runCatching {
+                            mediaItems[0] = dualPlayerEngine.preResolveForPlayback(mediaItems[0])
+                        }
+                    }
+
+                    directPlaybackJob?.join()
+                    directPlaybackApplyJob?.join()
+                    if (isDirectPlaybackRequestStale(requestToken)) {
+                        _playerUiState.update { it.copy(isLoadingInitialSongs = false) }
+                        return@launch
+                    }
+
+                    withContext(Dispatchers.Main.immediate) {
+                        if (isDirectPlaybackRequestStale(requestToken)) return@withContext
+                        val player = dualPlayerEngine.masterPlayer
+                        val totalCount = player.mediaItemCount
+                        val activeIndex = player.currentMediaItemIndex
+                        if (activeIndex in 0 until totalCount) {
+                            if (totalCount > activeIndex + 1) {
+                                player.removeMediaItems(activeIndex + 1, totalCount)
+                            }
+                            if (activeIndex > 0) {
+                                player.removeMediaItems(0, activeIndex)
+                            }
+                        } else if (totalCount > 1) {
+                            player.removeMediaItems(1, totalCount)
+                        }
+                        player.addMediaItems(mediaItems)
+                        spotifyQueueSeedManager.activateSession(spotifyResult.session)
+                        _playerUiState.update {
+                            it.copy(
+                                currentPlaybackQueue = fullQueue.toPlaybackQueue(),
+                                currentQueueSourceName = queueName,
+                                isLoadingInitialSongs = false
+                            )
+                        }
+                        persistPlaybackSnapshotFromViewModel(
+                            queue = fullQueue,
+                            currentSong = song,
+                            playWhenReady = true,
+                            currentIndex = 0,
+                            currentPositionMs = player.currentPosition
+                        )
+                    }
+                    return@launch
+                }
+            }
+
             val videoId = resolveQuickPicksVideoId(song)
             if (videoId.isNullOrBlank()) {
                 Timber.w("ArchiveTune Queue Builder: Could not resolve videoId for seed song '${song.title}'")
+                _playerUiState.update { it.copy(isLoadingInitialSongs = false) }
                 return@launch
             }
-            if (isDirectPlaybackRequestStale(requestToken)) return@launch
+            if (isDirectPlaybackRequestStale(requestToken)) {
+                _playerUiState.update { it.copy(isLoadingInitialSongs = false) }
+                return@launch
+            }
 
             val endpoint = unshoo.ianshulyadav.pixelmusic.innertube.models.WatchEndpoint(
                 videoId = videoId,
                 playlistId = "RDAMVM$videoId"
             )
 
-            _playerUiState.update { it.copy(isLoadingInitialSongs = true) }
             val result = withContext(Dispatchers.IO) {
                 unshoo.ianshulyadav.pixelmusic.innertube.YouTube.next(endpoint)
             }
@@ -4005,8 +4148,6 @@ class PlayerViewModel @Inject constructor(
 
             result.onSuccess { nextResult ->
                 var relatedSongs = nextResult.items.map { it.toNativeSong() }
-                val filterCoverAndLofi = runCatching { userPreferencesRepository.filterCoverAndLofiFlow.first() }.getOrDefault(true)
-                val filterKeywords = runCatching { userPreferencesRepository.filterKeywordsFlow.first() }.getOrDefault(ContentFilterUtils.DEFAULT_FILTER_KEYWORDS)
                 if (filterCoverAndLofi) {
                     relatedSongs = relatedSongs.filterNot { ContentFilterUtils.isCoverOrLofi(it, filterKeywords) }
                 }

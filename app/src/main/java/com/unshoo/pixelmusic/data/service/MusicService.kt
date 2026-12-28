@@ -158,6 +158,8 @@ class MusicService : MediaLibraryService() {
     lateinit var youtubeDatastoreRepository: YoutubeDatastoreRepository
     @Inject
     lateinit var engagementDao: com.unshoo.pixelmusic.data.database.EngagementDao
+    @Inject
+    lateinit var spotifyQueueSeedManager: com.unshoo.pixelmusic.data.spotify.SpotifyQueueSeedManager
 
     // FIXED: Proper auth provider for telemetry
     private lateinit var telemetryManager: com.unshoo.pixelmusic.data.remote.youtube.YouTubeTelemetryManager
@@ -554,7 +556,7 @@ class MusicService : MediaLibraryService() {
         //     each is fast â€” they just register callbacks).
 
         // Attach YouTube radio-mode auto-queue and stream-URL preloader immediately
-        AutoQueueManager.attach({ engine.masterPlayer }, this@MusicService, youtubeDatastoreRepository, serviceScope, musicDao, engagementDao, engine::forceRefreshQueueSnapshot, userPreferencesRepository)
+        AutoQueueManager.attach({ engine.masterPlayer }, this@MusicService, youtubeDatastoreRepository, serviceScope, musicDao, engagementDao, engine::forceRefreshQueueSnapshot, userPreferencesRepository, spotifyQueueSeedManager)
         QueuePreloadManager.attach(engine.masterPlayer, this@MusicService, youtubeDatastoreRepository, serviceScope, engine)
 
         serviceScope.launch {

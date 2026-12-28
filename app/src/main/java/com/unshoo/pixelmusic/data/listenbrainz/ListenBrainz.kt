@@ -29,12 +29,13 @@ import timber.log.Timber
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
-/** A track from ListenBrainz or MusicBrainz, ready to be matched on YouTube Music. */
+/** A track from ListenBrainz, MusicBrainz, or Spotify seeding, ready to be matched on YouTube Music. */
 data class MixTrack(
     val name: String,
     val artist: String,
     val imageUrl: String = "",
     val recordingMbid: String? = null,
+    val durationMs: Long = 0L,
 )
 
 data class LbArtist(val name: String, val mbid: String?)
