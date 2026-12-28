@@ -7,8 +7,13 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import com.unshoo.pixelmusic.presentation.navigation.SmoothZoomInEasing
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -353,42 +358,117 @@ fun ThemeSelectorItem(
 
     if (showSheet) {
         val sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val scope = rememberCoroutineScope()
+        val view = LocalView.current
+        val appHapticsConfig = LocalAppHapticsConfig.current
+        val entries = remember(options) { options.entries.toList() }
+        var pendingSelectedKey by remember(selectedKey, showSheet) { mutableStateOf(selectedKey) }
+        var commitJob by remember(showSheet) { mutableStateOf<Job?>(null) }
+
+        androidx.compose.runtime.DisposableEffect(showSheet) {
+            onDispose { commitJob?.cancel() }
+        }
+
         androidx.compose.material3.ModalBottomSheet(
             sheetState = sheetState,
-            onDismissRequest = { showSheet = false },
+            onDismissRequest = {
+                commitJob?.cancel()
+                showSheet = false
+            },
             containerColor = MaterialTheme.colorScheme.surface,
             contentColor = MaterialTheme.colorScheme.onSurface
         ) {
             Column(modifier = Modifier.padding(bottom = 24.dp)) {
                 Text(
                     text = label,
-                    style = MaterialTheme.typography.headlineSmall, // Larger header
+                    style = MaterialTheme.typography.headlineSmall,
                     modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
                     fontWeight = FontWeight.Bold
                 )
-                
+
                 LazyColumn(
                     modifier = Modifier
                         .padding(horizontal = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     items(
-                        items = options.entries.toList(),
+                        items = entries,
                         key = { it.key },
                         contentType = { "option" }
                     ) { (key, optionLabel) ->
-                        val isSelected = key == selectedKey
-                        val containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer
-                        val contentColor = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
-                        
+                        val index = entries.indexOfFirst { it.key == key }
+                        val isFirst = index == 0
+                        val isLast = index == entries.lastIndex
+                        val isSelected = key == pendingSelectedKey
+
+                        val cornerSpring = spring<Dp>(
+                            dampingRatio = 0.72f,
+                            stiffness = Spring.StiffnessMediumLow
+                        )
+                        val topRadius by animateDpAsState(
+                            targetValue = when {
+                                isSelected -> 36.dp
+                                isFirst -> 24.dp
+                                else -> 8.dp
+                            },
+                            animationSpec = cornerSpring,
+                            label = "option_top_radius"
+                        )
+                        val bottomRadius by animateDpAsState(
+                            targetValue = when {
+                                isSelected -> 36.dp
+                                isLast -> 24.dp
+                                else -> 8.dp
+                            },
+                            animationSpec = cornerSpring,
+                            label = "option_bottom_radius"
+                        )
+                        val extraVerticalGap by animateDpAsState(
+                            targetValue = if (isSelected && entries.size > 1) 4.dp else 0.dp,
+                            animationSpec = cornerSpring,
+                            label = "option_vertical_gap"
+                        )
+                        val containerColor by animateColorAsState(
+                            targetValue = if (isSelected) MaterialTheme.colorScheme.primaryContainer
+                            else MaterialTheme.colorScheme.surfaceContainer,
+                            animationSpec = tween(220),
+                            label = "option_container_color"
+                        )
+                        val contentColor by animateColorAsState(
+                            targetValue = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer
+                            else MaterialTheme.colorScheme.onSurface,
+                            animationSpec = tween(220),
+                            label = "option_content_color"
+                        )
+                        val optionShape = RoundedCornerShape(
+                            topStart = topRadius,
+                            topEnd = topRadius,
+                            bottomStart = bottomRadius,
+                            bottomEnd = bottomRadius
+                        )
+
                         Surface(
                             onClick = {
-                                onSelectionChanged(key)
-                                showSheet = false
+                                performAppCompatHapticFeedback(
+                                    view,
+                                    appHapticsConfig,
+                                    HapticFeedbackConstantsCompat.GESTURE_START
+                                )
+                                pendingSelectedKey = key
+                                commitJob?.cancel()
+                                commitJob = scope.launch {
+                                    delay(if (key == selectedKey) 120L else 240L)
+                                    onSelectionChanged(key)
+                                    showSheet = false
+                                }
                             },
-                            shape = RoundedCornerShape(24.dp),
+                            shape = optionShape,
                             color = containerColor,
-                            modifier = Modifier.fillMaxWidth().height(72.dp)
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = extraVerticalGap)
+                                .height(68.dp)
+                                .clip(optionShape)
                         ) {
                             Row(
                                 modifier = Modifier
@@ -399,12 +479,22 @@ fun ThemeSelectorItem(
                                 Text(
                                     text = optionLabel,
                                     style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                     color = contentColor,
                                     modifier = Modifier.weight(1f)
                                 )
-                                
-                                if (isSelected) {
+
+                                AnimatedVisibility(
+                                    visible = isSelected,
+                                    enter = fadeIn(tween(180)) + scaleIn(
+                                        initialScale = 0.6f,
+                                        animationSpec = spring(
+                                            dampingRatio = 0.65f,
+                                            stiffness = Spring.StiffnessMedium
+                                        )
+                                    ),
+                                    exit = fadeOut(tween(120)) + scaleOut(targetScale = 0.6f)
+                                ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Check,
                                         contentDescription = stringResource(R.string.presentation_batch_f_cd_selected),
