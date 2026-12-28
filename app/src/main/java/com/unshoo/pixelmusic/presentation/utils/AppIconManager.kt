@@ -69,7 +69,7 @@ object AppIconManager {
             context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .edit()
                 .putString(KEY_ACTIVE_ICON_ID, icon.id)
-                .commit()
+                .apply()
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Failed to persist active icon to SharedPreferences")
         }

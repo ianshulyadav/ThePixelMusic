@@ -67,7 +67,6 @@ import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.CircularWavyProgressIndicator
-import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
@@ -238,7 +237,7 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var syncManager: SyncManager
     @Inject
-    lateinit var appUpdateScheduler: com.unshoo.pixelmusic.data.worker.AppUpdateScheduler
+    lateinit var appUpdateScheduler: dagger.Lazy<com.unshoo.pixelmusic.data.worker.AppUpdateScheduler>
     @Inject
     lateinit var announcementsRepository: com.unshoo.pixelmusic.data.announcement.AnnouncementsRepository
     @Inject
@@ -365,15 +364,17 @@ class MainActivity : ComponentActivity() {
 
             // Check for crash log when app starts.
             LaunchedEffect(Unit) {
-                if (!isBenchmarkMode && CrashHandler.hasCrashLog()) {
-                    crashLogData = CrashHandler.getCrashLog()
-                    showCrashReportDialog = true
-                }
                 if (!isBenchmarkMode) {
-                    com.unshoo.pixelmusic.data.announcement.AnnouncementCheckWorker.schedule(this@MainActivity)
-                    appUpdateScheduler.schedulePeriodicCheck()
+                    crashLogData = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        CrashHandler.getCrashLog()
+                    }
+                    showCrashReportDialog = crashLogData != null
+                    val scheduler = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        com.unshoo.pixelmusic.data.announcement.AnnouncementCheckWorker.schedule(applicationContext)
+                        appUpdateScheduler.get().also { it.schedulePeriodicCheck() }
+                    }
                     // Shows the update sheet on app open when a newer release is available.
-                    appUpdateScheduler.checkOnStartupIfNeeded(lifecycleScope) { release, asset ->
+                    scheduler.checkOnStartupIfNeeded(lifecycleScope) { release, asset ->
                         if (_pendingUpdateRelease.value == null) {
                             _pendingUpdateRelease.value = release to asset
                         }
@@ -457,32 +458,15 @@ class MainActivity : ComponentActivity() {
                                     com.unshoo.pixelmusic.utils.perf.PerfTracker.markFirstMeaningfulUi()
                                 })
                             } else {
-                                val isInitialFetchFinished by com.unshoo.pixelmusic.utils.AppReadinessSignal.isInitialFetchFinished.collectAsStateWithLifecycle()
-                                var isFreshStartLoading by rememberSaveable { mutableStateOf(!isInitialFetchFinished) }
-
-                                LaunchedEffect(isInitialFetchFinished) {
-                                    if (isInitialFetchFinished) {
-                                        isFreshStartLoading = false
-                                        com.unshoo.pixelmusic.utils.perf.PerfTracker.markFirstMeaningfulUi()
-                                        com.unshoo.pixelmusic.utils.perf.PerfTracker.markHomeClickable()
-                                        com.unshoo.pixelmusic.utils.perf.PerfTracker.markStartupNetworkSettled()
-                                    }
-                                }
+                                // Screens show their own loading states. Keep navigation and
+                                // playback available while recommendations are still loading.
+                                MainAppContent(playerViewModel, mainViewModel)
                                 LaunchedEffect(Unit) {
-                                    delay(2500L)
-                                    isFreshStartLoading = false
-                                }
-
-                                Box(modifier = Modifier.fillMaxSize()) {
-                                    MainAppContent(playerViewModel, mainViewModel)
-
-                                    AnimatedVisibility(
-                                        visible = isFreshStartLoading,
-                                        enter = fadeIn(),
-                                        exit = fadeOut(animationSpec = tween(400))
-                                    ) {
-                                        FreshStartLoadingScreen()
-                                    }
+                                    androidx.compose.runtime.withFrameNanos { }
+                                    com.unshoo.pixelmusic.utils.perf.PerfTracker.markFirstMeaningfulUi()
+                                    com.unshoo.pixelmusic.utils.perf.PerfTracker.markHomeClickable()
+                                    com.unshoo.pixelmusic.utils.AppReadinessSignal.awaitInitialFetchFinished()
+                                    com.unshoo.pixelmusic.utils.perf.PerfTracker.markStartupNetworkSettled()
                                 }
                             }
                         }
@@ -825,19 +809,6 @@ class MainActivity : ComponentActivity() {
                     textAlign = TextAlign.Center
                 )
             }
-        }
-    }
-
-    @OptIn(ExperimentalMaterial3ExpressiveApi::class)
-    @Composable
-    private fun FreshStartLoadingScreen() {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background),
-            contentAlignment = Alignment.Center
-        ) {
-            ContainedLoadingIndicator()
         }
     }
 

@@ -66,6 +66,12 @@ class PixelMusicApplication : Application(), ImageLoaderFactory, Configuration.P
     lateinit var userPreferencesRepository: dagger.Lazy<UserPreferencesRepository>
 
     @Inject
+    lateinit var playlistPreferences: dagger.Lazy<com.unshoo.pixelmusic.data.preferences.PlaylistPreferencesRepository>
+
+    @Inject
+    lateinit var playbackStats: dagger.Lazy<com.unshoo.pixelmusic.data.stats.PlaybackStatsRepository>
+
+    @Inject
     lateinit var advancedPerformanceDiagnosticsController: dagger.Lazy<com.unshoo.pixelmusic.data.diagnostics.AdvancedPerformanceDiagnosticsController>
 
     // BUGFIX (slow first playback): ExoCache.cache is a `by lazy` SimpleCache. SimpleCache's
@@ -161,6 +167,12 @@ class PixelMusicApplication : Application(), ImageLoaderFactory, Configuration.P
 
     override fun onCreate() {
         super.onCreate()
+        // The player needs both singletons in onStart. Open their preference
+        // files and decode archived playlists while the activity is starting.
+        startupScope.launch {
+            playlistPreferences.get()
+            playbackStats.get()
+        }
         com.unshoo.pixelmusic.data.addons.MonochromeSessions.initialize(this)
         // Background index of every downloaded song (app folder + custom download folder).
         com.unshoo.pixelmusic.utils.OfflineAudioResolver.init(this)
