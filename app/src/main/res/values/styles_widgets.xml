@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Match ActualGoogleSansRounded in Type.kt when the launcher inflates RemoteViews. -->
+    <style name="PixelWidgetText400">
+        <item name="android:fontFamily">@font/gflex_variable</item>
+        <item name="android:textStyle">normal</item>
+        <item name="android:fontVariationSettings">"'wght' 400, 'ROND' 100"</item>
+    </style>
+    <style name="PixelWidgetText500" parent="PixelWidgetText400">
+        <item name="android:fontVariationSettings">"'wght' 500, 'ROND' 100"</item>
+    </style>
+    <style name="PixelWidgetText700" parent="PixelWidgetText400">
+        <item name="android:textStyle">bold</item>
+        <item name="android:fontVariationSettings">"'wght' 700, 'ROND' 100"</item>
+    </style>
+</resources>

@@ -551,25 +551,24 @@ internal object MusicWidgets {
     }
 
     private fun RemoteViews.applyDeckSeeker(cellW: Float, progress: Float, palette: WidgetResolvedPalette) {
-        val seekerDp = (cellW - 196f).coerceAtLeast(80f)
-        val barW = (seekerDp * 2f).roundToInt().coerceIn(220, 560)
-        val useSpinningKnob = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-        setImageViewBitmap(
-            R.id.pm_progress_img,
-            drawDeckSeekerBitmap(barW, 48, progress, palette, includeKnob = !useSpinningKnob),
-        )
-        if (useSpinningKnob) {
+        // Card padding, two trailing actions, capsule padding, skip buttons and track margins.
+        val seekerDp = (cellW - (24f + 88f + 8f + 64f + 12f)).coerceAtLeast(22f)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            // The launcher can stretch the track independently of the reported widget size.
+            // Anchor the fill and rotating thumb to the same start edge in dp.
+            val unit = android.util.TypedValue.COMPLEX_UNIT_DIP
+            val marginDp = (seekerDp - 22f) * progress.coerceIn(0f, 1f)
+            setImageViewResource(R.id.pm_progress_img, R.drawable.pm_m_card_pill)
+            setViewLayoutHeight(R.id.pm_progress_img, 10f, unit)
+            tintMask(R.id.pm_progress_img, palette.progressTrack, 180)
+            setViewVisibility(R.id.pm_progress_fill, View.VISIBLE)
+            tintMask(R.id.pm_progress_fill, palette.progressFill)
+            setViewLayoutWidth(R.id.pm_progress_fill, marginDp + 11f, unit)
             setViewVisibility(R.id.pm_knob_wrap, View.VISIBLE)
-            val knobSizeDp = 22f
-            val maxMarginDp = (seekerDp - knobSizeDp).coerceAtLeast(0f)
-            val marginDp = (maxMarginDp * progress.coerceIn(0f, 1f))
-            setViewLayoutMargin(
-                R.id.pm_knob_wrap,
-                RemoteViews.MARGIN_START,
-                marginDp,
-                android.util.TypedValue.COMPLEX_UNIT_DIP,
-            )
+            setViewLayoutMargin(R.id.pm_knob_wrap, RemoteViews.MARGIN_START, marginDp, unit)
         } else {
+            val barW = (seekerDp * 2f).roundToInt().coerceIn(48, 560)
+            setImageViewBitmap(R.id.pm_progress_img, drawDeckSeekerBitmap(barW, 48, progress, palette))
             setViewVisibility(R.id.pm_knob_wrap, View.GONE)
         }
     }
@@ -1393,7 +1392,6 @@ internal fun drawDeckSeekerBitmap(
     height: Int,
     progressFraction: Float,
     palette: WidgetResolvedPalette,
-    includeKnob: Boolean = true,
 ): Bitmap {
     val f = progressFraction.coerceIn(0f, 1f)
     val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
@@ -1418,14 +1416,11 @@ internal fun drawDeckSeekerBitmap(
     }
     canvas.drawRoundRect(RectF(0f, trackTop, knobX.coerceAtLeast(trackH), trackBottom), trackH / 2f, trackH / 2f, fillPaint)
 
-    if (includeKnob) {
-        // Scalloped 12-petal seeker thumb fallback (API 30)
-        val knobBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = palette.capsuleBg or 0xFF000000.toInt()
-        }
-        canvas.drawPath(scallopedFlowerPath(knobX, cy, knobR), knobBgPaint)
-        canvas.drawPath(scallopedFlowerPath(knobX, cy, knobR * 0.80f), fillPaint)
+    val knobBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = palette.capsuleBg or 0xFF000000.toInt()
     }
+    canvas.drawPath(scallopedFlowerPath(knobX, cy, knobR), knobBgPaint)
+    canvas.drawPath(scallopedFlowerPath(knobX, cy, knobR * 0.80f), fillPaint)
     return bitmap
 }
 
