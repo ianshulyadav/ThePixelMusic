@@ -24,12 +24,13 @@ class AuthViewModel @Inject constructor(
 ) : ViewModel() {
     private val flow = YouTubeLogin(
         scope = viewModelScope,
+        discover = { session -> withContext(Dispatchers.IO) { YouTube.channels(session) } },
         fetch = { session ->
             withContext(Dispatchers.IO) { YouTube.accountInfo(session).getOrNull() }
         },
         persist = { session, profile ->
             datastoreRepository.saveYouTubeSession(
-                Cookies(session.cookie.orEmpty()), session.dataSyncId.orEmpty(), profile
+                Cookies(session.cookie.orEmpty()), session.dataSyncId.orEmpty(), profile, session.pageId
             )
         },
         activate = { session, profile ->
@@ -47,7 +48,7 @@ class AuthViewModel @Inject constructor(
 
     internal fun selectChannel(id: String) {
         viewModelScope.launch {
-            datastoreRepository.savedSession(id)?.let { flow.verify(it, manual = true) }
+            datastoreRepository.savedSession(id)?.let { flow.verify(it, manual = true, switchCurrent = id == "active") }
         }
     }
 
@@ -59,6 +60,8 @@ class AuthViewModel @Inject constructor(
         flow.verify(PlaybackAuthState(cookie = cookie, dataSyncId = dataSyncId).normalized(), manual = false)
     }
 
+    internal fun chooseChannel(index: Int) = flow.chooseChannel(index)
+    internal fun backToChannels() = flow.backToChannels()
     internal fun checkProfile() = flow.checkProfile()
     internal fun returnToBrowser() = flow.returnToBrowser()
     internal fun connect() = flow.connect()

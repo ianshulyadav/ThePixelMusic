@@ -17,8 +17,8 @@ object YoutubeAuthHelper {
         return buildJsonObject {
             val user = buildJsonObject {
                 put("lockedSafetyMode", JsonPrimitive(false))
-                if (settings != null) {
-                    put("onBehalfOfUser", settings.dataSyncId)
+                if (settings?.pageId != null) {
+                    put("onBehalfOfUser", settings.pageId)
                 }
             }
 
@@ -39,7 +39,7 @@ object YoutubeAuthHelper {
         }
     }
 
-    fun getHeaders(cookies: Cookies): Map<String, Any> {
+    fun getHeaders(cookies: Cookies, pageId: String? = null): Map<String, Any> {
         val client = Constants.YoutubeApi.Browse.CLIENT["client"]?.jsonObject
         val headers = mutableMapOf(
             "Content-Type" to "application/json",
@@ -53,6 +53,10 @@ object YoutubeAuthHelper {
             "User-Agent" to client?.jsonObject["userAgent"]?.jsonPrimitive.toString()
         )
 
+        if (pageId != null) {
+            headers["X-Goog-PageId"] = pageId
+            headers["X-Goog-AuthUser"] = "0"
+        }
         val cookieMap = cookies.data
         val sapisidCookie = cookieMap["SAPISID"] ?: cookieMap["__Secure-3PAPISID"]
         if (sapisidCookie != null) {

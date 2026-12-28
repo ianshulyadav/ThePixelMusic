@@ -228,9 +228,9 @@ class PixelMusicApplication : Application(), ImageLoaderFactory, Configuration.P
                 com.unshoo.pixelmusic.data.remote.youtube.YouTubePremiumStatus.hydrate(key, parsed, checkedAt)
             }
             ytDatastore.youtubeSession.distinctUntilChanged()
-                .collect { (cookie, dataSyncId) ->
+                .collect { stored ->
                     val previous = YouTube.currentPlaybackAuthState()
-                    val session = previous.copy(cookie = cookie, dataSyncId = dataSyncId).normalized()
+                    val session = stored.copy(webClientPoTokenEnabled = previous.webClientPoTokenEnabled)
                     if (!previous.sameAccountAs(session)) {
                         if (!session.hasLoginCookie) {
                             com.unshoo.pixelmusic.data.remote.youtube.YouTubePremiumStatus.clear()

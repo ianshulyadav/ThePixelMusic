@@ -22,6 +22,7 @@ data class PixelMusicSettings(
     val avoidRepetitiveSongs: Boolean = false,
     val preloadQueueEnabled: Boolean = true,
     val preloadQueueSize: Int = 5,
+    val pageId: String? = null,
 ) {
     enum class UpdateChannel {
         Stable, Beta

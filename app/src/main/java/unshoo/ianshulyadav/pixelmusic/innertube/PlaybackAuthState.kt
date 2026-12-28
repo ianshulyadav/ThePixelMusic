@@ -22,6 +22,7 @@ data class PlaybackAuthState(
     val poTokenGvs: String? = null,
     val poTokenPlayer: String? = null,
     val webClientPoTokenEnabled: Boolean = true,
+    val pageId: String? = null,
 ) {
     val hasLoginCookie: Boolean
         get() {
@@ -32,7 +33,7 @@ data class PlaybackAuthState(
         }
 
     fun sameAccountAs(other: PlaybackAuthState): Boolean =
-        cookie == other.cookie && dataSyncId == other.dataSyncId
+        cookie == other.cookie && dataSyncId == other.dataSyncId && pageId == other.pageId
 
     val hasPlaybackLoginContext: Boolean
         get() = hasLoginCookie && !dataSyncId.isNullOrBlank()
@@ -46,6 +47,7 @@ data class PlaybackAuthState(
                 cookie.orEmpty(),
                 visitorData.orEmpty(),
                 dataSyncId.orEmpty(),
+                pageId.orEmpty(),
                 poToken.orEmpty(),
                 poTokenGvs.orEmpty(),
                 poTokenPlayer.orEmpty(),
@@ -58,6 +60,9 @@ data class PlaybackAuthState(
             cookie = cookie.normalizeAuthValue(),
             visitorData = visitorData.normalizeAuthValue(),
             dataSyncId = dataSyncId.normalizeDataSyncId(),
+            pageId = pageId.normalizeAuthValue() ?: dataSyncId?.takeIf {
+                it.substringAfter("||", "").isNotBlank()
+            }?.substringBefore("||").normalizeAuthValue(),
             poToken = poToken.normalizeAuthValue(),
             poTokenGvs = poTokenGvs.normalizeAuthValue(),
             poTokenPlayer = poTokenPlayer.normalizeAuthValue(),

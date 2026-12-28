@@ -14,11 +14,14 @@ internal class SavedYouTubeAccount(
     val handle: String,
     val avatar: String,
     val id: String = UUID.randomUUID().toString(),
+    val pageId: String? = null,
 ) {
     fun label() = ChannelLabel(id, name, handle, avatar)
-    fun session() = PlaybackAuthState(cookie = cookie, dataSyncId = syncId).normalized()
+    fun session() = PlaybackAuthState(cookie = cookie, dataSyncId = syncId, pageId = pageId).normalized()
 
     private fun matches(other: SavedYouTubeAccount): Boolean = when {
+        // Switching channels within one Google session must not archive a second copy of it.
+        cookie.isNotBlank() && cookie == other.cookie -> true
         syncId.isNotBlank() && other.syncId.isNotBlank() -> syncId == other.syncId
         handle.isNotBlank() && other.handle.isNotBlank() -> handle.equals(other.handle, ignoreCase = true)
         else -> cookie == other.cookie

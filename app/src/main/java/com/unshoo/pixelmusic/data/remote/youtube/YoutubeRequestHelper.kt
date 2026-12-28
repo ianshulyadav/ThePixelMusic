@@ -108,7 +108,7 @@ object YoutubeRequestHelper {
             })
         }
 
-        val headers = YoutubeAuthHelper.getHeaders(settings.cookies)
+        val headers = YoutubeAuthHelper.getHeaders(settings.cookies, settings.pageId)
         return postJson(url, body.toString(), headers)
     }
 
@@ -120,7 +120,7 @@ object YoutubeRequestHelper {
     ): String {
         val body = YoutubeAuthHelper.buildContextBody(idName, id, settings)
         val headers = if (settings != null) {
-            YoutubeAuthHelper.getHeaders(settings.cookies)
+            YoutubeAuthHelper.getHeaders(settings.cookies, settings.pageId)
         } else {
             emptyMap()
         }

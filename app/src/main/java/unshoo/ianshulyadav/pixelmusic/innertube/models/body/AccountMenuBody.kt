@@ -20,3 +20,14 @@ data class AccountMenuBody(
     val deviceTheme: String = "DEVICE_THEME_SELECTED",
     val userInterfaceTheme: String = "USER_INTERFACE_THEME_DARK",
 )
+
+@Serializable
+internal data class ChannelListBody(
+    val context: Context,
+    val requestType: String = "ACCOUNTS_LIST_REQUEST_TYPE_CHANNEL_SWITCHER",
+    val callCircumstance: String = "SWITCHING_USERS_FULL",
+    val accountReadMask: ReadMask = ReadMask(),
+) {
+    @Serializable
+    data class ReadMask(val returnBrandAccounts: Boolean = true)
+}

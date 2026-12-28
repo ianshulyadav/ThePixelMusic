@@ -83,19 +83,17 @@ class FeedRepository @Inject constructor(
         coroutineScope {
         val exploreListenBrainzEnabled = runCatching { userPreferencesRepository.exploreListenBrainzEnabledFlow.first() }.getOrDefault(true)
         val resolvedUsername = if (!exploreListenBrainzEnabled) "" else (username ?: runCatching { userPreferencesRepository.listenBrainzUsernameFlow.first() }.getOrDefault(""))
-        val cookies = runCatching { datastoreRepository.cookies.first() }.getOrNull()
-        val rawCookie = cookies?.toRawCookie().orEmpty()
-        val isYtConnected = rawCookie.contains("SAPISID=") || rawCookie.contains("__Secure-3PAPISID=")
-        // BUGFIX: on a cold start MainViewModel copies the cookie onto the InnerTube client
-        // asynchronously; without this the feed could build from the anonymous home and be
-        // cached under the signed-in key, showing generic mixes/artists until a forced refresh.
-        if (isYtConnected) {
-            val yt = unshoo.ianshulyadav.pixelmusic.innertube.YouTube
-            if (yt.cookie != rawCookie) yt.cookie = rawCookie
-            yt.useLoginForBrowse = true
+        // Read the Google session and the selected channel together on cold start.
+        val session = datastoreRepository.youtubeSession.first()
+        val isYtConnected = session.hasLoginCookie
+        val yt = unshoo.ianshulyadav.pixelmusic.innertube.YouTube
+        val previousSession = yt.currentPlaybackAuthState()
+        if (!previousSession.sameAccountAs(session)) {
+            yt.authState = session.copy(webClientPoTokenEnabled = previousSession.webClientPoTokenEnabled)
         }
+        yt.useLoginForBrowse = isYtConnected
         val ytAccountName = runCatching { datastoreRepository.ytUsername.first() }.getOrDefault("")
-        val connectionKey = if (isYtConnected) ytAccountName else "disconnected"
+        val connectionKey = if (isYtConnected) session.fingerprint else "disconnected"
 
         val cacheKey = "${resolvedUsername.trim()}|$connectionKey"
         val cachedForKey = cachedFeed?.takeIf { cachedKey == cacheKey }

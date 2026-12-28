@@ -57,6 +57,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.only
@@ -1481,14 +1482,19 @@ class MainActivity : ComponentActivity() {
                         val isMiniPlayerDismissingForOverlay by playerViewModel.isMiniPlayerDismissing.collectAsStateWithLifecycle()
                         // (Removed an unused read of playerContentExpansionFraction.value here: reading
                         // it in composition recomposed this whole block on every animation frame.)
-                        val isUndoBarVisibleForOverlay by remember {
+                        val dismissUndoBarSlice by remember {
                             playerViewModel.playerUiState
-                                .map { it.showDismissUndoBar }
+                                .map { state ->
+                                    DismissUndoBarSlice(
+                                        isVisible = state.showDismissUndoBar,
+                                        durationMillis = state.undoBarVisibleDuration
+                                    )
+                                }
                                 .distinctUntilChanged()
-                        }.collectAsStateWithLifecycle(initialValue = false)
+                        }.collectAsStateWithLifecycle(initialValue = DismissUndoBarSlice())
                         val isExpandedOrExpanding by remember {
                             derivedStateOf {
-                                !isUndoBarVisibleForOverlay &&
+                                !dismissUndoBarSlice.isVisible &&
                                     !isMiniPlayerDismissingForOverlay &&
                                     showPlayerContentInitially &&
                                     playerViewModel.playerContentExpansionFraction.value > 0.01f
@@ -1540,13 +1546,15 @@ class MainActivity : ComponentActivity() {
                             !showBirthdaySurprise && !showPlayStoreAnnouncement && !announcementsInboxOpen &&
                             pendingAnnouncement == null && shouldRenderNavigationBar
                         val isMiniPlayerVisibleOnHome = showPlayerContentInitially && !shouldHideMiniPlayer
-                        val fabBaseBottom = if (useNavigationRail) {
-                            miniPlayerBottomMargin + (if (isMiniPlayerVisibleOnHome) MiniPlayerHeight + MiniPlayerBottomSpacer else 0.dp) + 12.dp
-                        } else {
-                            innerPadding.calculateBottomPadding() +
-                                (if (isMiniPlayerVisibleOnHome) MiniPlayerHeight + MiniPlayerBottomSpacer else 0.dp) +
-                                12.dp
-                        }
+                        // Undo replaces the mini player in the same slot, even after the song is cleared.
+                        val fabLift = animateDpAsState(
+                            targetValue = if (isMiniPlayerVisibleOnHome || dismissUndoBarSlice.isVisible)
+                                MiniPlayerHeight + MiniPlayerBottomSpacer else 0.dp,
+                            animationSpec = tween(if (performanceModeEnabled) 0 else 200),
+                            label = "Smart Mix clearance"
+                        )
+                        val fabBaseBottom = (if (useNavigationRail) miniPlayerBottomMargin
+                            else innerPadding.calculateBottomPadding()) + 12.dp
                         val fabEndPadding = if (useNavigationRail) safeEnd + 16.dp else horizontalPadding + 16.dp
                         val offlineSmartMixViewModel: com.unshoo.pixelmusic.presentation.viewmodel.OfflineSmartMixViewModel =
                             androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()
@@ -1557,6 +1565,7 @@ class MainActivity : ComponentActivity() {
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)
                                 .padding(end = fabEndPadding, bottom = fabBaseBottom)
+                                .offset { androidx.compose.ui.unit.IntOffset(0, -fabLift.value.roundToPx()) }
                                 .graphicsLayer {
                                     val expansion = if (isMiniPlayerVisibleOnHome) {
                                         playerViewModel.playerContentExpansionFraction.value.coerceIn(0f, 1f)
@@ -1591,16 +1600,6 @@ class MainActivity : ComponentActivity() {
                             isNavBarHidden = isNavBarEffectivelyHidden || useNavigationRail
                         )
 
-                        val dismissUndoBarSlice by remember {
-                            playerViewModel.playerUiState
-                                .map { state ->
-                                    DismissUndoBarSlice(
-                                        isVisible = state.showDismissUndoBar,
-                                        durationMillis = state.undoBarVisibleDuration
-                                    )
-                                }
-                                .distinctUntilChanged()
-                        }.collectAsStateWithLifecycle(initialValue = DismissUndoBarSlice())
                         val onUndoDismissPlaylist = remember(playerViewModel) {
                             { playerViewModel.undoDismissPlaylist() }
                         }

@@ -9,8 +9,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import unshoo.ianshulyadav.pixelmusic.innertube.PlaybackAuthState
 import unshoo.ianshulyadav.pixelmusic.innertube.models.AccountInfo
+import unshoo.ianshulyadav.pixelmusic.innertube.models.response.YouTubeChannel
 
 internal sealed interface LoginStep {
+    data class PickChannel(val channels: List<YouTubeChannel>, val current: Int?) : LoginStep
     data object Browser : LoginStep
     data object Checking : LoginStep
     data object VerificationFailed : LoginStep
@@ -24,6 +26,7 @@ internal class YouTubeLogin(
     private val fetch: suspend (PlaybackAuthState) -> AccountInfo?,
     private val persist: suspend (PlaybackAuthState, AccountInfo) -> Unit,
     private val activate: (PlaybackAuthState, AccountInfo) -> Unit,
+    private val discover: suspend (PlaybackAuthState) -> List<YouTubeChannel> = { emptyList() },
 ) {
     private val step = MutableStateFlow<LoginStep>(LoginStep.Browser)
     internal val login = step.asStateFlow()
@@ -31,35 +34,81 @@ internal class YouTubeLogin(
     // Never put a pending browser session in Compose state, saved state or the shared player.
     private var candidate: PlaybackAuthState? = null
 
-    fun verify(session: PlaybackAuthState, manual: Boolean) {
+    private var picker: LoginStep.PickChannel? = null
+    private var original: PlaybackAuthState? = null
+    private var expected: YouTubeChannel? = null
+    private var switching = false
+
+    fun verify(session: PlaybackAuthState, manual: Boolean, switchCurrent: Boolean = false) {
         if (step.value != LoginStep.Browser) return
         if (!session.hasLoginCookie) {
             if (manual) step.value = LoginStep.VerificationFailed
             return
         }
+        switching = switchCurrent
+        original = session
         candidate = session
         checkProfile()
     }
 
+    fun chooseChannel(index: Int) {
+        val options = step.value as? LoginStep.PickChannel ?: return
+        val channel = options.channels.getOrNull(index) ?: return
+        val login = original ?: return
+        expected = channel
+        candidate = channel.sessionFor(login)
+        checkProfile()
+    }
+
+    fun backToChannels(): Boolean {
+        val options = picker ?: return false
+        if (step.value !is LoginStep.Confirm && step.value != LoginStep.VerificationFailed) return false
+        candidate = original
+        expected = null
+        step.value = options
+        return true
+    }
+
     internal fun checkProfile() {
-        if (step.value != LoginStep.Browser && step.value != LoginStep.VerificationFailed) return
-        val session = candidate ?: run {
-            returnToBrowser()
-            return
-        }
+        if (step.value != LoginStep.Browser && step.value != LoginStep.VerificationFailed &&
+            step.value !is LoginStep.PickChannel) return
+        val login = candidate ?: return returnToBrowser()
         step.value = LoginStep.Checking
         scope.launch {
-            val info = withTimeoutOrNull(15_000L) {
-                fetch(session)
+            if (expected == null) {
+                val channels = withTimeoutOrNull(8_000L) { discover(login) }.orEmpty()
+                if (candidate !== login) return@launch
+                if (switching && channels.isEmpty()) {
+                    step.value = LoginStep.VerificationFailed
+                    return@launch
+                }
+                if (channels.size > 1 || switching || channels.singleOrNull()?.pageId != null) {
+                    val current = channels.indexOfFirst { it.pageId == login.pageId }.takeIf { switching && it >= 0 }
+                    val options = LoginStep.PickChannel(channels, current)
+                    picker = options
+                    step.value = options
+                    return@launch
+                }
+                channels.singleOrNull()?.let {
+                    expected = it
+                    candidate = it.sessionFor(login)
+                }
             }
+            val session = candidate ?: return@launch
+            val info = withTimeoutOrNull(15_000L) { fetch(session) }
             if (candidate !== session) return@launch
-            step.value = if (info == null) LoginStep.VerificationFailed else LoginStep.Confirm(info)
+            step.value = if (info == null || expected?.matches(info) == false) {
+                LoginStep.VerificationFailed
+            } else LoginStep.Confirm(info)
         }
     }
 
     internal fun returnToBrowser() {
         if (step.value == LoginStep.Saving || step.value == LoginStep.Connected) return
         candidate = null
+        original = null
+        expected = null
+        picker = null
         step.value = LoginStep.Browser
     }
 
@@ -78,6 +127,7 @@ internal class YouTubeLogin(
                 return@launch
             }
             candidate = null
+            original = null
             activate(session, profile)
             step.value = LoginStep.Connected
         }

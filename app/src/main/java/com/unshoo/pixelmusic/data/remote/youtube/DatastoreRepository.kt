@@ -43,6 +43,7 @@ open class DatastoreRepository(private val context: Context) {
         val PRELOAD_QUEUE_ENABLED = booleanPreferencesKey("preload_queue_enabled")
         val PRELOAD_QUEUE_SIZE = intPreferencesKey("preload_queue_size")
         val PERSISTENT_QUEUE = stringPreferencesKey("persistent_queue")
+        val YT_PAGE_ID = stringPreferencesKey("yt_page_id")
         val YT_USERNAME = stringPreferencesKey("yt_username")
         val YT_HANDLE = stringPreferencesKey("yt_handle")
         val YT_AVATAR_URL = stringPreferencesKey("yt_avatar_url")
@@ -88,6 +89,7 @@ open class DatastoreRepository(private val context: Context) {
             showPodcastPlaylist = showPodcastPlaylist,
             cookies = cookies,
             dataSyncId = dataSyncId,
+            pageId = it[PreferenceKeys.YT_PAGE_ID],
             useSpecialLanguage = useSpecialLanguage,
             useAudioOffload = useAudioOffload,
             keepScreenOn = keepScreenOn,
@@ -117,7 +119,8 @@ open class DatastoreRepository(private val context: Context) {
     }
 
     val youtubeSession = context.youtubeDataStore.data.map {
-        it[PreferenceKeys.COOKIES].orEmpty() to it[PreferenceKeys.DATA_SYNC_ID].orEmpty()
+        PlaybackAuthState(cookie = it[PreferenceKeys.COOKIES], dataSyncId = it[PreferenceKeys.DATA_SYNC_ID],
+            pageId = it[PreferenceKeys.YT_PAGE_ID]).normalized()
     }
 
     val ytUsername = context.youtubeDataStore.data.map {
@@ -164,15 +167,17 @@ open class DatastoreRepository(private val context: Context) {
     private fun Preferences.active(): SavedYouTubeAccount? = SavedYouTubeAccount(
         this[PreferenceKeys.COOKIES].orEmpty(), this[PreferenceKeys.DATA_SYNC_ID].orEmpty(),
         this[PreferenceKeys.YT_USERNAME].orEmpty(), this[PreferenceKeys.YT_HANDLE].orEmpty(),
-        this[PreferenceKeys.YT_AVATAR_URL].orEmpty(), id = "active"
+        this[PreferenceKeys.YT_AVATAR_URL].orEmpty(), id = "active", pageId = this[PreferenceKeys.YT_PAGE_ID]
     ).takeIf { it.session().hasLoginCookie }
 
     internal val channelLabels = context.youtubeDataStore.data.map { prefs ->
         listOfNotNull(prefs.active()?.label()) + prefs.inactive().map { it.label() }
     }
 
-    internal suspend fun savedSession(id: String) =
-        context.youtubeDataStore.data.first().inactive().find { it.id == id }?.session()
+    internal suspend fun savedSession(id: String): PlaybackAuthState? {
+        val prefs = context.youtubeDataStore.data.first()
+        return if (id == "active") prefs.active()?.session() else prefs.inactive().find { it.id == id }?.session()
+    }
 
     internal suspend fun forgetChannel(id: String) {
         context.youtubeDataStore.edit { prefs ->
@@ -180,16 +185,17 @@ open class DatastoreRepository(private val context: Context) {
         }
     }
 
-    suspend fun saveYouTubeSession(cookies: Cookies, dataSyncId: String, profile: AccountInfo? = null) {
+    suspend fun saveYouTubeSession(cookies: Cookies, dataSyncId: String, profile: AccountInfo? = null, pageId: String? = null) {
         context.youtubeDataStore.edit {
             val next = SavedYouTubeAccount(cookies.raw, dataSyncId, profile?.name.orEmpty(),
-                profile?.channelHandle.orEmpty(), profile?.thumbnailUrl.orEmpty())
+                profile?.channelHandle.orEmpty(), profile?.thumbnailUrl.orEmpty(), pageId = pageId)
             val previous = it.active()?.let { active ->
-                SavedYouTubeAccount(active.cookie, active.syncId, active.name, active.handle, active.avatar)
+                SavedYouTubeAccount(active.cookie, active.syncId, active.name, active.handle, active.avatar, pageId = active.pageId)
             }
             it[inactiveKey] = Json.encodeToString(next.inactiveAfterSwitch(previous, it.inactive()))
             it[PreferenceKeys.COOKIES] = cookies.toRawCookie()
             it[PreferenceKeys.DATA_SYNC_ID] = dataSyncId
+            if (pageId == null) it.remove(PreferenceKeys.YT_PAGE_ID) else it[PreferenceKeys.YT_PAGE_ID] = pageId
             it[PreferenceKeys.YT_USERNAME] = profile?.name.orEmpty()
             it[PreferenceKeys.YT_HANDLE] = profile?.channelHandle.orEmpty()
             it[PreferenceKeys.YT_AVATAR_URL] = profile?.thumbnailUrl.orEmpty()
@@ -205,6 +211,7 @@ open class DatastoreRepository(private val context: Context) {
             val stored = PlaybackAuthState(
                 cookie = it[PreferenceKeys.COOKIES],
                 dataSyncId = it[PreferenceKeys.DATA_SYNC_ID],
+                pageId = it[PreferenceKeys.YT_PAGE_ID],
             ).normalized()
             if (!stored.sameAccountAs(session)) return@edit
             it[PreferenceKeys.YT_USERNAME] = profile.name

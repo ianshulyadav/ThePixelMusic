@@ -247,8 +247,9 @@ class InnerTube {
         forceAnonymous: Boolean = false,
         requestLocale: YouTubeLocale = locale,
     ) {
-        val requestOrigin = client.requestOrigin()
-        val requestReferer = client.requestReferer()
+        val web = client.clientName == "WEB" && client.loginSupported
+        val requestOrigin = if (web) YouTubeClient.ORIGIN_YOUTUBE else client.requestOrigin()
+        val requestReferer = if (web) "$requestOrigin/" else client.requestReferer()
         val cookieMap = authState.cookie?.let(::parseCookieString).orEmpty()
         contentType(ContentType.Application.Json)
         headers {
@@ -263,6 +264,10 @@ class InnerTube {
             if (setLogin && client.loginSupported) {
                 authState.cookie?.let { cookie ->
                     append("cookie", cookie)
+                    authState.pageId?.let { page ->
+                        append("X-Goog-PageId", page)
+                        append("X-Goog-AuthUser", "0")
+                    }
                     val sapisid = cookieMap["SAPISID"] ?: cookieMap["__Secure-3PAPISID"] ?: cookieMap["__Secure-1PAPISID"]
                     if (sapisid == null) return@let
                     val currentTime = System.currentTimeMillis() / 1000
@@ -413,7 +418,7 @@ class InnerTube {
                 context = client.toContext(
                     requestLocale,
                     auth.visitorData.takeUnless { forceAnonymous },
-                    auth.dataSyncId.takeIf { login },
+                    auth.pageId.takeIf { login },
                 ),
                 query = query,
                 params = params
@@ -432,7 +437,7 @@ class InnerTube {
         setLogin: Boolean = true,
         authState: PlaybackAuthState = currentAuthState(),
     ) = withRetry {
-        val includeDataSyncId = setLogin && client.loginSupported && !authState.dataSyncId.isNullOrBlank()
+        val includeDataSyncId = setLogin && client.loginSupported && !authState.pageId.isNullOrBlank()
         try {
             executePlayerRequest(
                 client = client,
@@ -475,7 +480,7 @@ class InnerTube {
                 context = client.toContext(
                     locale = locale,
                     visitorData = authState.visitorData,
-                    dataSyncId = if (includeDataSyncId) authState.dataSyncId else null,
+                    dataSyncId = if (includeDataSyncId) authState.pageId else null,
                 ).let {
                     if (client.isEmbedded) {
                         it.copy(
@@ -561,7 +566,7 @@ class InnerTube {
                     context = client.toContext(
                         requestLocale,
                         auth.visitorData.takeUnless { forceAnonymous },
-                        auth.dataSyncId.takeIf { finalSetLogin }
+                        auth.pageId.takeIf { finalSetLogin }
                     ),
                     browseId = browseId,
                     params = params,
@@ -592,7 +597,7 @@ class InnerTube {
                     context = client.toContext(
                         locale,
                         if (forceAnonymous) null else visitorData,
-                        if (forceAnonymous) null else dataSyncId
+                        if (forceAnonymous) null else currentAuthState().pageId
                     ),
                     videoId = videoId,
                     playlistId = playlistId,
@@ -663,6 +668,18 @@ class InnerTube {
     suspend fun getSwJsData() = withRetry { httpClient.get("https://music.youtube.com/sw.js_data") }
 
 
+    internal suspend fun channelList(session: PlaybackAuthState, web: Boolean) = withRetry {
+        val client = if (web) YouTubeClient.WEB.copy(loginSupported = true) else YouTubeClient.WEB_REMIX
+        val origin = if (web) YouTubeClient.ORIGIN_YOUTUBE else YouTubeClient.ORIGIN_YOUTUBE_MUSIC
+        // Discover the owner's channels even when the previously selected brand was removed.
+        val owner = PlaybackAuthState(cookie = session.cookie)
+        httpClient.post("$origin/youtubei/v1/account/accounts_list") {
+            ytClient(client, setLogin = true, authState = owner)
+            header("X-Goog-AuthUser", "0")
+            setBody(ChannelListBody(client.toContext(locale, null, null)))
+        }
+    }
+
     suspend fun accountMenu(
         client: YouTubeClient,
         overrideHl: String? = null,
@@ -671,7 +688,7 @@ class InnerTube {
         val requestLocale = if (overrideHl.isNullOrBlank()) locale else locale.copy(hl = overrideHl)
         httpClient.post("account/account_menu") {
             ytClient(client, setLogin = true, authState = session, requestLocale = requestLocale)
-            setBody(AccountMenuBody(client.toContext(requestLocale, session.visitorData, session.dataSyncId)))
+            setBody(AccountMenuBody(client.toContext(requestLocale, session.visitorData, session.pageId)))
         }
     }
 
@@ -683,7 +700,7 @@ class InnerTube {
             ytClient(client, setLogin = true)
             setBody(
                 LikeBody(
-                    context = client.toContext(locale, visitorData, dataSyncId),
+                    context = client.toContext(locale, visitorData, currentAuthState().pageId),
                     target = LikeBody.Target(videoId = videoId)
                 )
             )
@@ -698,7 +715,7 @@ class InnerTube {
             ytClient(client, setLogin = true)
             setBody(
                 LikeBody(
-                    context = client.toContext(locale, visitorData, dataSyncId),
+                    context = client.toContext(locale, visitorData, currentAuthState().pageId),
                     target = LikeBody.Target(videoId = videoId)
                 )
             )
@@ -714,7 +731,7 @@ class InnerTube {
             ytClient(client, setLogin = true)
             setBody(
                 LikeBody(
-                    context = client.toContext(locale, visitorData, dataSyncId),
+                    context = client.toContext(locale, visitorData, currentAuthState().pageId),
                     target = LikeBody.Target(videoId = videoId)
                 )
             )
@@ -729,7 +746,7 @@ class InnerTube {
             ytClient(client, setLogin = true)
             setBody(
                 SubscribeBody(
-                    context = client.toContext(locale, visitorData, dataSyncId),
+                    context = client.toContext(locale, visitorData, currentAuthState().pageId),
                     channelIds = listOf(channelId)
                 )
             )
@@ -744,7 +761,7 @@ class InnerTube {
             ytClient(client, setLogin = true)
             setBody(
                 SubscribeBody(
-                    context = client.toContext(locale, visitorData, dataSyncId),
+                    context = client.toContext(locale, visitorData, currentAuthState().pageId),
                     channelIds = listOf(channelId)
                 )
             )
@@ -759,7 +776,7 @@ class InnerTube {
             ytClient(client, setLogin = true)
             setBody(
                 LikeBody(
-                    context = client.toContext(locale, visitorData, dataSyncId),
+                    context = client.toContext(locale, visitorData, currentAuthState().pageId),
                     target = LikeBody.Target(playlistId = playlistId)
                 )
             )
@@ -774,7 +791,7 @@ class InnerTube {
             ytClient(client, setLogin = true)
             setBody(
                 LikeBody(
-                    context = client.toContext(locale, visitorData, dataSyncId),
+                    context = client.toContext(locale, visitorData, currentAuthState().pageId),
                     target = LikeBody.Target(playlistId = playlistId)
                 )
             )
@@ -790,7 +807,7 @@ class InnerTube {
             ytClient(client, setLogin = true)
             setBody(
                 EditPlaylistBody(
-                    context = client.toContext(locale, visitorData, dataSyncId),
+                    context = client.toContext(locale, visitorData, currentAuthState().pageId),
                     playlistId = playlistId.removePrefix("VL"),
                     actions = listOf(
                         Action(action = "ACTION_ADD_VIDEO", addedVideoId = videoId)
@@ -809,7 +826,7 @@ class InnerTube {
             ytClient(client, setLogin = true)
             setBody(
                 EditPlaylistBody(
-                    context = client.toContext(locale, visitorData, dataSyncId),
+                    context = client.toContext(locale, visitorData, currentAuthState().pageId),
                     playlistId = playlistId.removePrefix("VL"),
                     actions = listOf(
                         Action(action = "ACTION_ADD_PLAYLIST", addedFullListId = addPlaylistId)
@@ -829,7 +846,7 @@ class InnerTube {
             ytClient(client, setLogin = true)
             setBody(
                 EditPlaylistBody(
-                    context = client.toContext(locale, visitorData, dataSyncId),
+                    context = client.toContext(locale, visitorData, currentAuthState().pageId),
                     playlistId = playlistId.removePrefix("VL"),
                     actions = listOf(
                         Action(
@@ -853,7 +870,7 @@ class InnerTube {
             ytClient(client, setLogin = true)
             setBody(
                 EditPlaylistBody(
-                    context = client.toContext(locale, visitorData, dataSyncId),
+                    context = client.toContext(locale, visitorData, currentAuthState().pageId),
                     playlistId = playlistId,
                     actions = listOf(
                         Action(
@@ -875,7 +892,7 @@ class InnerTube {
             ytClient(client, true)
             setBody(
                 CreatePlaylistBody(
-                    context = client.toContext(locale, visitorData, dataSyncId),
+                    context = client.toContext(locale, visitorData, currentAuthState().pageId),
                     title = title
                 )
             )
@@ -896,7 +913,7 @@ class InnerTube {
                 ytClient(client, setLogin = true, authState = session)
                 headers.remove(HttpHeaders.ContentType)
                 header("Origin", client.requestOrigin())
-                header("X-Goog-AuthUser", "0")
+                if (session.pageId == null) header("X-Goog-AuthUser", "0")
                 header("X-Goog-Upload-Command", command)
             }
             val start = httpClient.post(url) {
@@ -922,7 +939,7 @@ class InnerTube {
         val response = httpClient.post("browse/edit_playlist") {
             ytClient(client, setLogin = true, authState = session)
             setBody(EditPlaylistBody(
-                context = client.toContext(locale, session.visitorData, session.dataSyncId),
+                context = client.toContext(locale, session.visitorData, session.pageId),
                 playlistId = playlistId.removePrefix("VL"),
                 actions = listOf(thumbnailAction(blob))
             ))
@@ -940,7 +957,7 @@ class InnerTube {
             ytClient(client, setLogin = true)
             setBody(
                 EditPlaylistBody(
-                    context = client.toContext(locale, visitorData, dataSyncId),
+                    context = client.toContext(locale, visitorData, currentAuthState().pageId),
                     playlistId = playlistId.removePrefix("VL"),
                     actions = listOf(
                         Action(
@@ -962,7 +979,7 @@ class InnerTube {
             ytClient(client, setLogin = true)
             setBody(
                 PlaylistDeleteBody(
-                    context = client.toContext(locale, visitorData, dataSyncId),
+                    context = client.toContext(locale, visitorData, currentAuthState().pageId),
                     playlistId = playlistId.removePrefix("VL")
                 )
             )

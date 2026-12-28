@@ -74,7 +74,7 @@ class YouTubeLibrarySyncManager @Inject constructor(
         appScope.launch {
             fun isCurrentSession(): Boolean {
                 val current = YouTube.currentPlaybackAuthState()
-                return current.cookie == session.cookie && current.dataSyncId == session.dataSyncId
+                return current.sameAccountAs(session)
             }
             if (!isCurrentSession()) return@launch
             syncNow(force = true)

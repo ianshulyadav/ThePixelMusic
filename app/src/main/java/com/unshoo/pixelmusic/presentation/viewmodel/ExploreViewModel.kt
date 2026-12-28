@@ -535,6 +535,15 @@ class ExploreViewModel @Inject constructor(
         }
         refreshOnEntry(force = false)
         viewModelScope.launch {
+            datastoreRepository.youtubeSession.distinctUntilChanged().drop(1).collect {
+                hasFetchedFromNetwork = false
+                _feedDataState.value = FeedData()
+                _screenUiState.value = ExploreScreenUiState.Loading
+                _uiState.update { it.copy(homePageSections = emptyList(), moodChips = emptyList()) }
+                refreshOnEntry(force = true)
+            }
+        }
+        viewModelScope.launch {
             playlistPreferencesRepository.userPlaylistsFlow.collect { playlists ->
                 val mixes = playlists.filter {
                     (it.source == "LASTFM_MIX" || it.source == "AI" || it.isAiGenerated) &&
@@ -726,7 +735,7 @@ class ExploreViewModel @Inject constructor(
                 // that is then replaced by the personalised one): fetch fresh instead.
                 val currentAuthKey = syncYouTubeAuth()
                 if (parsedCache != null && parsedCache.authKey != currentAuthKey) {
-                    Timber.d("Explore cache belongs to %s, current is %s; skipping restore", parsedCache.authKey, currentAuthKey)
+                    Timber.d("Skipping Explore cache for another YouTube channel")
                     return false
                 }
                 val activeFilter = loadContentFilter()
@@ -962,22 +971,14 @@ class ExploreViewModel @Inject constructor(
      * Returns the account key used to tag/validate the disk cache.
      */
     private suspend fun syncYouTubeAuth(): String {
-        val raw = runCatching { datastoreRepository.cookies.first().toRawCookie() }.getOrDefault("")
-        val hasAuth = raw.contains("SAPISID=") || raw.contains("__Secure-3PAPISID=") || raw.contains("__Secure-1PAPISID=")
-        val dataSyncId = runCatching { datastoreRepository.dataSyncId.first() }.getOrNull()
-        if (!dataSyncId.isNullOrBlank() && YouTube.dataSyncId != dataSyncId) {
-            YouTube.dataSyncId = dataSyncId
+        val session = datastoreRepository.youtubeSession.first()
+        val previous = YouTube.currentPlaybackAuthState()
+        if (!session.sameAccountAs(previous)) {
+            YouTube.authState = session.copy(webClientPoTokenEnabled = previous.webClientPoTokenEnabled)
         }
-        if (hasAuth) {
-            if (YouTube.cookie != raw) {
-                YouTube.cookie = raw
-                YouTube.invalidateHomeCache()
-            }
-            YouTube.useLoginForBrowse = true
-        }
-        if (!hasAuth) return "anon"
-        val account = runCatching { datastoreRepository.ytUsername.first() }.getOrDefault("")
-        return "auth:" + account.ifBlank { "account" }
+        YouTube.useLoginForBrowse = session.hasLoginCookie
+        if (!session.hasLoginCookie) return "anon"
+        return "auth:" + session.fingerprint
     }
 
     private fun classifyHomeShelves(input: List<HomePage.Section>): HomeShelves {

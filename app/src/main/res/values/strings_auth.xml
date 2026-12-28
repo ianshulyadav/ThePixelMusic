@@ -90,4 +90,10 @@
     <string name="auth_error_no_cookies">No cookies found. Log in first.</string>
     <string name="auth_error_netease_login_incomplete">Login not detected yet. Complete NetEase login before pressing Done.</string>
     <string name="auth_error_qq_login_incomplete">Login not detected yet. Complete QQ Music login before pressing Done.</string>
+    <string name="yt_switch_channel">Switch YouTube channel</string>
+    <string name="yt_choose_channel">Choose a channel</string>
+    <string name="yt_personal">Personal channel</string>
+    <string name="yt_brand">Brand Account</string>
+    <string name="yt_only_channel">YouTube returned one channel for this Google account.</string>
+    <string name="yt_channel_hint">Choose which channel to use for YouTube Music. Your local music stays on this device.</string>
 </resources>

@@ -81,6 +81,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import unshoo.ianshulyadav.pixelmusic.innertube.models.response.YouTubeChannel
+import unshoo.ianshulyadav.pixelmusic.innertube.models.response.parseYouTubeChannels
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -108,6 +110,7 @@ object YouTube {
         get() = mutableAuthState.value
         set(value) {
             val normalized = value.normalized()
+            if (!mutableAuthState.value.sameAccountAs(normalized)) invalidateHomeCache()
             innerTube.applyAuthState(normalized)
             mutableAuthState.value = normalized
         }
@@ -1868,6 +1871,22 @@ object YouTube {
                 } ?: false
             }
             .jsonPrimitive.content
+    }
+
+    internal suspend fun channels(session: PlaybackAuthState): List<YouTubeChannel> {
+        if (!session.hasLoginCookie) return emptyList()
+        for (web in listOf(true, false)) {
+            try {
+                val body = innerTube.channelList(session, web).bodyAsText()
+                val channels = parseYouTubeChannels(Json.parseToJsonElement(body))
+                if (channels.isNotEmpty()) return channels
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Try the Music client if the web switcher is unavailable.
+            }
+        }
+        return emptyList()
     }
 
     suspend fun accountInfo(session: PlaybackAuthState = authState): Result<AccountInfo> = runCatching {

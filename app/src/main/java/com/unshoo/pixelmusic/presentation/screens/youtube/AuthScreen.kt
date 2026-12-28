@@ -68,6 +68,7 @@ fun AuthScreen(onBack: () -> Unit, authViewModel: AuthViewModel = hiltViewModel(
         if (!saving) {
             when {
                 signingIn && web?.canGoBack() == true -> web.goBack()
+                authViewModel.backToChannels() -> Unit
                 hasAccounts && (adding || step != LoginStep.Browser) -> chooseAccount()
                 else -> onBack()
             }
@@ -128,7 +129,10 @@ fun AuthScreen(onBack: () -> Unit, authViewModel: AuthViewModel = hiltViewModel(
                         onRetry = { attempt++ }
                     )
                 }
-                is LoginStep.Confirm -> ConfirmChannel(current, authViewModel::connect, chooseAccount)
+                is LoginStep.PickChannel -> YouTubeChannelPicker(current, authViewModel::chooseChannel, chooseAccount)
+                is LoginStep.Confirm -> ConfirmChannel(current, authViewModel::connect) {
+                    if (!authViewModel.backToChannels()) chooseAccount()
+                }
                 else -> Column(
                     Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -137,8 +141,8 @@ fun AuthScreen(onBack: () -> Unit, authViewModel: AuthViewModel = hiltViewModel(
                     if (current == LoginStep.VerificationFailed) {
                         Text(stringResource(R.string.yt_login_profile_error), textAlign = TextAlign.Center)
                         Button(onClick = authViewModel::checkProfile) { Text(stringResource(R.string.action_try_again)) }
-                        TextButton(onClick = chooseAccount) {
-                            Text(stringResource(R.string.yt_login_back_to_sign_in))
+                        TextButton(onClick = { if (!authViewModel.backToChannels()) chooseAccount() }) {
+                            Text(stringResource(R.string.auth_cd_back))
                         }
                     } else {
                         CircularProgressIndicator()
@@ -166,7 +170,7 @@ private fun ChannelPicker(
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         channels.forEach { channel ->
             val active = channel.id == "active"
-            Surface(onClick = { onSelect(channel.id) }, enabled = !active,
+            Surface(onClick = { onSelect(channel.id) },
                 shape = MaterialTheme.shapes.large,
                 color = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer) {
                 Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically,
@@ -178,9 +182,10 @@ private fun ChannelPicker(
                         Text(channel.name.ifBlank { stringResource(R.string.yt_login_ready) },
                             style = MaterialTheme.typography.titleMedium)
                         if (channel.handle.isNotBlank()) Text(channel.handle, style = MaterialTheme.typography.bodyMedium)
-                        if (active) Text(stringResource(R.string.yt_current), style = MaterialTheme.typography.labelMedium)
+                        if (active) Text(stringResource(R.string.yt_switch_channel),
+                            style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                     }
-                    if (active) Icon(Icons.Rounded.Check, null)
+                    if (active) Icon(Icons.AutoMirrored.Rounded.ArrowForward, stringResource(R.string.yt_switch_channel))
                     else IconButton(onClick = { removing = channel }) {
                         Icon(Icons.Rounded.Close, stringResource(R.string.yt_remove))
                     }
@@ -203,6 +208,44 @@ private fun ChannelPicker(
             dismissButton = { TextButton(onClick = { removing = null }) {
                 Text(stringResource(android.R.string.cancel))
             } })
+    }
+}
+
+@Composable
+private fun YouTubeChannelPicker(
+    options: LoginStep.PickChannel,
+    onSelect: (Int) -> Unit,
+    onCancel: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(stringResource(R.string.yt_choose_channel), style = MaterialTheme.typography.headlineMedium,
+            fontFamily = ActualGoogleSansRounded, fontWeight = FontWeight.Bold)
+        Text(stringResource(if (options.channels.size == 1) R.string.yt_only_channel else R.string.yt_channel_hint),
+            color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+        options.channels.forEachIndexed { index, channel ->
+            val current = options.current == index
+            Surface(onClick = { if (current) onCancel() else onSelect(index) },
+                color = if (current) colors.primaryContainer else colors.surfaceContainer,
+                shape = MaterialTheme.shapes.large) {
+                Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    val logo = painterResource(R.drawable.ic_youtube_music)
+                    AsyncImage(channel.avatar, null, Modifier.size(52.dp).clip(CircleShape),
+                        placeholder = logo, fallback = logo, error = logo, contentScale = ContentScale.Crop)
+                    Column(Modifier.weight(1f)) {
+                        Text(channel.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        channel.handle?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                        Text(stringResource(if (channel.pageId == null) R.string.yt_personal else R.string.yt_brand),
+                            style = MaterialTheme.typography.labelMedium, color = colors.primary)
+                    }
+                    if (current) Icon(Icons.Rounded.Check, stringResource(R.string.yt_current))
+                    else Icon(Icons.AutoMirrored.Rounded.ArrowForward, null)
+                }
+            }
+        }
+        TextButton(onClick = onCancel) { Text(stringResource(R.string.yt_login_another)) }
     }
 }
 
