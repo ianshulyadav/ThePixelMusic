@@ -575,7 +575,8 @@ fun HomeScreen(
                     }
                 }
                 val showHomeLoading = if (isEffectivelyOnline) {
-                    !isInitialFetchFinished || isQuickPicksLoading
+                    quickPicks.isEmpty() && yourMixSongs.isEmpty() &&
+                        (!isInitialFetchFinished || isQuickPicksLoading)
                 } else {
                     yourMixSongs.isEmpty() && quickPicks.isEmpty() && !offlineLoaderTimedOut
                 }

@@ -60,7 +60,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
-import kotlinx.coroutines.launch
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -98,7 +97,6 @@ import com.unshoo.pixelmusic.presentation.screens.podcast.PodcastCardColors
 import androidx.compose.ui.unit.lerp
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.unshoo.pixelmusic.data.preferences.AlbumArtPaletteStyle
-import com.unshoo.pixelmusic.presentation.utils.CardColorExtractor
 import com.unshoo.pixelmusic.ui.theme.ExpressiveSprings
 import com.unshoo.pixelmusic.ui.theme.GoogleSansRounded
 import com.unshoo.pixelmusic.ui.theme.LocalPixelMusicDarkTheme
@@ -193,40 +191,6 @@ private fun rememberExploreCardColors(artworkUrl: String?): PodcastCardColors {
     )
     return remember(palette) {
         PodcastCardColors(palette.container, palette.content, palette.subContent, palette.accent, palette.onAccent)
-    }
-}
-
-private const val MAX_PREFETCH_EXPLORE_COLORS = 12
-private const val PREFETCH_EXPLORE_DELAY_MS = 150L
-private const val PREFETCH_EXPLORE_BATCH_SIZE = 2
-
-/**
- * Lightly warms only uncached above-the-fold card ARGB colors (no HCT warm-up, no 96-URL flood)
- * after a brief delay so visible [SmartImage] loads are not starved on page entry.
- */
-suspend fun prefetchExploreCardColors(
-    context: android.content.Context,
-    artworkUrls: List<String>,
-) {
-    val pending = artworkUrls
-        .asSequence()
-        .filter { it.isNotBlank() }
-        .distinct()
-        .filter { CardColorExtractor.peekColorArgb(it) == null }
-        .take(MAX_PREFETCH_EXPLORE_COLORS)
-        .toList()
-    if (pending.isEmpty()) return
-
-    kotlinx.coroutines.delay(PREFETCH_EXPLORE_DELAY_MS)
-    val batches = pending.chunked(PREFETCH_EXPLORE_BATCH_SIZE)
-    for (batch in batches) {
-        kotlinx.coroutines.coroutineScope {
-            for (url in batch) {
-                launch {
-                    CardColorExtractor.extractColorArgb(context, url)
-                }
-            }
-        }
     }
 }
 
@@ -391,11 +355,12 @@ internal fun ExploreStackTrackRow(
     palette: PodcastCardColors? = null,
 ) {
     val haptics = LocalHapticFeedback.current
-    val tinted = rememberExploreCardColors(item.artworkUrl)
     val scheme = MaterialTheme.colorScheme
     // Rows sit on one quiet surface so a page reads as a list, not a stack of coloured bars;
     // the row now playing takes its artwork colour.
-    val colors = palette ?: if (background != null || item.isCurrent) tinted else PodcastCardColors(
+    val colors = palette ?: if (background != null || item.isCurrent) {
+        rememberExploreCardColors(item.artworkUrl)
+    } else PodcastCardColors(
         scheme.surfaceContainer, scheme.onSurface, scheme.onSurfaceVariant, scheme.primary, scheme.onPrimary,
     )
     val pill = rowHeight / 2

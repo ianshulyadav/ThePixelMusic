@@ -22,10 +22,9 @@ import coil.request.ImageRequest
 import coil.request.SuccessResult
 import coil.size.Precision
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -34,7 +33,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import java.util.concurrent.ConcurrentHashMap
 import timber.log.Timber
 
 /**
@@ -44,7 +42,7 @@ import timber.log.Timber
  * - In-flight deduplication: Simultaneous requests for the same image share a single Deferred job.
  * - L1: LruCache<String, Int> 500 entries (instant UI thread hits).
  * - L2: Bounded JSON disk cache in cacheDir (500 entries) with debounced async saves.
- * - Downscaled Coil sample (24x24) + Palette maximumColorCount(4) for sub-millisecond extraction.
+ * - Downscaled Coil sample (32x32) + Palette maximumColorCount(4) for sub-millisecond extraction.
  * - 120ms composable debounce cancels work during fast fling/scroll.
  */
 object CardColorExtractor {
@@ -57,16 +55,27 @@ object CardColorExtractor {
 
     val colorCache = LruCache<String, Int>(MAX_MEMORY_ENTRIES)
 
+    // Coil can re-decode a small software sample from the visible cover's disk entry.
+    // Never read back hardware bitmaps or issue a second, differently sized network request on a hit.
+    private data class Cover(val data: String, val diskKey: String)
+    private val covers = LruCache<String, Cover>(128)
+
+    internal fun rememberCover(url: String, data: String, diskKey: String) {
+        if (data.startsWith("https://") && peekColorArgb(url) == null) {
+            covers.put(url, Cover(data, diskKey))
+        }
+    }
+
     private val diskMap = LinkedHashMap<String, Int>(MAX_DISK_ENTRIES, 0.75f, true)
     private val diskMutex = Mutex()
     private val extractionSemaphore = Semaphore(2) // Keep background color sampling light so SmartImage wins decode/network
-    private val inFlightMap = ConcurrentHashMap<String, Deferred<Int?>>()
 
     @Volatile
     private var isInitialized = false
 
     private var appContext: Context? = null
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val loads = SharedArtworkLoads<Int?>(appScope)
 
     @Volatile
     private var pendingSaveJob: kotlinx.coroutines.Job? = null
@@ -172,28 +181,21 @@ object CardColorExtractor {
             }
         }
 
-        // 3. Deduplication: Join existing in-flight deferred job if already running
-        val existing = inFlightMap[imageUrl]
-        if (existing != null) {
-            return existing.await()
-        }
-
-        val deferred = appScope.async(Dispatchers.IO, start = kotlinx.coroutines.CoroutineStart.LAZY) {
+        val ctx = context.applicationContext
+        return loads.load(imageUrl) {
             extractionSemaphore.withPermit {
                 colorCache.get(imageUrl)?.let { return@withPermit it }
                 try {
-                    val ctx = context.applicationContext
                     val loader = ctx.imageLoader
-                    // Fetch the smallest artwork variant (96px, the size list thumbnails use, so
-                    // it is often already on disk) instead of the full-size original: a 32px
-                    // sample needs no more, and full-size downloads slowed the whole feed.
-                    val smallModel = com.unshoo.pixelmusic.presentation.components.smartImageOptimizedModel(
+                    val cover = covers.get(imageUrl)
+                    val smallModel = cover?.data ?: com.unshoo.pixelmusic.presentation.components.smartImageOptimizedModel(
                         imageUrl,
                         com.unshoo.pixelmusic.presentation.components.SmartImageCompactListTargetSize,
                         isThumbnail = false
                     ) ?: imageUrl
                     val request = ImageRequest.Builder(ctx)
                         .data(smallModel)
+                        .apply { if (cover != null) diskCacheKey(cover.diskKey) }
                         .allowHardware(false)
                         .size(32) // 32x32 sample size for lightning-fast color extraction without frame drops
                         .precision(Precision.INEXACT)
@@ -240,28 +242,21 @@ object CardColorExtractor {
                         }
                     }
                     null
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     Timber.d(e, "extractColor failed for $imageUrl")
                     null
                 }
             }
         }
-
-        // Publish before starting, even if prefetch and composition miss the cache together.
-        val winner = inFlightMap.putIfAbsent(imageUrl, deferred)
-        if (winner != null) {
-            deferred.cancel()
-            return winner.await()
-        }
-        deferred.invokeOnCompletion { inFlightMap.remove(imageUrl, deferred) }
-        deferred.start()
-        return deferred.await()
     }
 
     /** Invalidate a single entry */
     fun invalidate(imageUrl: String) {
+        covers.remove(imageUrl)
         colorCache.remove(imageUrl)
-        inFlightMap.remove(imageUrl)
+        loads.invalidate(imageUrl)
         appScope.launch {
             diskMutex.withLock { diskMap.remove(imageUrl) }
             scheduleDiskSave()
@@ -281,8 +276,9 @@ object CardColorExtractor {
 
     /** Clear all cache entries */
     fun clearAll() {
+        covers.evictAll()
         colorCache.evictAll()
-        inFlightMap.clear()
+        loads.clear()
         appScope.launch {
             diskMutex.withLock { diskMap.clear() }
             try {

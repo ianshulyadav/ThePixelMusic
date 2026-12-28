@@ -339,8 +339,8 @@ object AppModule {
             // Separate I/O fetching from CPU bitmap decode/transform so slow network calls
             // or Telegram lookups can never starve decoding of cached/local covers.
             .fetcherDispatcher(Dispatchers.IO)
-            .decoderDispatcher(Dispatchers.Default.limitedParallelism(if (isLowRamDevice) 2 else 4))
-            .transformationDispatcher(Dispatchers.Default.limitedParallelism(if (isLowRamDevice) 1 else 2))
+            .decoderDispatcher(Dispatchers.Default.limitedParallelism(if (isLowEndDevice) 2 else 4))
+            .transformationDispatcher(Dispatchers.Default.limitedParallelism(if (isLowEndDevice) 1 else 2))
             .allowHardware(!isLowRamDevice)
             .allowRgb565(isLowRamDevice)
             // Disable global crossfade so list scrolling never allocates transition drawables;

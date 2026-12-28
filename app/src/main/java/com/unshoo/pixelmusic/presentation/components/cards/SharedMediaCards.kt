@@ -57,6 +57,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.unshoo.pixelmusic.data.preferences.AlbumArtPaletteStyle
+import com.unshoo.pixelmusic.presentation.components.LocalFeedArtworkMotion
 import com.unshoo.pixelmusic.presentation.components.SmartImage
 import com.unshoo.pixelmusic.presentation.components.SmartImageCompactListTargetSize
 import com.unshoo.pixelmusic.presentation.components.bounceClick
@@ -160,6 +161,8 @@ object SharedShapeTokens {
 object ArtworkCardPaletteCache {
     private data class PaletteKey(val argb: Int, val styleOrdinal: Int, val isDark: Boolean)
 
+    // Serialize cold HCT solves so several cards appearing together don't occupy all CPU cores.
+    private val paletteDispatcher = Dispatchers.Default.limitedParallelism(1)
     private val schemeCache = LruCache<Long, ColorSchemePair>(320)
     private val paletteCache = LruCache<PaletteKey, CardPalette>(384)
 
@@ -172,7 +175,7 @@ object ArtworkCardPaletteCache {
         isDark: Boolean,
     ): CardPalette {
         peekPalette(argb, style, isDark)?.let { return it }
-        return withContext(Dispatchers.Default) {
+        return withContext(paletteDispatcher) {
             paletteFor(argb, style, isDark)
         }
     }
@@ -231,17 +234,23 @@ fun rememberSharedCardPalette(
 
     var resolvedPalette by remember(artworkUrl, style, isDark) { mutableStateOf<CardPalette?>(null) }
     if (!artworkUrl.isNullOrBlank() && resolvedPalette == null) {
-        LaunchedEffect(artworkUrl, style, isDark) {
+        val motion = LocalFeedArtworkMotion.current
+        LaunchedEffect(artworkUrl, style, isDark, motion) {
+            motion?.awaitPaletteWindow()
             val cachedArgb = CardColorExtractor.peekColorArgb(artworkUrl)
             val argb = if (cachedArgb != null) {
                 cachedArgb
             } else {
                 // Short debounce cancels extraction when the user flings straight past a card.
                 delay(120L)
+                motion?.awaitPaletteWindow()
                 CardColorExtractor.extractColorArgb(context, artworkUrl)
             }
             if (argb != null) {
-                resolvedPalette = ArtworkCardPaletteCache.resolvePaletteAsync(argb, style, isDark)
+                motion?.awaitPaletteWindow()
+                val palette = ArtworkCardPaletteCache.resolvePaletteAsync(argb, style, isDark)
+                motion?.awaitPaletteWindow()
+                resolvedPalette = palette
             }
         }
     }

@@ -273,12 +273,15 @@ internal fun rememberArtworkCardColor(
         androidx.compose.runtime.mutableStateOf(fallback)
     }
     if (!imageUrl.isNullOrBlank()) {
+        val motion = LocalFeedArtworkMotion.current
         androidx.compose.runtime.LaunchedEffect(imageUrl, isDark, retone) {
             // Short debounce cancels extraction when the user flings straight past a card.
             kotlinx.coroutines.delay(120L)
+            motion?.awaitPaletteWindow()
             val argb = com.unshoo.pixelmusic.presentation.utils.CardColorExtractor.peekColorArgb(imageUrl)
                 ?: com.unshoo.pixelmusic.presentation.utils.CardColorExtractor.extractColorArgb(context, imageUrl)
                 ?: return@LaunchedEffect
+            motion?.awaitPaletteWindow()
             target = retone(argb, isDark)
         }
     }

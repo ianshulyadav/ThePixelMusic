@@ -1,24 +1,16 @@
 package com.unshoo.pixelmusic.presentation.components
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.staggeredgrid.LazyHorizontalStaggeredGrid
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -41,15 +33,26 @@ private const val HomeRecentlyPlayedPillsPerColumn = 3
 internal const val RecentlyPlayedSectionMinSongsToShow = 4
 private val HomeRecentlyPlayedDefaultContentPadding = PaddingValues(horizontal = 8.dp)
 
-private data class RecentlyPlayedPillCell(
-    val item: RecentlyPlayedSongUiModel,
-    val width: Dp
-)
-
-private data class RecentlyPlayedPillRow(
-    val pills: List<RecentlyPlayedPillCell>,
-    val contentWidth: Dp
-)
+/** A single horizontal viewport. Offscreen pills do not load covers or resolve palettes. */
+@Composable
+internal fun SongPillRail(
+    count: Int,
+    contentPadding: PaddingValues,
+    pill: @Composable (Int) -> Unit,
+) {
+    if (count == 0) return
+    val rows = minOf(count, HomeRecentlyPlayedPillsPerColumn)
+    val height = HomeRecentlyPlayedPillHeight * rows + HomeRecentlyPlayedPillSpacing * (rows - 1)
+    LazyHorizontalStaggeredGrid(
+        rows = StaggeredGridCells.Fixed(rows),
+        modifier = Modifier.fillMaxWidth().height(height),
+        horizontalItemSpacing = HomeRecentlyPlayedPillSpacing,
+        verticalArrangement = Arrangement.spacedBy(HomeRecentlyPlayedPillSpacing),
+        contentPadding = contentPadding,
+    ) {
+        items(count = count) { index -> pill(index) }
+    }
+}
 
 @Composable
 fun RecentlyPlayedSection(
@@ -63,30 +66,6 @@ fun RecentlyPlayedSection(
 ) {
     val visibleSongs = remember(songs) { songs.take(HomeRecentlyPlayedPillsLimit) }
     if (visibleSongs.size < RecentlyPlayedSectionMinSongsToShow) return
-
-    val layoutDirection = LocalLayoutDirection.current
-    val startContentPadding = remember(contentPadding, layoutDirection) {
-        contentPadding.calculateLeftPadding(layoutDirection)
-    }
-    val endContentPadding = remember(contentPadding, layoutDirection) {
-        contentPadding.calculateRightPadding(layoutDirection)
-    }
-    val songRows = remember(visibleSongs, startContentPadding, endContentPadding) {
-        buildRecentlyPlayedPillRows(
-            visibleSongs = visibleSongs,
-            startContentPadding = startContentPadding,
-            endContentPadding = endContentPadding
-        )
-    }
-    val maxRowContentWidth = remember(songRows) {
-        songRows.maxOfOrNull { it.contentWidth } ?: 0.dp
-    }
-    val sharedScrollState = rememberScrollState()
-
-    val actualRecentlyPlayedRowsCount = songRows.count { it.pills.isNotEmpty() }
-    val sectionHeight = if (actualRecentlyPlayedRowsCount > 0) {
-        HomeRecentlyPlayedPillHeight * actualRecentlyPlayedRowsCount + HomeRecentlyPlayedPillSpacing * (actualRecentlyPlayedRowsCount - 1)
-    } else 0.dp
 
     Column(
         modifier = modifier
@@ -102,102 +81,19 @@ fun RecentlyPlayedSection(
             ),
         )
 
-        // Exactly three stacked rows (staggered look with variable-width pills).
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = sectionHeight)
-                .horizontalScroll(state = sharedScrollState)
-        ) {
-            Column(
-                modifier = Modifier
-                    .width(maxRowContentWidth)
-                    .height(sectionHeight),
-                verticalArrangement = Arrangement.spacedBy(HomeRecentlyPlayedPillSpacing),
-                horizontalAlignment = Alignment.Start
-            ) {
-                songRows.forEach { row ->
-                    if (row.pills.isEmpty()) {
-                        Spacer(modifier = Modifier.height(HomeRecentlyPlayedPillHeight))
-                    } else {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(HomeRecentlyPlayedPillHeight),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(HomeRecentlyPlayedPillSpacing)
-                        ) {
-                            if (startContentPadding > 0.dp) {
-                                Spacer(modifier = Modifier.width(startContentPadding))
-                            }
-                             row.pills.forEach { cell ->
-                                 key(cell.item.song.id) {
-                                     RecentlyPlayedPill(
-                                         item = cell.item,
-                                         width = cell.width,
-                                         isCurrentSong = currentSongId == cell.item.song.id,
-                                         onClick = { onSongClick(cell.item.song) }
-                                     )
-                                 }
-                             }
-                            if (endContentPadding > 0.dp) {
-                                Spacer(modifier = Modifier.width(endContentPadding))
-                            }
-                            val trailingGap = (maxRowContentWidth - row.contentWidth).coerceAtLeast(0.dp)
-                            if (trailingGap > 0.dp) {
-                                Spacer(modifier = Modifier.width(trailingGap))
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-private fun buildRecentlyPlayedPillRows(
-    visibleSongs: List<RecentlyPlayedSongUiModel>,
-    startContentPadding: Dp,
-    endContentPadding: Dp
-): List<RecentlyPlayedPillRow> {
-    val rows = MutableList(HomeRecentlyPlayedPillsPerColumn) { mutableListOf<RecentlyPlayedPillCell>() }
-    val rowPillsWidths = MutableList(HomeRecentlyPlayedPillsPerColumn) { 0.dp }
-    val rowTargets = resolveRecentlyPlayedRowTargets(visibleSongs.size)
-
-    var itemIndex = 0
-    for (columnIndex in 0 until rowTargets[0]) {
-        for (rowIndex in 0 until HomeRecentlyPlayedPillsPerColumn) {
-            if (itemIndex >= visibleSongs.size) break
-            if (columnIndex >= rowTargets[rowIndex]) continue
-
-            val item = visibleSongs[itemIndex++]
-            val cellWidth = SongPillMetrics.widthFor(item.song.title, item.song.displayArtist)
-            val spacingBefore = if (rows[rowIndex].isNotEmpty()) HomeRecentlyPlayedPillSpacing else 0.dp
-            rows[rowIndex] += RecentlyPlayedPillCell(
+        SongPillRail(visibleSongs.size, contentPadding) { index ->
+            val item = visibleSongs[index]
+            val song = item.song
+            RecentlyPlayedPill(
                 item = item,
-                width = cellWidth
+                width = remember(song.title, song.displayArtist) {
+                    SongPillMetrics.widthFor(song.title, song.displayArtist)
+                },
+                isCurrentSong = currentSongId == song.id,
+                onClick = { onSongClick(song) }
             )
-            rowPillsWidths[rowIndex] = rowPillsWidths[rowIndex] + spacingBefore + cellWidth
         }
     }
-
-    return rows.mapIndexed { rowIndex, pills ->
-        val rowWidth = rowPillsWidths[rowIndex] + startContentPadding + endContentPadding
-        RecentlyPlayedPillRow(
-            pills = pills,
-            contentWidth = rowWidth
-        )
-    }
-}
-
-private fun resolveRecentlyPlayedRowTargets(totalItems: Int): IntArray {
-    val base = totalItems / HomeRecentlyPlayedPillsPerColumn
-    val remainder = totalItems % HomeRecentlyPlayedPillsPerColumn
-    return intArrayOf(
-        base + if (remainder > 0) 1 else 0,
-        base + if (remainder > 1) 1 else 0,
-        base
-    )
 }
 
 @Immutable

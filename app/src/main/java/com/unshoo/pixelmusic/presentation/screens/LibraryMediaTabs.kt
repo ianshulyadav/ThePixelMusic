@@ -1,7 +1,6 @@
 @file:OptIn(
     ExperimentalMaterial3ExpressiveApi::class,
-    ExperimentalMaterial3Api::class,
-    kotlinx.coroutines.FlowPreview::class
+    ExperimentalMaterial3Api::class
 )
 
 package com.unshoo.pixelmusic.presentation.screens
@@ -69,7 +68,7 @@ import com.unshoo.pixelmusic.presentation.components.artistFastScrollLabel
 import com.unshoo.pixelmusic.presentation.utils.pagedKey
 import com.unshoo.pixelmusic.presentation.viewmodel.PlayerViewModel
 import com.unshoo.pixelmusic.presentation.viewmodel.PlaylistUiState
-import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import androidx.compose.ui.text.style.TextOverflow
@@ -78,6 +77,7 @@ import androidx.compose.ui.text.style.TextOverflow
 @Composable
 fun LibraryAlbumsTab(
     albums: LazyPagingItems<Album>,
+    isActivePage: Boolean,
     recommendedAlbums: List<Album> = emptyList(),
     isLoading: Boolean,
     playerViewModel: PlayerViewModel,
@@ -158,58 +158,25 @@ fun LibraryAlbumsTab(
         pendingAlbumSortScrollReset = false
     }
 
-    // P2-3: Debounce 150ms to avoid firing on every scroll frame.
-    // Reduced prefetchCount from 10 to 4 to lower memory/IO pressure.
-    LaunchedEffect(albums, recommendations, gridState, listState, isListView) {
-        if (isListView) {
-            snapshotFlow { listState.layoutInfo }
-                .debounce(150)
-                .distinctUntilChanged()
-                .collect { layoutInfo ->
-                    val visibleItemsInfo = layoutInfo.visibleItemsInfo
-                    if (visibleItemsInfo.isNotEmpty() && albums.itemCount > 0) {
-                        val lastVisibleItemIndex = visibleItemsInfo.last().index - recommendationCount
-                        val totalItemsCount = albums.itemCount
-                        val prefetchThreshold = 5
-                        val prefetchCount = 4
-
-                        if (totalItemsCount > lastVisibleItemIndex + 1 && lastVisibleItemIndex + prefetchThreshold >= totalItemsCount - prefetchCount) {
-                            val startIndexToPrefetch = lastVisibleItemIndex + 1
-                            val endIndexToPrefetch = (startIndexToPrefetch + prefetchCount).coerceAtMost(totalItemsCount)
-
-                            (startIndexToPrefetch until endIndexToPrefetch).forEach { indexToPrefetch ->
-                                val album = if (indexToPrefetch in 0 until albums.itemCount) albums.peek(indexToPrefetch) else null
-                                album?.albumArtUriString?.let { uri ->
-                                    prefetchSmartImage(context, uri, SmartImageIntermediateTargetSize)
-                                }
-                            }
-                        }
-                    }
-                }
-        } else {
-            snapshotFlow { gridState.layoutInfo }
-                .debounce(150)
-                .distinctUntilChanged()
-                .collect { layoutInfo ->
-                    val visibleItemsInfo = layoutInfo.visibleItemsInfo
-                    if (visibleItemsInfo.isNotEmpty() && albums.itemCount > 0) {
-                        val lastVisibleItemIndex = visibleItemsInfo.last().index - recommendationCount
-                        val totalItemsCount = albums.itemCount
-                        val prefetchThreshold = 5
-                        val prefetchCount = 4
-
-                        if (totalItemsCount > lastVisibleItemIndex + 1 && lastVisibleItemIndex + prefetchThreshold >= totalItemsCount - prefetchCount) {
-                            val startIndexToPrefetch = lastVisibleItemIndex + 1
-                            val endIndexToPrefetch = (startIndexToPrefetch + prefetchCount).coerceAtMost(totalItemsCount)
-
-                            (startIndexToPrefetch until endIndexToPrefetch).forEach { indexToPrefetch ->
-                                val album = if (indexToPrefetch in 0 until albums.itemCount) albums.peek(indexToPrefetch) else null
-                                album?.albumArtUriString?.let { uri ->
-                                    prefetchSmartImage(context, uri, SmartImageCardTargetSize)
-                                }
-                            }
-                        }
-                    }
+    // Observe a small index rather than enqueueing an entire layout snapshot every frame.
+    // Paging's peek does not trigger another page load. Ignore offscreen pager neighbours.
+    val motion = com.unshoo.pixelmusic.presentation.components.LocalFeedArtworkMotion.current
+    LaunchedEffect(albums, recommendationCount, gridState, listState, isListView, motion, isActivePage) {
+        if (!isActivePage) return@LaunchedEffect
+        snapshotFlow {
+            val last = if (isListView) {
+                if (listState.isScrollInProgress) null else listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
+            } else {
+                if (gridState.isScrollInProgress) null else gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
+            }
+            last?.minus(recommendationCount)
+        }.collectLatest { last ->
+            if (last == null || last < 0) return@collectLatest
+            kotlinx.coroutines.delay(180L)
+            motion?.awaitPaletteWindow()
+            val size = if (isListView) SmartImageIntermediateTargetSize else SmartImageCardTargetSize
+            for (index in last + 1 until minOf(last + 3, albums.itemCount)) {
+                albums.peek(index)?.albumArtUriString?.let { prefetchSmartImage(context, it, size) }
             }
         }
     }

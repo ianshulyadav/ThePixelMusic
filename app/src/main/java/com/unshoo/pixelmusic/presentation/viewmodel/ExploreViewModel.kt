@@ -1866,14 +1866,18 @@ class ExploreViewModel @Inject constructor(
                 val page = withContext(ioDispatcher) {
                     YouTube.home(continuation = continuation).getOrThrow()
                 }
-                val newShelves = withContext(defaultDispatcher) { classifyHomeShelves(page.sections) }
                 if (!isCurrentRequest()) return@launch
-
                 val current = _uiState.value
                 val previousSections = if (isCategory) current.explorePageSections else current.homePageSections
-                val mergedSections = (previousSections + newShelves.sections).distinctBy { it.title }
+                // Mapping the full feed allocates song models and formats durations. Do it away
+                // from the scroll frame, then recheck the request after the suspension.
+                val (mergedSections, uiSections) = withContext(defaultDispatcher) {
+                    val newShelves = classifyHomeShelves(page.sections)
+                    val merged = (previousSections + newShelves.sections).distinctBy { it.title }
+                    merged to merged.map { it.toUiModel() }
+                }
+                if (!isCurrentRequest()) return@launch
                 val nextContinuation = page.continuation?.takeIf { it != continuation }
-                val uiSections = mergedSections.map { it.toUiModel() }
                 _sectionsState.value = uiSections
 
                 _uiState.update {

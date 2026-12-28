@@ -15,7 +15,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,7 +36,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.rememberScrollState
 import android.widget.Toast
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -80,7 +78,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.runtime.key
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import kotlinx.coroutines.launch
@@ -125,14 +122,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
 // Pill sizes match Home's Recently Played pills.
-private val QuickPicksPillHeight = SongPillMetrics.Height
-private val QuickPicksPillSpacing = 8.dp
-private const val QuickPicksPillsPerColumn = 3
-private const val QuickPicksLimit = 48
 private const val QuickPicksListLimit = 24
-
-private data class QuickPicksPillCell(val song: Song, val width: Dp)
-private data class QuickPicksPillRow(val pills: List<QuickPicksPillCell>, val contentWidth: Dp)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -568,43 +558,18 @@ fun QuickPicksSection(
                 }
             }
         } else {
-            // Same look as Recently Played: three staggered rows, each pill as wide as its
-            // text needs and coloured from its own artwork, scrolled together.
-            val rows = remember(songs) {
-                val count = minOf((songs.size / 3) * 3, QuickPicksLimit, QuickPicksListLimit)
-                buildQuickPickRows(songs.take(count))
-            }
-            val sectionHeight = if (rows.isEmpty()) 0.dp else
-                QuickPicksPillHeight * QuickPicksPillsPerColumn + QuickPicksPillSpacing * (QuickPicksPillsPerColumn - 1)
-            val maxRowWidth = remember(rows) { rows.maxOfOrNull { it.contentWidth } ?: 0.dp }
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(sectionHeight)
-                    .horizontalScroll(rememberScrollState())
-            ) {
-                Column(
-                    modifier = Modifier
-                        .width(maxRowWidth + 16.dp)
-                        .padding(horizontal = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(QuickPicksPillSpacing)
-                ) {
-                    rows.forEach { row ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(QuickPicksPillSpacing)) {
-                            row.pills.forEach { cell ->
-                                key(cell.song.id) {
-                                    QuickPickPill(
-                                        song = cell.song,
-                                        width = cell.width,
-                                        isCurrent = cell.song.id == (currentPlayingId ?: currentSongId),
-                                        isPlaying = cell.song.id == activePlayingSongId,
-                                        onClick = { onSongClick(cell.song) }
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
+            val count = minOf(songs.size, QuickPicksListLimit)
+            SongPillRail(count, PaddingValues(horizontal = 8.dp)) { index ->
+                val song = songs[index]
+                QuickPickPill(
+                    song = song,
+                    width = remember(song.title, song.displayArtist) {
+                        SongPillMetrics.widthFor(song.title, song.displayArtist)
+                    },
+                    isCurrent = song.id == (currentPlayingId ?: currentSongId),
+                    isPlaying = song.id == activePlayingSongId,
+                    onClick = { onSongClick(song) }
+                )
             }
         }
     }
@@ -761,11 +726,14 @@ internal fun rememberAlbumVibrantColor(
     }
 
     if (initialArgb == null && !imageUrl.isNullOrBlank()) {
+        val motion = LocalFeedArtworkMotion.current
         LaunchedEffect(imageUrl, fallbackColor) {
             delay(150L)
+            motion?.awaitPaletteWindow()
             val argb = CardColorExtractor.peekColorArgb(imageUrl)
                 ?: CardColorExtractor.extractColorArgb(context, imageUrl)
             if (argb != null) {
+                motion?.awaitPaletteWindow()
                 targetColor = Color(argb)
             }
         }
@@ -799,22 +767,6 @@ private fun QuickPickPill(
         palette = palette,
         onClick = onClick,
     )
-}
-
-private fun buildQuickPickRows(songs: List<Song>): List<QuickPicksPillRow> {
-    val groups = songs.chunked(QuickPicksPillsPerColumn).take(QuickPicksLimit / QuickPicksPillsPerColumn)
-    // Each pill sized to its own text, so the rows stagger like Recently Played.
-    val columns = groups.map { group -> group.map { QuickPicksPillCell(it, SongPillMetrics.widthFor(it.title, it.displayArtist)) } }
-    // Transpose columns -> rows
-    val rows = mutableListOf<QuickPicksPillRow>()
-    for (rowIdx in 0 until QuickPicksPillsPerColumn) {
-        val pills = columns.mapNotNull { col -> col.getOrNull(rowIdx) }
-        if (pills.isEmpty()) continue
-        val totalWidth = pills.sumOf { it.width.value.toDouble() }.dp +
-                QuickPicksPillSpacing * (pills.size - 1)
-        rows.add(QuickPicksPillRow(pills, totalWidth))
-    }
-    return rows
 }
 
 /** Quick pick options: play next, add to queue, download. */

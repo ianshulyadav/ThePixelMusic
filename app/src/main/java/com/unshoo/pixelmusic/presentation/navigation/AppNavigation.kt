@@ -12,7 +12,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import com.unshoo.pixelmusic.ui.theme.ExpressiveSprings
@@ -25,10 +24,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.res.stringResource
 import com.unshoo.pixelmusic.R
-import androidx.compose.ui.unit.IntOffset
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.media3.common.util.UnstableApi
 import androidx.navigation.NavHostController
@@ -1143,32 +1140,26 @@ private fun mainRootDirection(
     return if (toIndex > fromIndex) MainRootDirection.FORWARD else MainRootDirection.BACKWARD
 }
 
-private val RootEnterForwardTween = tween<IntOffset>(durationMillis = 280, easing = EmphasizedDecelerateEasing)
-private val RootExitForwardTween = tween<IntOffset>(durationMillis = 180, easing = EmphasizedAccelerateEasing)
-private val RootScaleEnterTween = tween<Float>(durationMillis = 280, easing = EmphasizedDecelerateEasing)
-private val RootScaleExitTween = tween<Float>(durationMillis = 180, easing = EmphasizedAccelerateEasing)
-private val RootFadeEnterTween = tween<Float>(durationMillis = 220, easing = EmphasizedDecelerateEasing)
-private val RootFadeExitTween = tween<Float>(durationMillis = 140, easing = EmphasizedAccelerateEasing)
+// Keep the tab order cue, but let the same gentle zoom curve as Settings lead the motion.
+// Only the incoming screen scales. The outgoing feed can release its layers early.
+private fun rootEnter(direction: Int, light: Boolean): EnterTransition {
+    val duration = if (light) 165 else 255
+    val slide = slideInHorizontally(tween(duration, easing = SmoothZoomInEasing)) {
+        direction * it / 50
+    }
+    val enter = slide + fadeIn(tween(if (light) 140 else 185, easing = SmoothZoomInEasing))
+    return if (light) enter else enter + scaleIn(
+        animationSpec = tween(duration, easing = SmoothZoomInEasing),
+        initialScale = 0.976f,
+    )
+}
 
-private val RootForwardEnter: EnterTransition =
-    slideInHorizontally(animationSpec = RootEnterForwardTween, initialOffsetX = { (it * 0.06f).toInt() }) +
-        scaleIn(animationSpec = RootScaleEnterTween, initialScale = 0.965f, transformOrigin = TransformOrigin.Center) +
-        fadeIn(animationSpec = RootFadeEnterTween)
-
-private val RootBackwardEnter: EnterTransition =
-    slideInHorizontally(animationSpec = RootEnterForwardTween, initialOffsetX = { -(it * 0.06f).toInt() }) +
-        scaleIn(animationSpec = RootScaleEnterTween, initialScale = 0.965f, transformOrigin = TransformOrigin.Center) +
-        fadeIn(animationSpec = RootFadeEnterTween)
-
-private val RootForwardExit: ExitTransition =
-    slideOutHorizontally(animationSpec = RootExitForwardTween, targetOffsetX = { -(it * 0.06f).toInt() }) +
-        scaleOut(animationSpec = RootScaleExitTween, targetScale = 0.965f, transformOrigin = TransformOrigin.Center) +
-        fadeOut(animationSpec = RootFadeExitTween)
-
-private val RootBackwardExit: ExitTransition =
-    slideOutHorizontally(animationSpec = RootExitForwardTween, targetOffsetX = { (it * 0.06f).toInt() }) +
-        scaleOut(animationSpec = RootScaleExitTween, targetScale = 0.965f, transformOrigin = TransformOrigin.Center) +
-        fadeOut(animationSpec = RootFadeExitTween)
+private val RootForwardEnter = rootEnter(1, light = false)
+private val RootBackwardEnter = rootEnter(-1, light = false)
+private val LightRootForwardEnter = rootEnter(1, light = true)
+private val LightRootBackwardEnter = rootEnter(-1, light = true)
+private val RootExit = fadeOut(tween(150, easing = SmoothZoomOutEasing))
+private val LightRootExit = fadeOut(tween(110, easing = SmoothZoomOutEasing))
 
 private fun mainRootEnterTransition(
     fromRoute: String?,
@@ -1176,25 +1167,10 @@ private fun mainRootEnterTransition(
     fallback: EnterTransition,
     isFloatingPill: Boolean = false,
     performanceModeEnabled: Boolean = false
-): EnterTransition {
-    if (performanceModeEnabled) {
-        return when (mainRootDirection(fromRoute, toRoute, isFloatingPill)) {
-            MainRootDirection.FORWARD -> slideInHorizontally(
-                animationSpec = tween(durationMillis = 160, easing = EmphasizedDecelerateEasing),
-                initialOffsetX = { (it * 0.05f).toInt() }
-            ) + fadeIn(animationSpec = tween(durationMillis = 150, easing = EmphasizedDecelerateEasing))
-            MainRootDirection.BACKWARD -> slideInHorizontally(
-                animationSpec = tween(durationMillis = 160, easing = EmphasizedDecelerateEasing),
-                initialOffsetX = { -(it * 0.05f).toInt() }
-            ) + fadeIn(animationSpec = tween(durationMillis = 150, easing = EmphasizedDecelerateEasing))
-            null -> fallback
-        }
-    }
-    return when (mainRootDirection(fromRoute, toRoute, isFloatingPill)) {
-        MainRootDirection.FORWARD -> RootForwardEnter
-        MainRootDirection.BACKWARD -> RootBackwardEnter
-        null -> fallback
-    }
+): EnterTransition = when (mainRootDirection(fromRoute, toRoute, isFloatingPill)) {
+    MainRootDirection.FORWARD -> if (performanceModeEnabled) LightRootForwardEnter else RootForwardEnter
+    MainRootDirection.BACKWARD -> if (performanceModeEnabled) LightRootBackwardEnter else RootBackwardEnter
+    null -> fallback
 }
 
 private fun mainRootExitTransition(
@@ -1203,25 +1179,8 @@ private fun mainRootExitTransition(
     fallback: ExitTransition,
     isFloatingPill: Boolean = false,
     performanceModeEnabled: Boolean = false
-): ExitTransition {
-    if (performanceModeEnabled) {
-        return when (mainRootDirection(fromRoute, toRoute, isFloatingPill)) {
-            MainRootDirection.FORWARD -> slideOutHorizontally(
-                animationSpec = tween(durationMillis = 130, easing = EmphasizedAccelerateEasing),
-                targetOffsetX = { -(it * 0.04f).toInt() }
-            ) + fadeOut(animationSpec = tween(durationMillis = 110, easing = EmphasizedAccelerateEasing))
-            MainRootDirection.BACKWARD -> slideOutHorizontally(
-                animationSpec = tween(durationMillis = 130, easing = EmphasizedAccelerateEasing),
-                targetOffsetX = { (it * 0.04f).toInt() }
-            ) + fadeOut(animationSpec = tween(durationMillis = 110, easing = EmphasizedAccelerateEasing))
-            null -> fallback
-        }
-    }
-    return when (mainRootDirection(fromRoute, toRoute, isFloatingPill)) {
-        MainRootDirection.FORWARD -> RootForwardExit
-        MainRootDirection.BACKWARD -> RootBackwardExit
-        null -> fallback
-    }
+): ExitTransition = when {
+    mainRootDirection(fromRoute, toRoute, isFloatingPill) == null -> fallback
+    performanceModeEnabled -> LightRootExit
+    else -> RootExit
 }
-
-

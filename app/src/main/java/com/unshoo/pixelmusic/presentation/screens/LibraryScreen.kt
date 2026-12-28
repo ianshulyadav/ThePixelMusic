@@ -1542,6 +1542,7 @@ fun LibraryScreen(
                                         }
                                         LibraryAlbumsTab(
                                             albums = albumsLazyPagingItems,
+                                            isActivePage = pagerState.settledPage == page,
                                             recommendedAlbums = recommendedAlbums,
                                             isLoading = isLoading,
                                             playerViewModel = playerViewModel,

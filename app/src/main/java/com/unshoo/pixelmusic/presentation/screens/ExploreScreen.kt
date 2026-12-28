@@ -494,21 +494,6 @@ fun ExploreScreen(
 
     val ytSpeedDialItems = exploreUiState.preparedSpeedDialItems
     val paletteStyle by playerViewModel.albumArtPaletteStyle.collectAsStateWithLifecycle()
-    // Warm only above-the-fold card ARGB colors (no HCT warm-up, no 96-URL flood competing with SmartImage).
-    val cardArtworkUrls = remember(allFeed.quickPicks, ytSpeedDialItems, allFeed.speedDial, mixesToDisplay) {
-        buildList(capacity = 16) {
-            allFeed.quickPicks.take(6).forEach { it.albumArtUriString?.takeIf(String::isNotBlank)?.let(this::add) }
-            ytSpeedDialItems.take(6).forEach { it.thumbnail?.takeIf(String::isNotBlank)?.let(this::add) }
-            allFeed.speedDial.take(6).forEach { it.albumArtUriString?.takeIf(String::isNotBlank)?.let(this::add) }
-            mixesToDisplay.take(4).forEach { it.seed.artworkUrl?.takeIf(String::isNotBlank)?.let(this::add) }
-        }.distinct().take(12)
-    }
-    LaunchedEffect(cardArtworkUrls) {
-        com.unshoo.pixelmusic.presentation.components.explore.prefetchExploreCardColors(
-            context = context,
-            artworkUrls = cardArtworkUrls,
-        )
-    }
     val speedDialAlbums = remember(albumsForYou) {
         albumsForYou.filter { !it.browseId.isNullOrBlank() }.take(2)
     }
@@ -857,9 +842,9 @@ fun ExploreScreen(
                 com.unshoo.pixelmusic.utils.AppReadinessSignal.markInitialFetchFinished()
             }
 
-            // Show full screen loader until network fetch is fully finished on cold start
+            // Refresh in place when returning to a populated feed. Keep lazy item state alive.
             val showExploreLoading = if (isEffectivelyOnline) {
-                (!isInitialFetchFinished || !exploreUiState.isSettled) && exploreUiState.error == null
+                !hasExploreContent && (!isInitialFetchFinished || !exploreUiState.isSettled) && exploreUiState.error == null
             } else {
                 !hasExploreContent && exploreUiState.error == null
             }

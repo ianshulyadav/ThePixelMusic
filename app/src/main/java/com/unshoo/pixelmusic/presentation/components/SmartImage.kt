@@ -45,6 +45,7 @@ import com.unshoo.pixelmusic.data.image.TELEGRAM_ONLINE_ART
 import coil.compose.SubcomposeAsyncImage
 import coil.compose.SubcomposeAsyncImageContent
 import com.unshoo.pixelmusic.R
+import com.unshoo.pixelmusic.presentation.utils.CardColorExtractor
 import com.unshoo.pixelmusic.utils.LocalArtworkUri
 import com.unshoo.pixelmusic.utils.MediaItemBuilder
 import androidx.compose.runtime.collectAsState
@@ -258,7 +259,10 @@ fun SmartImage(
         }
     }
 
+    val feedMotion = LocalFeedArtworkMotion.current
     val request = remember(
+        feedMotion,
+        performanceModeEnabled,
         telegramOnlineArt,
         artRetryNonce,
         context,
@@ -274,7 +278,9 @@ fun SmartImage(
         val optimizedModel = smartImageOptimizedModel(model, requestTargetSize, isThumbnail, artRetryNonce)
 
         val shouldCheckCrossfadeCache = crossfadeDurationMillis > 0 && !performanceModeEnabled && !isThumbnail
-        val isInMemoryCache = if (shouldCheckCrossfadeCache && useMemoryCache && memoryCacheKey != null) {
+        // Only check on request creation. Existing artwork stays attached throughout the fling.
+        val fastScroll = feedMotion?.isFastScroll() == true && memoryCacheKey != null
+        val isInMemoryCache = if ((fastScroll || shouldCheckCrossfadeCache) && useMemoryCache && memoryCacheKey != null) {
             context.imageLoader.memoryCache?.get(memoryCacheKey) != null
         } else {
             false
@@ -297,8 +303,8 @@ fun SmartImage(
         } else {
             null
         }
-        val placeholderKey = if (useMemoryCache && !isThumbnail) {
-            smartImageLowResPlaceholderKey(context, model, memoryCacheKey)
+        val placeholderKey = if (useMemoryCache && !isThumbnail && !isInMemoryCache) {
+            smartImageLowResPlaceholderKey(context, model, requestTargetSize)
         } else {
             null
         }
@@ -334,7 +340,10 @@ fun SmartImage(
                         bitmapConfig(Bitmap.Config.HARDWARE)
                     }
                 }
-                .size(requestTargetSize)
+                .apply {
+                    if (fastScroll && !isInMemoryCache) size(FlingArtworkSize(requestTargetSize))
+                    else size(requestTargetSize)
+                }
                 .precision(Precision.INEXACT)
                 .apply {
                     if (diskCacheKey != null) {
@@ -364,6 +373,11 @@ fun SmartImage(
         onLoading = { state -> onState?.invoke(state) },
         onSuccess = { state ->
             com.unshoo.pixelmusic.utils.perf.PerfTracker.markFirstAlbumArt()
+            val diskKey = state.result.diskCacheKey
+            val data = request.data
+            if (feedMotion != null && model is String && data is String && diskKey != null) {
+                CardColorExtractor.rememberCover(model, data, diskKey)
+            }
             onState?.invoke(state)
         },
         onError = { state ->
@@ -477,6 +491,11 @@ internal fun smartImageCanonicalDiskCacheKey(model: Any?): String? {
     }
 }
 
+private val placeholderSizes = intArrayOf(
+    SmartImageBuckets.EXPLORE_CARD_PX, SmartImageBuckets.INTERMEDIATE_PX,
+    SmartImageBuckets.LIST_ROW_PX, SmartImageBuckets.COMPACT_PX,
+)
+
 /**
  * Finds an already-cached lower-resolution variant of [model] to display immediately as a
  * placeholder while a larger cover loads (instead of pointing placeholderMemoryCacheKey at
@@ -485,19 +504,23 @@ internal fun smartImageCanonicalDiskCacheKey(model: Any?): String? {
 private fun smartImageLowResPlaceholderKey(
     context: android.content.Context,
     model: Any?,
-    targetKey: MemoryCache.Key?
+    targetSize: Size
 ): MemoryCache.Key? {
     if (model !is String) return null
+    val px = (targetSize.width as? coil.size.Dimension.Pixels)?.px ?: return null
+    if (px <= SmartImageBuckets.COMPACT_PX) return null
     val cache = context.imageLoader.memoryCache ?: return null
-    val candidates = listOf(
-        MemoryCache.Key("${model}_thumb_${SmartImageBuckets.LIST_ROW_PX}x${SmartImageBuckets.LIST_ROW_PX}"),
-        MemoryCache.Key("${model}_thumb_${SmartImageBuckets.COMPACT_PX}x${SmartImageBuckets.COMPACT_PX}"),
-        MemoryCache.Key("${model}_${SmartImageBuckets.EXPLORE_CARD_PX}x${SmartImageBuckets.EXPLORE_CARD_PX}"),
-        MemoryCache.Key("${model}_${SmartImageBuckets.INTERMEDIATE_PX}x${SmartImageBuckets.INTERMEDIATE_PX}"),
-        MemoryCache.Key("${model}_${SmartImageBuckets.LIST_ROW_PX}x${SmartImageBuckets.LIST_ROW_PX}"),
-        MemoryCache.Key("${model}_${SmartImageBuckets.COMPACT_PX}x${SmartImageBuckets.COMPACT_PX}")
-    )
-    return candidates.firstOrNull { it != targetKey && cache[it] != null }
+    // Avoid allocating six keys and probing larger bitmaps for every small list image.
+    for (bucket in placeholderSizes) {
+        if (bucket >= px) continue
+        val key = MemoryCache.Key("${model}_${bucket}x${bucket}")
+        if (cache[key] != null) return key
+        if (bucket <= SmartImageBuckets.LIST_ROW_PX) {
+            val thumb = MemoryCache.Key("${model}_thumb_${bucket}x${bucket}")
+            if (cache[thumb] != null) return thumb
+        }
+    }
+    return null
 }
 
 internal fun effectiveAlbumArtQuality(
