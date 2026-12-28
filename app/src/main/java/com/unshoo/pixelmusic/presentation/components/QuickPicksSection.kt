@@ -134,7 +134,7 @@ fun QuickPicksSection(
     onPlayNext: ((Song) -> Unit)? = null,
     onAddToQueue: ((Song) -> Unit)? = null,
     onDownload: ((Song) -> Unit)? = null,
-    playerViewModel: PlayerViewModel = hiltViewModel(),
+    playerViewModel: PlayerViewModel,
     songInfoViewModel: SongInfoBottomSheetViewModel = hiltViewModel(),
     /** False when the caller draws its own section header (Explore). */
     showHeader: Boolean = true,

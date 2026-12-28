@@ -644,6 +644,7 @@ fun HomeScreen(
                                                             .testTag("home_quick_picks")
                                                     } else Modifier,
                                                     songs = quickPicks,
+                                                    playerViewModel = playerViewModel,
                                                     onSongClick = { song ->
                                                         playerViewModel.showAndPlaySong(song, quickPicks, "Quick Picks")
                                                     },

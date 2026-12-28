@@ -11,7 +11,7 @@ import com.unshoo.pixelmusic.data.service.player.DualPlayerEngine
 import com.unshoo.pixelmusic.data.preferences.UserPreferencesRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
-import javax.inject.Singleton
+import dagger.hilt.android.scopes.ViewModelScoped
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -35,7 +35,9 @@ import timber.log.Timber
 import com.unshoo.pixelmusic.data.service.MusicNotificationProvider
 import kotlin.math.abs
 
-@Singleton
+// Each PlayerViewModel owns its controller and progress jobs. Closing another
+// player surface must never detach the controller that handles these controls.
+@ViewModelScoped
 class PlaybackStateHolder @Inject constructor(
     private val dualPlayerEngine: DualPlayerEngine,
     private val userPreferencesRepository: UserPreferencesRepository,
@@ -875,11 +877,12 @@ class PlaybackStateHolder @Inject constructor(
 
     fun onCleared() {
         stopProgressUpdates()
+        localSeekUnlockJob?.cancel()
+        localSeekUnlockJob = null
         remoteSeekUnlockJob?.cancel()
         remoteSeekUnlockJob = null
         shuffleToggleJob?.cancel()
         shuffleToggleJob = null
-        // scope = null // scope in our class is private val scope: CoroutineScope = appScope, so we don't need to nullify it if it is not mutable, or we can just skip nullifying it.
     }
 }
 

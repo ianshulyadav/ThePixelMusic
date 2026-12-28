@@ -2,6 +2,7 @@ package com.unshoo.pixelmusic.presentation.viewmodel
 
 import android.content.Context
 import android.os.PowerManager
+import androidx.media3.session.MediaController
 import com.unshoo.pixelmusic.MainCoroutineExtension
 import com.unshoo.pixelmusic.data.model.PlaybackQueueItemSnapshot
 import com.unshoo.pixelmusic.data.model.PlaybackQueueSnapshot
@@ -10,10 +11,16 @@ import com.unshoo.pixelmusic.data.service.player.DualPlayerEngine
 import io.mockk.every
 import io.mockk.coEvery
 import io.mockk.mockk
+import io.mockk.verify
+import javax.inject.Singleton
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 
@@ -53,6 +60,40 @@ class PlaybackStateHolderTest {
     init {
         every { appContext.getSystemService(Context.POWER_SERVICE) } returns powerManager
         every { powerManager.isInteractive } returns true
+    }
+
+    @Test
+    fun `closing a second player leaves the main timer and skip control active`() = runTest {
+        // Direct construction below bypasses Hilt, so guard against sharing a single binding too.
+        assertFalse(PlaybackStateHolder::class.java.isAnnotationPresent(Singleton::class.java))
+        every { castStateHolder.castSession } returns MutableStateFlow(null)
+        val controller = mockk<MediaController>(relaxed = true)
+        every { controller.isPlaying } returns true
+        every { controller.currentMediaItem } returns null
+        every { controller.currentPosition } returns 1_000L
+        every { controller.duration } returns 135_000L
+        every { controller.mediaItemCount } returns 2
+        every { controller.hasNextMediaItem() } returns true
+        val main = createHolder()
+        main.setMediaController(controller)
+        main.startProgressUpdates()
+        try {
+            runCurrent()
+            assertEquals(1_000L, main.currentPosition.value)
+            val other = createHolder()
+            val otherController = mockk<MediaController>(relaxed = true)
+            other.setMediaController(otherController)
+            other.clearMediaController(otherController)
+            other.onCleared()
+
+            every { controller.currentPosition } returns 2_000L
+            advanceTimeBy(1_001)
+            assertEquals(2_000L, main.currentPosition.value)
+            main.nextSong()
+            verify(exactly = 1) { controller.seekToNextMediaItem() }
+        } finally {
+            main.onCleared()
+        }
     }
 
     @Test
