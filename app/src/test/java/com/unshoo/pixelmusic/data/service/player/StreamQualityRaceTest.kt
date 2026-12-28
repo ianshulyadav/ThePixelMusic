@@ -150,6 +150,8 @@ class StreamQualityRaceTest {
         assertEquals(-25L, correctedSourceLeadMs(0, -25))
         assertEquals(15L, correctedSourceLeadMs(-25, 40))
         assertEquals(250L, correctedSourceLeadMs(0, 500))
+        assertEquals(490L, correctedSourceLeadMs(0, 490, maxLeadMs = SEAMLESS_SWAP_MAX_LEAD_MS))
+        assertEquals(-600L, correctedSourceLeadMs(-200, -400, maxLeadMs = SEAMLESS_SWAP_MAX_LEAD_MS))
         assertEquals(false, sourceClocksAligned(-25, -25))
         assertTrue(sourceClocksAligned(-2, 3))
         assertEquals(false, sourceClocksAligned(12, -12))
@@ -157,6 +159,59 @@ class StreamQualityRaceTest {
         assertEquals(false, sourceSwapHasBuffer(899, 1f))
         assertEquals(false, sourceSwapHasBuffer(1200, 2f))
         assertTrue(sourceSwapHasBuffer(1800, 2f))
+    }
+
+    @Test
+    fun slewSpeedFactorNudgesInBothDirectionsAndLocksNearZero() {
+        assertEquals(1f, sourceSlewSpeedFactor(0L), 0.0001f)
+        assertEquals(1f, sourceSlewSpeedFactor(4L), 0.0001f)
+        assertEquals(1f, sourceSlewSpeedFactor(-4L), 0.0001f)
+        assertEquals(1.025f, sourceSlewSpeedFactor(10L), 0.0001f)
+        assertEquals(0.975f, sourceSlewSpeedFactor(-10L), 0.0001f)
+        assertEquals(1.05f, sourceSlewSpeedFactor(25L), 0.0001f)
+        assertEquals(0.95f, sourceSlewSpeedFactor(-25L), 0.0001f)
+        assertEquals(1.08f, sourceSlewSpeedFactor(80L), 0.0001f)
+        assertEquals(0.92f, sourceSlewSpeedFactor(-80L), 0.0001f)
+        assertEquals(1.12f, sourceSlewSpeedFactor(150L), 0.0001f)
+        assertEquals(0.88f, sourceSlewSpeedFactor(-150L), 0.0001f)
+    }
+
+    @Test
+    fun pinnedStreamDoesNotHijackExplicitFormatUpgrade() {
+        assertTrue(shouldApplyPinnedStream("youtube", "abc12345678#251", "abc12345678#251"))
+        assertTrue(shouldApplyPinnedStream("youtube", null, "abc12345678#251"))
+        assertTrue(shouldApplyPinnedStream("https", "abc12345678#251", "abc12345678#251"))
+        assertEquals(false, shouldApplyPinnedStream("https", "abc12345678#774", "abc12345678#251"))
+        assertEquals(false, shouldApplyPinnedStream("https", "abc12345678#saavn", "abc12345678#251"))
+    }
+
+    @Test
+    fun autoCacheUriDetectionExcludesPermanentDownloads() {
+        assertTrue(
+            com.unshoo.pixelmusic.data.storage.AutoSongCache.isAutoCachedUri(
+                "file:///data/user/0/com.unshoo.pixelmusic.debug/cache/auto_audio/4BrziEPQrOQ.audio"
+            )
+        )
+        assertEquals(
+            false,
+            com.unshoo.pixelmusic.data.storage.AutoSongCache.isAutoCachedUri(
+                "file:///data/user/0/com.unshoo.pixelmusic.debug/files/downloads/audio_files_downloads/4BrziEPQrOQ.opus"
+            )
+        )
+        assertEquals(
+            false,
+            com.unshoo.pixelmusic.data.storage.AutoSongCache.isAutoCachedUri(
+                "file:///data/user/0/com.unshoo.pixelmusic.debug/cache/lossless_cache/4BrziEPQrOQ.flac"
+            )
+        )
+    }
+
+    @Test
+    fun swapRendezvousPosScalesWithSpeedAndSkipsTrackEnd() {
+        assertEquals(15_500L, computeSwapRendezvousPosMs(10_000L, 180_000L, 1f, SEAMLESS_SWAP_AUTO_PREROLL_MS))
+        assertEquals(21_000L, computeSwapRendezvousPosMs(10_000L, 180_000L, 2f, SEAMLESS_SWAP_AUTO_PREROLL_MS))
+        assertNull(computeSwapRendezvousPosMs(170_000L, 180_000L, 1f, SEAMLESS_SWAP_AUTO_PREROLL_MS))
+        assertEquals(13_500L, computeSwapRendezvousPosMs(10_000L, 0L, 1f, SEAMLESS_SWAP_MANUAL_PREROLL_MS))
     }
 
     @Test

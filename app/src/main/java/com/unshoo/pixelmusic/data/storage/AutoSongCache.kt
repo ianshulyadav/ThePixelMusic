@@ -19,4 +19,13 @@ internal object AutoSongCache {
         file.extension == "audio" && videoId.matches(file.nameWithoutExtension) &&
             file.isFile && file.length() > 0L
     }?.toList().orEmpty()
+
+    /** True when [uri] points to an automatic offline-fallback cache file (not a user download). */
+    fun isAutoCachedUri(uri: String?): Boolean {
+        if (uri.isNullOrBlank()) return false
+        val normalized = uri.replace('\\', '/')
+        if (!normalized.contains("/auto_audio/")) return false
+        val fileName = normalized.substringAfterLast('/').substringBefore('?')
+        return fileName.endsWith(".audio") && videoId.matches(fileName.removeSuffix(".audio"))
+    }
 }

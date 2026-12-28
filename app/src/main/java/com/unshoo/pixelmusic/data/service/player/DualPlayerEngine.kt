@@ -1172,10 +1172,25 @@ class DualPlayerEngine @Inject constructor(
         // A queued item that was resolved to a stream before the song finished downloading.
         if (scheme == "http" || scheme == "https") {
             youtubeIdOf(mediaItem)?.let { id ->
-                withContext(Dispatchers.IO) { resolveLocalDiskFile("youtube://$id") }?.let { diskUri ->
+                withContext(Dispatchers.IO) { resolveLocalDiskFile("youtube://$id", includeAutoCache = false) }?.let { diskUri ->
                     StreamChoice.forget(id)
                     return mediaItem.buildUpon().setUri(diskUri).setMimeType(null).build()
                 }
+            }
+        }
+        // Re-evaluate automatic offline-fallback cache files when online with lossless enabled.
+        if (scheme == "file" && AutoSongCache.isAutoCachedUri(uriString) &&
+            connectivityStateHolder.isOnline.value && LosslessStreamResolver.isEnabled(context)
+        ) {
+            youtubeIdOf(mediaItem)?.let { ytId ->
+                return resolveMediaItem(
+                    mediaItem.buildUpon()
+                        .setUri(Uri.parse("youtube://$ytId"))
+                        .setCustomCacheKey(null)
+                        .setMimeType(null)
+                        .build(),
+                    isNextInQueue = isNextInQueue,
+                )
             }
         }
         if (scheme == "http" || scheme == "https") {
@@ -1351,7 +1366,7 @@ class DualPlayerEngine @Inject constructor(
         }
     }
 
-    fun resolveLocalDiskFile(uriString: String): Uri? {
+    fun resolveLocalDiskFile(uriString: String, includeAutoCache: Boolean = true): Uri? {
         if (failedLocalYoutubeSources.get(uriString) == true) return null
         // 1. Check in-memory local file cache with disk validation
         localFilePathCache[uriString]?.let { path ->
@@ -1408,9 +1423,11 @@ class DualPlayerEngine @Inject constructor(
                     }
                 } catch (_: Exception) {}
             }
-            AutoSongCache.find(context, uriString.removePrefix("youtube://"))?.let { cached ->
-                cached.setLastModified(System.currentTimeMillis())
-                return Uri.fromFile(cached)
+            if (includeAutoCache) {
+                AutoSongCache.find(context, uriString.removePrefix("youtube://"))?.let { cached ->
+                    cached.setLastModified(System.currentTimeMillis())
+                    return Uri.fromFile(cached)
+                }
             }
         }
 
@@ -1927,8 +1944,9 @@ class DualPlayerEngine @Inject constructor(
                         return@withContext null
                     }
                     val currentUriStr = targetItem.localConfiguration?.uri?.toString().orEmpty()
-                    val alreadyAtOrAbove = currentUriStr.startsWith("file:") ||
-                        currentUriStr.startsWith("content:") ||
+                    val isPermanentLocal = (currentUriStr.startsWith("file:") || currentUriStr.startsWith("content:")) &&
+                        !AutoSongCache.isAutoCachedUri(currentUriStr)
+                    val alreadyAtOrAbove = isPermanentLocal ||
                         LosslessStreamResolver.isLosslessUri(currentUriStr) ||
                         (isPremiumUpgrade && (
                             YoutubeHelper.isSaavnUrl(currentUriStr) ||
@@ -1938,6 +1956,11 @@ class DualPlayerEngine @Inject constructor(
                     Triple(targetItem.mediaId, replacement, upgradedUri)
                 } ?: return@launch
 
+                Timber.tag("DualPlayerEngine").i(
+                    "Found %s for %s; starting seamless upgrade",
+                    if (isPremiumUpgrade) "YouTube Premium upgrade" else "lossless upgrade",
+                    youtubeId,
+                )
                 swapActiveSourceSeamlessly(
                     mediaId = target.first,
                     videoId = youtubeId,
@@ -1995,15 +2018,50 @@ class DualPlayerEngine @Inject constructor(
                 outgoingPlayer.currentMediaItem?.mediaId == mediaId
 
             incomingPlayer.volume = 0f
+            // Disable hardware audio offload on the staging player so micro-slew and
+            // sample-smooth volume fading run deterministically in software AudioTrack.
+            if (audioOffloadEnabled) {
+                incomingPlayer.trackSelectionParameters = incomingPlayer.trackSelectionParameters.buildUpon()
+                    .setAudioOffloadPreferences(
+                        TrackSelectionParameters.AudioOffloadPreferences.Builder()
+                            .setAudioOffloadMode(TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED)
+                            .build()
+                    )
+                    .build()
+            }
+            val params = outgoingPlayer.playbackParameters
+            val outgoingIsPlaying = outgoingPlayer.isPlaying
+            val basePrerollMs = if (abortOnDurationMismatch) {
+                SEAMLESS_SWAP_AUTO_PREROLL_MS
+            } else {
+                SEAMLESS_SWAP_MANUAL_PREROLL_MS
+            }
+            var rendezvousPosMs = if (outgoingIsPlaying) {
+                computeSwapRendezvousPosMs(
+                    outgoingPosMs = outgoingPlayer.currentPosition,
+                    outgoingDurationMs = outgoingPlayer.duration,
+                    speed = params.speed,
+                    basePrerollMs = basePrerollMs,
+                ) ?: run {
+                    Timber.tag("DualPlayerEngine").i("Seamless %s skipped: too close to track end for %s", reason, videoId)
+                    return@withContext false
+                }
+            } else {
+                outgoingPlayer.currentPosition.coerceAtLeast(0L)
+            }
+
             incomingPlayer.repeatMode = outgoingPlayer.repeatMode
             incomingPlayer.shuffleModeEnabled = outgoingPlayer.shuffleModeEnabled
-            incomingPlayer.playbackParameters = outgoingPlayer.playbackParameters
-            incomingPlayer.setMediaItem(replacement, outgoingPlayer.currentPosition.coerceAtLeast(0L))
+            incomingPlayer.playbackParameters = params
+            incomingPlayer.setMediaItem(replacement, rendezvousPosMs)
             incomingPlayer.prepare()
 
             val ready = awaitPlayerReady(incomingPlayer, SEAMLESS_SWAP_READY_TIMEOUT_MS)
             if (!ready || incomingPlayer.playerError != null || !stillValid()) {
-                Timber.tag("DualPlayerEngine").d("Seamless %s aborted before ready (ready=%b)", reason, ready)
+                Timber.tag("DualPlayerEngine").i(
+                    "Seamless %s aborted before ready (ready=%b, err=%s) for %s",
+                    reason, ready, incomingPlayer.playerError?.errorCodeName, videoId,
+                )
                 return@withContext false
             }
 
@@ -2020,59 +2078,191 @@ class DualPlayerEngine @Inject constructor(
                 return@withContext false
             }
 
-            if (outgoingPlayer.isPlaying) {
-                val cushionDeadline = SystemClock.elapsedRealtime() + 3_000L
+            fun bothPlaying() = stillValid() && outgoingPlayer.isPlaying &&
+                incomingPlayer.isPlaying && outgoingPlayer.playbackParameters == params
+            fun drift() = outgoingPlayer.currentPosition - incomingPlayer.currentPosition
+            suspend fun awaitBufferCushion(timeoutMs: Long): Boolean {
+                val deadline = SystemClock.elapsedRealtime() + timeoutMs
                 while (stillValid() &&
                     outgoingPlayer.isPlaying &&
                     incomingPlayer.playerError == null &&
-                    !sourceSwapHasBuffer(incomingPlayer.totalBufferedDuration, outgoingPlayer.playbackParameters.speed) &&
-                    SystemClock.elapsedRealtime() < cushionDeadline
+                    !sourceSwapHasBuffer(incomingPlayer.totalBufferedDuration, params.speed) &&
+                    SystemClock.elapsedRealtime() < deadline
                 ) {
-                    delay(50L)
+                    delay(40L)
                 }
-                if (!stillValid() || incomingPlayer.playerError != null) return@withContext false
+                return stillValid() && incomingPlayer.playerError == null &&
+                    sourceSwapHasBuffer(incomingPlayer.totalBufferedDuration, params.speed)
             }
 
-            val params = outgoingPlayer.playbackParameters
-            incomingPlayer.playbackParameters = params
-            val target = outgoingPlayer.currentPosition.coerceAtLeast(0L)
-            if (kotlin.math.abs(incomingPlayer.currentPosition - target) > 8L) {
-                incomingPlayer.seekTo(target)
-                if (!awaitPlayerReady(incomingPlayer, 2_000L) || !stillValid()) return@withContext false
-            }
+            if (outgoingIsPlaying) {
+                if (!awaitBufferCushion(4_500L)) {
+                    Timber.tag("DualPlayerEngine").i("Seamless %s aborted: initial buffer cushion timeout for %s", reason, videoId)
+                    return@withContext false
+                }
 
-            if (outgoingPlayer.isPlaying) {
-                fun bothPlaying() = stillValid() && outgoingPlayer.isPlaying &&
-                    incomingPlayer.isPlaying && outgoingPlayer.playbackParameters == params
-                fun drift() = outgoingPlayer.currentPosition - incomingPlayer.currentPosition
-                incomingPlayer.play()
-                // Measure decoder lag while muted, then compensate for seek latency.
-                var lead = 0L
-                for (attempt in 0..2) {
-                    if (!awaitPlayerPlaying(incomingPlayer, 1_500L)) return@withContext false
-                    delay(120L)
-                    if (!bothPlaying()) return@withContext false
-                    val first = drift()
-                    delay(48L)
-                    if (!bothPlaying()) return@withContext false
-                    finalDriftMs = drift()
-                    if (sourceClocksAligned(first, finalDriftMs)) break
-                    if (attempt == 2) {
-                        if (abortOnDurationMismatch || kotlin.math.abs(finalDriftMs) > SEAMLESS_SWAP_ALIGNED_DRIFT_MS) {
-                            return@withContext false
-                        }
-                        break
+                // If network setup took longer than the first pre-roll, re-anchor once with extra runway.
+                if (outgoingPlayer.currentPosition >= rendezvousPosMs - SEAMLESS_SWAP_RENDEZVOUS_LEAD_MS) {
+                    val retryTarget = computeSwapRendezvousPosMs(
+                        outgoingPosMs = outgoingPlayer.currentPosition,
+                        outgoingDurationMs = outgoingPlayer.duration,
+                        speed = params.speed,
+                        basePrerollMs = basePrerollMs + 3_500L,
+                    ) ?: run {
+                        Timber.tag("DualPlayerEngine").i("Seamless %s aborted: missed rendezvous near track end for %s", reason, videoId)
+                        return@withContext false
                     }
-                    lead = correctedSourceLeadMs(lead, finalDriftMs)
-                    incomingPlayer.seekTo((outgoingPlayer.currentPosition + lead).coerceAtLeast(0L))
-                    if (!awaitPlayerReady(incomingPlayer, 1_000L) || !stillValid()) return@withContext false
+                    rendezvousPosMs = retryTarget
+                    incomingPlayer.seekTo(rendezvousPosMs)
+                    if (!awaitPlayerReady(incomingPlayer, 4_500L) || !awaitBufferCushion(4_000L) || !stillValid()) {
+                        Timber.tag("DualPlayerEngine").i("Seamless %s aborted: retry rendezvous failed for %s", reason, videoId)
+                        return@withContext false
+                    }
+                    if (outgoingPlayer.currentPosition >= rendezvousPosMs - SEAMLESS_SWAP_RENDEZVOUS_LEAD_MS) {
+                        Timber.tag("DualPlayerEngine").i("Seamless %s aborted: slow network missed second rendezvous for %s", reason, videoId)
+                        return@withContext false
+                    }
                 }
-                if (!sourceSwapHasBuffer(incomingPlayer.totalBufferedDuration, params.speed)) return@withContext false
+
+                // Wait silently while paused at rendezvousPosMs (all audio already in RAM).
+                val triggerLeadMs = (SEAMLESS_SWAP_RENDEZVOUS_LEAD_MS * params.speed.coerceAtLeast(1f)).toLong()
+                var lastOutPos = outgoingPlayer.currentPosition
+                val waitDeadline = SystemClock.elapsedRealtime() +
+                    ((rendezvousPosMs - lastOutPos).coerceAtLeast(0L) / params.speed.coerceAtLeast(0.5f)).toLong() + 2_500L
+                while (stillValid() && outgoingPlayer.isPlaying && SystemClock.elapsedRealtime() < waitDeadline) {
+                    val outPos = outgoingPlayer.currentPosition
+                    if (kotlin.math.abs(outPos - lastOutPos) > 1_200L) {
+                        Timber.tag("DualPlayerEngine").i("Seamless %s aborted: user seeked while waiting for rendezvous on %s", reason, videoId)
+                        return@withContext false
+                    }
+                    lastOutPos = outPos
+                    if (outPos >= rendezvousPosMs - triggerLeadMs) break
+                    val remainingMs = ((rendezvousPosMs - triggerLeadMs - outPos) / params.speed.coerceAtLeast(0.5f)).toLong()
+                    delay(remainingMs.coerceIn(8L, 24L))
+                }
+                if (!stillValid() || !outgoingPlayer.isPlaying || outgoingPlayer.playbackParameters != params) {
+                    Timber.tag("DualPlayerEngine").i("Seamless %s aborted: playback state changed at rendezvous for %s", reason, videoId)
+                    return@withContext false
+                }
+
+                suspend fun awaitAudioAdvancing(timeoutMs: Long): Boolean {
+                    val startIn = incomingPlayer.currentPosition
+                    val deadline = SystemClock.elapsedRealtime() + timeoutMs
+                    while (stillValid() &&
+                        outgoingPlayer.isPlaying &&
+                        incomingPlayer.playerError == null &&
+                        SystemClock.elapsedRealtime() < deadline
+                    ) {
+                        if (incomingPlayer.isPlaying && incomingPlayer.currentPosition >= startIn + 20L) {
+                            return true
+                        }
+                        delay(16L)
+                    }
+                    return stillValid() && incomingPlayer.isPlaying && incomingPlayer.playerError == null
+                }
+
+                // Trigger muted playout from RAM — zero HTTP seeks!
+                incomingPlayer.play()
+                if (!awaitPlayerPlaying(incomingPlayer, 1_500L) || !awaitAudioAdvancing(1_500L)) {
+                    Timber.tag("DualPlayerEngine").i("Seamless %s aborted: incoming audio did not start advancing for %s", reason, videoId)
+                    return@withContext false
+                }
+                delay(48L)
+                if (!bothPlaying()) {
+                    Timber.tag("DualPlayerEngine").i("Seamless %s aborted: player paused after rendezvous start for %s", reason, videoId)
+                    return@withContext false
+                }
+                val startDriftMs = drift()
+                finalDriftMs = startDriftMs
+
+                // Stage 2: silent continuous micro-slew while muted (volume == 0f) so both AudioTracks
+                // phase-lock seamlessly without extra HTTP seeks or decoder flushes.
+                var lastSign = 0
+                val slewPasses = listOf(3_600L, 900L)
+                val slewStartedAt = SystemClock.elapsedRealtime()
+                var slewStalled = false
+                for (maxSlewMs in slewPasses) {
+                    if (!bothPlaying()) {
+                        Timber.tag("DualPlayerEngine").i("Seamless %s aborted: state changed before slew for %s", reason, videoId)
+                        return@withContext false
+                    }
+                    finalDriftMs = drift()
+                    if (kotlin.math.abs(finalDriftMs) <= 6L) break
+                    if (kotlin.math.abs(finalDriftMs) > SEAMLESS_SWAP_MAX_SLEW_START_MS) {
+                        Timber.tag("DualPlayerEngine").i(
+                            "Seamless %s aborted: drift %dms too wide after rendezvous (rendezvous=%dms, start=%dms) on %s",
+                            reason, finalDriftMs, rendezvousPosMs, startDriftMs, videoId,
+                        )
+                        return@withContext false
+                    }
+                    val passStartDriftAbs = kotlin.math.abs(finalDriftMs)
+                    val passStartAt = SystemClock.elapsedRealtime()
+                    val slewDeadline = passStartAt + maxSlewMs
+                    lastSign = if (finalDriftMs > 0L) 1 else -1
+                    var appliedFactor = 1f
+                    try {
+                        while (bothPlaying() && SystemClock.elapsedRealtime() < slewDeadline) {
+                            val d = drift()
+                            finalDriftMs = d
+                            val sign = when {
+                                d > 0L -> 1
+                                d < 0L -> -1
+                                else -> 0
+                            }
+                            if (kotlin.math.abs(d) <= 5L || (sign != 0 && sign != lastSign)) break
+                            if (SystemClock.elapsedRealtime() - passStartAt > 800L &&
+                                kotlin.math.abs(d) >= passStartDriftAbs - 5L
+                            ) {
+                                slewStalled = true
+                                break
+                            }
+                            val factor = sourceSlewSpeedFactor(d)
+                            if (kotlin.math.abs(factor - appliedFactor) > 0.0001f) {
+                                incomingPlayer.playbackParameters =
+                                    androidx.media3.common.PlaybackParameters(params.speed * factor, params.pitch)
+                                appliedFactor = factor
+                            }
+                            delay(16L)
+                        }
+                    } finally {
+                        if (appliedFactor != 1f) {
+                            incomingPlayer.playbackParameters = params
+                        }
+                    }
+                    delay(48L)
+                    if (!bothPlaying()) {
+                        Timber.tag("DualPlayerEngine").i("Seamless %s aborted: state changed after slew for %s", reason, videoId)
+                        return@withContext false
+                    }
+                    finalDriftMs = drift()
+                    if (slewStalled) break
+                }
+                Timber.tag("DualPlayerEngine").i(
+                    "Seamless %s lock: %s rendezvous=%dms start=%dms end=%dms elapsed=%dms stalled=%b",
+                    reason, videoId, rendezvousPosMs, startDriftMs, finalDriftMs,
+                    SystemClock.elapsedRealtime() - slewStartedAt, slewStalled,
+                )
+                if (kotlin.math.abs(finalDriftMs) > SEAMLESS_SWAP_ALIGNED_DRIFT_MS) {
+                    Timber.tag("DualPlayerEngine").i(
+                        "Seamless %s aborted: residual drift %dms after micro-slew for %s",
+                        reason, finalDriftMs, videoId,
+                    )
+                    return@withContext false
+                }
+                if (!awaitBufferCushion(1_200L)) {
+                    Timber.tag("DualPlayerEngine").i("Seamless %s aborted: post-slew buffer cushion timeout for %s", reason, videoId)
+                    return@withContext false
+                }
                 fadeMs = sourceSwapFadeDurationMs(finalDriftMs)
-                val maxDrift = if (abortOnDurationMismatch) 12L else SEAMLESS_SWAP_ALIGNED_DRIFT_MS
+                val maxFadeDrift = SEAMLESS_SWAP_ALIGNED_DRIFT_MS
                 val start = SystemClock.elapsedRealtime()
                 while (true) {
-                    if (!bothPlaying() || kotlin.math.abs(drift()) > maxDrift) {
+                    val currentDrift = drift()
+                    if (!bothPlaying() || kotlin.math.abs(currentDrift) > maxFadeDrift) {
+                        Timber.tag("DualPlayerEngine").i(
+                            "Seamless %s aborted mid-fade: drift=%dms for %s",
+                            reason, currentDrift, videoId,
+                        )
                         return@withContext false
                     }
                     val elapsed = SystemClock.elapsedRealtime() - start
@@ -2115,6 +2305,16 @@ class DualPlayerEngine @Inject constructor(
             if (upgradedUri != null && upgradedUri.scheme != "file" && upgradedUri.scheme != "content") {
                 resolvedUriCache.put("youtube://$videoId", upgradedUri)
                 activePlaybackResolvedUris["youtube://$videoId"] = upgradedUri
+                val upgradedStr = upgradedUri.toString()
+                if ((upgradedUri.scheme == "http" || upgradedUri.scheme == "https") &&
+                    !LosslessStreamResolver.isLosslessUri(upgradedStr)
+                ) {
+                    StreamChoice.remember(videoId, upgradedStr, headersForStream(upgradedStr))
+                } else {
+                    StreamChoice.forget(videoId)
+                }
+            } else {
+                StreamChoice.forget(videoId)
             }
 
             outgoingPlayer.removeListener(masterPlayerListener)
@@ -2382,28 +2582,34 @@ class DualPlayerEngine @Inject constructor(
 
                 // 0. Downloaded songs never touch the network: a finished download (app folder
                 // or custom download folder) wins over a pinned/cached stream and over lossless.
+                // AutoSongCache fallback files are intentionally excluded here so online lossless
+                // upgrades can still resolve and swap seamlessly.
                 if (scheme == "youtube" || uriString.startsWith("youtube://")) {
-                    resolveLocalDiskFile(uriString)?.let { diskUri ->
+                    resolveLocalDiskFile(uriString, includeAutoCache = false)?.let { diskUri ->
                         if (cleanId != null) StreamChoice.forget(cleanId)
                         return dataSpec.buildUpon().setUri(diskUri).setKey(null).build()
                     }
                 }
 
                 // 1. Session Stream Pinning: Check StreamChoice first (BitChord parity)
-                // Ensures continuation reads, seeking, and cache fill never switch to a different format/codec mid-song.
+                // Ensures continuation reads, seeking, and cache fill never switch to a different format/codec mid-song,
+                // without hijacking an explicit HTTP(S) replacement targeting a different format/provider cache key.
                 if (cleanId != null) {
                     StreamChoice.of(cleanId)?.let { pinned ->
                         val pinnedUri = Uri.parse(pinned.url)
                         if (isResolvedUriFresh(uriString, pinnedUri) && !isDeadStreamUrl(pinned.url)) {
-                            return dataSpec.buildUpon()
-                                .setUri(pinnedUri)
-                                .setKey(streamCacheKey(cleanId, pinned.url))
-                                .apply {
-                                    if (pinned.url.startsWith("http")) {
-                                        setHttpRequestHeaders(pinned.headers.ifEmpty { headersForStream(pinned.url) })
+                            val pinnedKey = streamCacheKey(cleanId, pinned.url)
+                            if (shouldApplyPinnedStream(scheme, rawKey, pinnedKey)) {
+                                return dataSpec.buildUpon()
+                                    .setUri(pinnedUri)
+                                    .setKey(pinnedKey)
+                                    .apply {
+                                        if (pinned.url.startsWith("http")) {
+                                            setHttpRequestHeaders(pinned.headers.ifEmpty { headersForStream(pinned.url) })
+                                        }
                                     }
-                                }
-                                .build()
+                                    .build()
+                            }
                         } else {
                             StreamChoice.forget(cleanId)
                         }
@@ -2580,11 +2786,15 @@ class DualPlayerEngine @Inject constructor(
                 // Inject request headers (User-Agent, Origin, Referer) on pre-resolved HTTPS Google Video streams
                 if (isGoogleVideoStream && (scheme == "https" || scheme == "http")) {
                     val headers = dataSpec.httpRequestHeaders + headersForStream(uriString)
+                    val targetKey = streamCacheKey(cleanId ?: "", uriString)
                     if (cleanId != null) {
-                        StreamChoice.remember(cleanId, uriString, headers)
+                        val existing = StreamChoice.of(cleanId)
+                        if (existing == null || streamCacheKey(cleanId, existing.url) == targetKey) {
+                            StreamChoice.remember(cleanId, uriString, headers)
+                        }
                     }
                     return dataSpec.buildUpon()
-                        .apply { if (cleanId != null) setKey(streamCacheKey(cleanId, uriString)) }
+                        .apply { if (cleanId != null) setKey(targetKey) }
                         .setHttpRequestHeaders(headers)
                         .build()
                 }
@@ -3137,8 +3347,9 @@ class DualPlayerEngine @Inject constructor(
         val uriString = uri.toString()
 
         // Downloaded since the stream URL was cached? Play the file, drop the stale stream.
+        // AutoSongCache fallback files stay behind online lossless upgrades.
         if (uri.scheme == "youtube") {
-            resolveLocalDiskFile(uriString)?.let { diskUri ->
+            resolveLocalDiskFile(uriString, includeAutoCache = false)?.let { diskUri ->
                 // Not cached: if the download is deleted later we must fall back to streaming.
                 activePlaybackResolvedUris.remove(uriString)
                 resolvedUriCache.remove(uriString)
@@ -3385,6 +3596,46 @@ class DualPlayerEngine @Inject constructor(
             } else {
                 STREAM_RESOLVE_TIMEOUT_MS
             }
+            // If this song has an automatic offline fallback cache (not a user download), start
+            // immediately from it while still allowing an online lossless upgrade (never falling
+            // back to a redundant YouTube Premium stream).
+            val autoCachedFile = if (!skipLocalAudio) AutoSongCache.find(context, youtubeId) else null
+            if (autoCachedFile != null) {
+                autoCachedFile.setLastModified(System.currentTimeMillis())
+                val autoCachedUri = Uri.fromFile(autoCachedFile)
+                val autoCachedStr = autoCachedUri.toString()
+                if (!connectivityStateHolder.isOnline.value || !isLosslessEnabled) {
+                    return@withContext autoCachedUri
+                }
+                YoutubeHelper.resolveCachedOfflineOrFreshLossless(context, youtubeSong)
+                    ?.takeIf { it.isNotBlank() && LosslessStreamResolver.isLosslessUri(it) }
+                    ?.let { return@withContext toResolvedPlaybackUri(youtubeId, uriString, it) }
+                val canUpgradeLossless = LosslessStreamResolver.playbackOverride(context, youtubeId)
+                    .let { it != "builtin:YOUTUBE" && it != "builtin:JIOSAAVN" } &&
+                    !LosslessStreamResolver.isFailedForTrack(youtubeId) &&
+                    !com.unshoo.pixelmusic.data.remote.youtube.StreamFallbackPlanner.isLosslessUnavailable(youtubeId)
+                if (!canUpgradeLossless) {
+                    return@withContext autoCachedUri
+                }
+                if (isNextInQueue) {
+                    val upgraded = YoutubeHelper.resolveLosslessUpgradeUrl(context, youtubeSong)
+                        ?.takeIf { it.isNotBlank() && LosslessStreamResolver.isLosslessUri(it) }
+                    return@withContext if (upgraded != null) {
+                        toResolvedPlaybackUri(youtubeId, uriString, upgraded)
+                    } else {
+                        autoCachedUri
+                    }
+                }
+                if (pendingQualityUpgradeJobs[youtubeId]?.isActive != true) {
+                    Timber.tag("DualPlayerEngine").i("Starting from AutoSongCache for %s with pending lossless upgrade", youtubeId)
+                    val losslessDeferred = scope.async(Dispatchers.IO) {
+                        YoutubeHelper.resolveLosslessUpgradeUrl(context, youtubeSong)
+                    }
+                    attachQualityUpgrade(youtubeId, autoCachedStr, losslessDeferred, youtubeSong)
+                }
+                return@withContext autoCachedUri
+            }
+
             // A failed emergency lookup must never restart the same lookup from the catch block.
             val fallbackBudgetMs = 3_000L
             val shouldRace = !isNextInQueue &&
