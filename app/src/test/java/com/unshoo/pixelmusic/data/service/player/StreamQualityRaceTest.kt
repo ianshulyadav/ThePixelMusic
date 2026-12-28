@@ -144,4 +144,29 @@ class StreamQualityRaceTest {
         val fastOnly = assertInstanceOf(StreamRaceResult.FastOnly::class.java, outcome)
         assertNull(fastOnly.url)
     }
+
+    @Test
+    fun upgradeRequiresStableClocksAndEnoughAudioAtPlaybackSpeed() {
+        assertEquals(-25L, correctedSourceLeadMs(0, -25))
+        assertEquals(15L, correctedSourceLeadMs(-25, 40))
+        assertEquals(250L, correctedSourceLeadMs(0, 500))
+        assertEquals(false, sourceClocksAligned(-25, -25))
+        assertTrue(sourceClocksAligned(-2, 3))
+        assertEquals(false, sourceClocksAligned(12, -12))
+        assertEquals(false, sourceClocksAligned(30, 30))
+        assertEquals(false, sourceSwapHasBuffer(899, 1f))
+        assertEquals(false, sourceSwapHasBuffer(1200, 2f))
+        assertTrue(sourceSwapHasBuffer(1800, 2f))
+    }
+
+    @Test
+    fun fadeIsMonotonicAndPreservesDuckedVolume() {
+        var previous = 0f
+        for (step in 0..100) {
+            val (outgoing, incoming) = sourceSwapFadeGains(step / 100f, 0.2f)
+            assertTrue(incoming >= previous)
+            assertEquals(0.2f, outgoing + incoming, 0.00001f)
+            previous = incoming
+        }
+    }
 }

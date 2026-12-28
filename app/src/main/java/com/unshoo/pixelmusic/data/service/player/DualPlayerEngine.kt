@@ -119,9 +119,7 @@ class DualPlayerEngine @Inject constructor(
     private companion object {
         private const val LOSSLESS_STALL_FALLBACK_TIMEOUT_MS = 8_000L
         private const val SEAMLESS_SWAP_READY_TIMEOUT_MS = 10_000L
-        private const val SEAMLESS_SWAP_BUFFER_CUSHION_MS = 600L
-        private const val SEAMLESS_SWAP_FADE_STEP_MS = 16L
-        private const val SEAMLESS_SWAP_DRIFT_RESYNC_MS = 25L
+        private const val SEAMLESS_SWAP_FADE_STEP_MS = 8L
         /** Retain the existing mid-track policy for other providers. */
         private const val MID_SONG_THRESHOLD_MS = 3_000L
         private const val DUCK_FACTOR = 0.2f
@@ -1959,8 +1957,7 @@ class DualPlayerEngine @Inject constructor(
 
     /**
      * Pre-buffers [replacement] on a silent secondary ExoPlayer, aligns it with the active track's
-     * live position, runs a short linear crossfade, and swaps it in as `playerA` so the user
-     * never hears a pause, volume drop, or loudness swell during a source upgrade or manual switch.
+     * live position, then crossfades while both streams remain healthy.
      *
      * Leaves `playerB` (the pre-buffered next track) untouched. Returns `true` if the swap succeeded.
      */
@@ -1993,7 +1990,7 @@ class DualPlayerEngine @Inject constructor(
         var inDurationMs = C.TIME_UNSET
         try {
             fun stillValid(): Boolean = !isReleased &&
-                !transitionRunning &&
+                !transitionRunning && !skipFadeActive &&
                 playerA === outgoingPlayer &&
                 outgoingPlayer.currentMediaItem?.mediaId == mediaId
 
@@ -2028,7 +2025,7 @@ class DualPlayerEngine @Inject constructor(
                 while (stillValid() &&
                     outgoingPlayer.isPlaying &&
                     incomingPlayer.playerError == null &&
-                    (incomingPlayer.bufferedPosition - incomingPlayer.currentPosition) < SEAMLESS_SWAP_BUFFER_CUSHION_MS &&
+                    !sourceSwapHasBuffer(incomingPlayer.totalBufferedDuration, outgoingPlayer.playbackParameters.speed) &&
                     SystemClock.elapsedRealtime() < cushionDeadline
                 ) {
                     delay(50L)
@@ -2036,47 +2033,63 @@ class DualPlayerEngine @Inject constructor(
                 if (!stillValid() || incomingPlayer.playerError != null) return@withContext false
             }
 
-            val preFadeTargetPos = outgoingPlayer.currentPosition.coerceAtLeast(0L)
-            if (kotlin.math.abs(incomingPlayer.currentPosition - preFadeTargetPos) > 40L) {
-                incomingPlayer.seekTo(preFadeTargetPos)
-                if (!awaitPlayerReady(incomingPlayer, 2_000L) || incomingPlayer.playerError != null || !stillValid()) {
-                    return@withContext false
-                }
+            val params = outgoingPlayer.playbackParameters
+            incomingPlayer.playbackParameters = params
+            val target = outgoingPlayer.currentPosition.coerceAtLeast(0L)
+            if (kotlin.math.abs(incomingPlayer.currentPosition - target) > 8L) {
+                incomingPlayer.seekTo(target)
+                if (!awaitPlayerReady(incomingPlayer, 2_000L) || !stillValid()) return@withContext false
             }
 
             if (outgoingPlayer.isPlaying) {
-                incomingPlayer.playbackParameters = outgoingPlayer.playbackParameters
-                incomingPlayer.volume = 0f
-                incomingPlayer.playWhenReady = true
+                fun bothPlaying() = stillValid() && outgoingPlayer.isPlaying &&
+                    incomingPlayer.isPlaying && outgoingPlayer.playbackParameters == params
+                fun drift() = outgoingPlayer.currentPosition - incomingPlayer.currentPosition
                 incomingPlayer.play()
-                val playing = awaitPlayerPlaying(incomingPlayer, 1_500L)
-                if (!playing || incomingPlayer.playerError != null || !stillValid()) {
-                    return@withContext false
+                // Measure decoder lag while muted, then compensate for seek latency.
+                var lead = 0L
+                for (attempt in 0..2) {
+                    if (!awaitPlayerPlaying(incomingPlayer, 1_500L)) return@withContext false
+                    delay(120L)
+                    if (!bothPlaying()) return@withContext false
+                    val first = drift()
+                    delay(48L)
+                    if (!bothPlaying()) return@withContext false
+                    finalDriftMs = drift()
+                    if (sourceClocksAligned(first, finalDriftMs)) break
+                    if (attempt == 2) {
+                        if (abortOnDurationMismatch || kotlin.math.abs(finalDriftMs) > SEAMLESS_SWAP_ALIGNED_DRIFT_MS) {
+                            return@withContext false
+                        }
+                        break
+                    }
+                    lead = correctedSourceLeadMs(lead, finalDriftMs)
+                    incomingPlayer.seekTo((outgoingPlayer.currentPosition + lead).coerceAtLeast(0L))
+                    if (!awaitPlayerReady(incomingPlayer, 1_000L) || !stillValid()) return@withContext false
                 }
-                val driftMs = outgoingPlayer.currentPosition - incomingPlayer.currentPosition
-                if (kotlin.math.abs(driftMs) > SEAMLESS_SWAP_DRIFT_RESYNC_MS) {
-                    incomingPlayer.seekTo(outgoingPlayer.currentPosition.coerceAtLeast(0L))
-                    if (!awaitPlayerReady(incomingPlayer, 800L) || !awaitPlayerPlaying(incomingPlayer, 800L) || !stillValid()) {
+                if (!sourceSwapHasBuffer(incomingPlayer.totalBufferedDuration, params.speed)) return@withContext false
+                fadeMs = sourceSwapFadeDurationMs(finalDriftMs)
+                val maxDrift = if (abortOnDurationMismatch) 12L else SEAMLESS_SWAP_ALIGNED_DRIFT_MS
+                val start = SystemClock.elapsedRealtime()
+                while (true) {
+                    if (!bothPlaying() || kotlin.math.abs(drift()) > maxDrift) {
                         return@withContext false
                     }
-                }
-                finalDriftMs = outgoingPlayer.currentPosition - incomingPlayer.currentPosition
-                fadeMs = sourceSwapFadeDurationMs(finalDriftMs)
-
-                val steps = (fadeMs / SEAMLESS_SWAP_FADE_STEP_MS).toInt().coerceAtLeast(1)
-                for (step in 1..steps) {
-                    if (!stillValid()) return@withContext false
-                    if (!outgoingPlayer.isPlaying) break
-                    val (outGain, inGain) = sourceSwapFadeGains(step.toFloat() / steps, currentTargetVolume())
+                    val elapsed = SystemClock.elapsedRealtime() - start
+                    if (elapsed >= fadeMs) break
+                    val (outGain, inGain) = sourceSwapFadeGains(elapsed.toFloat() / fadeMs, currentTargetVolume())
                     outgoingPlayer.volume = outGain
                     incomingPlayer.volume = inGain
                     delay(SEAMLESS_SWAP_FADE_STEP_MS)
                 }
             } else {
-                incomingPlayer.playWhenReady = outgoingPlayer.playWhenReady
+                if (outgoingPlayer.playWhenReady ||
+                    kotlin.math.abs(outgoingPlayer.currentPosition - incomingPlayer.currentPosition) > 8L
+                ) return@withContext false
+                incomingPlayer.playWhenReady = false
             }
 
-            if (!stillValid()) return@withContext false
+            if (!stillValid() || incomingPlayer.playerError != null) return@withContext false
 
             val finalTarget = currentTargetVolume()
             outgoingPlayer.volume = 0f
@@ -2084,13 +2097,18 @@ class DualPlayerEngine @Inject constructor(
 
             // Preserve the live queue around the swapped item without interrupting playback.
             val currentIdx = outgoingPlayer.currentMediaItemIndex
-            val count = outgoingPlayer.mediaItemCount
-            val before = if (currentIdx > 0) (0 until currentIdx).map { outgoingPlayer.getMediaItemAt(it) } else emptyList()
-            val after = if (currentIdx != C.INDEX_UNSET && currentIdx + 1 < count) {
-                ((currentIdx + 1) until count).map { outgoingPlayer.getMediaItemAt(it) }
-            } else emptyList()
-            if (after.isNotEmpty()) incomingPlayer.addMediaItems(after)
-            if (before.isNotEmpty()) incomingPlayer.addMediaItems(0, before)
+            // Reuse one scratch window for large queues. Append each side directly
+            // so the two temporary item lists need not be retained together.
+            val timeline = outgoingPlayer.currentTimeline
+            val window = Timeline.Window()
+            if (currentIdx + 1 < timeline.windowCount) {
+                incomingPlayer.addMediaItems(List(timeline.windowCount - currentIdx - 1) {
+                    timeline.getWindow(currentIdx + 1 + it, window).mediaItem
+                })
+            }
+            if (currentIdx > 0) {
+                incomingPlayer.addMediaItems(0, List(currentIdx) { timeline.getWindow(it, window).mediaItem })
+            }
             incomingPlayer.repeatMode = outgoingPlayer.repeatMode
             incomingPlayer.shuffleModeEnabled = outgoingPlayer.shuffleModeEnabled
 
@@ -2149,6 +2167,7 @@ class DualPlayerEngine @Inject constructor(
                     outgoingPlayer.volume = currentTargetVolume()
                 }
                 runCatching {
+                    incomingPlayer.volume = 0f
                     incomingPlayer.stop()
                     incomingPlayer.clearMediaItems()
                     incomingPlayer.release()

@@ -76,12 +76,13 @@ internal const val SEAMLESS_SWAP_ALIGNED_FADE_MS = 120L
 internal const val SEAMLESS_SWAP_UNALIGNED_FADE_MS = 48L
 
 /**
- * Linear crossfade gains for two renditions of the same song.
+ * Complementary crossfade gains for two renditions of the same song.
  * Unlike equal-power (cos/sin), which sums to +3 dB when aligned audio is phase-coherent,
  * linear gains sum to 1.0 (0 dB) so the switch produces no audible loudness swell.
  */
 internal fun sourceSwapFadeGains(progress: Float, restVolume: Float): Pair<Float, Float> {
-    val p = progress.coerceIn(0f, 1f)
+    val x = progress.coerceIn(0f, 1f)
+    val p = x * x * (3f - 2f * x)  // Ease both endpoints while keeping total gain constant.
     val rest = restVolume.coerceIn(0f, 1f)
     return (rest * (1f - p)).coerceIn(0f, 1f) to (rest * p).coerceIn(0f, 1f)
 }
@@ -103,3 +104,15 @@ internal fun shouldAbortAutoSwapForDurationMismatch(
     if (outgoingDurationMs <= 0L || incomingDurationMs <= 0L) return false
     return kotlin.math.abs(outgoingDurationMs - incomingDurationMs) > maxDiffMs
 }
+
+// A READY callback can precede actual audio playout. Require two stable clock samples.
+internal fun sourceClocksAligned(previousMs: Long, currentMs: Long): Boolean =
+    previousMs in -6L..6L && currentMs in -6L..6L &&
+        kotlin.math.abs(currentMs - previousMs) <= 6L
+
+internal fun sourceSwapHasBuffer(bufferMs: Long, speed: Float): Boolean =
+    bufferMs >= (900L * speed.coerceAtLeast(1f)).toLong()
+
+/** Positive drift means the new stream is behind. A stream ahead needs an earlier seek. */
+internal fun correctedSourceLeadMs(previousLead: Long, drift: Long): Long =
+    (previousLead + drift).coerceIn(-250L, 250L)
