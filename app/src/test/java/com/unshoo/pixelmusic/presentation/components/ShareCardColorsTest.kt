@@ -1,5 +1,6 @@
 package com.unshoo.pixelmusic.presentation.components
 
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
@@ -34,13 +35,17 @@ class ShareCardColorsTest {
     }
 
     @Test fun darkCardKeepsWhiteLyricsReadableOverBrightArtwork() {
-        val surface = Color.White.copy(alpha = DarkArtworkAlpha).compositeOver(DarkShareBase)
-        assertTrue(1.05f / (surface.luminance() + 0.05f) >= 4.5f)
+        for (tone in listOf(Color(0xFF713800), Color(0xFF004F55), Color(0xFF244679))) {
+            val base = darkShareBase(darkColorScheme(primaryContainer = tone))
+            val surface = Color.White.copy(alpha = DarkArtworkAlpha).compositeOver(base)
+            assertTrue(1.05f / (surface.luminance() + 0.05f) >= 4.5f)
+            assertEquals(tone.red > tone.blue, base.red > base.blue)
+        }
     }
 
     @Test fun artworkRetainsLocalColorDifferencesInBothThemes() {
         val light = lightShareCardColors(lightColorScheme(), blur = true).primaryContainer
-        for ((base, alpha) in listOf(light to LightArtworkAlpha, DarkShareBase to DarkArtworkAlpha)) {
+        for ((base, alpha) in listOf(light to LightArtworkAlpha, darkShareBase(darkColorScheme()) to DarkArtworkAlpha)) {
             val warm = Color.Red.copy(alpha = alpha).compositeOver(base)
             val cool = Color.Blue.copy(alpha = alpha).compositeOver(base)
             assertTrue(warm.red - cool.red > 0.35f)

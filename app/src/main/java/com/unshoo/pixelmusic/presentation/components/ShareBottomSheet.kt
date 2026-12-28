@@ -14,6 +14,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.clickable
@@ -433,7 +434,11 @@ private fun ShareableCard(
                         .fillMaxSize()
                         .background(
                             brush = Brush.verticalGradient(
-                                colors = listOf(primaryContainer, secondaryContainer, surfaceContainerLowest)
+                                colors = listOf(
+                                    lerp(primaryContainer, primaryColor, 0.12f),
+                                    lerp(secondaryContainer, primaryContainer, 0.32f),
+                                    surfaceContainerLowest,
+                                )
                             )
                         )
                 )
@@ -536,13 +541,22 @@ private fun ShareableCard(
                 .align(Alignment.Center)
                 .size(width = 168.dp, height = 270.dp)
                 .clip(RoundedCornerShape(26.dp))
-                .background(if (darkBlur) DarkShareBase else cardColors.primaryContainer),
+                .background(if (darkBlur) darkShareBase(cardColors) else cardColors.primaryContainer),
             contentAlignment = Alignment.Center,
         ) {
-            background?.let {
-                BlurredArtworkImage(it, Modifier.matchParentSize()) {
-                    if (isCardDark) DarkArtworkAlpha else LightArtworkAlpha
+            background?.let { artwork ->
+                // Boost only the blurred layer. Leave the cover, text and controls untouched.
+                val filter = remember {
+                    ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(1.20f) })
                 }
+                Image(
+                    bitmap = artwork,
+                    contentDescription = null,
+                    modifier = Modifier.matchParentSize(),
+                    contentScale = ContentScale.Crop,
+                    alpha = if (isCardDark) DarkArtworkAlpha else LightArtworkAlpha,
+                    colorFilter = filter,
+                )
             }
             if (isLyricsMode) {
                 LyricsMiniCard(song, selectedLyrics, cardColors, darkBlur)
@@ -562,13 +576,15 @@ private fun ShareableCard(
 
 // Preserve the actual cover's colour distribution. A single light or dark base
 // keeps text readable even where the blur passes over black or white artwork.
-internal val DarkShareBase = Color(0xFF090D13)
-internal const val DarkArtworkAlpha = 0.40f
+internal fun darkShareBase(scheme: ColorScheme): Color =
+    lerp(Color(0xFF090D13), scheme.primaryContainer, 0.20f)
+
+internal const val DarkArtworkAlpha = 0.39f
 internal const val LightArtworkAlpha = 0.42f
 
 internal fun lightShareCardColors(scheme: ColorScheme, blur: Boolean): ColorScheme =
     scheme.copy(
-        primaryContainer = if (blur) lerp(scheme.primaryContainer, Color.White, 0.45f)
+        primaryContainer = if (blur) lerp(scheme.primaryContainer, Color.White, 0.10f)
             else lerp(scheme.primaryContainer, scheme.primaryFixedDim, 0.82f),
         primary = lerp(scheme.primary, scheme.onSurface, 0.35f),
         onPrimaryContainer = scheme.onSurface,
@@ -749,13 +765,13 @@ private fun SongMiniCard(
         }
 
         // ── 3. Wavy Progress Bar Slider + Thumb Indicator ──────────────────
-        // Keep the entire track wavy, including at 00:00. Only the played tint
-        // and thumb depend on the real playback position.
+        // Wave up to the playback position, with a straight rail for the remaining time.
         Spacer(Modifier.fillMaxWidth().height(9.dp).drawWithCache {
             val y = size.height / 2f
             val stroke = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
             val radius = 3.dp.toPx().coerceAtMost(size.width / 2f)
-            val thumbX = radius + (size.width - 2 * radius) * progressRatio
+            val stop = size.width * progressRatio
+            val thumbX = stop.coerceIn(radius, size.width - radius)
             val halfWave = size.width / 30f
             val lift = 1.7.dp.toPx()
             val track = Path().apply {
@@ -767,8 +783,14 @@ private fun SongMiniCard(
                 }
             }
             onDrawBehind {
-                drawPath(track, albumScheme.onPrimaryContainer.copy(alpha = 0.42f), style = stroke)
-                clipRect(right = thumbX) {
+                drawLine(
+                    color = albumScheme.onPrimaryContainer.copy(alpha = 0.20f),
+                    start = Offset(stop, y),
+                    end = Offset(size.width, y),
+                    strokeWidth = stroke.width,
+                    cap = StrokeCap.Round,
+                )
+                clipRect(right = stop) {
                     drawPath(track, albumScheme.primary, style = stroke)
                 }
                 drawCircle(albumScheme.onPrimaryContainer, radius, Offset(thumbX, y))
