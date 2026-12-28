@@ -49,8 +49,10 @@ class AddonSubsystemTest {
             listOf(
                 "addon:tidomeow",
                 "addon:spine-qobuz",
+                "builtin:LOCAL",
                 "builtin:MONOCHROME",
                 "builtin:APPLE",
+                "builtin:TELEGRAM",
                 "builtin:JIOSAAVN",
                 "builtin:YOUTUBE",
             ),
@@ -75,7 +77,9 @@ class AddonSubsystemTest {
         assertEquals("addon:tidomeow", merged[2])
         assertEquals("addon:spine-qobuz", merged[3])
         assertEquals("builtin:APPLE", merged[4])
-        assertEquals("builtin:JIOSAAVN", merged[5])
+        assertEquals("builtin:LOCAL", merged[5])
+        assertEquals("builtin:TELEGRAM", merged[6])
+        assertEquals("builtin:JIOSAAVN", merged[7])
         assertEquals("builtin:YOUTUBE", merged.last())
         assertFalse("builtin:TIDAL" in merged)
         assertFalse("builtin:QOBUZ" in merged)

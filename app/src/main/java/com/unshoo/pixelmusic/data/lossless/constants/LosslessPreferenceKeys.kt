@@ -190,6 +190,8 @@ fun DeezerAudioQuality.toFormatName(): String =
 // ── Monochrome (FLAC) ──────────────────────────────────────────────────────────────────────
 val MonochromeEnabledKey = booleanPreferencesKey("monochromeEnabled")
 val MonochromeInstancesKey = stringPreferencesKey("monochromeInstances")
+val LocalPlaybackEnabledKey = booleanPreferencesKey("localPlaybackEnabled")
+val TelegramPlaybackEnabledKey = booleanPreferencesKey("telegramPlaybackEnabled")
 
 // ── Addons & Unified Fallback Order ────────────────────────────────────────────────────────
 val AddonsEnabledKey = booleanPreferencesKey("addonsEnabled")
@@ -200,12 +202,14 @@ val UnifiedSourceOrderKey = stringPreferencesKey("unifiedSourceOrder")
 
 enum class AudioSourceType {
     ADDON,
+    LOCAL,
     MONOCHROME,
     TIDAL,
     QOBUZ,
     QOBUZ_BACKUP,
     DEEZER,
     APPLE,
+    TELEGRAM,
     AMAZON,
     JIOSAAVN,
     YOUTUBE,

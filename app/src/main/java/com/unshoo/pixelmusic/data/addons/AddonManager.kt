@@ -254,8 +254,10 @@ object AddonManager {
     }
 
     fun isBuiltInEnabled(type: AudioSourceType, prefs: Preferences): Boolean = when (type) {
+        AudioSourceType.LOCAL -> prefs[com.unshoo.pixelmusic.data.lossless.constants.LocalPlaybackEnabledKey] ?: true
         AudioSourceType.MONOCHROME -> prefs[MonochromeEnabledKey] ?: (prefs[LosslessStreamingEnabledKey] == true)
         AudioSourceType.APPLE -> prefs[AppleMusicSourceEnabledKey] ?: true
+        AudioSourceType.TELEGRAM -> prefs[com.unshoo.pixelmusic.data.lossless.constants.TelegramPlaybackEnabledKey] ?: true
         AudioSourceType.JIOSAAVN -> prefs[SaavnEnabledPrefKey] ?: false
         AudioSourceType.YOUTUBE -> true
         AudioSourceType.ADDON -> prefs[AddonsEnabledKey] ?: true
@@ -269,8 +271,10 @@ object AddonManager {
     suspend fun setBuiltInEnabled(context: Context, type: AudioSourceType, enabled: Boolean) {
         context.dataStore.edit { prefs ->
             when (type) {
+                AudioSourceType.LOCAL -> prefs[com.unshoo.pixelmusic.data.lossless.constants.LocalPlaybackEnabledKey] = enabled
                 AudioSourceType.MONOCHROME -> prefs[MonochromeEnabledKey] = enabled
                 AudioSourceType.APPLE -> prefs[AppleMusicSourceEnabledKey] = enabled
+                AudioSourceType.TELEGRAM -> prefs[com.unshoo.pixelmusic.data.lossless.constants.TelegramPlaybackEnabledKey] = enabled
                 AudioSourceType.JIOSAAVN -> prefs[SaavnEnabledPrefKey] = enabled
                 else -> {}
             }

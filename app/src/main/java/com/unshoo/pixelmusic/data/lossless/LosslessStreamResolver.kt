@@ -828,6 +828,8 @@ object LosslessStreamResolver {
         when (source) {
             AudioSourceType.ADDON -> s.addonsMasterEnabled && s.installedAddons.any { it.enabled }
             AudioSourceType.YOUTUBE -> true
+            AudioSourceType.LOCAL,
+            AudioSourceType.TELEGRAM -> false
             AudioSourceType.MONOCHROME -> s.monochromeEnabled && isMonochromeUp()
             AudioSourceType.APPLE -> s.appleEnabled && s.appleConfigured
             AudioSourceType.TIDAL,
@@ -1044,6 +1046,8 @@ object LosslessStreamResolver {
                     AudioSourceType.DEEZER -> resolveDeezerStream(request, settings)
                     AudioSourceType.APPLE -> resolveAppleStream(context, request, settings, strictMatch = strictMatch)
                     AudioSourceType.ADDON,
+                    AudioSourceType.LOCAL,
+                    AudioSourceType.TELEGRAM,
                     AudioSourceType.AMAZON,
                     AudioSourceType.QOBUZ_BACKUP,
                     AudioSourceType.JIOSAAVN,

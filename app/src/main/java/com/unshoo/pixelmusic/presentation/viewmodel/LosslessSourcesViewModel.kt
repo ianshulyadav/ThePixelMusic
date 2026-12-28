@@ -29,7 +29,10 @@ import com.unshoo.pixelmusic.data.lossless.constants.DeezerArlKey
 import com.unshoo.pixelmusic.data.lossless.constants.DeezerAudioQuality
 import com.unshoo.pixelmusic.data.lossless.constants.DeezerAudioQualityKey
 import com.unshoo.pixelmusic.data.lossless.constants.DeezerEnabledKey
+import com.unshoo.pixelmusic.data.lossless.constants.LocalPlaybackEnabledKey
 import com.unshoo.pixelmusic.data.lossless.constants.LosslessStreamingEnabledKey
+import com.unshoo.pixelmusic.data.lossless.constants.TelegramPlaybackEnabledKey
+import com.unshoo.pixelmusic.data.lossless.constants.UnifiedSourceOrderKey
 import com.unshoo.pixelmusic.data.lossless.constants.PoolApiKeyKey
 import com.unshoo.pixelmusic.data.lossless.constants.PoolBaseUrlKey
 import com.unshoo.pixelmusic.data.lossless.constants.QobuzAudioQuality
@@ -67,6 +70,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -113,6 +118,10 @@ data class LosslessSourcesUiState(
     val appleMediaUserToken: String = "",
     val appleDevToken: String = "",
     val saavnEnabled: Boolean = false,
+    val localEnabled: Boolean = true,
+    val telegramEnabled: Boolean = true,
+    val telegramConnected: Boolean = false,
+    val telegramChannelCount: Int = 0,
     val poolEnabled: Boolean = true,
     val unifiedOrder: List<String> = emptyList(),
     val monochromeCustomInstances: String = "",
@@ -133,6 +142,8 @@ class LosslessSourcesViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val dataStore: DataStore<Preferences>,
     private val catalog: FeedInnerTubeApi,
+    private val telegramRepository: com.unshoo.pixelmusic.data.telegram.TelegramRepository,
+    private val musicRepository: com.unshoo.pixelmusic.data.repository.MusicRepository,
 ) : ViewModel() {
 
     private companion object {
@@ -146,44 +157,53 @@ class LosslessSourcesViewModel @Inject constructor(
     }
 
     val uiState: StateFlow<LosslessSourcesUiState> =
-        dataStore.data
-            .map { p ->
-                val losslessEnabled = p[LosslessStreamingEnabledKey] ?: LosslessStreamResolver.defaultEnabled()
-                LosslessSourcesUiState(
-                    losslessEnabled = losslessEnabled,
-                    poolApiKey = p[PoolApiKeyKey].orEmpty(),
-                    poolBaseUrl = p[PoolBaseUrlKey].orEmpty(),
-                    poolEffectiveBaseUrl = PoolAccountManager.baseUrlOrNull.orEmpty(),
-                    sourceOrder = AudioSourceConfig.parseOrder(p[AudioSourceOrderKey]?.ifBlank { null }).filter { it in LOSSLESS_TYPES },
-                    monochromeEnabled = p[MonochromeEnabledKey] ?: losslessEnabled,
-                    tidalEnabled = p[TidalEnabledKey] ?: true,
-                    tidalQuality = enumOrDefault(p[TidalAudioQualityKey], TidalAudioQuality.FLAC),
-                    tidalAccountFirst = p[TidalAccountFirstKey] ?: true,
-                    tidalAccountName = p[TidalAccountNameKey].orEmpty(),
-                    tidalSignedIn = !p[TidalAccessTokenKey].isNullOrBlank(),
-                    tidalNeedsRelogin = p[TidalNeedsReloginKey] ?: false,
-                    tidalSubscription = enumOrDefault(p[TidalSubscriptionKey], TidalSubscriptionStatus.UNKNOWN),
-                    tidalInstances = p[TidalInstancesKey].orEmpty(),
-                    tidalHealthyInstances = runCatching { TidalInstanceHealthManager.healthyUrls(context).size }.getOrDefault(0),
-                    qobuzEnabled = p[QobuzEnabledKey] ?: false,
-                    qobuzQuality = enumOrDefault(p[QobuzAudioQualityKey], QobuzAudioQuality.FLAC),
-                    qobuzTokens = QobuzToken.listFromJson(p[QobuzTokensKey]),
-                    qobuzInstances = p[QobuzInstancesKey].orEmpty(),
-                    deezerEnabled = p[DeezerEnabledKey] ?: false,
-                    deezerQuality = enumOrDefault(p[DeezerAudioQualityKey], DeezerAudioQuality.FLAC),
-                    deezerAccountName = p[DeezerAccountNameKey].orEmpty(),
-                    deezerSignedIn = !p[DeezerArlKey].isNullOrBlank(),
-                    deezerAccountPremium = p[DeezerAccountPremiumKey] ?: false,
-                    appleEnabled = p[AppleMusicSourceEnabledKey] ?: true,
-                    appleQuality = enumOrDefault(p[AppleMusicQualityKey], AppleMusicQuality.LOSSLESS),
-                    appleMediaUserToken = p[AppleMusicMediaUserTokenKey].orEmpty(),
-                    appleDevToken = p[AppleMusicDevTokenKey].orEmpty(),
-                    saavnEnabled = p[androidx.datastore.preferences.core.booleanPreferencesKey("enable_saavn_streaming")] ?: false,
-                    poolEnabled = p[androidx.datastore.preferences.core.booleanPreferencesKey("sourcePoolEnabled")] ?: true,
-                    unifiedOrder = p[androidx.datastore.preferences.core.stringPreferencesKey("unifiedPlaybackOrder")]?.split(",")?.filter { it.isNotBlank() } ?: emptyList(),
-                    monochromeCustomInstances = p[MonochromeInstancesKey].orEmpty(),
-                )
-            }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LosslessSourcesUiState())
+        combine(
+            dataStore.data,
+            telegramRepository.authorizationState
+                .map { it is org.drinkless.tdlib.TdApi.AuthorizationStateReady }
+                .distinctUntilChanged(),
+            musicRepository.getAllTelegramChannels().map { it.size }.distinctUntilChanged(),
+        ) { p, tgConnected, tgChannelCount ->
+            val losslessEnabled = p[LosslessStreamingEnabledKey] ?: LosslessStreamResolver.defaultEnabled()
+            LosslessSourcesUiState(
+                losslessEnabled = losslessEnabled,
+                poolApiKey = p[PoolApiKeyKey].orEmpty(),
+                poolBaseUrl = p[PoolBaseUrlKey].orEmpty(),
+                poolEffectiveBaseUrl = PoolAccountManager.baseUrlOrNull.orEmpty(),
+                sourceOrder = AudioSourceConfig.parseOrder(p[AudioSourceOrderKey]?.ifBlank { null }).filter { it in LOSSLESS_TYPES },
+                monochromeEnabled = p[MonochromeEnabledKey] ?: losslessEnabled,
+                tidalEnabled = p[TidalEnabledKey] ?: true,
+                tidalQuality = enumOrDefault(p[TidalAudioQualityKey], TidalAudioQuality.FLAC),
+                tidalAccountFirst = p[TidalAccountFirstKey] ?: true,
+                tidalAccountName = p[TidalAccountNameKey].orEmpty(),
+                tidalSignedIn = !p[TidalAccessTokenKey].isNullOrBlank(),
+                tidalNeedsRelogin = p[TidalNeedsReloginKey] ?: false,
+                tidalSubscription = enumOrDefault(p[TidalSubscriptionKey], TidalSubscriptionStatus.UNKNOWN),
+                tidalInstances = p[TidalInstancesKey].orEmpty(),
+                tidalHealthyInstances = runCatching { TidalInstanceHealthManager.healthyUrls(context).size }.getOrDefault(0),
+                qobuzEnabled = p[QobuzEnabledKey] ?: false,
+                qobuzQuality = enumOrDefault(p[QobuzAudioQualityKey], QobuzAudioQuality.FLAC),
+                qobuzTokens = QobuzToken.listFromJson(p[QobuzTokensKey]),
+                qobuzInstances = p[QobuzInstancesKey].orEmpty(),
+                deezerEnabled = p[DeezerEnabledKey] ?: false,
+                deezerQuality = enumOrDefault(p[DeezerAudioQualityKey], DeezerAudioQuality.FLAC),
+                deezerAccountName = p[DeezerAccountNameKey].orEmpty(),
+                deezerSignedIn = !p[DeezerArlKey].isNullOrBlank(),
+                deezerAccountPremium = p[DeezerAccountPremiumKey] ?: false,
+                appleEnabled = p[AppleMusicSourceEnabledKey] ?: true,
+                appleQuality = enumOrDefault(p[AppleMusicQualityKey], AppleMusicQuality.LOSSLESS),
+                appleMediaUserToken = p[AppleMusicMediaUserTokenKey].orEmpty(),
+                appleDevToken = p[AppleMusicDevTokenKey].orEmpty(),
+                saavnEnabled = p[androidx.datastore.preferences.core.booleanPreferencesKey("enable_saavn_streaming")] ?: false,
+                localEnabled = p[LocalPlaybackEnabledKey] ?: true,
+                telegramEnabled = p[TelegramPlaybackEnabledKey] ?: true,
+                telegramConnected = tgConnected,
+                telegramChannelCount = tgChannelCount,
+                poolEnabled = p[androidx.datastore.preferences.core.booleanPreferencesKey("sourcePoolEnabled")] ?: true,
+                unifiedOrder = com.unshoo.pixelmusic.data.addons.AddonManager.readUnifiedOrder(p),
+                monochromeCustomInstances = p[MonochromeInstancesKey].orEmpty(),
+            )
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LosslessSourcesUiState())
 
     private val _poolCounts = MutableStateFlow(currentPoolCounts())
     val poolCounts: StateFlow<PoolCounts> = _poolCounts.asStateFlow()
@@ -575,6 +595,24 @@ class LosslessSourcesViewModel @Inject constructor(
             dataStore.edit { prefs ->
                 prefs[androidx.datastore.preferences.core.booleanPreferencesKey("enable_saavn_streaming")] = enabled
             }
+        }
+    }
+
+    fun setLocalEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            dataStore.edit { prefs ->
+                prefs[LocalPlaybackEnabledKey] = enabled
+            }
+            LosslessStreamResolver.clearAll()
+        }
+    }
+
+    fun setTelegramEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            dataStore.edit { prefs ->
+                prefs[TelegramPlaybackEnabledKey] = enabled
+            }
+            LosslessStreamResolver.clearAll()
         }
     }
 

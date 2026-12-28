@@ -116,6 +116,16 @@ object SourceCheckService {
                             summary = "The Qobuz community backup relay was not ported into PixelMusic.",
                         )
                     AudioSourceType.JIOSAAVN -> checkSaavn()
+                    AudioSourceType.LOCAL ->
+                        SourceCheckResult(
+                            status = SourceCheckStatus.READY,
+                            summary = "On-device library files play directly without streaming.",
+                        )
+                    AudioSourceType.TELEGRAM ->
+                        SourceCheckResult(
+                            status = SourceCheckStatus.READY,
+                            summary = "Managed via Telegram Connections.",
+                        )
                     AudioSourceType.YOUTUBE ->
                         SourceCheckResult(
                             status = SourceCheckStatus.READY,

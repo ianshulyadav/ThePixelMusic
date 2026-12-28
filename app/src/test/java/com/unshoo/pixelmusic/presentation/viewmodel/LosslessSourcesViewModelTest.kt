@@ -78,7 +78,18 @@ class LosslessSourcesViewModelTest {
                 prefs[AddonsEnabledKey] = true
             }
 
-            val viewModel = LosslessSourcesViewModel(context = context, dataStore = dataStore, catalog = mockk())
+            val telegramRepository = mockk<com.unshoo.pixelmusic.data.telegram.TelegramRepository>(relaxed = true)
+            every { telegramRepository.authorizationState } returns kotlinx.coroutines.flow.MutableStateFlow(null)
+            val musicRepository = mockk<com.unshoo.pixelmusic.data.repository.MusicRepository>(relaxed = true)
+            every { musicRepository.getAllTelegramChannels() } returns kotlinx.coroutines.flow.flowOf(emptyList())
+
+            val viewModel = LosslessSourcesViewModel(
+                context = context,
+                dataStore = dataStore,
+                catalog = mockk(),
+                telegramRepository = telegramRepository,
+                musicRepository = musicRepository,
+            )
 
             // 1. Turning main Lossless switch ON auto-enables Monochrome.
             viewModel.setLosslessEnabled(true)

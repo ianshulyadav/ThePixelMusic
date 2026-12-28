@@ -427,17 +427,21 @@ object UnifiedSourceId {
     const val ADDON_PREFIX = "addon:"
     const val BUILTIN_PREFIX = "builtin:"
 
+    val LOCAL = forBuiltIn(AudioSourceType.LOCAL)
     val MONOCHROME = forBuiltIn(AudioSourceType.MONOCHROME)
     val TIDAL = forBuiltIn(AudioSourceType.TIDAL)
     val QOBUZ = forBuiltIn(AudioSourceType.QOBUZ)
     val DEEZER = forBuiltIn(AudioSourceType.DEEZER)
     val APPLE = forBuiltIn(AudioSourceType.APPLE)
+    val TELEGRAM = forBuiltIn(AudioSourceType.TELEGRAM)
     val JIOSAAVN = forBuiltIn(AudioSourceType.JIOSAAVN)
     val YOUTUBE = forBuiltIn(AudioSourceType.YOUTUBE)
 
     val DEFAULT_BUILTIN_ORDER: List<String> = listOf(
+        LOCAL,
         MONOCHROME,
         APPLE,
+        TELEGRAM,
         JIOSAAVN,
         YOUTUBE,
     )
@@ -483,12 +487,14 @@ object UnifiedSourceId {
     }
 
     fun builtInTitle(type: AudioSourceType): String = when (type) {
+        AudioSourceType.LOCAL -> "Local files"
         AudioSourceType.MONOCHROME -> "Monochrome"
         AudioSourceType.TIDAL -> "Tidal"
         AudioSourceType.QOBUZ -> "Qobuz"
         AudioSourceType.QOBUZ_BACKUP -> "Qobuz Backup"
         AudioSourceType.DEEZER -> "Deezer"
         AudioSourceType.APPLE -> "Apple Music"
+        AudioSourceType.TELEGRAM -> "Telegram"
         AudioSourceType.AMAZON -> "Amazon Music"
         AudioSourceType.JIOSAAVN -> "JioSaavn"
         AudioSourceType.YOUTUBE -> "YouTube"
@@ -496,12 +502,14 @@ object UnifiedSourceId {
     }
 
     fun builtInSubtitle(type: AudioSourceType): String = when (type) {
+        AudioSourceType.LOCAL -> "On-device FLAC, WAV, MP3, M4A"
         AudioSourceType.MONOCHROME -> "Hi-Res FLAC up to 24-bit / 192 kHz (Multi-instance)"
         AudioSourceType.TIDAL -> "Hi-Res FLAC up to 24-bit / 192 kHz"
         AudioSourceType.QOBUZ -> "Studio Masters up to 24-bit / 192 kHz"
         AudioSourceType.QOBUZ_BACKUP -> "Qobuz Backup Instance"
         AudioSourceType.DEEZER -> "CD Lossless 16-bit / 44.1 kHz FLAC"
         AudioSourceType.APPLE -> "ALAC Lossless / AAC"
+        AudioSourceType.TELEGRAM -> "Cloud library & channel streams"
         AudioSourceType.AMAZON -> "Amazon Ultra HD"
         AudioSourceType.JIOSAAVN -> "AAC 320 kbps"
         AudioSourceType.YOUTUBE -> "Opus / AAC fallback"
