@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -151,6 +152,8 @@ internal fun ShareThemePicker(
     scheme: ColorScheme,
     artwork: String?,
     theme: ShareThemeStyle,
+    selectedLineCount: Int,
+    onSelectLyrics: () -> Unit,
     onChange: (ShareThemeStyle) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -168,19 +171,51 @@ internal fun ShareThemePicker(
             Brush.linearGradient(listOf(scheme.tertiary, scheme.secondary, scheme.primary)),
         )
     }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(stringResource(R.string.share_card_theme), style = MaterialTheme.typography.labelMedium,
-            color = colors.onSurfaceVariant, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
-        ShareThemeStyle.entries.forEachIndexed { i, style ->
-            val chosen = style == theme
-            val label = names[i]
-            Box(Modifier.size(46.dp, 48.dp).clip(CircleShape)
-                .selectable(chosen, role = Role.RadioButton) { onChange(style) }
-                .semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
-                Box(Modifier.size(36.dp).clip(shapes[i]).background(brushes[i]), contentAlignment = Alignment.Center) {
-                    if (style == ShareThemeStyle.BLURRED_ARTWORK) ShareBackdrop(artwork, 16, Modifier.fillMaxSize())
-                    if (chosen) Icon(Icons.Rounded.Check, null,
-                        Modifier.size(22.dp).background(colors.surface, CircleShape).padding(3.dp), tint = colors.onSurface)
+    BoxWithConstraints(Modifier.fillMaxWidth().height(48.dp)) {
+        // Keep the editor reachable even in a narrow split-screen window.
+        val minimum = 52.dp + 46.dp * ShareThemeStyle.entries.size
+        val strip = if (maxWidth >= minimum) Modifier.fillMaxWidth()
+            else Modifier.horizontalScroll(rememberScrollState()).width(minimum)
+        Row(strip, verticalAlignment = Alignment.CenterVertically) {
+            // Reuse the label slot so editing lyrics never takes height away from the preview.
+            if (selectedLineCount > 0) {
+                val label = stringResource(R.string.share_select_lyrics_title)
+                val count = "$selectedLineCount / $MAX_SHARE_LINES"
+                BoxWithConstraints(
+                    Modifier.weight(1f).padding(end = 4.dp).height(48.dp)
+                        .optionPress(colors.onPrimaryContainer, restingCorner = 24.dp, onClick = onSelectLyrics)
+                        .background(colors.primaryContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val style = MaterialTheme.typography.labelMedium
+                    val textWidth = rememberTextMeasurer().measure(count, style, softWrap = false).size.width
+                    val showCount = textWidth + with(LocalDensity.current) { 35.dp.roundToPx() } <= constraints.maxWidth
+                    Row(
+                        Modifier.clearAndSetSemantics { contentDescription = "$label, $count" },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(Icons.Rounded.Edit, null, Modifier.size(18.dp), tint = colors.onPrimaryContainer)
+                        if (showCount) {
+                            Text(count, style = style, color = colors.onPrimaryContainer, maxLines = 1)
+                        }
+                    }
+                }
+            } else {
+                Text(stringResource(R.string.share_card_theme), style = MaterialTheme.typography.labelMedium,
+                    color = colors.onSurfaceVariant, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            ShareThemeStyle.entries.forEachIndexed { i, style ->
+                val chosen = style == theme
+                val label = names[i]
+                Box(Modifier.size(46.dp, 48.dp).clip(CircleShape)
+                    .selectable(chosen, role = Role.RadioButton) { onChange(style) }
+                    .semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(36.dp).clip(shapes[i]).background(brushes[i]), contentAlignment = Alignment.Center) {
+                        if (style == ShareThemeStyle.BLURRED_ARTWORK) ShareBackdrop(artwork, 16, Modifier.fillMaxSize())
+                        if (chosen) Icon(Icons.Rounded.Check, null,
+                            Modifier.size(22.dp).background(colors.surface, CircleShape).padding(3.dp), tint = colors.onSurface)
+                    }
                 }
             }
         }

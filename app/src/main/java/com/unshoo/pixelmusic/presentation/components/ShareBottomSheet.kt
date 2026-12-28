@@ -16,6 +16,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -29,6 +31,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.layout.ContentScale
@@ -52,6 +55,9 @@ import com.unshoo.pixelmusic.data.model.Song
 import com.unshoo.pixelmusic.ui.theme.GoogleSansRounded
 import com.unshoo.pixelmusic.ui.theme.DarkColorScheme
 import com.unshoo.pixelmusic.ui.theme.LightColorScheme
+import com.google.android.material.color.utilities.Hct
+import com.unshoo.pixelmusic.presentation.components.blur.ArtworkGaussianBlur
+import com.unshoo.pixelmusic.presentation.components.blur.BlurredArtworkImage
 import com.unshoo.pixelmusic.presentation.viewmodel.ThemeStateHolder
 import com.unshoo.pixelmusic.presentation.viewmodel.ColorSchemePair
 import dagger.hilt.EntryPoint
@@ -269,21 +275,13 @@ internal fun ShareCardContent(
                             }
                         },
                         tools = {
-                            if (showLyrics) {
-                                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                                    .optionPress(colors.onPrimaryContainer, restingCorner = 18.dp) { picking = true }
-                                    .background(colors.primaryContainer).padding(horizontal = 15.dp, vertical = 8.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Rounded.Lyrics, null, Modifier.size(20.dp), tint = colors.onPrimaryContainer)
-                                    Text(stringResource(R.string.share_select_lyrics_title), Modifier.weight(1f),
-                                        style = MaterialTheme.typography.labelLarge, color = colors.onPrimaryContainer)
-                                    Text("${selection.size} / $MAX_SHARE_LINES", style = MaterialTheme.typography.labelMedium,
-                                        color = colors.onPrimaryContainer)
-                                    Icon(Icons.Rounded.Edit, null, Modifier.size(17.dp), tint = colors.onPrimaryContainer)
-                                }
-                            }
-                            ShareThemePicker(darkScheme, song.albumArtUriString, activeThemeStyle) { activeThemeStyle = it }
+                            ShareThemePicker(
+                                scheme = darkScheme,
+                                artwork = song.albumArtUriString,
+                                theme = activeThemeStyle,
+                                selectedLineCount = if (showLyrics) selection.size else 0,
+                                onSelectLyrics = { picking = true },
+                            ) { activeThemeStyle = it }
                             ShareActions(
                                 snap = snap, instagram = instagram,
                                 canCopyMusic = musicUrl != null,
@@ -527,110 +525,124 @@ private fun ShareableCard(
                 )
         )
 
-        // ── 2. Foreground Content Column ────────────────────────────────────
-        // Centered in the 9:16 story safe zone (Spotify / Apple Music style)
-        Column(
+        // One frame on the 240 dp story canvas. Neither selected lines nor branding
+        // participate in sizing the card, so switching modes preserves the artwork bounds.
+        val cardColors = remember(activeCardScheme, isCardDark, isBlurEnabled) {
+            if (isCardDark) activeCardScheme else lightShareCardColors(activeCardScheme, isBlurEnabled)
+        }
+        val darkBlur = isCardDark && isBlurEnabled
+        val panelShape = RoundedCornerShape(26.dp)
+        val border = if (isLyricsMode) {
+            Modifier.border(0.5.dp, cardColors.onPrimaryContainer.copy(alpha = 0.16f), panelShape)
+        } else Modifier
+        Box(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 20.dp, vertical = 24.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally
+                .align(Alignment.Center)
+                .size(width = 168.dp, height = 270.dp)
+                .then(border)
+                .clip(panelShape)
+                .background(if (darkBlur) Color(0xFF090D13) else cardColors.primaryContainer),
+            contentAlignment = Alignment.Center,
         ) {
-            if (!isLyricsMode) {
-                // ── SONG CARD (Full Player Sheet Layout) ──────────────────────
-                // Outer radius matches inner 9.dp padding + 17.dp artwork/transport pill corners.
-                val outerCardColor = if (isBlurEnabled && isCardDark) Color(0xFF090D13)
-                    else activeCardScheme.primaryContainer
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(0.84f)
-                        .clip(RoundedCornerShape(26.dp))
-                        .background(outerCardColor),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (isBlurEnabled) {
-                        MiniCardAtmosphereBackdrop(
-                            albumArtUri = song.albumArtUriString,
-                            albumScheme = activeCardScheme,
-                            isCardDark = isCardDark,
-                        )
-                    }
-
-                    Box(
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 9.dp)
-                    ) {
-                        SongMiniCard(
-                            positionMs = positionMs,
-                            playing = playing,
-                            song = song,
-                            albumScheme = activeCardScheme,
-                        )
-                    }
-                }
+            if (isBlurEnabled) {
+                MiniCardAtmosphereBackdrop(
+                    albumArtUri = song.albumArtUriString,
+                    albumScheme = activeCardScheme,
+                    isCardDark = isCardDark,
+                )
+            }
+            if (isLyricsMode) {
+                LyricsMiniCard(song, selectedLyrics, cardColors, darkBlur)
             } else {
-                val ink = activeCardScheme.onPrimaryContainer
-                val panel = remember(activeCardScheme, isBlurEnabled) {
-                    if (!isBlurEnabled) Modifier.background(activeCardScheme.primaryContainer)
-                    else {
-                        // Use the same smooth fields as the Stream info button. Container tones
-                        // keep the words legible without a separate glass layer or edge stroke.
-                        val base = activeCardScheme.primaryContainer
-                        Modifier.meshGradient(
-                            MeshColors(
-                                base = base,
-                                vivid = lerp(base, activeCardScheme.primary, 0.28f),
-                                accent = activeCardScheme.tertiaryContainer,
-                                highlight = lerp(activeCardScheme.secondaryContainer, activeCardScheme.surface, 0.42f),
-                                label = ink,
-                            )
-                        )
-                    }
-                }
-                Column(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).then(panel)
-                        .padding(horizontal = 15.dp, vertical = 20.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SmartImage(
-                            model = song.albumArtUriString ?: R.drawable.rounded_album_24,
-                            shape = RoundedCornerShape(10.dp), contentDescription = null,
-                            targetSize = SmartImageListTargetSize, modifier = Modifier.size(32.dp),
-                        )
-                        Column(Modifier.weight(1f)) {
-                            Text(song.title, fontFamily = GoogleSansRounded, fontWeight = FontWeight.Bold,
-                                color = ink, fontSize = 11.sp, lineHeight = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(song.displayArtist, fontFamily = GoogleSansRounded, color = ink.copy(alpha = 0.8f),
-                                fontSize = 9.sp, lineHeight = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                    Box(Modifier.fillMaxWidth().heightIn(min = 128.dp, max = 232.dp), contentAlignment = Alignment.CenterStart) {
-                        androidx.compose.foundation.text.BasicText(
-                            text = selectedLyrics.joinToString("\n"),
-                            style = androidx.compose.ui.text.TextStyle(
-                                color = ink, fontFamily = GoogleSansRounded, fontWeight = FontWeight.Bold,
-                                lineHeight = 1.24.em,
-                            ),
-                            autoSize = TextAutoSize.StepBased(minFontSize = 5.sp, maxFontSize = 18.sp, stepSize = 0.5.sp),
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Icon(painterResource(R.drawable.ic_pixelmusic_logo_monochrome), null, Modifier.size(14.dp), tint = ink)
-                        Text("PixelMusic", fontFamily = GoogleSansRounded, fontWeight = FontWeight.SemiBold,
-                            color = ink, fontSize = 9.sp, lineHeight = 11.sp)
-                    }
+                Box(Modifier.padding(9.dp)) {
+                    SongMiniCard(
+                        positionMs = positionMs,
+                        playing = playing,
+                        song = song,
+                        albumScheme = cardColors,
+                    )
                 }
             }
         }
     }
 }
 
-// Song Mini Card — inner content (album-art dynamic colors)
-// Layout: flush full-width art → title → artist → thin progress bar
-// NO controls. NO branding inside this card.
-// ────────────────────────────────────────────────────────────────────────────
+// Both mini cards use the same album tones, including when effects are disabled.
+internal fun lightShareCardColors(scheme: ColorScheme, blur: Boolean): ColorScheme =
+    scheme.copy(
+        primaryContainer = lerp(scheme.primaryContainer, scheme.primaryFixedDim, if (blur) 0.67f else 0.82f),
+        primary = lerp(scheme.primary, scheme.onSurface, 0.35f),
+        onPrimaryContainer = scheme.onSurface,
+        tertiaryFixedDim = if (blur) scheme.tertiaryContainer else scheme.tertiaryFixedDim,
+    )
+
+@Composable
+private fun LyricsMiniCard(
+    song: Song,
+    lines: List<String>,
+    colors: ColorScheme,
+    darkBlur: Boolean,
+) {
+    val ink = if (darkBlur) Color.White else colors.onPrimaryContainer
+    Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            modifier = Modifier
+                .background(colors.surfaceContainerLowest.copy(alpha = 0.72f), CircleShape)
+                .padding(start = 4.dp, top = 3.dp, bottom = 3.dp, end = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SmartImage(
+                model = song.albumArtUriString ?: R.drawable.rounded_album_24,
+                shape = CircleShape,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                targetSize = SmartImageListTargetSize,
+                modifier = Modifier.size(26.dp),
+            )
+            Column(Modifier.weight(1f, fill = false)) {
+                Text(song.title, fontFamily = GoogleSansRounded, fontWeight = FontWeight.SemiBold,
+                    fontSize = 10.5.sp, lineHeight = 12.5.sp, color = colors.onSurface,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(song.displayArtist, fontFamily = GoogleSansRounded, fontWeight = FontWeight.Medium,
+                    fontSize = 8.5.sp, lineHeight = 10.5.sp, color = colors.onSurface.copy(alpha = 0.8f),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.CenterStart) {
+            // Measure actual glyphs and wraps, including mixed scripts and repeated lines.
+            val maxSize = when (lines.size) {
+                1, 2 -> 15.sp
+                3 -> 13.5.sp
+                4 -> 12.sp
+                else -> 11.sp
+            }
+            BasicText(
+                text = remember(lines) { lines.joinToString("\n") },
+                style = androidx.compose.ui.text.TextStyle(
+                    color = ink, fontFamily = GoogleSansRounded, fontWeight = FontWeight.Bold,
+                    lineHeight = 1.9.em,
+                ),
+                autoSize = TextAutoSize.StepBased(minFontSize = 5.sp, maxFontSize = maxSize, stepSize = 0.25.sp),
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Icon(painterResource(R.drawable.ic_pixelmusic_logo_monochrome), null, Modifier.size(10.dp), tint = ink)
+            Text("PixelMusic", fontFamily = GoogleSansRounded, fontWeight = FontWeight.SemiBold,
+                color = ink, fontSize = 8.sp, lineHeight = 11.sp)
+            Spacer(Modifier.weight(1f))
+            Box(Modifier.size(15.dp, 4.dp).background(ink, CircleShape))
+            Box(Modifier.size(4.dp).background(ink.copy(alpha = 0.62f), CircleShape))
+            Box(Modifier.size(4.dp).background(ink.copy(alpha = 0.32f), CircleShape))
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun SongMiniCard(
@@ -891,23 +903,68 @@ private fun SongMiniCard(
 
 
 // ────────────────────────────────────────────────────────────────────────────
-// Song preview background
-// ────────────────────────────────────────────────────────────────────────────
-// Shared FullPlayer Atmosphere Gaussian Blur Backdrop for Mini Cards
-// ────────────────────────────────────────────────────────────────────────────
+// Shared background for Song Card and Lyrics Card.
 @Composable
 private fun BoxScope.MiniCardAtmosphereBackdrop(
     albumArtUri: String?,
     albumScheme: ColorScheme,
     isCardDark: Boolean,
 ) {
+    if (!isCardDark) {
+        val base = lerp(albumScheme.primaryContainer, albumScheme.primaryFixedDim, 0.67f)
+        val accent = lerp(albumScheme.tertiaryContainer, albumScheme.tertiaryFixedDim, 0.55f)
+        val companionTone = remember(albumScheme.primary, base) {
+            val seed = Hct.fromInt(albumScheme.primary.toArgb())
+            if (seed.chroma < 9.0) base else Color(Hct.from(seed.hue - 32.0, 43.0, 82.0).toInt())
+        }
+        // Reuse the player's cached, downsampled Gaussian. A new URI must never
+        // briefly display the previous song's backdrop while its image loads.
+        if (!albumArtUri.isNullOrBlank()) key(albumArtUri) {
+            val context = LocalContext.current.applicationContext
+            val artwork by produceState(ArtworkGaussianBlur.cached(albumArtUri), context) {
+                if (value == null) {
+                    try {
+                        value = ArtworkGaussianBlur.load(context, albumArtUri)
+                    } catch (cancel: kotlinx.coroutines.CancellationException) {
+                        throw cancel
+                    } catch (error: Exception) {
+                        timber.log.Timber.w(error, "Unable to load share card backdrop")
+                    }
+                }
+            }
+            artwork?.let { BlurredArtworkImage(it, Modifier.matchParentSize()) { 0.21f } }
+        }
+
+        Box(Modifier.matchParentSize().drawWithCache {
+            val tint = Brush.verticalGradient(
+                0f to base.copy(alpha = 0.56f),
+                0.63f to albumScheme.primaryContainer.copy(alpha = 0.80f),
+                1f to base.copy(alpha = 0.76f),
+            )
+            val title = Brush.radialGradient(
+                listOf(companionTone.copy(alpha = 0.86f), companionTone.copy(alpha = 0f)),
+                center = Offset(0f, size.height * 0.67f), radius = size.width * 0.73f,
+            )
+            val corner = Brush.radialGradient(
+                listOf(accent.copy(alpha = 0.94f), accent.copy(alpha = 0f)),
+                center = Offset(size.width, size.height * 0.99f), radius = size.width * 0.71f,
+            )
+            onDrawBehind {
+                drawRect(tint)
+                drawRect(title)
+                drawRect(corner)
+            }
+        })
+        return
+    }
+
     Box(
         modifier = Modifier
             .matchParentSize()
             .graphicsLayer {
                 scaleX = 1.20f
                 scaleY = 1.20f
-                alpha = if (isCardDark) 0.72f else 0.45f
+                alpha = 0.72f
             }
     ) {
         ShareBackdrop(albumArtUri, 16, Modifier.fillMaxSize())
@@ -917,31 +974,25 @@ private fun BoxScope.MiniCardAtmosphereBackdrop(
         modifier = Modifier
             .matchParentSize()
             .drawBehind {
-                if (!isCardDark) {
-                    drawRect(
-                        color = albumScheme.primaryContainer.copy(alpha = 0.20f)
+                drawRect(
+                    color = Color(0xFF090D13).copy(alpha = 0.26f)
+                )
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0.0f to Color.Black.copy(alpha = 0.18f),
+                        0.35f to Color.Transparent,
+                        1.0f to Color.Transparent
                     )
-                } else {
-                    drawRect(
-                        color = Color(0xFF090D13).copy(alpha = 0.26f)
+                )
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0.0f to Color.Transparent,
+                        0.62f to Color.Transparent,
+                        0.80f to Color.Black.copy(alpha = 0.48f),
+                        0.92f to Color(0xFF090D13).copy(alpha = 0.78f),
+                        1.0f to Color(0xFF090D13).copy(alpha = 0.92f)
                     )
-                    drawRect(
-                        brush = Brush.verticalGradient(
-                            0.0f to Color.Black.copy(alpha = 0.18f),
-                            0.35f to Color.Transparent,
-                            1.0f to Color.Transparent
-                        )
-                    )
-                    drawRect(
-                        brush = Brush.verticalGradient(
-                            0.0f to Color.Transparent,
-                            0.62f to Color.Transparent,
-                            0.80f to Color.Black.copy(alpha = 0.48f),
-                            0.92f to Color(0xFF090D13).copy(alpha = 0.78f),
-                            1.0f to Color(0xFF090D13).copy(alpha = 0.92f)
-                        )
-                    )
-                }
+                )
             }
     )
 }
