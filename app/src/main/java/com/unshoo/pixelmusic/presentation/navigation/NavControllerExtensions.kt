@@ -39,6 +39,33 @@ fun NavController.popBackStackSafely(): Boolean {
     }
 }
 
+private fun NavController.shouldUseSingleTop(route: String): Boolean {
+    if (route.startsWith("settings_category/")) return false
+    // Parameterized detail routes share a single destination pattern (e.g. artist_detail/{artistId}),
+    // so launchSingleTop = true swallows taps from one artist/album/playlist to another.
+    val detailRoutes = listOf(
+        "artist_detail/" to "artistId",
+        "album_detail/" to "albumId",
+        "feed_playlist_detail/" to "playlistId",
+    )
+    for ((prefix, argName) in detailRoutes) {
+        if (route.startsWith(prefix)) {
+            val rawTargetId = route.removePrefix(prefix).substringBefore("?")
+            val targetId = runCatching { java.net.URLDecoder.decode(rawTargetId, "UTF-8") }
+                .getOrDefault(rawTargetId)
+            val currentEntry = currentBackStackEntry
+            if (currentEntry?.destination?.route?.startsWith(prefix) == true) {
+                val args = currentEntry.arguments
+                val currentId = args?.getString(argName)
+                    ?: args?.getLong(argName, Long.MIN_VALUE)?.takeIf { it != Long.MIN_VALUE }?.toString()
+                return currentId == targetId || currentId == rawTargetId
+            }
+            return false
+        }
+    }
+    return true
+}
+
 fun NavController.navigateSafely(route: String): Boolean {
     if (!isReadyForNavigation()) return false
     if (isMainRootRoute(route)) {
@@ -46,7 +73,7 @@ fun NavController.navigateSafely(route: String): Boolean {
     }
     return try {
         navigate(route) {
-            launchSingleTop = !route.startsWith("settings_category/")
+            launchSingleTop = shouldUseSingleTop(route)
         }
         true
     } catch (e: Exception) {
@@ -62,7 +89,7 @@ fun NavController.navigateSafely(
     if (!isReadyForNavigation()) return false
     return try {
         navigate(route) {
-            launchSingleTop = !route.startsWith("settings_category/")
+            launchSingleTop = shouldUseSingleTop(route)
             builder()
         }
         true
