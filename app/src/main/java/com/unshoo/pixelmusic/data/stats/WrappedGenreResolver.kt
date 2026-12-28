@@ -171,6 +171,7 @@ class WrappedGenreResolver @Inject constructor(
         private val NON_GENRES = setOf(
             "youtube", "youtube music", "yt music", "ytmusic", "telegram", "local", "unknown", "<unknown>", "other", "others", "none",
             "genre", "saavn", "jiosaavn", "music", "misc", "various", "all",
+            "worldwide", "regional indian", "international", "global",
         )
 
         private val ALIASES = mapOf(
