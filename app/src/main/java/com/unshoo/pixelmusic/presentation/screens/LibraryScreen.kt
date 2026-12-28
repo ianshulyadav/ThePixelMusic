@@ -402,6 +402,7 @@ fun LibraryScreen(
         }
     }
     val reducedMotion = LocalPerformanceModeEnabled.current
+    var tapTargetIndex by remember(tabTitles, isCompactNavigation) { mutableStateOf<Int?>(null) }
     val selectLibraryTab: (Int) -> Unit = remember(scope, pagerState, tabTitles, isCompactNavigation) {
         { index ->
             scope.launch {
@@ -411,8 +412,13 @@ fun LibraryScreen(
                     tabCount = tabTitles.size,
                     compactMode = isCompactNavigation
                 )
-                // The pager owns both taps and drags, including interruption by a new gesture.
-                pagerState.animateScrollToPage(target)
+                tapTargetIndex = index
+                try {
+                    // Jump the tab selection straight to the target; intermediate pages passed by the pager stay calm.
+                    pagerState.animateScrollToPage(target)
+                } finally {
+                    if (tapTargetIndex == index) tapTargetIndex = null
+                }
             }
         }
     }
@@ -798,8 +804,15 @@ fun LibraryScreen(
     val isLandscapeHeader = com.unshoo.pixelmusic.presentation.components.LocalAppWindowLayout.current.isLandscape
     val libraryTabRow: @Composable (Modifier) -> Unit = { tabRowModifier ->
                 val dragging by pagerState.interactionSource.collectIsDraggedAsState()
-                val highlighted = libraryHighlightIndex(currentTabIndex, pagerState.targetPage, dragging)
-                    .coerceIn(0, tabCount - 1)
+                LaunchedEffect(dragging) {
+                    if (dragging) tapTargetIndex = null
+                }
+                val highlighted = libraryHighlightIndex(
+                    current = currentTabIndex,
+                    target = resolveTabIndex(pagerState.targetPage, tabCount, isCompactNavigation),
+                    dragging = dragging,
+                    tapTarget = tapTargetIndex,
+                ).coerceIn(0, tabCount - 1)
                 PrimaryScrollableTabRow(
                     modifier = tabRowModifier,
                     selectedTabIndex = highlighted,
@@ -814,7 +827,8 @@ fun LibraryScreen(
                             { selectLibraryTab(index) }
                         }
                         LibraryTabPill(
-                            selected = index == highlighted,
+                            index = index,
+                            selectedIndex = highlighted,
                             label = stringResource(tabId.titleRes),
                             reducedMotion = reducedMotion,
                             onClick = onTabSelected,

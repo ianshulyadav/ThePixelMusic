@@ -80,6 +80,9 @@ private const val GITHUB_LINK = com.unshoo.pixelmusic.utils.ShareLinks.SITE + "/
 private const val SNAPCHAT_PACKAGE = "com.snapchat.android"
 private const val INSTAGRAM_PACKAGE = "com.instagram.android"
 
+@Volatile
+private var cachedShareAppIcons: Pair<ImageBitmap?, ImageBitmap?>? = null
+
 internal enum class ShareThemeStyle {
     DYNAMIC_PALETTE, SOOTHING_GRADIENT, BLURRED_ARTWORK, MIDNIGHT_MINIMAL, VIBRANT_GLOW
 }
@@ -158,10 +161,12 @@ internal fun ShareCardContent(
     val musicUrl = remember(song.youtubeId, song.id, song.contentUriString) {
         ShareLinks.musicUrl(song.youtubeId, song.id, song.contentUriString)
     }
-    val installedApps by produceState<Pair<ImageBitmap?, ImageBitmap?>>(null to null, appContext) {
-        value = withContext(Dispatchers.IO) {
+    val installedApps by produceState(cachedShareAppIcons ?: (null to null), appContext) {
+        val loaded = withContext(Dispatchers.IO) {
             installedIcon(appContext, SNAPCHAT_PACKAGE) to installedIcon(appContext, INSTAGRAM_PACKAGE)
         }
+        cachedShareAppIcons = loaded
+        value = loaded
     }
     val (snap, instagram) = installedApps
     val darkScheme = resolvedAlbumColorScheme?.dark ?: fallbackDarkScheme

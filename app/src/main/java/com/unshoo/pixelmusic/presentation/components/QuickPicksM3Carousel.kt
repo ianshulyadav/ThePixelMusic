@@ -28,6 +28,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.carousel.CarouselDefaults
 import androidx.compose.material3.carousel.CarouselItemScope
 import androidx.compose.material3.carousel.HorizontalCenteredHeroCarousel
 import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
@@ -101,6 +102,7 @@ fun QuickPicksM3Carousel(
                     state = state,
                     preferredItemWidth = framedWidth,
                     itemSpacing = QuickPicksM3ItemSpacing,
+                    flingBehavior = CarouselDefaults.noSnapFlingBehavior(),
                     contentPadding = contentPadding,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -121,6 +123,7 @@ fun QuickPicksM3Carousel(
                 minSmallItemWidth = 56.dp,
                 maxSmallItemWidth = 72.dp,
                 itemSpacing = QuickPicksM3ItemSpacing,
+                flingBehavior = CarouselDefaults.noSnapFlingBehavior(),
                 contentPadding = contentPadding,
                 modifier = Modifier
                     .fillMaxWidth()

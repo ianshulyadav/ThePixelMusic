@@ -9,7 +9,8 @@ package com.unshoo.pixelmusic.presentation.components.player
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -56,6 +57,8 @@ import com.unshoo.pixelmusic.presentation.viewmodel.PlaylistViewModel
 import com.unshoo.pixelmusic.presentation.viewmodel.SongInfoBottomSheetViewModel
 import com.unshoo.pixelmusic.ui.theme.GoogleSansRounded
 import com.unshoo.pixelmusic.ui.theme.LocalPerformanceModeEnabled
+import com.unshoo.pixelmusic.ui.theme.defaultEffects
+import com.unshoo.pixelmusic.ui.theme.fastEffects
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -67,16 +70,18 @@ private val ColorScheme.optionCard: Color
     get() = if (lightOptions) Color.White else surfaceContainerHighest
 
 internal enum class OptionPage(val usesMenuHeight: Boolean = false) {
-    Actions(true), Artists, Timer, Playlist, Share, Clear
+    Actions(true), Artists, Timer, Playlist, Share, Clear;
+
+    val fillsSheet: Boolean get() = this == Playlist || this == Share
 }
 
-// Share is measured at its final window height. Resizing the host at the same
-// time would move the modal's expanded anchor throughout the crossfade.
+// Both Playlist and Share animate height cleanly once ModalBottomSheet's popup entry settles.
 internal fun OptionPage.animateHeightTo(next: OptionPage): Boolean =
-    this != next && this != OptionPage.Share && next != OptionPage.Share
+    this != next && !(this.fillsSheet && next.fillsSheet)
 
+// Wait until ModalBottomSheet.show() finishes before resizing so the expanded anchor never jumps mid-popup.
 internal fun OptionPage.visibleDuringEntry(entryComplete: Boolean): OptionPage =
-    if (this == OptionPage.Share && !entryComplete) OptionPage.Actions else this
+    if (this.fillsSheet && !entryComplete) OptionPage.Actions else this
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
@@ -113,10 +118,11 @@ internal fun PlayerOptionsSheet(
         }
     }
     val density = LocalDensity.current
+    val handleClearance = with(density) { 20.dp.roundToPx() }
     val topClearance = maxOf(
         WindowInsets.statusBarsIgnoringVisibility.getTop(density),
         WindowInsets.displayCutout.getTop(density),
-    )
+    ) + handleClearance
     var closing by remember { mutableStateOf(false) }
     var resolving by remember(song.id) { mutableStateOf(false) }
     val currentId by rememberUpdatedState(song.id)
@@ -168,6 +174,13 @@ internal fun PlayerOptionsSheet(
         ) {
             PlayerDialogBars()
             BackHandler(enabled = page != OptionPage.Actions) { page = OptionPage.Actions }
+            // Keep one drag handle pinned above the morphing page content so it rides the sheet edge smoothly.
+            Box(
+                Modifier.align(Alignment.CenterHorizontally).padding(top = 12.dp, bottom = 4.dp)
+                    .size(34.dp, 4.dp)
+                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f), CircleShape)
+            )
+            val motionScheme = MaterialTheme.motionScheme
             AnimatedContent(
                 targetState = page.visibleDuringEntry(entryComplete),
                 modifier = Modifier.fillMaxWidth().layout { measurable, constraints ->
@@ -179,28 +192,24 @@ internal fun PlayerOptionsSheet(
                 transitionSpec = {
                     if (reduced) (EnterTransition.None togetherWith ExitTransition.None).using(null)
                     else {
-                        val enter = fadeIn(tween(200, easing = FastOutSlowInEasing))
-                        val exit = fadeOut(tween(160, easing = FastOutSlowInEasing))
+                        val enter = fadeIn(motionScheme.defaultEffects())
+                        val exit = fadeOut(motionScheme.fastEffects())
                         val resize = if (initialState.animateHeightTo(targetState)) {
-                            SizeTransform(clip = true) { _, _ -> tween(220, easing = FastOutSlowInEasing) }
+                            SizeTransform(clip = true) { _, _ ->
+                                spring(
+                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                    stiffness = Spring.StiffnessMediumLow,
+                                )
+                            }
                         } else null
                         (enter togetherWith exit).using(resize)
                     }
                 },
                 label = "songOptionsPage",
             ) { target ->
-                val pageSize = when (target) {
-                    OptionPage.Share, OptionPage.Playlist -> Modifier.fillMaxHeight()
-                    else -> Modifier
-                }
+                val pageSize = if (target.fillsSheet) Modifier.fillMaxHeight() else Modifier
                 Column(Modifier.fillMaxWidth().then(pageSize)) {
-                    if (target == OptionPage.Playlist || target == OptionPage.Share) {
-                        Box(
-                            Modifier.align(Alignment.CenterHorizontally).padding(top = 12.dp)
-                                .size(34.dp, 4.dp)
-                                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f), CircleShape)
-                        )
-                    } else if (target != OptionPage.Actions) {
+                    if (!target.fillsSheet && target != OptionPage.Actions) {
                         val ink = MaterialTheme.colorScheme.primary
                         Row(
                             Modifier.padding(start = 10.dp, top = 6.dp).heightIn(min = 48.dp)
@@ -311,11 +320,10 @@ private fun SongActions(
     val timer by player.activeTimerValueDisplay.collectAsStateWithLifecycle()
     val endOfTrack by player.isEndOfTrackTimerActive.collectAsStateWithLifecycle()
     Column(
-        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
+        Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+            .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Box(Modifier.align(Alignment.CenterHorizontally).size(34.dp, 4.dp)
-            .background(colors.onSurfaceVariant.copy(alpha = 0.45f), CircleShape))
         Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             SmartImage(

@@ -606,9 +606,9 @@ private fun VinylDisc(
 /**
  * Material 3 Expressive multi-browse carousel for Albums, New releases, and From your library:
  * displays 2 equal full-size cards plus 1 narrow pill-shaped peeking card (48–56dp) using
- * official [HorizontalMultiBrowseCarousel] defaults (`rememberSplineBasedDecay()` + default
- * spring settle), draw-phase text fade on the pill edge, no `BoxWithConstraints` subcomposition,
- * no double clip, and zero shadows.
+ * [HorizontalMultiBrowseCarousel] with free-flowing `noSnapFlingBehavior()` (no snap jerk or
+ * slow spring creep after finger lift), draw-phase text fade on the pill edge, no
+ * `BoxWithConstraints` subcomposition, no double clip, and zero shadows.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -648,7 +648,8 @@ fun ExploreTintedTileRail(
     val pillMaskShape = remember { RoundedCornerShape(28.dp) }
     val tileHeight = tileWidth + maxOf(62.dp, (62f * density.fontScale).dp)
     val carouselState = rememberCarouselState { items.size }
-    val flingBehavior = CarouselDefaults.multiBrowseFlingBehavior(state = carouselState)
+    // Free spline deceleration without snap handoff jerk or slow spring creep after finger lift.
+    val flingBehavior = CarouselDefaults.noSnapFlingBehavior()
 
     HorizontalMultiBrowseCarousel(
         state = carouselState,

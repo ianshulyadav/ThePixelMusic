@@ -362,8 +362,9 @@ fun ThemeSelectorItem(
         val view = LocalView.current
         val appHapticsConfig = LocalAppHapticsConfig.current
         val entries = remember(options) { options.entries.toList() }
-        var pendingSelectedKey by remember(selectedKey, showSheet) { mutableStateOf(selectedKey) }
+        var pendingSelectedKey by remember(showSheet) { mutableStateOf(selectedKey) }
         var commitJob by remember(showSheet) { mutableStateOf<Job?>(null) }
+        var isHiding by remember(showSheet) { mutableStateOf(false) }
 
         androidx.compose.runtime.DisposableEffect(showSheet) {
             onDispose { commitJob?.cancel() }
@@ -451,17 +452,27 @@ fun ThemeSelectorItem(
 
                         Surface(
                             onClick = {
+                                if (isHiding) return@Surface
+                                val alreadySelected = key == selectedKey
                                 performAppCompatHapticFeedback(
                                     view,
                                     appHapticsConfig,
                                     HapticFeedbackConstantsCompat.GESTURE_START
                                 )
                                 pendingSelectedKey = key
+                                onSelectionChanged(key)
                                 commitJob?.cancel()
                                 commitJob = scope.launch {
-                                    delay(if (key == selectedKey) 120L else 240L)
-                                    onSelectionChanged(key)
-                                    showSheet = false
+                                    delay(if (alreadySelected) 120L else 240L)
+                                    isHiding = true
+                                    try {
+                                        sheetState.hide()
+                                    } finally {
+                                        isHiding = false
+                                    }
+                                    if (!sheetState.isVisible) {
+                                        showSheet = false
+                                    }
                                 }
                             },
                             shape = optionShape,
