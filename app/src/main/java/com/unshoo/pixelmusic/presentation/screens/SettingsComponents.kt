@@ -425,7 +425,9 @@ fun ThemeSelectorItem(
                         )
                         val extraVerticalGap by animateDpAsState(
                             targetValue = if (isSelected && entries.size > 1) 4.dp else 0.dp,
-                            animationSpec = cornerSpring,
+                            // The corner spring overshoots zero when an option loses selection.
+                            // Padding must stay non-negative, including during rapid reselection.
+                            animationSpec = tween(220),
                             label = "option_vertical_gap"
                         )
                         val containerColor by animateColorAsState(
@@ -466,7 +468,7 @@ fun ThemeSelectorItem(
                             color = containerColor,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = extraVerticalGap)
+                                .padding(vertical = extraVerticalGap.coerceIn(0.dp, 4.dp))
                                 .height(68.dp)
                                 .clip(optionShape)
                         ) {
