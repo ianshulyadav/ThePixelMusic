@@ -1189,12 +1189,12 @@ fun HomeGreetingHeader(
         Text(
             text = greeting,
             fontFamily = GoogleSansRounded,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.SemiBold,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            style = MaterialTheme.typography.headlineLarge.copy(
-                fontSize = if (greeting.length > 20) 24.sp else 28.sp,
-                lineHeight = if (greeting.length > 20) 30.sp else 34.sp
+            style = MaterialTheme.typography.titleLarge.copy(
+                fontSize = if (greeting.length > 24) 18.sp else 20.sp,
+                lineHeight = if (greeting.length > 24) 24.sp else 26.sp
             ),
             color = MaterialTheme.colorScheme.onSurface
         )
