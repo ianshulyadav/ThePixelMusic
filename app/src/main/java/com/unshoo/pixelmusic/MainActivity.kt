@@ -1561,6 +1561,49 @@ class MainActivity : ComponentActivity() {
                                 null
                             }
 
+                        val showSmartMixFab = currentRoute != Screen.Search.route &&
+                            !showBirthdaySurprise && !showPlayStoreAnnouncement && !announcementsInboxOpen &&
+                            pendingAnnouncement == null && shouldRenderNavigationBar
+                        val isMiniPlayerVisibleOnHome = showPlayerContentInitially && !shouldHideMiniPlayer
+                        val fabBaseBottom = if (useNavigationRail) {
+                            miniPlayerBottomMargin + (if (isMiniPlayerVisibleOnHome) MiniPlayerHeight + MiniPlayerBottomSpacer else 0.dp) + 12.dp
+                        } else {
+                            innerPadding.calculateBottomPadding() +
+                                (if (isMiniPlayerVisibleOnHome) MiniPlayerHeight + MiniPlayerBottomSpacer else 0.dp) +
+                                12.dp
+                        }
+                        val fabEndPadding = if (useNavigationRail) safeEnd + 16.dp else horizontalPadding + 16.dp
+                        val offlineSmartMixViewModel: com.unshoo.pixelmusic.presentation.viewmodel.OfflineSmartMixViewModel =
+                            androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()
+                        AnimatedVisibility(
+                            visible = showSmartMixFab,
+                            enter = fadeIn(animationSpec = tween(180)) + scaleIn(initialScale = 0.85f, animationSpec = tween(180)),
+                            exit = fadeOut(animationSpec = tween(140)) + androidx.compose.animation.scaleOut(targetScale = 0.85f, animationSpec = tween(140)),
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(end = fabEndPadding, bottom = fabBaseBottom)
+                                .graphicsLayer {
+                                    val expansion = if (isMiniPlayerVisibleOnHome) {
+                                        playerViewModel.playerContentExpansionFraction.value.coerceIn(0f, 1f)
+                                    } else 0f
+                                    val vis = navBarVisibilityProgressState.value.coerceIn(0f, 1f)
+                                    val shown = (1f - expansion) * vis
+                                    alpha = shown
+                                    scaleX = 0.85f + 0.15f * shown
+                                    scaleY = 0.85f + 0.15f * shown
+                                }
+                        ) {
+                            com.unshoo.pixelmusic.presentation.components.SmartMixFloatingButton(
+                                onClick = {
+                                    if (!isExpandedOrExpanding) {
+                                        offlineSmartMixViewModel.open(
+                                            com.unshoo.pixelmusic.presentation.viewmodel.SmartMixTarget.Library
+                                        )
+                                    }
+                                }
+                            )
+                        }
+
                         UnifiedPlayerSheetV2(
                             playerViewModel = playerViewModel,
                             sheetCollapsedTargetY = sheetCollapsedTargetY,
@@ -1650,6 +1693,13 @@ class MainActivity : ComponentActivity() {
                                 onDismiss = { birthdaySurpriseViewModel.dismissAnnouncement() },
                             )
                         }
+
+                        com.unshoo.pixelmusic.presentation.components.SmartMixHost(
+                            playerViewModel = playerViewModel,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = innerPadding.calculateBottomPadding() + MiniPlayerBottomSpacer + MiniPlayerHeight)
+                        )
                     }
                 }
             }

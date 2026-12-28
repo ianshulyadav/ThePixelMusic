@@ -1,0 +1,43 @@
+package com.unshoo.pixelmusic.presentation.viewmodel
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+/**
+ * Screen access to the shared [OfflineSmartMixStateHolder]: entry points open the composer,
+ * [SmartMixHost] in MainActivity renders it, and settings clears its history.
+ */
+@HiltViewModel
+class OfflineSmartMixViewModel @Inject constructor(
+    private val holder: OfflineSmartMixStateHolder,
+) : ViewModel() {
+    val target = holder.target
+    val isGenerating = holder.isGenerating
+    val error = holder.error
+    val mixPreview = holder.mixPreview
+    val mixActionInProgress = holder.mixActionInProgress
+    val dailyMixUndoId = holder.dailyMixUndoId
+    val mixSuggestions = holder.mixSuggestions
+    val messages = holder.messages
+
+    fun open(target: SmartMixTarget) = holder.open(target)
+    fun dismiss() = holder.dismiss()
+    fun editMixRequest() = holder.editMixRequest()
+    fun clearError() = holder.clearError()
+    fun generate(prompt: String, maxSongs: Int) = holder.generate(prompt, maxSongs)
+    fun saveMixPreview(name: String) = holder.saveMixPreview(name)
+    fun mixPreviewForPlayback(): MixPreview? = holder.mixPreviewForPlayback()
+    fun applyMixPreviewForToday() = holder.applyMixPreviewForToday()
+    fun undoDailyMixUpdate(undoId: Long) = holder.undoDailyMixUpdate(undoId)
+    fun clearDailyMixUndo(undoId: Long) = holder.clearDailyMixUndo(undoId)
+
+    fun clearHistory(onCleared: () -> Unit) {
+        viewModelScope.launch {
+            holder.clearHistory()
+            onCleared()
+        }
+    }
+}

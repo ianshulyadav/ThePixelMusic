@@ -120,28 +120,39 @@ fun SmartMixScreen(
             )
         }
     ) { innerPadding ->
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .background(backgroundBrush)
                 .padding(innerPadding)
         ) {
-            if (!uiState.isListenBrainzLoggedIn) {
-                ListenBrainzLoggedOutState(
-                    onConnectClick = {
-                        navController.navigate(Screen.Accounts.route)
-                    }
-                )
-            } else {
-                SmartMixConfigurator(
-                    uiState = uiState,
-                    viewModel = viewModel,
-                    playerViewModel = playerViewModel
-                )
-            }
+            val offlineSmartMixViewModel: com.unshoo.pixelmusic.presentation.viewmodel.OfflineSmartMixViewModel = hiltViewModel()
+            com.unshoo.pixelmusic.presentation.components.SmartMixEntry(
+                onClick = {
+                    offlineSmartMixViewModel.open(
+                        com.unshoo.pixelmusic.presentation.viewmodel.SmartMixTarget.Library
+                    )
+                },
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+            )
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                if (!uiState.isListenBrainzLoggedIn) {
+                    ListenBrainzLoggedOutState(
+                        onConnectClick = {
+                            navController.navigate(Screen.Accounts.route)
+                        }
+                    )
+                } else {
+                    SmartMixConfigurator(
+                        uiState = uiState,
+                        viewModel = viewModel,
+                        playerViewModel = playerViewModel
+                    )
+                }
 
-            if (uiState.isGenerating) {
-                GenerationProgressDialog(progress = uiState.generationProgress)
+                if (uiState.isGenerating) {
+                    GenerationProgressDialog(progress = uiState.generationProgress)
+                }
             }
         }
     }

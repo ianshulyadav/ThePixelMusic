@@ -760,7 +760,6 @@ fun ExploreScreen(
         topBar = {
             ExploreTopBar(
                 onSettingsClick = { navController.navigateSafely(Screen.Settings.route) },
-                onCreateClick = { navController.navigateSafely(Screen.SmartMix.route) },
                 isScrolled = isScrolled
             )
         }
@@ -2024,7 +2023,6 @@ private sealed interface SpeedDialEntry {
 @Composable
 fun ExploreTopBar(
     onSettingsClick: () -> Unit,
-    onCreateClick: () -> Unit,
     isScrolled: Boolean = false,
 ) {
     val targetTintedColor = if (isScrolled) {
@@ -2071,18 +2069,6 @@ fun ExploreTopBar(
                 )
             },
             actions = {
-                FilledIconButton(
-                    colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onTertiaryContainer
-                    ),
-                    onClick = onCreateClick
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.AutoAwesome,
-                        contentDescription = stringResource(R.string.ui_label_smart_mix_studio)
-                    )
-                }
                 FilledIconButton(
                     modifier = Modifier.padding(end = 14.dp),
                     colors = IconButtonDefaults.filledIconButtonColors(

@@ -39,6 +39,7 @@ import androidx.compose.material3.LargeExtendedFloatingActionButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -73,7 +74,6 @@ import androidx.media3.common.util.UnstableApi
 import androidx.navigation.NavController
 import com.unshoo.pixelmusic.R
 import com.unshoo.pixelmusic.data.model.Song
-import com.unshoo.pixelmusic.presentation.components.AiPlaylistSheet
 import com.unshoo.pixelmusic.presentation.components.DailyMixMenu
 import com.unshoo.pixelmusic.presentation.viewmodel.SmartMixViewModel
 import com.unshoo.pixelmusic.presentation.components.MiniPlayerHeight
@@ -122,12 +122,10 @@ fun DailyMixScreen(
     val favoriteSongIds by playerViewModel.favoriteSongIds.collectAsStateWithLifecycle()
     val selectedSongForInfo by playerViewModel.selectedSongForInfo.collectAsStateWithLifecycle()
 
+    val offlineSmartMixViewModel: com.unshoo.pixelmusic.presentation.viewmodel.OfflineSmartMixViewModel = hiltViewModel()
     val showAiSheet by playerViewModel.showAiPlaylistSheet.collectAsStateWithLifecycle()
     val isGeneratingAiPlaylist by smartMixViewModel.dailyMixGenGenerating.collectAsStateWithLifecycle()
-    val aiStatus by smartMixViewModel.dailyMixGenProgress.collectAsStateWithLifecycle()
     val aiError by smartMixViewModel.dailyMixGenError.collectAsStateWithLifecycle()
-    val aiSuccess by smartMixViewModel.dailyMixGenSuccess.collectAsStateWithLifecycle()
-    val smartMixUiState by smartMixViewModel.uiState.collectAsStateWithLifecycle()
     val isGeneratingAiMetadata by playerViewModel.isGeneratingAiMetadata.collectAsStateWithLifecycle()
     val aiMetadataSuccess by playerViewModel.aiMetadataSuccess.collectAsStateWithLifecycle()
     val lazyListState = rememberLazyListState()
@@ -146,50 +144,14 @@ fun DailyMixScreen(
         )
     }
 
-    if (showAiSheet) {
-        // Daily Mix Generator
-        AiPlaylistSheet(
-            onDismiss = {
-                smartMixViewModel.dismissDailyMixGenSheet()
-                playerViewModel.dismissAiPlaylistSheet()
-            },
-            onGenerateClick = { mode, count, timePeriod, seedTrack, seedArtist, seedTrackMbid, seedArtistInput, tag ->
-                smartMixViewModel.generateDailyMixListenBrainz(
-                    mode = mode,
-                    trackCount = count,
-                    timePeriod = timePeriod,
-                    seedTrackName = seedTrack,
-                    seedArtistName = seedArtist,
-                    seedTrackMbid = seedTrackMbid,
-                    seedArtistInput = seedArtistInput,
-                    tagInput = tag
-                )
-            },
-            isGenerating = isGeneratingAiPlaylist,
-            isSuccess = aiSuccess,
-            status = aiStatus,
-            error = aiError,
-            onRetry = {
-                smartMixViewModel.dismissDailyMixGenSheet()
-            },
-            topTracks = smartMixUiState.topTracksForSeed,
-            topArtists = smartMixUiState.topArtistsForSeed,
-            searchTrackResults = smartMixUiState.searchTrackResults,
-            searchArtistResults = smartMixUiState.searchArtistResults,
-            isSearchingSeeds = smartMixUiState.isSearchingSeed,
-            isSearchingTopSeeds = smartMixUiState.isSearchingTopSeeds,
-            onSearchTrack = { track, artist ->
-                smartMixViewModel.setSeedTrackName(track)
-                smartMixViewModel.setSeedArtistName(artist)
-                smartMixViewModel.searchSeedTrack()
-            },
-            onSearchArtist = { artist ->
-                smartMixViewModel.setSeedArtistInput(artist)
-                smartMixViewModel.searchSeedArtist()
-            },
-            onLoadTopTracks = { smartMixViewModel.loadTopTracksForSeed() },
-            onLoadTopArtists = { smartMixViewModel.loadTopArtistsForSeed() }
-        )
+    LaunchedEffect(showAiSheet) {
+        if (showAiSheet) {
+            smartMixViewModel.dismissDailyMixGenSheet()
+            playerViewModel.dismissAiPlaylistSheet()
+            offlineSmartMixViewModel.open(
+                com.unshoo.pixelmusic.presentation.viewmodel.SmartMixTarget.DailyMix
+            )
+        }
     }
 
     val surfaceContainer = MaterialTheme.colorScheme.surface
@@ -317,7 +279,11 @@ fun DailyMixScreen(
                     ExpressiveDailyMixHeader(
                         songs = dailyMixSongs,
                         scrollState = lazyListState,
-                        onShowMenu = { playerViewModel.showAiPlaylistSheet() }
+                        onShowMenu = {
+                            offlineSmartMixViewModel.open(
+                                com.unshoo.pixelmusic.presentation.viewmodel.SmartMixTarget.DailyMix
+                            )
+                        }
                     )
                 }
 

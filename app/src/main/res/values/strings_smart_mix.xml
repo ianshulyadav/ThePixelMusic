@@ -1,0 +1,97 @@
+<resources>
+    <string name="mix_title" translatable="false">Smart Mix</string>
+    <string name="mix_tune_today" translatable="false">Daily Mix</string>
+    <string name="mix_daily_subtitle" translatable="false">Generate songs directly into your Daily Mix</string>
+    <string name="mix_library_subtitle" translatable="false">Make a mix from your music library</string>
+    <string name="mix_close" translatable="false">Close mix</string>
+    <string name="mix_request_label" translatable="false">What do you want to hear?</string>
+    <string name="mix_request_placeholder" translatable="false">An artist, genre, mood or activity</string>
+    <!-- Moment suggestions, used as the request text. -->
+    <string name="mix_moment_morning" translatable="false">Upbeat morning</string>
+    <string name="mix_moment_study" translatable="false">Music to study</string>
+    <string name="mix_moment_workout" translatable="false">Workout</string>
+    <string name="mix_moment_feel_good" translatable="false">Feel good</string>
+    <string name="mix_moment_chill_evening" translatable="false">Chill evening</string>
+    <string name="mix_moment_late_night" translatable="false">Mellow late night</string>
+    <string name="mix_moment_party" translatable="false">Party</string>
+    <string name="mix_suggest_decade_genre" translatable="false">%1$s %2$s</string>
+    <string-array name="mix_decades" translatable="false">
+        <item>50s</item>
+        <item>60s</item>
+        <item>70s</item>
+        <item>80s</item>
+        <item>90s</item>
+        <item>2000s</item>
+        <item>2010s</item>
+        <item>2020s</item>
+    </string-array>
+    <string name="mix_suggest_recent" translatable="false">Recent request: %1$s</string>
+    <string name="mix_suggest_rediscover" translatable="false">Rediscover %1$s</string>
+    <string name="mix_back" translatable="false">Back to your request</string>
+    <string name="mix_done" translatable="false">Done</string>
+    <string name="mix_thinking" translatable="false">Thinking…</string>
+    <string name="mix_refine" translatable="false">Refine your mix</string>
+    <string name="mix_length" translatable="false">Playlist length</string>
+    <string name="mix_auto" translatable="false">Auto</string>
+    <string name="mix_up_to" translatable="false">Up to %1$d</string>
+    <string name="mix_energy" translatable="false">Energy</string>
+    <string name="mix_energy_calm" translatable="false">Calm</string>
+    <string name="mix_energy_steady" translatable="false">Steady</string>
+    <string name="mix_energy_energetic" translatable="false">Energetic</string>
+    <string name="mix_refine_hint" translatable="false">Auto follows your request. Selecting energy adds a requirement; fewer songs may match.</string>
+    <string name="mix_selection_summary" translatable="false">Length: %1$s · Energy: %2$s</string>
+    <string name="mix_edit_request" translatable="false">Edit request</string>
+    <string name="mix_playlist_name" translatable="false">Playlist name</string>
+    <string name="mix_short_result" translatable="false">Your library has fewer matching songs than requested. We kept your requirements.</string>
+    <string name="mix_preview_action" translatable="false">Preview mix</string>
+    <string name="mix_play" translatable="false">Play</string>
+    <string name="mix_use_today" translatable="false">Use for today</string>
+    <string name="mix_save" translatable="false">Save playlist</string>
+    <string name="mix_save_daily" translatable="false">Save to Daily Mix</string>
+    <string name="mix_saved_action" translatable="false">Saved</string>
+    <string name="mix_saved" translatable="false">Saved as %1$s</string>
+    <string name="mix_save_failed" translatable="false">Could not save this playlist. Your preview is still here; try saving again.</string>
+    <string name="mix_no_matches" translatable="false">No matching songs found. Edit your request or set energy to Auto.</string>
+    <string name="mix_no_matches_auto_energy" translatable="false">No matching songs found. Try another artist, genre or mood.</string>
+    <string name="mix_daily_updated" translatable="false">Daily Mix updated</string>
+    <string name="mix_undo" translatable="false">Undo</string>
+    <plurals name="mix_matching_songs" translatable="false">
+        <item quantity="one">%1$d matching song · %2$d min</item>
+        <item quantity="other">%1$d matching songs · %2$d min</item>
+    </plurals>
+    <string name="smart_mix_home_subtitle" translatable="false">Build a mix from your library by artist, genre, or mood</string>
+    <string name="mix_source_local" translatable="false">Local</string>
+    <string name="mix_source_youtube" translatable="false">YouTube</string>
+    <string name="mix_source_telegram" translatable="false">Telegram</string>
+    <!-- Why this song? -->
+    <string name="why_this_song_title" translatable="false">Why this song?</string>
+    <string name="why_this_song_action" translatable="false">Why this song?</string>
+    <string name="why_this_song_failed" translatable="false">Could not load the reasons for this song.</string>
+    <string name="why_this_song_dismiss" translatable="false">Got it</string>
+    <string name="why_this_song_song" translatable="false">%1$s · %2$s</string>
+    <string name="why_reason_requested_artist" translatable="false">By %1$s, as you asked</string>
+    <string name="why_reason_similar_artist" translatable="false">Shares genres with %1$s</string>
+    <string name="why_reason_genre" translatable="false">Matches the genre %1$s</string>
+    <string name="why_reason_era" translatable="false">From %1$d, the years you asked for</string>
+    <string name="why_reason_mood_chill" translatable="false">Its genre fits a chill mood</string>
+    <string name="why_reason_mood_workout" translatable="false">Its genre fits a workout</string>
+    <string name="why_reason_mood_sad" translatable="false">Its genre fits a melancholic mood</string>
+    <string name="why_reason_mood_happy" translatable="false">Its genre fits an upbeat mood</string>
+    <string name="why_reason_mood_generic" translatable="false">Its genre fits the mood you asked for</string>
+    <string name="why_reason_tempo" translatable="false">Its tempo, %1$d BPM, is close to what you asked for</string>
+    <string name="why_reason_words" translatable="false">Its title or album has words from your request</string>
+    <string name="why_reason_liked" translatable="false">You liked it</string>
+    <plurals name="why_reason_played_often" translatable="false">
+        <item quantity="one">You played it %1$d time</item>
+        <item quantity="other">You played it %1$d times</item>
+    </plurals>
+    <string name="why_reason_not_played" translatable="false">You have not played it yet</string>
+    <string name="why_reason_recently_added" translatable="false">Recently added to your library</string>
+    <string name="why_reason_frequent_artist" translatable="false">You often play %1$s</string>
+    <string name="why_reason_frequent_genre" translatable="false">You often listen to %1$s</string>
+    <string name="why_reason_same_artist" translatable="false">Same artist as “%1$s” in your queue</string>
+    <string name="why_reason_same_genre" translatable="false">%2$s, like “%1$s” in your queue</string>
+    <string name="why_reason_same_era" translatable="false">From %2$d, close to “%1$s” in your queue</string>
+    <string name="why_reason_server_similar" translatable="false">Your server lists it as similar to “%1$s”</string>
+    <string name="why_reason_rounds_out" translatable="false">It rounds out the mix with something a little different</string>
+</resources>
