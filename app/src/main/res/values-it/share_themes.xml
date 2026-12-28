@@ -1,0 +1,13 @@
+<resources>
+    <string-array name="share_theme_names">
+        <item>Colori album</item>
+        <item>Sfumatura</item>
+        <item>Copertina sfocata</item>
+        <item>Mezzanotte</item>
+        <item>Vivace</item>
+    </string-array>
+    <string name="share_copy_link">Copia link</string>
+    <string name="playlist_visibility_private">Privata</string>
+    <string name="playlist_visibility_unlisted">Non in elenco</string>
+    <string name="playlist_visibility_public">Pubblica</string>
+</resources>

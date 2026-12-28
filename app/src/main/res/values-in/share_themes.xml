@@ -1,0 +1,13 @@
+<resources>
+    <string-array name="share_theme_names">
+        <item>Warna album</item>
+        <item>Gradien</item>
+        <item>Sampul buram</item>
+        <item>Tengah malam</item>
+        <item>Cerah</item>
+    </string-array>
+    <string name="share_copy_link">Salin link</string>
+    <string name="playlist_visibility_private">Pribadi</string>
+    <string name="playlist_visibility_unlisted">Tidak publik</string>
+    <string name="playlist_visibility_public">Publik</string>
+</resources>

@@ -29,6 +29,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.Role
+import androidx.compose.material.icons.rounded.PhoneAndroid
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -1257,179 +1264,19 @@ private fun PlaylistFormContent(
             )
 
             if (showCreationModeSelector) {
-                Spacer(modifier = Modifier.height(10.dp))
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 22.dp),
-                    shape = RoundedCornerShape(22.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Text(
-                            text = stringResource(R.string.ui_label_visibility),
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            fontFamily = GoogleSansRounded,
-                            fontWeight = FontWeight.Bold
-                        )
-
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            val visibilityOptions = buildList {
-                                add("LOCAL" to "Local")
-                                if (isYoutubeLoggedIn) {
-                                    add("PRIVATE" to "Private")
-                                    add("UNLISTED" to "Unlisted")
-                                    add("PUBLIC" to "Public")
-                                }
-                            }
-                            visibilityOptions.forEach { (status, label) ->
-                                val isSelected = privacyStatus == status
-                                val selectedBg = if (status == "LOCAL") {
-                                    MaterialTheme.colorScheme.primaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.tertiaryContainer
-                                }
-                                val selectedFg = if (status == "LOCAL") {
-                                    MaterialTheme.colorScheme.onPrimaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.onTertiaryContainer
-                                }
-                                Row(
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .background(if (isSelected) selectedBg else MaterialTheme.colorScheme.surfaceContainerHigh)
-                                        .clickable { onPrivacyStatusChange(status) }
-                                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    if (status == "LOCAL") {
-                                        Icon(
-                                            painter = painterResource(id = R.drawable.ic_phonef),
-                                            contentDescription = null,
-                                            tint = if (isSelected) selectedFg else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    } else {
-                                        Icon(
-                                            imageVector = when (status) {
-                                                "PRIVATE" -> Icons.Rounded.Lock
-                                                "UNLISTED" -> Icons.Rounded.Link
-                                                else -> Icons.Rounded.Public
-                                            },
-                                            contentDescription = null,
-                                            tint = if (isSelected) selectedFg else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                    Text(
-                                        text = label,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontFamily = GoogleSansRounded,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (isSelected) selectedFg else MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                }
-                            }
-                            if (!isYoutubeLoggedIn) {
-                                Text(
-                                    text = stringResource(R.string.ui_label_sign_in_to_yt_for_cloud_sync),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
-                                    modifier = Modifier.align(Alignment.CenterVertically).padding(start = 4.dp),
-                                    fontFamily = GoogleSansRounded
-                                )
-                            }
-                        }
-                    }
-                }
+                Spacer(Modifier.height(14.dp))
+                PlaylistVisibility(privacyStatus, isYoutubeLoggedIn, onPrivacyStatusChange)
+                Spacer(Modifier.height(12.dp))
+                PlaylistChoiceRow(
+                    labels = listOf(
+                        stringResource(R.string.presentation_batch_f_creation_mode_manual),
+                        stringResource(R.string.presentation_batch_f_creation_mode_smart),
+                    ),
+                    selectedIndex = creationMode.ordinal,
+                    icons = listOf(Icons.AutoMirrored.Rounded.QueueMusic, Icons.Rounded.AutoAwesome),
+                    onSelect = { onCreationModeChange(PlaylistCreationMode.entries[it]) },
+                )
             }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            if (showCreationModeSelector) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 22.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                        .padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    listOf(
-                        PlaylistCreationMode.MANUAL to stringResource(R.string.presentation_batch_f_creation_mode_manual),
-                        PlaylistCreationMode.SMART to stringResource(R.string.presentation_batch_f_creation_mode_smart)
-                    ).forEach { (mode, label) ->
-                        val isSelected = creationMode == mode
-                        Row(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(46.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (isSelected) MaterialTheme.colorScheme.onSurface
-                                    else MaterialTheme.colorScheme.surfaceContainerHigh
-                                )
-                                .clickable { onCreationModeChange(mode) },
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
-                        ) {
-                            if (isSelected) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Check,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.surface,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelLarge,
-                                fontFamily = GoogleSansRounded,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (isSelected) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1
-                            )
-                        }
-                    }
-                }
-            }
-
-            // AI Generation Button - only show in Create mode (not Edit mode)
-//            if (onGenerateClick != null) {
-//                androidx.compose.material3.FilledTonalButton(
-//                    onClick = onGenerateClick,
-//                    modifier = Modifier
-//                        .fillMaxWidth()
-//                        .padding(horizontal = 22.dp),
-//                    shape = RoundedCornerShape(14.dp),
-//                    colors = ButtonDefaults.filledTonalButtonColors(
-//                        containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-//                        contentColor = MaterialTheme.colorScheme.onTertiaryContainer
-//                    )
-//                ) {
-//                    Icon(
-//                        imageVector = Icons.Rounded.AutoAwesome, // Use built-in icon
-//                        contentDescription = null,
-//                        modifier = Modifier.size(18.dp)
-//                    )
-//                    Spacer(modifier = Modifier.width(8.dp))
-//                    Text(stringResource(R.string.presentation_batch_f_generate_with_ai), fontWeight = FontWeight.SemiBold)
-//                }
-//            }
 
             AnimatedVisibility(visible = creationMode == PlaylistCreationMode.SMART) {
                 Column(
@@ -1471,15 +1318,9 @@ private fun PlaylistFormContent(
                 stringResource(R.string.presentation_batch_f_tab_image),
                 stringResource(R.string.presentation_batch_f_tab_icon)
             )
-            ExpressiveButtonGroup(
-                items = tabs,
-                selectedIndex = selectedTab,
-                onItemClick = onTabChange,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 22.dp)
-            )
-        
+            Spacer(Modifier.height(8.dp))
+            PlaylistChoiceRow(tabs, selectedTab, onSelect = onTabChange)
+
             AnimatedVisibility(visible = selectedTab == 2) {
                  Column(
                      modifier = Modifier.padding(top = 14.dp),
@@ -1690,58 +1531,89 @@ fun getIconByName(name: String?): ImageVector? {
 }
 
 @Composable
-fun ExpressiveButtonGroup(
-    items: List<String>,
-    selectedIndex: Int,
-    onItemClick: (Int) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Row(
-        modifier = modifier
-            .clip(CircleShape)
-            .background(Color.Transparent, CircleShape), // Optional container background
-            //.padding(1.dp), // Check if padding is needed
-        horizontalArrangement = Arrangement.spacedBy(4.dp) // Gap between buttons
+private fun PlaylistVisibility(status: String, signedIn: Boolean, onSelect: (String) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val options = listOf(
+        Triple("LOCAL", R.string.visibility_local, Icons.Rounded.PhoneAndroid),
+        Triple("PRIVATE", R.string.playlist_visibility_private, Icons.Rounded.Lock),
+        Triple("UNLISTED", R.string.playlist_visibility_unlisted, Icons.Rounded.Link),
+        Triple("PUBLIC", R.string.playlist_visibility_public, Icons.Rounded.Public),
+    )
+    Column(
+        Modifier.padding(horizontal = 22.dp).fillMaxWidth()
+            .background(colors.surfaceContainerLow, RoundedCornerShape(26.dp)).padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        items.forEachIndexed { index, title ->
-            val isSelected = selectedIndex == index
-            val shape = if (isSelected) CircleShape else RoundedCornerShape(10.dp) // Pill vs RoundedRect
-            val containerColor by androidx.compose.animation.animateColorAsState(
-                if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
-                label = "ButtonColor"
-            )
-            val contentColor by androidx.compose.animation.animateColorAsState(
-                if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                label = "ContentColor"
-            )
-
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(48.dp) // Taller button
-                    .clip(shape)
-                    .background(containerColor)
-                    .clickable { onItemClick(index) },
-                contentAlignment = Alignment.Center
-            ) {
-                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                     androidx.compose.animation.AnimatedVisibility(visible = isSelected) {
-                         Icon(
-                             Icons.Rounded.Check, 
-                             contentDescription = null, 
-                             modifier = Modifier.padding(end = 8.dp).size(18.dp),
-                             tint = contentColor
-                         )
-                     }
-                     Text(
-                         text = title,
-                         style = MaterialTheme.typography.labelLarge,
-                         color = contentColor,
-                         fontWeight = if(isSelected) FontWeight.Bold else FontWeight.Medium
-                     )
-                 }
+        Text(stringResource(R.string.ui_label_visibility), Modifier.padding(start = 10.dp, top = 5.dp, bottom = 4.dp),
+            style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant,
+            fontFamily = GoogleSansRounded, fontWeight = FontWeight.Bold)
+        if (signedIn) {
+            Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                options.chunked(2).forEach { pair ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        pair.forEach { (id, title, icon) ->
+                            PlaylistChoice(stringResource(title), icon, status == id, Modifier.weight(1f)) { onSelect(id) }
+                        }
+                    }
+                }
+            }
+        } else {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.PhoneAndroid, null, Modifier.size(20.dp), tint = colors.primary)
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.visibility_local), style = MaterialTheme.typography.labelLarge)
+                    Text(stringResource(R.string.ui_label_sign_in_to_yt_for_cloud_sync),
+                        style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun PlaylistChoiceRow(
+    labels: List<String>,
+    selectedIndex: Int,
+    icons: List<ImageVector> = emptyList(),
+    onSelect: (Int) -> Unit,
+) {
+    Row(
+        Modifier.padding(horizontal = 22.dp).fillMaxWidth().selectableGroup()
+            .clip(RoundedCornerShape(30.dp)).background(MaterialTheme.colorScheme.surfaceContainerLow).padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        labels.forEachIndexed { index, label ->
+            PlaylistChoice(label, icons.getOrNull(index), selectedIndex == index, Modifier.weight(1f)) { onSelect(index) }
+        }
+    }
+}
+
+@Composable
+private fun PlaylistChoice(
+    label: String,
+    icon: ImageVector?,
+    selected: Boolean,
+    modifier: Modifier,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val fill by animateColorAsState(if (selected) colors.primary else colors.surfaceContainerHigh, label = "choiceFill")
+    val ink by animateColorAsState(if (selected) colors.onPrimary else colors.onSurfaceVariant, label = "choiceInk")
+    val corner by animateIntAsState(if (selected) 50 else 24, animationSpec = androidx.compose.animation.core.tween(200),
+        label = "choiceRadius")
+    Row(
+        modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(percent = corner)).background(fill)
+            .selectable(selected, role = Role.RadioButton, onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+    ) {
+        if (icon != null) Icon(icon, null, Modifier.size(18.dp), tint = ink)
+        Text(label, Modifier.weight(1f, fill = false), fontFamily = GoogleSansRounded,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            style = MaterialTheme.typography.labelLarge, color = ink,
+            maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
 }
 

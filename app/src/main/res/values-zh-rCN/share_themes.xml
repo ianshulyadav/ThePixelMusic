@@ -1,0 +1,13 @@
+<resources>
+    <string-array name="share_theme_names">
+        <item>专辑配色</item>
+        <item>渐变</item>
+        <item>模糊封面</item>
+        <item>午夜</item>
+        <item>鲜艳</item>
+    </string-array>
+    <string name="share_copy_link">复制链接</string>
+    <string name="playlist_visibility_private">私享</string>
+    <string name="playlist_visibility_unlisted">不公开</string>
+    <string name="playlist_visibility_public">公开</string>
+</resources>

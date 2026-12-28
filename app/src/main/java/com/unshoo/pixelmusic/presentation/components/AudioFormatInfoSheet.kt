@@ -159,7 +159,7 @@ private data class StageColors(
 )
 
 @Immutable
-private data class MeshColors(
+internal data class MeshColors(
     val base: Color,
     val vivid: Color,
     val accent: Color,
@@ -928,7 +928,7 @@ private fun Modifier.pipelineNode(
 }
 
 /** Draw the same smooth color fields within the button and each clipped pipeline node. */
-private fun Modifier.meshGradient(
+internal fun Modifier.meshGradient(
     finish: MeshColors,
     waveDistance: ((Float) -> Float)? = null,
 ) = drawWithCache {

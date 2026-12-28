@@ -1,0 +1,13 @@
+<resources>
+    <string-array name="share_theme_names">
+        <item>Цвета альбома</item>
+        <item>Градиент</item>
+        <item>Размытая обложка</item>
+        <item>Полночь</item>
+        <item>Яркие цвета</item>
+    </string-array>
+    <string name="share_copy_link">Копировать ссылку</string>
+    <string name="playlist_visibility_private">Закрытый</string>
+    <string name="playlist_visibility_unlisted">По ссылке</string>
+    <string name="playlist_visibility_public">Открытый</string>
+</resources>

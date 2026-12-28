@@ -1,0 +1,13 @@
+<resources>
+    <string-array name="share_theme_names">
+        <item>Album colours</item>
+        <item>Gradient</item>
+        <item>Blurred artwork</item>
+        <item>Midnight</item>
+        <item>Vibrant</item>
+    </string-array>
+    <string name="share_copy_link">Copy link</string>
+    <string name="playlist_visibility_private">Private</string>
+    <string name="playlist_visibility_unlisted">Unlisted</string>
+    <string name="playlist_visibility_public">Public</string>
+</resources>

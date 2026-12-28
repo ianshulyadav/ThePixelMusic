@@ -26,7 +26,11 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MediumExtendedFloatingActionButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -157,8 +161,25 @@ fun PlaylistBottomSheet(
                             fontFamily = GoogleSansRounded
                         )
                         if (embedded) {
-                            FilledTonalButton(onClick = { showCreatePlaylistDialog = true }) {
-                                Text(stringResource(R.string.library_action_new))
+                            val createLabel = stringResource(R.string.cd_create_new_playlist)
+                            val colors = MaterialTheme.colorScheme
+                            Box(
+                                Modifier.height(48.dp).padding(start = 8.dp)
+                                    .semantics { contentDescription = createLabel }
+                                    .optionPress(colors.primary) { showCreatePlaylistDialog = true },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Row(
+                                    Modifier.background(colors.primaryContainer, CircleShape)
+                                        .padding(start = 9.dp, end = 12.dp, top = 7.dp, bottom = 7.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null, Modifier.size(18.dp),
+                                        tint = colors.onPrimaryContainer)
+                                    Text(stringResource(R.string.library_action_new), style = MaterialTheme.typography.labelMedium,
+                                        color = colors.onPrimaryContainer, maxLines = 1)
+                                }
                             }
                         }
                     }

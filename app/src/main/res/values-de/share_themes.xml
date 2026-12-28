@@ -1,0 +1,13 @@
+<resources>
+    <string-array name="share_theme_names">
+        <item>Albumfarben</item>
+        <item>Farbverlauf</item>
+        <item>Unscharfes Cover</item>
+        <item>Mitternacht</item>
+        <item>Leuchtend</item>
+    </string-array>
+    <string name="share_copy_link">Link kopieren</string>
+    <string name="playlist_visibility_private">Privat</string>
+    <string name="playlist_visibility_unlisted">Nicht gelistet</string>
+    <string name="playlist_visibility_public">Öffentlich</string>
+</resources>

@@ -66,8 +66,8 @@ private val ColorScheme.optionSheet: Color
 private val ColorScheme.optionCard: Color
     get() = if (lightOptions) Color.White else surfaceContainerHighest
 
-internal enum class OptionPage(val anchored: Boolean = false) {
-    Actions(true), Artists, Timer, Playlist(true), Share(true), Clear
+internal enum class OptionPage(val usesMenuHeight: Boolean = false) {
+    Actions(true), Artists, Timer, Playlist(true), Share, Clear
 }
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
@@ -78,7 +78,7 @@ internal fun PlayerOptionsSheet(
     player: PlayerViewModel,
     isFavoriteProvider: () -> Boolean,
     onFavoriteToggle: () -> Unit,
-    shareContent: @Composable () -> Unit,
+    shareContent: @Composable (onClose: () -> Unit) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -86,7 +86,7 @@ internal fun PlayerOptionsSheet(
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val info: SongInfoBottomSheetViewModel = hiltViewModel()
     var page by remember(song.id) { mutableStateOf(OptionPage.Actions) }
-    // Reuse the measured menu bounds so opening either tool leaves the modal anchors alone.
+    // The picker shares menu bounds. Share needs the available window for a full story preview.
     var menuHeightPx by remember(song.id) { mutableIntStateOf(0) }
     val density = LocalDensity.current
     var closing by remember { mutableStateOf(false) }
@@ -149,12 +149,13 @@ internal fun PlayerOptionsSheet(
                     if (reduced) (EnterTransition.None togetherWith ExitTransition.None).using(null)
                     else {
                         val direction = if ((targetState == OptionPage.Actions) xor rtl) -1 else 1
-                        val enter = fadeIn(tween(165, 35)) + scaleIn(tween(245), initialScale = 0.975f) +
+                        val resizingStory = targetState == OptionPage.Share || initialState == OptionPage.Share
+                        val enter = fadeIn(tween(165, if (resizingStory) 70 else 35)) + scaleIn(tween(245), initialScale = 0.975f) +
                             slideInHorizontally(tween(245)) { direction * it / 16 }
                         val exit = fadeOut(tween(105)) + scaleOut(tween(140), targetScale = 0.985f) +
                             slideOutHorizontally(tween(140)) { -direction * it / 24 }
-                        // Keep the list and story preview at their final size during the slide.
-                        val resize = if (initialState.anchored && targetState.anchored) null
+                        // The story measures once at its expanded size while the outer sheet grows.
+                        val resize = if (initialState.usesMenuHeight && targetState.usesMenuHeight) null
                             else SizeTransform { _, _ -> tween(245) }
                         (enter togetherWith exit).using(resize)
                     }
@@ -163,19 +164,20 @@ internal fun PlayerOptionsSheet(
             ) { target ->
                 val pageSize = when (target) {
                     OptionPage.Actions -> Modifier.onSizeChanged { menuHeightPx = it.height }
-                    OptionPage.Playlist, OptionPage.Share -> if (menuHeightPx > 0) {
+                    OptionPage.Share -> Modifier.fillMaxHeight(0.96f)
+                    OptionPage.Playlist -> if (menuHeightPx > 0) {
                         Modifier.height(with(density) { menuHeightPx.toDp() })
                     } else Modifier.fillMaxHeight(0.8f)
                     else -> Modifier
                 }
                 Column(Modifier.fillMaxWidth().then(pageSize)) {
-                    if (target.anchored && target != OptionPage.Actions) {
+                    if (target == OptionPage.Playlist || target == OptionPage.Share) {
                         Box(
                             Modifier.align(Alignment.CenterHorizontally).padding(top = 12.dp)
                                 .size(34.dp, 4.dp)
                                 .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f), CircleShape)
                         )
-                    } else if (!target.anchored) {
+                    } else if (target != OptionPage.Actions) {
                         val ink = MaterialTheme.colorScheme.primary
                         Row(
                             Modifier.padding(start = 10.dp, top = 6.dp).heightIn(min = 48.dp)
@@ -228,7 +230,7 @@ internal fun PlayerOptionsSheet(
                                     ActionRow(Icons.Rounded.Person, artist.name, navigate = true) { openArtist(artist) }
                                 }
                             }
-                            OptionPage.Share -> shareContent()
+                            OptionPage.Share -> shareContent { finish() }
                             OptionPage.Playlist -> {
                                 val playlist: PlaylistViewModel = hiltViewModel()
                                 PlaylistBottomSheet(

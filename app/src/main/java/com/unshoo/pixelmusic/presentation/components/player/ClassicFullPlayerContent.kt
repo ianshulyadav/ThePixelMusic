@@ -277,16 +277,6 @@ internal fun ClassicFullPlayerContent(
     
     val lyricsSearchUiState by playerViewModel.lyricsSearchUiState.collectAsStateWithLifecycle()
     val playerState by playerViewModel.stablePlayerState.collectAsStateWithLifecycle()
-    val lyricsLines = remember(playerState.lyrics) {
-        val lyrics = playerState.lyrics
-        if (lyrics != null) {
-            lyrics.synced?.map { it.line }?.filter { it.isNotBlank() }
-                ?: lyrics.plain?.filter { it.isNotBlank() }
-                ?: emptyList()
-        } else {
-            emptyList()
-        }
-    }
 
     // Single subscription — replaces 11 independent collectAsStateWithLifecycle calls.
     // distinctUntilChanged in the ViewModel ensures this only emits when something
@@ -1140,19 +1130,12 @@ internal fun ClassicFullPlayerContent(
             player = playerViewModel,
             isFavoriteProvider = isFavoriteProvider,
             onFavoriteToggle = onFavoriteToggle,
-            shareContent = {
-                val mediaIdClean = playbackAudioMetadata.mediaId?.removePrefix("youtube_")
-                val isMetadataForCurrentSong = mediaIdClean == null ||
-                    mediaIdClean == song.id.removePrefix("youtube_") ||
-                    mediaIdClean == song.youtubeId
+            shareContent = { closeShare ->
                 com.unshoo.pixelmusic.presentation.components.ShareCardContent(
+                    onClose = closeShare,
                     song = song,
                     colorScheme = LocalMaterialTheme.current,
-                    lyricsLines = lyricsLines,
-                    formatTag = if (isMetadataForCurrentSong) playbackAudioMetadata.formatTag else null,
-                    playbackMimeType = if (isMetadataForCurrentSong) playbackAudioMetadata.mimeType else null,
-                    playbackSampleRate = if (isMetadataForCurrentSong) playbackAudioMetadata.sampleRate else null,
-                    playbackBitDepth = if (isMetadataForCurrentSong) playbackAudioMetadata.bitDepth else null,
+                    lyrics = playerState.lyrics,
                 )
             },
             onDismiss = { showSongInfoBottomSheet = false },

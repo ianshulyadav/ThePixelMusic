@@ -9,63 +9,44 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.em
 import androidx.core.content.FileProvider
+import androidx.core.graphics.drawable.toBitmap
+import com.unshoo.pixelmusic.utils.ShareLinks
+import androidx.compose.foundation.text.TextAutoSize
 import dev.shreyaspatil.capturable.capturable
 import dev.shreyaspatil.capturable.controller.rememberCaptureController
 import com.unshoo.pixelmusic.R
+import com.unshoo.pixelmusic.data.model.Lyrics
 import com.unshoo.pixelmusic.data.model.Song
 import com.unshoo.pixelmusic.ui.theme.GoogleSansRounded
 import com.unshoo.pixelmusic.ui.theme.DarkColorScheme
@@ -85,39 +66,34 @@ import java.io.File
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalDensity
-import com.unshoo.pixelmusic.utils.AudioMetaUtils.mimeTypeToFormat
-import com.unshoo.pixelmusic.utils.formatDuration
-import java.util.Locale
 import android.os.Build
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.drawBehind
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.unshoo.pixelmusic.data.preferences.UserPreferencesRepository
 import com.snapchat.kit.sdk.SnapCreative
 import com.snapchat.kit.sdk.creative.models.SnapPhotoContent
-import com.snapchat.kit.sdk.creative.models.SnapVideoContent
 
 // Landing page: install / learn about PixelMusic (fallback share link for local-only songs).
 private const val GITHUB_LINK = com.unshoo.pixelmusic.utils.ShareLinks.SITE + "/"
 private const val SNAPCHAT_PACKAGE = "com.snapchat.android"
 private const val INSTAGRAM_PACKAGE = "com.instagram.android"
 
-/**
- * Spotify-inspired dynamic background themes for the 9:16 shared card
- */
-enum class ShareThemeStyle(val displayName: String) {
-    DYNAMIC_PALETTE("Dynamic Player"),
-    SOOTHING_GRADIENT("Gradient"),
-    BLURRED_ARTWORK("Artwork Blur"),
-    MIDNIGHT_MINIMAL("Midnight"),
-    VIBRANT_GLOW("Vibrant Accent")
+internal enum class ShareThemeStyle {
+    DYNAMIC_PALETTE, SOOTHING_GRADIENT, BLURRED_ARTWORK, MIDNIGHT_MINIMAL, VIBRANT_GLOW
 }
 
 /**
  * Utility to clean raw LRC lyric timestamps and metadata headers
  */
 object LyricCleaner {
+    internal fun shareLines(lyrics: Lyrics?, raw: String?): List<String> {
+        val synced = lyrics?.synced.orEmpty().mapNotNull { it.line.trim().takeIf(String::isNotEmpty) }
+        if (synced.isNotEmpty()) return synced
+        return lyrics?.plain.orEmpty().mapNotNull { it.trim().takeIf(String::isNotEmpty) }
+            .ifEmpty { clean(raw) }
+    }
+
     fun clean(rawLyrics: String?): List<String> {
         if (rawLyrics.isNullOrBlank()) return emptyList()
         // Strip metadata headers like [ti:Title], [ar:Artist], or [offset:0]
@@ -125,22 +101,19 @@ object LyricCleaner {
         // Strip timestamp tags like [00:12.34], [01:23], [00:12.345] or empty brackets
         val noTimestamps = noMeta.replace(Regex("\\[\\d{2}:\\d{2}(?:\\.\\d{1,3})?\\]"), "")
         return noTimestamps.lines()
-            .map { it.trim().replace("\"", "").replace("“", "").replace("”", "").trim() }
+            .map { it.trim() }
             // Filter out blank lines and noise starting with bracket tags
-            .filter { it.isNotEmpty() && !it.startsWith("[") && !it.startsWith("(") }
+            .filter { it.isNotEmpty() && !it.startsWith("[") }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class, androidx.compose.ui.ExperimentalComposeUiApi::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun ShareCardContent(
+    onClose: () -> Unit,
     song: Song,
     colorScheme: ColorScheme = MaterialTheme.colorScheme,
-    lyricsLines: List<String> = emptyList(),
-    formatTag: String? = null,
-    playbackMimeType: String? = null,
-    playbackSampleRate: Int? = null,
-    playbackBitDepth: Int? = null,
+    lyrics: Lyrics?,
 ) {
     val context = LocalContext.current
     val appContext = context.applicationContext
@@ -167,674 +140,220 @@ internal fun ShareCardContent(
     val storyCardBlurEnabled by userPreferencesRepository.storyCardBlurEnabledFlow.collectAsStateWithLifecycle(initialValue = true)
     val isStoryCardBlurActive = !performanceModeEnabled && useBlurEffects && storyCardBlurEnabled
     val scope = rememberCoroutineScope()
-    val haptic = LocalHapticFeedback.current
-
-    // Card mode: 0 = Song Card, 1 = Lyrics Card
-    var selectedCardMode by remember { mutableStateOf(0) }
-    // Song & lyrics card theme mode: true = Dark palette, false = Light palette
+    var lyricsMode by remember(song.id) { mutableStateOf(false) }
     var isCardDark by remember { mutableStateOf(true) }
-
-    // Lyric state
-    val cleanedLyrics by produceState(lyricsLines, song.lyrics, lyricsLines) {
-        value = if (lyricsLines.isNotEmpty()) lyricsLines else withContext(Dispatchers.Default) {
-            LyricCleaner.clean(song.lyrics)
+    var activeThemeStyle by remember { mutableStateOf(ShareThemeStyle.DYNAMIC_PALETTE) }
+    // Only parse when Share is open. Never reuse the last song's line indices on a track change.
+    val lines by key(song.id) {
+        produceState<List<String>>(emptyList(), song.lyrics, lyrics) {
+            value = withContext(Dispatchers.Default) { LyricCleaner.shareLines(lyrics, song.lyrics) }
         }
     }
-    val hasLyrics = cleanedLyrics.isNotEmpty()
-    val selectedLyrics = remember(song.id, cleanedLyrics) {
-        cleanedLyrics.take(3).toMutableStateList()
+    var selection by remember(song.id, lines) { mutableStateOf(lines.indices.take(3)) }
+    var picking by remember(song.id) { mutableStateOf(false) }
+    val selected = remember(selection, lines) { selection.mapNotNull(lines::getOrNull) }
+    val musicUrl = remember(song.youtubeId, song.id, song.contentUriString) {
+        ShareLinks.musicUrl(song.youtubeId, song.id, song.contentUriString)
     }
-
-    // Active theme style for the background
-    var activeThemeStyle by remember { mutableStateOf(ShareThemeStyle.DYNAMIC_PALETTE) }
-
+    val installedApps by produceState<Pair<ImageBitmap?, ImageBitmap?>>(null to null, appContext) {
+        value = withContext(Dispatchers.IO) {
+            installedIcon(appContext, SNAPCHAT_PACKAGE) to installedIcon(appContext, INSTAGRAM_PACKAGE)
+        }
+    }
+    val (snap, instagram) = installedApps
+    val darkScheme = resolvedAlbumColorScheme?.dark ?: fallbackDarkScheme
     var isCapturing by remember { mutableStateOf(false) }
     val captureController = rememberCaptureController()
 
-    val installedApps by produceState(initialValue = false to false, appContext) {
-        value = withContext(Dispatchers.IO) {
-            isPackageInstalled(appContext, SNAPCHAT_PACKAGE) to isPackageInstalled(appContext, INSTAGRAM_PACKAGE)
-        }
+    fun copyLink(link: String) {
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText(song.title, link))
+        if (Build.VERSION.SDK_INT < 33) Toast.makeText(context, R.string.share_link_copied, Toast.LENGTH_SHORT).show()
     }
-    val (snapchatInstalled, instagramInstalled) = installedApps
 
-    // Primary player theme colors
-    val primaryColor = colorScheme.primary
-    val onPrimaryColor = colorScheme.onPrimary
-    val primaryContainerColor = colorScheme.primaryContainer
-    val onPrimaryContainerColor = colorScheme.onPrimaryContainer
-    val secondaryColor = colorScheme.secondary
-    val tertiaryColor = colorScheme.tertiary
-    val cardShape = remember { AbsoluteSmoothCornerShape(24.dp, 60) }
-
-    // Capture bitmap and run share operation (scaled to high quality 1080x1920 9:16)
     fun captureAndShare(action: suspend (Bitmap) -> Unit) {
+        if (isCapturing) return
         isCapturing = true
         scope.launch {
             try {
-                val rawBitmap = captureController.captureAsync().await().asAndroidBitmap()
-                val targetWidth = 1080
-                val targetHeight = 1920
-                val scaledBitmap = if (rawBitmap.width != targetWidth || rawBitmap.height != targetHeight) {
-                    withContext(Dispatchers.Default) { Bitmap.createScaledBitmap(rawBitmap, targetWidth, targetHeight, true) }
-                } else {
-                    rawBitmap
+                val bitmap = captureController.captureAsync().await().asAndroidBitmap()
+                val scaled = withContext(Dispatchers.Default) {
+                    Bitmap.createScaledBitmap(bitmap, 1080, 1920, true)
                 }
-                action(scaledBitmap)
+                action(scaled)
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
             } catch (e: Exception) {
-                android.util.Log.e("ShareBottomSheet", "Failed to capture card", e)
-                Toast.makeText(context, context.getString(R.string.ui_message_failed_to_capture_card), Toast.LENGTH_SHORT).show()
+                android.util.Log.e("ShareBottomSheet", "Could not share card", e)
+                Toast.makeText(context, R.string.ui_message_failed_to_capture_card, Toast.LENGTH_SHORT).show()
             } finally {
                 isCapturing = false
             }
         }
     }
 
-    // Save generated bitmap to cache (1080x1920 9:16 PNG)
-    suspend fun saveBitmapToCache(bitmap: Bitmap): File = withContext(Dispatchers.IO) {
-        val cacheDir = File(context.cacheDir, "share_cards").also { it.mkdirs() }
-        val file = File(cacheDir, "pixelmusic_share_${System.currentTimeMillis()}.png")
-        file.outputStream().use { out ->
-            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
-        }
-        file
-    }
-
-    Box(Modifier.fillMaxWidth()) {
-        MaterialTheme(
-            colorScheme = colorScheme,
-            typography = MaterialTheme.typography,
-            shapes = MaterialTheme.shapes
-        ) {
-            CompositionLocalProvider(LocalOverscrollFactory provides null) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(bottom = 16.dp)
-            ) {
-                // ── Header (Title + Light/Dark Mode Switcher) ───────────────
-                Spacer(Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.share_sheet_title),
-                            fontFamily = GoogleSansRounded,
-                            fontWeight = FontWeight.Bold,
-                            style = MaterialTheme.typography.titleLarge
-                        )
-                        Text(
-                            text = song.title,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    // Light / Dark Theme Switcher Pill
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        modifier = Modifier.padding(start = 12.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(3.dp),
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            // Light Option
-                            val lightSelected = !isCardDark
-                            val lightBgColor by animateColorAsState(
-                                targetValue = if (lightSelected) primaryColor else Color.Transparent,
-                                animationSpec = tween(200),
-                                label = "lightOptionBg"
-                            )
-                            val lightContentColor by animateColorAsState(
-                                targetValue = if (lightSelected) onPrimaryColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                                animationSpec = tween(200),
-                                label = "lightOptionContent"
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(lightBgColor)
-                                    .clickable {
-                                        if (isCardDark) {
-                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            isCardDark = false
-                                        }
-                                    }
-                                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.LightMode,
-                                        contentDescription = stringResource(R.string.ui_label_light_theme),
-                                        tint = lightContentColor,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.ui_label_light),
-                                        fontFamily = GoogleSansRounded,
-                                        fontWeight = if (lightSelected) FontWeight.Bold else FontWeight.Medium,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = lightContentColor
-                                    )
-                                }
-                            }
-
-                            // Dark Option
-                            val darkSelected = isCardDark
-                            val darkBgColor by animateColorAsState(
-                                targetValue = if (darkSelected) primaryColor else Color.Transparent,
-                                animationSpec = tween(200),
-                                label = "darkOptionBg"
-                            )
-                            val darkContentColor by animateColorAsState(
-                                targetValue = if (darkSelected) onPrimaryColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                                animationSpec = tween(200),
-                                label = "darkOptionContent"
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(darkBgColor)
-                                    .clickable {
-                                        if (!isCardDark) {
-                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            isCardDark = true
-                                        }
-                                    }
-                                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.DarkMode,
-                                        contentDescription = stringResource(R.string.ui_label_dark_theme),
-                                        tint = darkContentColor,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.ui_label_dark),
-                                        fontFamily = GoogleSansRounded,
-                                        fontWeight = if (darkSelected) FontWeight.Bold else FontWeight.Medium,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = darkContentColor
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-
-                // ── Card Mode Tabs (Song / Lyrics) ──────────────────────────
-                if (hasLyrics) {
-                    Row(
-                        modifier = Modifier
-                            .padding(horizontal = 20.dp)
-                            .fillMaxWidth()
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                            .padding(4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        listOf(
-                            stringResource(R.string.share_card_tab_song),
-                            stringResource(R.string.share_card_tab_lyrics)
-                        ).forEachIndexed { index, label ->
-                            val isSelected = selectedCardMode == index
-                            val bgColor by animateColorAsState(
-                                targetValue = if (isSelected) primaryColor else Color.Transparent,
-                                animationSpec = tween(250),
-                                label = "tabColor$index"
-                            )
-                            val textColor by animateColorAsState(
-                                targetValue = if (isSelected) onPrimaryColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                                animationSpec = tween(250),
-                                label = "tabTextColor$index"
-                            )
-                            val tabScale by animateFloatAsState(
-                                targetValue = if (isSelected) 1.03f else 1f,
-                                label = "tabScale$index"
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(40.dp)
-                                    .graphicsLayer {
-                                        scaleX = tabScale
-                                        scaleY = tabScale
-                                    }
-                                    .clip(CircleShape)
-                                    .background(bgColor)
-                                    .clickable {
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        selectedCardMode = index
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = label,
-                                    fontFamily = GoogleSansRounded,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    color = textColor,
-                                    style = MaterialTheme.typography.labelLarge
-                                )
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(12.dp))
-                }
-
-                // ── 9:16 Card Preview (Capturable) ──────────────────────────
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 24.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    AnimatedContent(
-                        targetState = selectedCardMode,
-                        transitionSpec = {
-                            fadeIn(tween(200)) togetherWith fadeOut(tween(150))
-                        },
-                        label = "cardPreview"
-                    ) { mode ->
-                        val lyricsSnapshot = if (mode == 1) selectedLyrics.toList() else emptyList()
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(0.70f)
-                                .shadow(elevation = 4.dp, shape = cardShape, clip = true)
-                        ) {
-                            ShareableCard(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .capturable(captureController),
-                                song = song,
-                                isLyricsMode = mode == 1,
-                                selectedLyrics = lyricsSnapshot,
-                                themeStyle = activeThemeStyle,
-                                colorScheme = colorScheme,
-                                albumColorScheme = resolvedAlbumColorScheme,
-                                isCardDark = isCardDark,
-                                isBlurEnabled = isStoryCardBlurActive,
-                                formatTag = formatTag,
-                                playbackMimeType = playbackMimeType,
-                                playbackSampleRate = playbackSampleRate,
-                                playbackBitDepth = playbackBitDepth,
-                            )
-                        }
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-
-                // ── Dynamic Theme Selector Carousel (Circular Swatches) ─────
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        text = stringResource(R.string.share_card_theme),
-                        fontFamily = GoogleSansRounded,
-                        fontWeight = FontWeight.Bold,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        ShareThemeStyle.values().forEach { style ->
-                            val isSelected = activeThemeStyle == style
-                            val outlineColor = if (isSelected) primaryColor else Color.Transparent
-                            val borderWidth = if (isSelected) 2.dp else 0.dp
-                            val swatchScale by animateFloatAsState(
-                                targetValue = if (isSelected) 1.15f else 1f,
-                                label = "swatchScale_${style.name}"
-                            )
-
-                            Box(
-                                modifier = Modifier
-                                    .size(46.dp)
-                                    .graphicsLayer {
-                                        scaleX = swatchScale
-                                        scaleY = swatchScale
-                                    }
-                                    .clip(CircleShape)
-                                    .border(borderWidth, outlineColor, CircleShape)
-                                    .padding(if (isSelected) 3.dp else 0.dp)
-                                    .clip(CircleShape)
-                                    .clickable {
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        activeThemeStyle = style
-                                    }
-                            ) {
-                                // Draw preview inside swatch circle (Always rich dark theme palette)
-                                val darkPalette = resolvedAlbumColorScheme?.dark ?: fallbackDarkScheme
-                                when (style) {
-                                    ShareThemeStyle.DYNAMIC_PALETTE -> {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .background(
-                                                    brush = Brush.linearGradient(
-                                                        colors = listOf(
-                                                            darkPalette.primaryContainer,
-                                                            darkPalette.secondaryContainer.copy(alpha = 0.6f),
-                                                            darkPalette.surfaceContainerLow
-                                                        )
-                                                    )
-                                                )
-                                        )
-                                    }
-                                    ShareThemeStyle.BLURRED_ARTWORK -> {
-                                        Box(modifier = Modifier.fillMaxSize()) {
-                                            ShareBackdrop(song.albumArtUriString, 16, Modifier.fillMaxSize())
-                                            Box(
-                                                modifier = Modifier
-                                                    .fillMaxSize()
-                                                    .background(Color.Black.copy(alpha = 0.25f))
-                                            )
-                                        }
-                                    }
-                                    ShareThemeStyle.SOOTHING_GRADIENT -> {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .background(
-                                                    brush = Brush.linearGradient(
-                                                        colors = listOf(
-                                                            darkPalette.primary.copy(alpha = 0.85f),
-                                                            darkPalette.tertiary.copy(alpha = 0.7f),
-                                                            darkPalette.surfaceContainerHighest
-                                                        )
-                                                    )
-                                                )
-                                        )
-                                    }
-                                    ShareThemeStyle.MIDNIGHT_MINIMAL -> {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .background(Color(0xFF0C0C0C))
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(24.dp)
-                                                    .align(Alignment.Center)
-                                                    .background(
-                                                        brush = Brush.radialGradient(
-                                                            colors = listOf(darkPalette.primary.copy(alpha = 0.6f), Color.Transparent)
-                                                        )
-                                                    )
-                                            )
-                                        }
-                                    }
-                                    ShareThemeStyle.VIBRANT_GLOW -> {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .background(
-                                                    brush = Brush.linearGradient(
-                                                        colors = listOf(
-                                                            darkPalette.primary,
-                                                            darkPalette.secondary,
-                                                            darkPalette.tertiary
-                                                        )
-                                                    )
-                                                )
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-
-                // ── Interactive Lyric Selector (When Lyric Mode Active) ─────
-                if (selectedCardMode == 1 && cleanedLyrics.isNotEmpty()) {
-                    LyricLineSelector(
-                        lines = cleanedLyrics,
-                        selectedLines = selectedLyrics,
-                        onToggleLine = { line ->
-                            if (selectedLyrics.contains(line)) {
-                                selectedLyrics.remove(line)
-                            } else {
-                                if (selectedLyrics.size < 5) {
-                                    selectedLyrics.add(line)
-                                } else {
-                                    Toast.makeText(context, context.getString(R.string.ui_message_maximum_5_lines_allowed), Toast.LENGTH_SHORT).show()
-                                }
-                            }
-                        },
-                        primaryColor = primaryColor,
-                        haptic = haptic
-                    )
-                    Spacer(Modifier.height(16.dp))
-                }
-
-                // ── Primary Share Actions (Horizontal scroll) ───────────────
-                LazyRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(horizontal = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally)
-                ) {
-                    // Snapchat Story
-                    if (snapchatInstalled) {
-                        item {
-                            ShareActionChip(
-                                icon = {
-                                    Icon(
-                                        painter = painterResource(R.drawable.ic_snapchat),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(22.dp),
-                                        tint = Color.Unspecified
-                                    )
-                                },
-                                label = stringResource(R.string.share_action_snapchat),
-                                containerColor = Color(0xFFFFFC00).copy(alpha = 0.15f),
-                                contentColor = Color(0xFFFFD600),
-                                onClick = {
-                                    captureAndShare { bitmap ->
-                                        val file = saveBitmapToCache(bitmap)
-                                        val attachmentUrl = com.unshoo.pixelmusic.utils.ShareLinks.forSong(song)
-                                        shareToSnapchat(context, file, attachmentUrl)
-                                    }
-                                }
-                            )
-                        }
-                    }
-
-                    // Instagram Story
-                    if (instagramInstalled) {
-                        item {
-                            ShareActionChip(
-                                icon = {
-                                    Icon(
-                                        painter = painterResource(R.drawable.ic_instagram),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(22.dp),
-                                        tint = Color.Unspecified
-                                    )
-                                },
-                                label = stringResource(R.string.share_action_instagram),
-                                containerColor = Color(0xFFE1306C).copy(alpha = 0.12f),
-                                contentColor = Color(0xFFE1306C),
-                                onClick = {
-                                    captureAndShare { bitmap ->
-                                        val file = saveBitmapToCache(bitmap)
-                                        val uri = FileProvider.getUriForFile(
-                                            context,
-                                            "${context.packageName}.fileprovider",
-                                            file
-                                        )
-                                        val activeDarkScheme = resolvedAlbumColorScheme?.dark ?: fallbackDarkScheme
-                                        val topColor = when (activeThemeStyle) {
-                                            ShareThemeStyle.DYNAMIC_PALETTE -> activeDarkScheme.primaryContainer
-                                            ShareThemeStyle.SOOTHING_GRADIENT -> activeDarkScheme.primary
-                                            ShareThemeStyle.BLURRED_ARTWORK -> activeDarkScheme.primaryContainer
-                                            ShareThemeStyle.MIDNIGHT_MINIMAL -> Color(0xFF0C0C0C)
-                                            ShareThemeStyle.VIBRANT_GLOW -> activeDarkScheme.primaryContainer
-                                        }
-                                        val bottomColor = when (activeThemeStyle) {
-                                            ShareThemeStyle.DYNAMIC_PALETTE -> activeDarkScheme.surfaceContainerLowest
-                                            ShareThemeStyle.SOOTHING_GRADIENT -> activeDarkScheme.surfaceContainerLowest
-                                            ShareThemeStyle.BLURRED_ARTWORK -> activeDarkScheme.surfaceContainerLowest
-                                            ShareThemeStyle.MIDNIGHT_MINIMAL -> Color(0xFF0C0C0C)
-                                            ShareThemeStyle.VIBRANT_GLOW -> activeDarkScheme.surfaceContainerLowest
-                                        }
-                                        shareToInstagramStory(
-                                            context = context,
-                                            imageUri = uri,
-                                            topColorHex = topColor.toInstagramHex(),
-                                            bottomColorHex = bottomColor.toInstagramHex()
-                                        )
-                                    }
-                                }
-                            )
-                        }
-                    }
-
-                    // Download Card
-                    item {
-                        ShareActionChip(
-                            icon = {
-                                Icon(
-                                    imageVector = Icons.Rounded.Download,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            },
-                            label = stringResource(R.string.share_action_download_card),
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            onClick = {
-                                captureAndShare { bitmap ->
-                                    val file = saveBitmapToCache(bitmap)
-                                    val downloadsDir = android.os.Environment.getExternalStoragePublicDirectory(
-                                        android.os.Environment.DIRECTORY_PICTURES
-                                    )
-                                    val destFile = File(downloadsDir, "PixelMusic_${song.title.take(20)}_${System.currentTimeMillis()}.png")
-                                    withContext(Dispatchers.IO) {
-                                        file.copyTo(destFile, overwrite = true)
-                                    }
-                                    android.media.MediaScannerConnection.scanFile(
-                                        context,
-                                        arrayOf(destFile.absolutePath),
-                                        arrayOf("image/png"),
-                                        null
-                                    )
-                                    Toast.makeText(context, context.getString(R.string.share_card_saved), Toast.LENGTH_SHORT).show()
-                                }
-                            }
-                        )
-                    }
-
-                    // Copy YT Music Link (if available)
-                    if (!song.youtubeId.isNullOrEmpty()) {
-                        item {
-                            ShareActionChip(
-                                icon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.MusicNote,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                },
-                                label = "PixelMusic Link",
-                                containerColor = Color(0xFFFF0000).copy(alpha = 0.12f),
-                                contentColor = Color(0xFFFF0000),
-                                onClick = {
-                                    val link = com.unshoo.pixelmusic.utils.ShareLinks.forSong(song)
-                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                    clipboard.setPrimaryClip(ClipData.newPlainText("PixelMusic link", link))
-                                    Toast.makeText(context, context.getString(R.string.ui_message_pixelmusic_link_copied), Toast.LENGTH_SHORT).show()
-                                }
-                            )
-                        }
-                    }
-
-                    // Standard Android Share
-                    item {
-                        ShareActionChip(
-                            icon = {
-                                Icon(
-                                    imageVector = Icons.Rounded.Share,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            },
-                            label = stringResource(R.string.share_action_more_apps),
-                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                            onClick = {
-                                captureAndShare { bitmap ->
-                                    val file = saveBitmapToCache(bitmap)
-                                    val uri = FileProvider.getUriForFile(
-                                        context,
-                                        "${context.packageName}.fileprovider",
-                                        file
-                                    )
-                                    // PixelMusic link: opens the song in the app if installed, else the website.
-                                    val linkSuffix = "\n🎵 " + com.unshoo.pixelmusic.utils.ShareLinks.forSong(song)
-                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                        type = "image/png"
-                                        putExtra(Intent.EXTRA_STREAM, uri)
-                                        putExtra(
-                                            Intent.EXTRA_TEXT,
-                                            "${song.title} — ${song.displayArtist}$linkSuffix"
-                                        )
-                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                    }
-                                    context.startActivity(
-                                        Intent.createChooser(shareIntent, context.getString(R.string.share_sheet_chooser_title))
-                                    )
-                                }
-                            }
-                        )
-                    }
-                }
-
-
-                if (!LocalPlayerOptionPage.current) Spacer(modifier = Modifier.navigationBarsPadding())
+    fun shareFile(action: (File) -> Unit) = captureAndShare { bitmap ->
+        val file = withContext(Dispatchers.IO) {
+            val dir = File(context.cacheDir, "share_cards").also { it.mkdirs() }
+            File.createTempFile("pixelmusic_", ".png", dir).also { file ->
+                file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
             }
         }
-    }
+        action(file)
     }
 
-    // Capture overlay
-    if (isCapturing) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.3f)),
-            contentAlignment = Alignment.Center
-        ) {
-            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+    fun uriFor(file: File) = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+
+    val colors = if (colorScheme.surface.luminance() < 0.5f) darkScheme
+        else resolvedAlbumColorScheme?.light ?: colorScheme
+    MaterialTheme(colorScheme = colors, typography = MaterialTheme.typography, shapes = MaterialTheme.shapes) {
+        Box(Modifier.fillMaxSize()) {
+            AnimatedContent(
+                targetState = picking && lines.isNotEmpty(),
+                transitionSpec = {
+                    if (performanceModeEnabled) fadeIn(tween(100)) togetherWith fadeOut(tween(80))
+                    else (fadeIn(tween(160, 40)) + androidx.compose.animation.scaleIn(tween(220), initialScale = 0.98f)) togetherWith
+                        fadeOut(tween(115))
+                },
+                label = "shareLyricsEditor",
+            ) { editing ->
+                if (editing) {
+                    LyricsPicker(lines, selection, onCancel = { picking = false }) {
+                        selection = it
+                        lyricsMode = true
+                        picking = false
+                    }
+                } else {
+                    val showLyrics = lyricsMode && selected.isNotEmpty()
+                    ShareStudio(
+                        title = song.title,
+                        dark = isCardDark,
+                        onDarkChange = { isCardDark = it },
+                        hasLyrics = lines.isNotEmpty(),
+                        lyricsMode = showLyrics,
+                        onModeChange = { lyricsMode = it },
+                        onClose = onClose,
+                        preview = {
+                            // A single capture node survives theme and mode changes. Its artwork uses
+                            // fixed proportions while all surrounding controls respect system font size.
+                            BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                val width = minOf(maxWidth, maxHeight * (9f / 16f), 320.dp)
+                                val artDensity = with(LocalDensity.current) { width.toPx() / 240f }
+                                if (artDensity > 0f) {
+                                    Box(Modifier.width(width).aspectRatio(9f / 16f).clip(RoundedCornerShape(22.dp))) {
+                                        CompositionLocalProvider(LocalDensity provides androidx.compose.ui.unit.Density(artDensity, 1f)) {
+                                            ShareableCard(
+                                                modifier = Modifier.fillMaxSize().capturable(captureController),
+                                                song = song,
+                                                isLyricsMode = showLyrics,
+                                                selectedLyrics = selected,
+                                                themeStyle = activeThemeStyle,
+                                                colorScheme = colors,
+                                                albumColorScheme = resolvedAlbumColorScheme,
+                                                isCardDark = isCardDark,
+                                                isBlurEnabled = isStoryCardBlurActive,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        tools = {
+                            if (showLyrics) {
+                                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                    .optionPress(colors.onPrimaryContainer, restingCorner = 18.dp) { picking = true }
+                                    .background(colors.primaryContainer).padding(horizontal = 15.dp, vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Rounded.Lyrics, null, Modifier.size(20.dp), tint = colors.onPrimaryContainer)
+                                    Text(stringResource(R.string.share_select_lyrics_title), Modifier.weight(1f),
+                                        style = MaterialTheme.typography.labelLarge, color = colors.onPrimaryContainer)
+                                    Text("${selection.size} / $MAX_SHARE_LINES", style = MaterialTheme.typography.labelMedium,
+                                        color = colors.onPrimaryContainer)
+                                    Icon(Icons.Rounded.Edit, null, Modifier.size(17.dp), tint = colors.onPrimaryContainer)
+                                }
+                            }
+                            ShareThemePicker(darkScheme, song.albumArtUriString, activeThemeStyle) { activeThemeStyle = it }
+                            ShareActions(
+                                snap = snap, instagram = instagram,
+                                canCopyMusic = musicUrl != null,
+                                canCopyApp = ShareLinks.isShareable(song),
+                                onCopyMusic = { musicUrl?.let(::copyLink) },
+                                onCopyApp = { copyLink(ShareLinks.forSong(song)) },
+                                onSnap = { shareFile { shareToSnapchat(context, it, ShareLinks.forSong(song)) } },
+                                onInstagram = {
+                                    shareFile { file ->
+                                        val top = when (activeThemeStyle) {
+                                            ShareThemeStyle.SOOTHING_GRADIENT -> darkScheme.primary
+                                            ShareThemeStyle.MIDNIGHT_MINIMAL -> darkScheme.surfaceContainerLowest
+                                            else -> darkScheme.primaryContainer
+                                        }
+                                        shareToInstagramStory(context, uriFor(file), top.toInstagramHex(),
+                                            darkScheme.surfaceContainerLowest.toInstagramHex())
+                                    }
+                                },
+                                onSave = {
+                                    captureAndShare { bitmap ->
+                                        saveStory(context, bitmap)
+                                        Toast.makeText(context, R.string.share_card_saved, Toast.LENGTH_SHORT).show()
+                                    }
+                                },
+                                onMore = {
+                                    shareFile { file ->
+                                        val intent = Intent(Intent.ACTION_SEND).apply {
+                                            type = "image/png"
+                                            putExtra(Intent.EXTRA_STREAM, uriFor(file))
+                                            putExtra(Intent.EXTRA_TEXT,
+                                                "${song.title} — ${song.displayArtist}\n🎵 ${ShareLinks.forSong(song)}")
+                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        }
+                                        context.startActivity(Intent.createChooser(intent, context.getString(R.string.share_sheet_chooser_title)))
+                                    }
+                                }
+                            )
+                        },
+                    )
+                }
+            }
+            if (isCapturing) {
+                Box(Modifier.matchParentSize().background(colors.scrim.copy(alpha = 0.24f))
+                    .clickable(interactionSource = null, indication = null) {}, contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
+            }
         }
     }
 }
 
-// ────────────────────────────────────────────────────────────────────────────
+private fun installedIcon(context: Context, name: String): ImageBitmap? = try {
+    context.packageManager.getApplicationIcon(name).toBitmap(120, 120).asImageBitmap()
+} catch (_: PackageManager.NameNotFoundException) {
+    null
+} catch (_: SecurityException) {
+    null
+}
+
+private suspend fun saveStory(context: Context, bitmap: Bitmap) = withContext(Dispatchers.IO) {
+    val images = android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+    val values = android.content.ContentValues().apply {
+        put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, "PixelMusic_${System.currentTimeMillis()}.png")
+        put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "image/png")
+        put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/PixelMusic")
+        put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1)
+    }
+    val resolver = context.contentResolver
+    val uri = checkNotNull(resolver.insert(images, values))
+    try {
+        checkNotNull(resolver.openOutputStream(uri)).use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+        values.clear()
+        values.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0)
+        check(resolver.update(uri, values, null, null) > 0)
+    } catch (e: Exception) {
+        resolver.delete(uri, null, null)
+        throw e
+    }
+}
+
 // Shareable Card Composable (9:16 captures)
 // ────────────────────────────────────────────────────────────────────────────
 @Composable
@@ -848,10 +367,6 @@ private fun ShareableCard(
     albumColorScheme: ColorSchemePair?,
     isCardDark: Boolean = true,
     isBlurEnabled: Boolean = false,
-    formatTag: String? = null,
-    playbackMimeType: String? = null,
-    playbackSampleRate: Int? = null,
-    playbackBitDepth: Int? = null,
 ) {
     val cardRatio = 9f / 16f
     val isInputDark = colorScheme.surface.luminance() < 0.5f
@@ -862,8 +377,6 @@ private fun ShareableCard(
     val bgScheme = darkScheme
     val primaryColor = bgScheme.primary
     val secondaryColor = bgScheme.secondary
-    val tertiaryColor = bgScheme.tertiary
-    val surfaceContainerLow = bgScheme.surfaceContainerLow
     val surfaceContainerLowest = bgScheme.surfaceContainerLowest
 
     // Inner song mini card theme (switchable between Light and Dark palette)
@@ -875,7 +388,6 @@ private fun ShareableCard(
             .aspectRatio(cardRatio)
     ) {
         // ── 1. Outer Background (Always Dark & Dynamic) ─────────────────────
-        // Lyrics card: full-bleed album art as background
         // Song card: themeStyle dynamic dark bg
         val primaryContainer = bgScheme.primaryContainer
         val secondaryContainer = bgScheme.secondaryContainer
@@ -1035,97 +547,69 @@ private fun ShareableCard(
                         SongMiniCard(
                             song = song,
                             albumScheme = activeCardScheme,
-                            isCardDark = isCardDark,
-                            formatTag = formatTag,
-                            playbackMimeType = playbackMimeType,
-                            playbackSampleRate = playbackSampleRate,
-                            playbackBitDepth = playbackBitDepth,
                         )
                     }
                 }
             } else {
-                // ── LYRICS MINI CARD (FullPlayer Lyrics Sheet Colors + Gaussian Blur) ──
-                val sheetColors = remember(activeCardScheme) { lyricsSheetColors(activeCardScheme) }
-                val cardShapeInner = remember { AbsoluteSmoothCornerShape(18.dp, 60) }
-                val cardStrokeColor = (if (isBlurEnabled && isCardDark) Color.White else sheetColors.content)
-                    .copy(alpha = 0.16f)
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(0.84f)
-                        .aspectRatio(0.78f)
-                        .shadow(
-                            elevation = 8.dp,
-                            shape = cardShapeInner,
-                            ambientColor = Color.Black.copy(alpha = 0.35f),
-                            spotColor = sheetColors.accent.copy(alpha = 0.35f)
-                        )
-                        .clip(cardShapeInner)
-                        .background(sheetColors.container)
-                        .border(width = 1.dp, color = cardStrokeColor, shape = cardShapeInner)
-                ) {
-                    if (isBlurEnabled) {
-                        MiniCardAtmosphereBackdrop(
-                            albumArtUri = song.albumArtUriString,
-                            albumScheme = activeCardScheme,
-                            isCardDark = isCardDark,
+                val ink = activeCardScheme.onPrimaryContainer
+                val panel = remember(activeCardScheme, isBlurEnabled) {
+                    if (!isBlurEnabled) Modifier.background(activeCardScheme.primaryContainer)
+                    else {
+                        // Use the same smooth fields as the Stream info button. Container tones
+                        // keep the words legible without a separate glass layer or edge stroke.
+                        val base = activeCardScheme.primaryContainer
+                        Modifier.meshGradient(
+                            MeshColors(
+                                base = base,
+                                vivid = lerp(base, activeCardScheme.primary, 0.28f),
+                                accent = activeCardScheme.tertiaryContainer,
+                                highlight = lerp(activeCardScheme.secondaryContainer, activeCardScheme.surface, 0.42f),
+                                label = ink,
+                            )
                         )
                     }
-
-                    LyricsMiniCard(
-                        song = song,
-                        selectedLyrics = selectedLyrics,
-                        sheetColors = sheetColors,
-                        useAtmosphericBlur = isBlurEnabled,
-                        isCardDark = isCardDark,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 12.dp, vertical = 12.dp)
-                    )
                 }
-
-                Spacer(Modifier.height(12.dp))
-
-                // ── PixelMusic pill, under the lyrics panel ─────────────────────
-                val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(Color.Black.copy(alpha = 0.35f))
-                        .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(16.dp))
-                        .clickable {
-                            try { uriHandler.openUri(GITHUB_LINK) } catch (_: Exception) { }
-                        }
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).then(panel)
+                        .padding(horizontal = 15.dp, vertical = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Link,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(12.dp)
-                    )
-                    Text(
-                        text = "PixelMusic",
-                        fontFamily = GoogleSansRounded,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 11.sp,
-                        color = Color.White
-                    )
-                    Icon(
-                        imageVector = Icons.Rounded.ChevronRight,
-                        contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.7f),
-                        modifier = Modifier.size(13.dp)
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SmartImage(
+                            model = song.albumArtUriString ?: R.drawable.rounded_album_24,
+                            shape = RoundedCornerShape(10.dp), contentDescription = null,
+                            targetSize = SmartImageListTargetSize, modifier = Modifier.size(32.dp),
+                        )
+                        Column(Modifier.weight(1f)) {
+                            Text(song.title, fontFamily = GoogleSansRounded, fontWeight = FontWeight.Bold,
+                                color = ink, fontSize = 11.sp, lineHeight = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(song.displayArtist, fontFamily = GoogleSansRounded, color = ink.copy(alpha = 0.8f),
+                                fontSize = 9.sp, lineHeight = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    Box(Modifier.fillMaxWidth().heightIn(min = 128.dp, max = 232.dp), contentAlignment = Alignment.CenterStart) {
+                        androidx.compose.foundation.text.BasicText(
+                            text = selectedLyrics.joinToString("\n"),
+                            style = androidx.compose.ui.text.TextStyle(
+                                color = ink, fontFamily = GoogleSansRounded, fontWeight = FontWeight.Bold,
+                                lineHeight = 1.24.em,
+                            ),
+                            autoSize = TextAutoSize.StepBased(minFontSize = 5.sp, maxFontSize = 18.sp, stepSize = 0.5.sp),
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Icon(painterResource(R.drawable.ic_pixelmusic_logo_monochrome), null, Modifier.size(14.dp), tint = ink)
+                        Text("PixelMusic", fontFamily = GoogleSansRounded, fontWeight = FontWeight.SemiBold,
+                            color = ink, fontSize = 9.sp, lineHeight = 11.sp)
+                    }
                 }
             }
         }
     }
 }
 
-// ────────────────────────────────────────────────────────────────────────────
 // Song Mini Card — inner content (album-art dynamic colors)
 // Layout: flush full-width art → title → artist → thin progress bar
 // NO controls. NO branding inside this card.
@@ -1135,11 +619,6 @@ private fun ShareableCard(
 private fun SongMiniCard(
     song: Song,
     albumScheme: ColorScheme,
-    isCardDark: Boolean = true,
-    formatTag: String? = null,
-    playbackMimeType: String? = null,
-    playbackSampleRate: Int? = null,
-    playbackBitDepth: Int? = null,
 ) {
     val durationMs = remember(song.duration) { if (song.duration > 0) song.duration else 180000L }
     val formattedDuration = remember(durationMs) {
@@ -1275,8 +754,6 @@ private fun SongMiniCard(
                 )
             }
 
-            val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
-
             Surface(
                 modifier = Modifier
                     .align(Alignment.Center)
@@ -1287,9 +764,6 @@ private fun SongMiniCard(
             ) {
                 Row(
                     modifier = Modifier
-                        .clickable {
-                            try { uriHandler.openUri(GITHUB_LINK) } catch (e: Exception) { }
-                        }
                         .padding(horizontal = 5.dp, vertical = 1.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp)
@@ -1396,7 +870,7 @@ private fun SongMiniCard(
 
 
 // ────────────────────────────────────────────────────────────────────────────
-// Lyrics Glass Panel — content inside the frosted glass box on the lyrics card
+// Song preview background
 // ────────────────────────────────────────────────────────────────────────────
 // Shared FullPlayer Atmosphere Gaussian Blur Backdrop for Mini Cards
 // ────────────────────────────────────────────────────────────────────────────
@@ -1452,309 +926,6 @@ private fun BoxScope.MiniCardAtmosphereBackdrop(
 }
 
 // ────────────────────────────────────────────────────────────────────────────
-// Lyrics Mini Card — FullPlayer Lyrics Sheet header pill + lyric lines (no controls)
-// ────────────────────────────────────────────────────────────────────────────
-@Composable
-private fun LyricsMiniCard(
-    song: Song,
-    selectedLyrics: List<String>,
-    sheetColors: LyricsSheetColors,
-    useAtmosphericBlur: Boolean,
-    isCardDark: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    val lyricTextColor = if (useAtmosphericBlur && isCardDark) Color.White else sheetColors.content
-    val hintColor = lyricTextColor.copy(alpha = 0.55f)
-
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        // Track Info Pill (matches LyricsTrackInfo in LyricsSheet.kt, without playback controls)
-        Surface(
-            shape = CircleShape,
-            color = sheetColors.controlContainer,
-            contentColor = sheetColors.controlContent,
-            modifier = Modifier.wrapContentWidth()
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.padding(start = 4.dp, top = 3.dp, bottom = 3.dp, end = 10.dp)
-            ) {
-                SmartImage(
-                    model = song.albumArtUriString ?: R.drawable.rounded_album_24,
-                    shape = CircleShape,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(26.dp)
-                        .clip(CircleShape)
-                )
-                Column(modifier = Modifier.weight(1f, fill = false)) {
-                    Text(
-                        text = song.title,
-                        fontFamily = GoogleSansRounded,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 10.5.sp,
-                        lineHeight = 12.5.sp,
-                        color = sheetColors.controlContent,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = song.displayArtist,
-                        fontFamily = GoogleSansRounded,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 8.5.sp,
-                        lineHeight = 10.5.sp,
-                        color = sheetColors.controlContent.copy(alpha = 0.7f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-        }
-
-        // Lyric lines — adapt font size and spacing to fit inside the fixed SongMiniCard-sized frame
-        val cleanedLines = remember(selectedLyrics) {
-            selectedLyrics.map { it.replace("\"", "").replace("“", "").replace("”", "").trim() }
-        }
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-            contentAlignment = Alignment.CenterStart
-        ) {
-            if (cleanedLines.isEmpty()) {
-                Text(
-                    text = stringResource(R.string.share_select_lyrics_hint),
-                    fontFamily = GoogleSansRounded,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 12.sp,
-                    color = hintColor,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            } else {
-                val estimatedVisualLines = remember(cleanedLines) {
-                    cleanedLines.sumOf { line -> ((line.length + 22) / 23).coerceAtLeast(1) }
-                }
-                val (fontSize, lineHeight, lineSpacing) = when {
-                    estimatedVisualLines <= 2 -> Triple(17.5.sp, 22.sp, 7.dp)
-                    estimatedVisualLines <= 4 -> Triple(14.5.sp, 18.5.sp, 6.dp)
-                    estimatedVisualLines <= 6 -> Triple(12.sp, 15.5.sp, 5.dp)
-                    estimatedVisualLines <= 9 -> Triple(10.sp, 13.sp, 4.dp)
-                    estimatedVisualLines <= 13 -> Triple(8.8.sp, 11.5.sp, 3.dp)
-                    else -> Triple(7.8.sp, 10.sp, 2.5.dp)
-                }
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(lineSpacing),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    cleanedLines.forEach { line ->
-                        Text(
-                            text = line,
-                            fontFamily = GoogleSansRounded,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = fontSize,
-                            lineHeight = lineHeight,
-                            color = lyricTextColor,
-                            textAlign = TextAlign.Start,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-// ────────────────────────────────────────────────────────────────────────────
-
-// Scrollable Lyric Multi-Selector Composable
-// ────────────────────────────────────────────────────────────────────────────
-@Composable
-private fun LyricLineSelector(
-    lines: List<String>,
-    selectedLines: List<String>,
-    onToggleLine: (String) -> Unit,
-    primaryColor: Color,
-    haptic: androidx.compose.ui.hapticfeedback.HapticFeedback
-) {
-    val containerShape = remember { AbsoluteSmoothCornerShape(20.dp, 60) }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = stringResource(R.string.share_select_lyrics_title),
-                fontFamily = GoogleSansRounded,
-                fontWeight = FontWeight.Bold,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-
-            Surface(
-                shape = CircleShape,
-                color = if (selectedLines.size >= 5) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer
-            ) {
-                Text(
-                    text = "${selectedLines.size}/5 lines",
-                    fontFamily = GoogleSansRounded,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 12.sp,
-                    color = if (selectedLines.size >= 5) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                )
-            }
-        }
-
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(240.dp),
-            shape = containerShape,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-        ) {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(lines) { line ->
-                    val isSelected = selectedLines.contains(line)
-                    val bgSelectedColor = if (isSelected) primaryColor.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceContainerLow
-                    val borderSelectedColor = if (isSelected) primaryColor else Color.Transparent
-                    val textWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                    val textColor = if (isSelected) primaryColor else MaterialTheme.colorScheme.onSurface
-                    val itemShape = remember { AbsoluteSmoothCornerShape(14.dp, 60) }
-
-                    Surface(
-                        shape = itemShape,
-                        color = bgSelectedColor,
-                        border = BorderStroke(1.dp, borderSelectedColor),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                                onToggleLine(line)
-                            }
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = line,
-                                fontFamily = GoogleSansRounded,
-                                fontWeight = textWeight,
-                                fontSize = 14.sp,
-                                lineHeight = 18.sp,
-                                color = textColor,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            if (isSelected) {
-                                Icon(
-                                    imageVector = Icons.Rounded.CheckCircle,
-                                    contentDescription = stringResource(R.string.ui_label_selected),
-                                    tint = primaryColor,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-// ────────────────────────────────────────────────────────────────────────────
-// Share Action Chip Composable
-// ────────────────────────────────────────────────────────────────────────────
-@Composable
-private fun ShareActionChip(
-    icon: @Composable () -> Unit,
-    label: String,
-    containerColor: Color,
-    contentColor: Color,
-    onClick: () -> Unit
-) {
-    val haptic = LocalHapticFeedback.current
-    var isPressed by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.92f else 1f,
-        animationSpec = spring(dampingRatio = 0.5f, stiffness = 400f),
-        label = "chipScale"
-    )
-
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        Surface(
-            modifier = Modifier
-                .size(58.dp)
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                }
-                .clickable {
-                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                    onClick()
-                },
-            shape = CircleShape,
-            color = containerColor
-        ) {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
-            ) {
-                CompositionLocalProvider(LocalContentColor provides contentColor) {
-                    icon()
-                }
-            }
-        }
-        Text(
-            text = label,
-            fontFamily = GoogleSansRounded,
-            fontWeight = FontWeight.Medium,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            modifier = Modifier.width(68.dp)
-        )
-    }
-}
-
-// ────────────────────────────────────────────────────────────────────────────
-// Platform Helpers
-// ────────────────────────────────────────────────────────────────────────────
-private fun isPackageInstalled(context: Context, packageName: String): Boolean {
-    return try {
-        context.packageManager.getPackageInfo(packageName, 0)
-        true
-    } catch (e: PackageManager.NameNotFoundException) {
-        false
-    }
-}
-
 private fun shareToSnapchat(context: Context, imageFile: File, attachmentUrl: String = GITHUB_LINK) {
     try {
         val snapCreative = SnapCreative.getApi(context)
@@ -1831,7 +1002,7 @@ interface ShareBottomSheetEntryPoint {
 // Cache a tiny softened texture in Coil. Moving the sheet only scales the texture,
 // so the GPU doesn't have to blur the full card and its swatches on every drag.
 @Composable
-private fun ShareBackdrop(uri: String?, side: Int, modifier: Modifier) {
+internal fun ShareBackdrop(uri: String?, side: Int, modifier: Modifier) {
     val context = LocalContext.current
     val request = remember(context, uri, side) {
         ImageRequest.Builder(context).data(uri).size(side * 2, side * 2)

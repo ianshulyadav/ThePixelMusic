@@ -3,11 +3,8 @@ package com.unshoo.pixelmusic.presentation.components.subcomps
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -165,14 +162,10 @@ fun LibraryActionRow(
                     label = "NewButtonEndCorner"
                 )
 
-                val importButtonStartCorner by animateDpAsState(
-                    targetValue = innerCorner,
-                    label = "ImportButtonStartCorner"
-                )
+                // Keep the toolbar stable across tabs, with a compact connected New / Import pair.
+                val colors = MaterialTheme.colorScheme
+                val playlistAction = Modifier.height(genHeight).padding(vertical = 3.dp)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    // Determine button colors based on shuffle state (not for playlist tab)
-                    val buttonContainerColor = MaterialTheme.colorScheme.tertiaryContainer
-                    val buttonContentColor = MaterialTheme.colorScheme.onTertiaryContainer
                     val mainActionShape = remember(newButtonEndCorner) {
                         RoundedCornerShape(
                             topStart = 26.dp,
@@ -186,21 +179,17 @@ fun LibraryActionRow(
                         onClick = onMainActionClick,
                         shape = mainActionShape,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = buttonContainerColor,
-                            contentColor = buttonContentColor
+                            containerColor = if (isPlaylistTab) colors.primaryContainer else colors.tertiaryContainer,
+                            contentColor = if (isPlaylistTab) colors.onPrimaryContainer else colors.onTertiaryContainer
                         ),
                         elevation = ButtonDefaults.filledTonalButtonElevation(
                             defaultElevation = 0.dp,
                             pressedElevation = 0.dp
                         ),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                        modifier = Modifier.height(genHeight)
+                        contentPadding = if (isPlaylistTab) PaddingValues(horizontal = 11.dp, vertical = 4.dp)
+                            else PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                        modifier = if (isPlaylistTab) playlistAction else Modifier.height(genHeight)
                     ) {
-                        val iconRotation by animateFloatAsState(
-                            targetValue = if (isPlaylistTab) 0f else 360f,
-                            animationSpec = tween(300),
-                            label = "Library action icon"
-                        )
                         val icon = if (isPlaylistTab) Icons.AutoMirrored.Rounded.PlaylistAdd else Icons.Rounded.Shuffle
                         val text = if (isPlaylistTab) {
                             stringResource(R.string.library_action_new)
@@ -215,17 +204,18 @@ fun LibraryActionRow(
 
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(if (isPlaylistTab) 5.dp else 8.dp)
                         ) {
                             Icon(
                                 imageVector = icon,
                                 contentDescription = contentDesc,
-                                modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = iconRotation }
+                                modifier = Modifier.size(if (isPlaylistTab) 18.dp else 20.dp)
                             )
                             Text(
                                 text = text,
                                 overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1,
+                                style = if (isPlaylistTab) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Medium
                             )
                         }
@@ -233,35 +223,12 @@ fun LibraryActionRow(
 
                     AnimatedVisibility(
                         visible = shouldShowImport,
-                        enter = fadeIn() + expandHorizontally(
-                            expandFrom = Alignment.Start,
-                            clip = false, // <— evita el “corte” durante la expansión
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioMediumBouncy,
-                                stiffness = Spring.StiffnessLow
-                            )
-                        ),
-                        exit = fadeOut() + shrinkHorizontally(
-                            shrinkTowards = Alignment.Start,
-                            clip = false, // <— evita el “corte” durante la expansión
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                stiffness = Spring.StiffnessMedium
-                            )
-                        )
+                        enter = fadeIn(tween(150)) + expandHorizontally(tween(190), expandFrom = Alignment.Start),
+                        exit = fadeOut(tween(100)) + shrinkHorizontally(tween(165), shrinkTowards = Alignment.Start),
                     ) {
                         Row(modifier = Modifier.height(genHeight), verticalAlignment = Alignment.CenterVertically) {
-                            Spacer(modifier = Modifier.width(8.dp))
-
-                            val importButtonShape = remember(importButtonStartCorner) {
-                                RoundedCornerShape(
-                                    topStart = importButtonStartCorner,
-                                    bottomStart = importButtonStartCorner,
-                                    topEnd = 26.dp,
-                                    bottomEnd = 26.dp
-                                )
-                            }
-
+                            Spacer(modifier = Modifier.width(4.dp))
+                            val importButtonShape = RoundedCornerShape(innerCorner, outerCorner, outerCorner, innerCorner)
                             FilledTonalButton(
                                 onClick = onImportM3uClick,
                                 shape = importButtonShape,
@@ -273,25 +240,23 @@ fun LibraryActionRow(
                                     defaultElevation = 0.dp,
                                     pressedElevation = 0.dp
                                 ),
-                                contentPadding = PaddingValues(
-                                    horizontal = 14.dp,
-                                    vertical = 10.dp
-                                ),
-                                modifier = Modifier.height(genHeight)
+                                contentPadding = PaddingValues(horizontal = 11.dp, vertical = 4.dp),
+                                modifier = playlistAction
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                                 ) {
                                     Icon(
                                         painter = painterResource(R.drawable.rounded_upload_file_24),
                                         contentDescription = stringResource(R.string.cd_import_m3u_playlist),
-                                        modifier = Modifier.size(20.dp)
+                                        modifier = Modifier.size(18.dp)
                                     )
                                     Text(
                                         text = stringResource(R.string.import_file),
+                                        maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
-                                        style = MaterialTheme.typography.labelLarge,
+                                        style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.Medium
                                     )
                                 }

@@ -1,0 +1,13 @@
+<resources>
+    <string-array name="share_theme_names">
+        <item>앨범 색상</item>
+        <item>그라데이션</item>
+        <item>흐린 커버</item>
+        <item>한밤중</item>
+        <item>선명하게</item>
+    </string-array>
+    <string name="share_copy_link">링크 복사</string>
+    <string name="playlist_visibility_private">비공개</string>
+    <string name="playlist_visibility_unlisted">일부 공개</string>
+    <string name="playlist_visibility_public">공개</string>
+</resources>

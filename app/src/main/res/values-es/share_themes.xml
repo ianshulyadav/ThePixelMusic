@@ -1,0 +1,13 @@
+<resources>
+    <string-array name="share_theme_names">
+        <item>Colores del álbum</item>
+        <item>Degradado</item>
+        <item>Portada desenfocada</item>
+        <item>Medianoche</item>
+        <item>Intenso</item>
+    </string-array>
+    <string name="share_copy_link">Copiar enlace</string>
+    <string name="playlist_visibility_private">Privada</string>
+    <string name="playlist_visibility_unlisted">Oculta</string>
+    <string name="playlist_visibility_public">Pública</string>
+</resources>

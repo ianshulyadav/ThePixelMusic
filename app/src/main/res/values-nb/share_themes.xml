@@ -1,0 +1,13 @@
+<resources>
+    <string-array name="share_theme_names">
+        <item>Albumfarger</item>
+        <item>Fargeovergang</item>
+        <item>Uskarpt omslag</item>
+        <item>Midnatt</item>
+        <item>Livlige farger</item>
+    </string-array>
+    <string name="share_copy_link">Kopier lenke</string>
+    <string name="playlist_visibility_private">Privat</string>
+    <string name="playlist_visibility_unlisted">Ikke oppført</string>
+    <string name="playlist_visibility_public">Offentlig</string>
+</resources>

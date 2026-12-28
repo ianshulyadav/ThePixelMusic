@@ -1,0 +1,13 @@
+<resources>
+    <string-array name="share_theme_names">
+        <item>Couleurs de l’album</item>
+        <item>Dégradé</item>
+        <item>Pochette floue</item>
+        <item>Minuit</item>
+        <item>Vif</item>
+    </string-array>
+    <string name="share_copy_link">Copier le lien</string>
+    <string name="playlist_visibility_private">Privée</string>
+    <string name="playlist_visibility_unlisted">Non répertoriée</string>
+    <string name="playlist_visibility_public">Publique</string>
+</resources>

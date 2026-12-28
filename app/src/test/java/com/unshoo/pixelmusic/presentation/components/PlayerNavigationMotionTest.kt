@@ -8,10 +8,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PlayerNavigationMotionTest {
-    @Test fun playlistBackThenShareUsesOneHeightGroup() {
+    @Test fun playlistBackThenShareExpandsBeyondTheMenu() {
         val route = listOf(OptionPage.Actions, OptionPage.Playlist, OptionPage.Actions, OptionPage.Share)
-        assertTrue(route.all { it.anchored })
-        assertTrue(listOf(OptionPage.Artists, OptionPage.Timer, OptionPage.Clear).none { it.anchored })
+        assertEquals(listOf(true, true, true, false), route.map { it.usesMenuHeight })
+        assertTrue(listOf(OptionPage.Artists, OptionPage.Timer, OptionPage.Clear).none { it.usesMenuHeight })
     }
 
     @Test fun playlistLookupRecognizesAllStoredVideoIdForms() {

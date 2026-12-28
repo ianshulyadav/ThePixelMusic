@@ -17,6 +17,16 @@ object ShareLinks {
 
     fun forYoutubeId(videoId: String): String = "$SITE/listen?v=$videoId"
 
+    // Only trust provider metadata and explicit YouTube identifiers, never a bare local ID.
+    internal fun musicUrl(youtubeId: String?, songId: String, uri: String): String? {
+        val id = sequenceOf(youtubeId, songId.takeIf { it.startsWith("youtube_") },
+            uri.takeIf { it.startsWith("youtube://") })
+            .filterNotNull()
+            .map { YouTubeIdUtils.extractVideoId(it.trim()) }
+            .firstOrNull { YT_ID.matches(it) } ?: return null
+        return "https://music.youtube.com/watch?v=$id"
+    }
+
     fun forSong(song: Song): String =
         song.youtubeId?.takeIf { YT_ID.matches(it) }?.let(::forYoutubeId) ?: "$SITE/"
 

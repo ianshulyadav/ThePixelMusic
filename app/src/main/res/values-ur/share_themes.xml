@@ -1,0 +1,13 @@
+<resources>
+    <string-array name="share_theme_names">
+        <item>البم کے رنگ</item>
+        <item>گریڈیئنٹ</item>
+        <item>دھندلا سرورق</item>
+        <item>آدھی رات</item>
+        <item>شوخ رنگ</item>
+    </string-array>
+    <string name="share_copy_link">لنک کاپی کریں</string>
+    <string name="playlist_visibility_private">نجی</string>
+    <string name="playlist_visibility_unlisted">غیر فہرست شدہ</string>
+    <string name="playlist_visibility_public">عوامی</string>
+</resources>

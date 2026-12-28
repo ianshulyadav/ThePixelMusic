@@ -1,0 +1,13 @@
+<resources>
+    <string-array name="share_theme_names">
+        <item>एल्बम के रंग</item>
+        <item>ग्रेडिएंट</item>
+        <item>धुँधला कवर</item>
+        <item>आधी रात</item>
+        <item>चटख रंग</item>
+    </string-array>
+    <string name="share_copy_link">लिंक कॉपी करें</string>
+    <string name="playlist_visibility_private">निजी</string>
+    <string name="playlist_visibility_unlisted">सूची में नहीं</string>
+    <string name="playlist_visibility_public">सार्वजनिक</string>
+</resources>
