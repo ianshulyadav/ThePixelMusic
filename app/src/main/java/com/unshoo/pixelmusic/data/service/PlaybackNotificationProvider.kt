@@ -44,8 +44,16 @@ class PlaybackNotificationProvider(
             return result
         }
 
+        val track = mediaSession.player.currentMediaItem?.mediaId
+        val metadata = mediaSession.player.mediaMetadata
         val initial = delegate.createNotification(mediaSession, customLayout, actionFactory) { updated ->
-            callback.onNotificationChanged(configure(updated))
+            // Artwork may complete after a skip. Never republish a previous track's notification.
+            val player = mediaSession.player
+            val current = player.mediaMetadata
+            if (player.currentMediaItem?.mediaId == track && current.title == metadata.title &&
+                current.artist == metadata.artist && current.artworkUri == metadata.artworkUri &&
+                current.artworkData.contentEquals(metadata.artworkData)
+            ) callback.onNotificationChanged(configure(updated))
         }
         return configure(initial)
     }

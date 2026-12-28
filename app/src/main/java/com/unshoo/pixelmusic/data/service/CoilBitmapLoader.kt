@@ -16,6 +16,9 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
 import com.unshoo.pixelmusic.data.provider.SharedArtworkContentProvider
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import com.google.common.util.concurrent.MoreExecutors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -65,7 +68,7 @@ class CoilBitmapLoader(private val context: Context, private val scope: Coroutin
         val future = SettableFuture.create<Bitmap>()
         val isRemote = data is String
 
-        scope.launch {
+        val load = scope.launch(Dispatchers.IO) {
             var lastError: Throwable? = null
             val attempts = if (isRemote) RETRY_DELAYS_MS.size else 1
             // YouTube only has "maxresdefault" for some videos: step down through smaller
@@ -89,7 +92,7 @@ class CoilBitmapLoader(private val context: Context, private val scope: Coroutin
                         .build()
 
                     val result = context.imageLoader.execute(request)
-                    val drawable = (result as? SuccessResult)?.drawable ?: result.drawable
+                    val drawable = (result as? SuccessResult)?.drawable
                     if (drawable != null) {
                         val raw = drawable.toBitmap()
                         // Private, software copy owned exclusively by Media3.
@@ -107,11 +110,17 @@ class CoilBitmapLoader(private val context: Context, private val scope: Coroutin
                         com.unshoo.pixelmusic.data.image.YouTubeThumbnailCache.markMaxResMissingForUrl(candidate)
                     }
                     lastError = IllegalStateException("Coil returned no image for: $data")
+                } catch (cancel: CancellationException) {
+                    throw cancel
                 } catch (e: Exception) {
                     lastError = e
                 }
             }
             future.setException(lastError ?: IllegalStateException("Artwork load failed: $data"))
+        }
+        future.addListener({ if (future.isCancelled) load.cancel() }, MoreExecutors.directExecutor())
+        load.invokeOnCompletion { cause ->
+            if (cause != null && !future.isDone) future.setException(cause)
         }
         return future
     }
