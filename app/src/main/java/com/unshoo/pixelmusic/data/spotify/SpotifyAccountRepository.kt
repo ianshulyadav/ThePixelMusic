@@ -150,7 +150,8 @@ class SpotifyAccountRepository @Inject constructor(
                     operationName: String,
                     sha256Hash: String,
                     buildVariables: (String) -> JSONObject,
-                ): String? {
+                ): PathfinderOperationOutcome {
+                    var sawCleanZeroMatch = false
                     for (candidateQuery in candidateQueries) {
                         val (cleanHttp200, candidates) = try {
                             runPathfinderSearchGet(operationName, buildVariables(candidateQuery), sha256Hash)
@@ -161,42 +162,54 @@ class SpotifyAccountRepository @Inject constructor(
                                 throw e
                             }
                             Timber.d("SpotifySeed: pathfinder %s stopped: %s", operationName, e.message)
-                            return null
+                            return PathfinderOperationOutcome.ErrorOrMissing
                         }
                         if (cleanHttp200 && candidates.isEmpty()) {
+                            sawCleanZeroMatch = true
                             pathfinderReturnedHttp200ZeroMatches = true
                             continue
                         }
                         if (candidates.isNotEmpty()) {
                             val matched = matchSpotifySeedCandidate(parsedSeedTrack, candidates)
-                            if (matched != null) return matched.id
+                            if (matched != null) return PathfinderOperationOutcome.Matched(matched.id)
                             pathfinderReturnedHttp200ZeroMatches = true
                             Timber.d(
                                 "SpotifySeed: pathfinder %s returned %d items but none matched",
                                 operationName,
                                 candidates.size,
                             )
-                            return null
+                            return PathfinderOperationOutcome.CleanZeroMatch
                         }
-                        // Non-200 or GraphQL error (e.g. PersistedQueryNotFound): move to next operation.
-                        return null
+                        // Non-200 or GraphQL error (e.g. PersistedQueryNotFound): move to next hash/operation.
+                        return PathfinderOperationOutcome.ErrorOrMissing
                     }
-                    return null
+                    return if (sawCleanZeroMatch) {
+                        PathfinderOperationOutcome.CleanZeroMatch
+                    } else {
+                        PathfinderOperationOutcome.ErrorOrMissing
+                    }
                 }
 
-                // 1. Primary: searchTracks via GET (live bundle hash if present, else known hash).
-                val searchTracksHash = SpotifyWebPlayer.operationHash(okHttpClient, SEARCH_TRACKS_OPERATION)
-                    ?: FALLBACK_SEARCH_TRACKS_HASH
-                tryOperation(SEARCH_TRACKS_OPERATION, searchTracksHash) { q ->
-                    pathfinderSearchTracksVariables(q)
-                }?.let { return@fetchSpotifySeedTrackIdWithFallback it }
-
-                // 2. Secondary: assistedCurationSearch via GET (live bundle hash, limit=3, term=...).
-                val curationHash = SpotifyWebPlayer.operationHash(okHttpClient, SpotifyWebPlayer.SEARCH_OPERATION)
-                    ?: return@fetchSpotifySeedTrackIdWithFallback null
-                tryOperation(SpotifyWebPlayer.SEARCH_OPERATION, curationHash) { q ->
-                    assistedCurationSearchVariables(q)
-                }
+                val outcome = resolveSeedTrackIdViaPathfinder(
+                    fallbackSearchTracksHash = FALLBACK_SEARCH_TRACKS_HASH,
+                    trySearchTracks = { hash ->
+                        tryOperation(SEARCH_TRACKS_OPERATION, hash) { q ->
+                            pathfinderSearchTracksVariables(q)
+                        }
+                    },
+                    fetchLiveSearchTracksHash = {
+                        SpotifyWebPlayer.operationHash(okHttpClient, SEARCH_TRACKS_OPERATION)
+                    },
+                    fetchLiveCurationHash = {
+                        SpotifyWebPlayer.operationHash(okHttpClient, SpotifyWebPlayer.SEARCH_OPERATION)
+                    },
+                    tryAssistedCuration = { hash ->
+                        tryOperation(SpotifyWebPlayer.SEARCH_OPERATION, hash) { q ->
+                            assistedCurationSearchVariables(q)
+                        }
+                    },
+                )
+                (outcome as? PathfinderOperationOutcome.Matched)?.trackId
             },
             webApiSearch = {
                 if (librarySync.isLocked || !preferences.seedingEnabled.first() ||

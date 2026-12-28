@@ -644,4 +644,69 @@ class SpotifySeedPolicyTest {
         assertFalse(isSearchQueueName("Mix: Blinding Lights"))
         assertFalse(isSearchQueueName("Quick Picks"))
     }
+
+    @Test
+    fun resolveSeedTrackIdViaPathfinderTriesKnownHashBeforeFetchingBundles() = runBlocking {
+        // 1. Known hash matches -> 0 bundle lookups.
+        var liveLookups = 0
+        val matched = resolveSeedTrackIdViaPathfinder(
+            fallbackSearchTracksHash = "fallback-hash",
+            trySearchTracks = { hash ->
+                assertEquals("fallback-hash", hash)
+                PathfinderOperationOutcome.Matched("seed123")
+            },
+            fetchLiveSearchTracksHash = { liveLookups++; "live-hash" },
+            fetchLiveCurationHash = { liveLookups++; "curation-hash" },
+            tryAssistedCuration = { error("should not run") },
+        )
+        assertEquals(PathfinderOperationOutcome.Matched("seed123"), matched)
+        assertEquals(0, liveLookups)
+
+        // 2. Clean HTTP 200 zero-match -> 0 bundle lookups.
+        liveLookups = 0
+        val zero = resolveSeedTrackIdViaPathfinder(
+            fallbackSearchTracksHash = "fallback-hash",
+            trySearchTracks = { PathfinderOperationOutcome.CleanZeroMatch },
+            fetchLiveSearchTracksHash = { liveLookups++; "live-hash" },
+            fetchLiveCurationHash = { liveLookups++; "curation-hash" },
+            tryAssistedCuration = { error("should not run") },
+        )
+        assertEquals(PathfinderOperationOutcome.CleanZeroMatch, zero)
+        assertEquals(0, liveLookups)
+
+        // 3. Fallback hash fails (e.g. PersistedQueryNotFound) -> tries new live hash, skips duplicate, falls back to curation.
+        val triedSearchHashes = mutableListOf<String>()
+        var curationCalledWith: String? = null
+        val recovered = resolveSeedTrackIdViaPathfinder(
+            fallbackSearchTracksHash = "fallback-hash",
+            trySearchTracks = { hash ->
+                triedSearchHashes.add(hash)
+                PathfinderOperationOutcome.ErrorOrMissing
+            },
+            fetchLiveSearchTracksHash = { "live-hash" },
+            fetchLiveCurationHash = { "curation-hash" },
+            tryAssistedCuration = { hash ->
+                curationCalledWith = hash
+                PathfinderOperationOutcome.Matched("from-curation")
+            },
+        )
+        assertEquals(listOf("fallback-hash", "live-hash"), triedSearchHashes)
+        assertEquals("curation-hash", curationCalledWith)
+        assertEquals(PathfinderOperationOutcome.Matched("from-curation"), recovered)
+
+        // 4. Same live hash as fallback -> does not re-send duplicate searchTracks request.
+        triedSearchHashes.clear()
+        val deduped = resolveSeedTrackIdViaPathfinder(
+            fallbackSearchTracksHash = "fallback-hash",
+            trySearchTracks = { hash ->
+                triedSearchHashes.add(hash)
+                PathfinderOperationOutcome.ErrorOrMissing
+            },
+            fetchLiveSearchTracksHash = { "fallback-hash" },
+            fetchLiveCurationHash = { null },
+            tryAssistedCuration = { error("should not run") },
+        )
+        assertEquals(listOf("fallback-hash"), triedSearchHashes)
+        assertEquals(PathfinderOperationOutcome.ErrorOrMissing, deduped)
+    }
 }

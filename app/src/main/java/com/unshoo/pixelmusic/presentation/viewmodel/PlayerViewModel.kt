@@ -3431,13 +3431,13 @@ class PlayerViewModel @Inject constructor(
                     }
 
                     val leadingResolved = instantSpotify.entries.takeWhile { it.isResolved }.map { it.displaySong }
-                    if (leadingResolved.isNotEmpty()) {
-                        player.addMediaItems(leadingResolved.map { MediaItemBuilder.build(it) })
-                    }
                     spotifyTrailingQueue = instantSpotify.entries.drop(leadingResolved.size).toMutableList()
                     spotifyQueueActive = true
                     spotifyQueueSourceName = "Mix: ${song.title}"
                     spotifyQueueSeedManager.setHasInstantQueue(spotifyTrailingQueue.isNotEmpty())
+                    if (leadingResolved.isNotEmpty()) {
+                        player.addMediaItems(leadingResolved.map { MediaItemBuilder.build(it) })
+                    }
 
                     _playerUiState.update {
                         it.copy(
@@ -4331,13 +4331,13 @@ class PlayerViewModel @Inject constructor(
                             player.removeMediaItems(1, totalCount)
                         }
                         val leadingResolved = instantSpotify.entries.takeWhile { it.isResolved }.map { it.displaySong }
-                        if (leadingResolved.isNotEmpty()) {
-                            player.addMediaItems(leadingResolved.map { MediaItemBuilder.build(it) })
-                        }
                         spotifyTrailingQueue = instantSpotify.entries.drop(leadingResolved.size).toMutableList()
                         spotifyQueueActive = true
                         spotifyQueueSourceName = queueName
                         spotifyQueueSeedManager.setHasInstantQueue(spotifyTrailingQueue.isNotEmpty())
+                        if (leadingResolved.isNotEmpty()) {
+                            player.addMediaItems(leadingResolved.map { MediaItemBuilder.build(it) })
+                        }
                         com.unshoo.pixelmusic.data.remote.youtube.AutoQueueManager.clearRefillSuppression()
 
                         val fullDisplayQueue = listOf(song) + instantSpotify.entries.map { it.displaySong }

@@ -1,11 +1,20 @@
 package com.unshoo.pixelmusic.data.spotify
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import timber.log.Timber
+import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.coroutines.resume
 
 /**
  * Reads persisted-query hashes and the one-time-password secret directly from
@@ -76,6 +85,7 @@ object SpotifyWebPlayer {
             val page = get(okHttpClient, PLAYER_PAGE) ?: return@withLock null
             val bundles = scripts(page)
             for (bundle in bundles.take(MAX_SCRIPTS)) {
+                currentCoroutineContext().ensureActive()
                 val body = get(okHttpClient, bundle) ?: continue
                 indexHashes(body)
                 if (script == null && (queryHash(body, CANVAS_OPERATION) != null || secrets(body).isNotEmpty())) {
@@ -97,7 +107,7 @@ object SpotifyWebPlayer {
         }
     }
 
-    private fun read(okHttpClient: OkHttpClient): String? {
+    private suspend fun read(okHttpClient: OkHttpClient): String? {
         val page = get(okHttpClient, PLAYER_PAGE) ?: return null
         val bundles = scripts(page)
         if (bundles.isEmpty()) {
@@ -106,6 +116,7 @@ object SpotifyWebPlayer {
         }
         var foundScript: String? = null
         for (bundle in bundles.take(MAX_SCRIPTS)) {
+            currentCoroutineContext().ensureActive()
             val body = get(okHttpClient, bundle) ?: continue
             indexHashes(body)
             if (foundScript == null && (queryHash(body, CANVAS_OPERATION) != null || secrets(body).isNotEmpty())) {
@@ -119,18 +130,44 @@ object SpotifyWebPlayer {
         return foundScript
     }
 
-    private fun get(okHttpClient: OkHttpClient, url: String): String? = try {
+    private suspend fun get(okHttpClient: OkHttpClient, url: String): String? {
+        currentCoroutineContext().ensureActive()
         val request = Request.Builder()
             .url(url)
             .header("User-Agent", USER_AGENT)
             .header("Referer", PLAYER_PAGE)
             .build()
-        okHttpClient.newCall(request).execute().use { response ->
-            if (response.isSuccessful) response.body.string() else null
+        return try {
+            val call = okHttpClient.newCall(request)
+            suspendCancellableCoroutine<String?> { cont ->
+                cont.invokeOnCancellation { call.cancel() }
+                call.enqueue(
+                    object : Callback {
+                        override fun onFailure(call: Call, e: IOException) {
+                            if (cont.isCancelled) return
+                            Timber.w("SpotifyWebPlayer: could not read %s: %s", url, e.message)
+                            cont.resume(null)
+                        }
+
+                        override fun onResponse(call: Call, response: Response) {
+                            response.use {
+                                val text = if (it.isSuccessful) {
+                                    runCatching { it.body.string() }.getOrNull()
+                                } else {
+                                    null
+                                }
+                                if (!cont.isCancelled) cont.resume(text)
+                            }
+                        }
+                    },
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Timber.w("SpotifyWebPlayer: could not read %s: %s", url, e.message)
+            null
         }
-    } catch (e: Exception) {
-        Timber.w("SpotifyWebPlayer: could not read %s: %s", url, e.message)
-        null
     }
 
     fun scripts(html: String): List<String> =

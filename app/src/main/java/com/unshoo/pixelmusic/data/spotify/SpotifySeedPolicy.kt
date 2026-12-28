@@ -215,6 +215,44 @@ internal suspend fun fetchSpotifyRecommendationsWithFallback(
     return webRecommendations(cleanSeedId)
 }
 
+internal sealed class PathfinderOperationOutcome {
+    data class Matched(val trackId: String) : PathfinderOperationOutcome()
+    data object CleanZeroMatch : PathfinderOperationOutcome()
+    data object ErrorOrMissing : PathfinderOperationOutcome()
+}
+
+/**
+ * Tries the known `searchTracks` persisted-query hash immediately without downloading Spotify's
+ * web-player JS bundles on cold start. Only falls back to live bundle hash lookup when the known
+ * hash fails with a non-hard-stop error (e.g. `PersistedQueryNotFound`).
+ */
+internal suspend fun resolveSeedTrackIdViaPathfinder(
+    fallbackSearchTracksHash: String,
+    trySearchTracks: suspend (hash: String) -> PathfinderOperationOutcome,
+    fetchLiveSearchTracksHash: suspend () -> String?,
+    fetchLiveCurationHash: suspend () -> String?,
+    tryAssistedCuration: suspend (hash: String) -> PathfinderOperationOutcome,
+): PathfinderOperationOutcome {
+    when (val primary = trySearchTracks(fallbackSearchTracksHash)) {
+        is PathfinderOperationOutcome.Matched,
+        PathfinderOperationOutcome.CleanZeroMatch -> return primary
+        PathfinderOperationOutcome.ErrorOrMissing -> Unit
+    }
+
+    val liveSearchTracksHash = fetchLiveSearchTracksHash()
+    if (!liveSearchTracksHash.isNullOrBlank() && liveSearchTracksHash != fallbackSearchTracksHash) {
+        when (val retried = trySearchTracks(liveSearchTracksHash)) {
+            is PathfinderOperationOutcome.Matched,
+            PathfinderOperationOutcome.CleanZeroMatch -> return retried
+            PathfinderOperationOutcome.ErrorOrMissing -> Unit
+        }
+    }
+
+    val curationHash = fetchLiveCurationHash()
+        ?: return PathfinderOperationOutcome.ErrorOrMissing
+    return tryAssistedCuration(curationHash)
+}
+
 /**
  * Pure policy gate for low-request Spotify queue seeding:
  * - 24h in-memory + optional disk cache keyed by normalized "artist|title|durationSec"

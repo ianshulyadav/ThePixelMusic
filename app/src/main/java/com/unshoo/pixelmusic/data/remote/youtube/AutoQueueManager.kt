@@ -447,6 +447,12 @@ object AutoQueueManager {
 
         val spotifySeedManager = spotifyQueueSeedManagerRef
         if (spotifySeedManager != null && !offlineSessionActive) {
+            // While PlayerViewModel owns an instant Spotify trailing queue, do not flood
+            // ExoPlayer with YouTube Music radio tracks or start another seed refill.
+            if (spotifySeedManager.hasInstantQueue()) {
+                Timber.tag(TAG).d("Skipping refill while instant Spotify queue is active")
+                return
+            }
             // When a lazy Spotify seed session is active, wait until < 10 upcoming tracks remain
             // so we keep at least 10 songs queued without flooding with YouTube Music radio tracks.
             if (spotifySeedManager.hasActiveSession() && remaining > SPOTIFY_REFILL_THRESHOLD) {

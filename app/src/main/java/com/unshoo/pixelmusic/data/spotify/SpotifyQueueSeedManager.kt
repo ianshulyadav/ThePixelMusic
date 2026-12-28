@@ -76,10 +76,13 @@ class SpotifyQueueSeedManager @Inject constructor(
     private val syncCoordinator: SpotifyPlaylistSyncCoordinator,
     private val music: MusicRepository,
 ) {
-    private val policy = SpotifySeedPolicy(
-        refillMaxRemaining = REFILL_TRIGGER_REMAINING,
-        diskStore = FileSpotifySeedDiskStore(File(context.cacheDir, SEED_CACHE_FILE)),
-    )
+    private val appContext = context.applicationContext
+    private val policy by lazy {
+        SpotifySeedPolicy(
+            refillMaxRemaining = REFILL_TRIGGER_REMAINING,
+            diskStore = FileSpotifySeedDiskStore(File(appContext.cacheDir, SEED_CACHE_FILE)),
+        )
+    }
     private val sessionLock = Any()
     private val sessionResolveMutex = Mutex()
     private val hasInstantQueue = AtomicBoolean(false)
@@ -91,6 +94,8 @@ class SpotifyQueueSeedManager @Inject constructor(
         val pendingTracks: ArrayDeque<MixTrack>,
         val seenSignatures: MutableSet<String>,
     )
+
+    fun hasInstantQueue(): Boolean = hasInstantQueue.get()
 
     fun hasActiveSession(): Boolean = hasInstantQueue.get() || synchronized(sessionLock) {
         activeSession?.pendingTracks?.isNotEmpty() == true
