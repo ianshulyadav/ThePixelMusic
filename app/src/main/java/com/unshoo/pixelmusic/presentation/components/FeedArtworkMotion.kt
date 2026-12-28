@@ -1,6 +1,15 @@
 package com.unshoo.pixelmusic.presentation.components
 
 import android.os.SystemClock
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import com.unshoo.pixelmusic.utils.DevicePerformanceUtils
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -59,4 +68,19 @@ internal class FlingArtworkSize(private val target: Size) : SizeResolver {
         delay(48L)
         return target
     }
+}
+
+/** Keep nested shelves out of the retained window on memory-constrained phones. */
+@Composable
+@OptIn(ExperimentalFoundationApi::class)
+internal fun rememberFeedListState(): LazyListState {
+    val context = LocalContext.current
+    val window = remember(context) {
+        if (DevicePerformanceUtils.isConstrainedDevice(context)) {
+            LazyLayoutCacheWindow(ahead = 72.dp, behind = 0.dp)
+        } else {
+            LazyLayoutCacheWindow(ahead = 200.dp, behind = 160.dp)
+        }
+    }
+    return rememberLazyListState(cacheWindow = window)
 }

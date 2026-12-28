@@ -34,8 +34,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.ui.zIndex
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.rememberLazyListState
+import com.unshoo.pixelmusic.presentation.components.rememberFeedListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.MusicNote
@@ -353,9 +352,9 @@ fun HomeScreen(
     val yourMixSong: String = stringResource(R.string.home_todays_mix_subtitle)
 
     // 2) Observar sólo el currentSong (o null) para saber si mostrar padding
-    val currentSong by remember(playerViewModel.stablePlayerState) {
+    val currentSongId by remember(playerViewModel.stablePlayerState) {
         playerViewModel.stablePlayerState
-            .map { it.currentSong }
+            .map { it.currentSong?.id }
             .distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = null)
 
@@ -367,7 +366,7 @@ fun HomeScreen(
     }.collectAsStateWithLifecycle(initialValue = false)
 
     // Padding inferior si hay canción en reproducción
-    val bottomPadding = if (currentSong != null) MiniPlayerHeight else 0.dp
+    val bottomPadding = if (currentSongId != null) MiniPlayerHeight else 0.dp
 
     var showOptionsBottomSheet by remember { mutableStateOf(false) }
     var showChangelogBottomSheet by remember { mutableStateOf(false) }
@@ -426,7 +425,7 @@ fun HomeScreen(
     val isDailyMixUpdating by playerViewModel.isDailyMixUpdating.collectAsStateWithLifecycle()
     val isRefreshing = isManualRefreshing
 
-    val listState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+    val listState = rememberFeedListState()
     val density = LocalDensity.current
     val scrollThresholdPx = remember(density) { with(density) { 180.dp.toPx() } } // Adopted from PixelMusic: higher threshold = header flip-flops less
     val isScrolledPastThreshold = remember(scrollThresholdPx) {
@@ -651,7 +650,7 @@ fun HomeScreen(
                                                     onSeeAllClick = {
                                                         navController.navigateSafely(Screen.QuickPicksAll.route)
                                                     },
-                                                    currentSongId = currentSong?.id,
+                                                    currentSongId = currentSongId,
                                                     displayMode = quickPicksDisplayMode
                                                 )
                                             }
@@ -784,7 +783,7 @@ fun HomeScreen(
                                                         navController.navigateSafely(Screen.RecentlyPlayed.route)
                                                     },
                                                     themeStateHolder = playerViewModel.themeStateHolder,
-                                                    currentSongId = currentSong?.id,
+                                                    currentSongId = currentSongId,
                                                     contentPadding = PaddingValues(start = 8.dp, end = 24.dp)
                                                 )
                                             }
@@ -798,7 +797,7 @@ fun HomeScreen(
                                             ) {
                                                 com.unshoo.pixelmusic.presentation.components.RecentlyAddedSection(
                                                     songs = recentlyAddedSongs,
-                                                    currentSongId = currentSong?.id,
+                                                    currentSongId = currentSongId,
                                                     onSongClick = { song ->
                                                         playerViewModel.playSongs(
                                                             songsToPlay = recentlyAddedSongs,
