@@ -4,7 +4,6 @@ import com.unshoo.pixelmusic.presentation.components.player.OptionPage
 import com.unshoo.pixelmusic.presentation.components.player.animateHeightTo
 import com.unshoo.pixelmusic.presentation.components.player.visibleDuringEntry
 import com.unshoo.pixelmusic.presentation.screens.libraryHighlightIndex
-import com.unshoo.pixelmusic.presentation.screens.libraryTabNeighborOffsetDp
 import com.unshoo.pixelmusic.utils.YouTubeIdUtils
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -39,18 +38,6 @@ class PlayerNavigationMotionTest {
             assertEquals(0, libraryHighlightIndex(page, 0, dragging = false, tapTarget = 0))
             assertEquals(page, libraryHighlightIndex(page, 5, dragging = true, tapTarget = 5))
             assertEquals(5, libraryHighlightIndex(page, 5, dragging = false, tapTarget = null))
-        }
-    }
-
-    @Test fun libraryTabNeighborOffsetNudgesOnlyDirectNeighbors() {
-        assertEquals(0f, libraryTabNeighborOffsetDp(5, 5, isRtl = false), 0f)
-        assertEquals(-4f, libraryTabNeighborOffsetDp(4, 5, isRtl = false), 0f)
-        assertEquals(4f, libraryTabNeighborOffsetDp(6, 5, isRtl = false), 0f)
-        assertEquals(4f, libraryTabNeighborOffsetDp(4, 5, isRtl = true), 0f)
-        assertEquals(-4f, libraryTabNeighborOffsetDp(6, 5, isRtl = true), 0f)
-        // Passed intermediate tabs never nudge.
-        for (intermediate in 0..3) {
-            assertEquals(0f, libraryTabNeighborOffsetDp(intermediate, 5, isRtl = false), 0f)
         }
     }
 

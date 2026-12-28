@@ -3,10 +3,12 @@ package com.unshoo.pixelmusic.presentation.screens
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -31,36 +33,32 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
-import kotlin.math.abs
 
 private val TabSmoothMorphEasing = CubicBezierEasing(0.32f, 0f, 0.18f, 1f)
 private val TabColorAnimSpec = tween<Color>(durationMillis = 200, easing = TabSmoothMorphEasing)
-private val TabJumpAnimSpec = tween<Float>(durationMillis = 250, easing = FastOutSlowInEasing)
+private const val LIBRARY_TAB_STRETCH_PEAK = 1.045f
+private val TabStretchOutSpec = tween<Float>(durationMillis = 120, easing = TabSmoothMorphEasing)
+private val TabStretchSettleSpec = spring<Float>(
+    dampingRatio = Spring.DampingRatioNoBouncy,
+    stiffness = 500f,
+)
 
 @Composable
 internal fun LibraryTabPill(
-    index: Int,
-    selectedIndex: Int,
+    selected: Boolean,
     label: String,
     reducedMotion: Boolean,
     onClick: () -> Unit,
 ) {
-    val selected = index == selectedIndex
     val scheme = MaterialTheme.colorScheme
     val haptic = LocalHapticFeedback.current
-    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val density = LocalDensity.current
-    val scale = remember { Animatable(1f) }
-    val offsetX = remember { Animatable(0f) }
-    var hasAnimatedSelectionChange by remember { mutableStateOf(false) }
+    val interactionSource = remember { MutableInteractionSource() }
+    val stretch = remember { Animatable(1f) }
+    var previousSelected by remember { mutableStateOf(selected) }
 
     val colorSpec = if (!reducedMotion) TabColorAnimSpec else snap<Color>()
     val background by animateColorAsState(
@@ -74,51 +72,45 @@ internal fun LibraryTabPill(
         label = "Library tab label",
     )
 
-    // PixelPlayer-style direct jump: selected tab bumps smoothly and only direct neighbors nudge aside.
-    // Because selectedIndex jumps straight to tapTarget, intermediate tabs passed during a scroll never animate.
-    LaunchedEffect(selectedIndex, reducedMotion) {
-        if (!hasAnimatedSelectionChange || reducedMotion) {
-            hasAnimatedSelectionChange = true
-            scale.snapTo(1f)
-            offsetX.snapTo(0f)
+    // Subtle non-bouncy 4.5% horizontal pill stretch when selection lands, keeping label text unscaled.
+    LaunchedEffect(selected, reducedMotion) {
+        val becameSelected = selected && !previousSelected
+        previousSelected = selected
+        if (reducedMotion) {
+            stretch.snapTo(1f)
             return@LaunchedEffect
         }
-        if (selected) {
-            launch {
-                offsetX.snapTo(0f)
-                scale.animateTo(1.05f, animationSpec = TabJumpAnimSpec)
-                scale.animateTo(1f, animationSpec = TabJumpAnimSpec)
-            }
-        } else {
-            scale.snapTo(1f)
-            val nudgeDp = libraryTabNeighborOffsetDp(index, selectedIndex, isRtl)
-            if (nudgeDp != 0f) {
-                val nudgePx = with(density) { nudgeDp.dp.toPx() }
-                launch {
-                    offsetX.animateTo(nudgePx, animationSpec = TabJumpAnimSpec)
-                    offsetX.animateTo(0f, animationSpec = TabJumpAnimSpec)
-                }
-            } else {
-                offsetX.snapTo(0f)
-            }
+        if (!selected) {
+            if (stretch.value != 1f) stretch.animateTo(1f, TabStretchSettleSpec)
+            return@LaunchedEffect
         }
+        if (!becameSelected) return@LaunchedEffect
+        stretch.animateTo(LIBRARY_TAB_STRETCH_PEAK, TabStretchOutSpec)
+        stretch.animateTo(1f, TabStretchSettleSpec)
     }
 
     Box(
-        modifier = Modifier.padding(4.dp)
-            .graphicsLayer {
-                scaleX = scale.value
-                translationX = offsetX.value
-            }
-            .clip(CircleShape)
-            .background(background)
-            .selectable(selected, role = Role.Tab, interactionSource = null, indication = null) {
+        modifier = Modifier
+            .padding(4.dp)
+            .height(48.dp)
+            .selectable(
+                selected = selected,
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Tab,
+            ) {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onClick()
-            }
-            .height(48.dp),
+            },
         contentAlignment = Alignment.Center,
     ) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .graphicsLayer { scaleX = stretch.value }
+                .clip(CircleShape)
+                .background(background),
+        )
         Text(
             label,
             Modifier.padding(horizontal = 16.dp),
@@ -138,14 +130,6 @@ internal fun libraryHighlightIndex(
     dragging -> current
     tapTarget != null -> tapTarget
     else -> target
-}
-
-internal fun libraryTabNeighborOffsetDp(index: Int, selectedIndex: Int, isRtl: Boolean): Float {
-    val distance = index - selectedIndex
-    if (abs(distance) != 1) return 0f
-    val direction = if (distance > 0) 1f else -1f
-    val rtlSign = if (isRtl) -1f else 1f
-    return 4f * direction * rtlSign
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

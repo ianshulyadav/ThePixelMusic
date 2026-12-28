@@ -827,8 +827,7 @@ fun LibraryScreen(
                             { selectLibraryTab(index) }
                         }
                         LibraryTabPill(
-                            index = index,
-                            selectedIndex = highlighted,
+                            selected = index == highlighted,
                             label = stringResource(tabId.titleRes),
                             reducedMotion = reducedMotion,
                             onClick = onTabSelected,
