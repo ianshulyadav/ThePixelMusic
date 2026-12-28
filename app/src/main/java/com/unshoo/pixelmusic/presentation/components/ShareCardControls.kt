@@ -87,26 +87,31 @@ internal fun ShareStudio(
                 Icon(Icons.Rounded.Close, stringResource(R.string.cd_close), Modifier.size(19.dp))
             }
         }
-        if (hasLyrics) {
-            Row(Modifier.fillMaxWidth().clip(CircleShape).background(colors.surfaceContainerHigh).padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                for (lyrics in listOf(false, true)) {
-                    val active = lyricsMode == lyrics
-                    val bg by animateColorAsState(if (active) colors.primary else colors.surfaceContainerHighest,
-                        tween(180), label = "shareMode")
-                    val ink = if (active) colors.onPrimary else colors.onSurfaceVariant
-                    Row(
-                        Modifier.weight(1f).heightIn(min = 42.dp)
-                            .semantics { selected = active }
-                            .optionPress(ink, restingCorner = 21.dp, active = active) { onModeChange(lyrics) }
-                            .background(bg).padding(horizontal = 8.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(if (lyrics) Icons.Rounded.Lyrics else Icons.Rounded.MusicNote, null, Modifier.size(18.dp), tint = ink)
-                        Text(stringResource(if (lyrics) R.string.share_card_tab_lyrics else R.string.share_card_tab_song),
-                            style = MaterialTheme.typography.labelLarge, color = ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    }
+        // Keep the preview at the same position while lyric parsing finishes.
+        // Only availability changes, never the height of the header.
+        Row(Modifier.fillMaxWidth().clip(CircleShape).background(colors.surfaceContainerHigh).padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            for (lyrics in listOf(false, true)) {
+                val active = lyricsMode == lyrics
+                val bg by animateColorAsState(if (active) colors.primary else colors.surfaceContainerHighest,
+                    tween(180), label = "shareMode")
+                val enabled = !lyrics || hasLyrics
+                val ink = when {
+                    active -> colors.onPrimary
+                    enabled -> colors.onSurfaceVariant
+                    else -> colors.onSurface.copy(alpha = 0.38f)
+                }
+                Row(
+                    Modifier.weight(1f).heightIn(min = 42.dp)
+                        .semantics { selected = active }
+                        .optionPress(ink, restingCorner = 21.dp, active = active, enabled = enabled) { onModeChange(lyrics) }
+                        .background(bg).padding(horizontal = 8.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(if (lyrics) Icons.Rounded.Lyrics else Icons.Rounded.MusicNote, null, Modifier.size(18.dp), tint = ink)
+                    Text(stringResource(if (lyrics) R.string.share_card_tab_lyrics else R.string.share_card_tab_song),
+                        style = MaterialTheme.typography.labelLarge, color = ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
         }

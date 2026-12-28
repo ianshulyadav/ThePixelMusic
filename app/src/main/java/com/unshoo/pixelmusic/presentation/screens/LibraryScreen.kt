@@ -16,6 +16,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -796,9 +797,12 @@ fun LibraryScreen(
     // list keeps most of the ~360dp window height.
     val isLandscapeHeader = com.unshoo.pixelmusic.presentation.components.LocalAppWindowLayout.current.isLandscape
     val libraryTabRow: @Composable (Modifier) -> Unit = { tabRowModifier ->
+                val dragging by pagerState.interactionSource.collectIsDraggedAsState()
+                val highlighted = libraryHighlightIndex(currentTabIndex, pagerState.targetPage, dragging)
+                    .coerceIn(0, tabCount - 1)
                 PrimaryScrollableTabRow(
                     modifier = tabRowModifier,
-                    selectedTabIndex = currentTabIndex,
+                    selectedTabIndex = highlighted,
                     containerColor = Color.Transparent,
                     edgePadding = 12.dp,
                     indicator = {},
@@ -810,11 +814,9 @@ fun LibraryScreen(
                             { selectLibraryTab(index) }
                         }
                         LibraryTabPill(
-                            selected = index == currentTabIndex,
+                            selected = index == highlighted,
                             label = stringResource(tabId.titleRes),
-                            pageDistance = if (reducedMotion) null else {
-                                { (index - currentTabIndex) - pagerState.currentPageOffsetFraction }
-                            },
+                            reducedMotion = reducedMotion,
                             onClick = onTabSelected,
                         )
                     }

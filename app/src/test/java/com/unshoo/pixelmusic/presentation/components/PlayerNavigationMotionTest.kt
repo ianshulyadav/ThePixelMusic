@@ -1,24 +1,43 @@
 package com.unshoo.pixelmusic.presentation.components
 
 import com.unshoo.pixelmusic.presentation.components.player.OptionPage
-import com.unshoo.pixelmusic.presentation.screens.libraryTabFill
-import com.unshoo.pixelmusic.presentation.screens.libraryTabPulse
+import com.unshoo.pixelmusic.presentation.components.player.animateHeightTo
+import com.unshoo.pixelmusic.presentation.components.player.visibleDuringEntry
+import com.unshoo.pixelmusic.presentation.screens.libraryHighlightIndex
+import com.unshoo.pixelmusic.presentation.screens.libraryTabCorner
 import com.unshoo.pixelmusic.utils.YouTubeIdUtils
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PlayerNavigationMotionTest {
-    @Test fun libraryHighlightsNeverOverlap() {
-        for (step in 0..100) {
-            val offset = step / 100f
-            val left = libraryTabFill(offset)
-            val right = libraryTabFill(offset - 1f)
-            assertEquals(0f, left * right, 0f)
-            assertEquals(left, libraryTabFill(-offset), 0f)
+    @Test fun earlyShareTapWaitsForOptionsAndThenMatchesReopenAfterBack() {
+        val early = OptionPage.Share.visibleDuringEntry(entryComplete = false)
+        assertEquals(OptionPage.Actions, early)
+        val firstOpen = OptionPage.Share.visibleDuringEntry(entryComplete = true)
+        val back = OptionPage.Actions.visibleDuringEntry(entryComplete = true)
+        val reopen = OptionPage.Share.visibleDuringEntry(entryComplete = true)
+        assertEquals(OptionPage.Share, firstOpen)
+        assertEquals(firstOpen, reopen)
+        assertEquals(early, back)
+        assertEquals(false, early.animateHeightTo(firstOpen))
+        assertEquals(false, firstOpen.animateHeightTo(back))
+        assertEquals(false, back.animateHeightTo(reopen))
+        assertTrue(OptionPage.Actions.animateHeightTo(OptionPage.Playlist))
+    }
+
+    @Test fun backBeforeEntryFinishesCancelsTheRequestedSharePage() {
+        assertEquals(OptionPage.Actions, OptionPage.Share.visibleDuringEntry(false))
+        assertEquals(OptionPage.Actions, OptionPage.Actions.visibleDuringEntry(true))
+        assertEquals(OptionPage.Playlist, OptionPage.Playlist.visibleDuringEntry(false))
+    }
+
+    @Test fun longTabJumpHighlightsOnlyTheTappedDestination() {
+        for (page in 0..5) {
+            assertEquals(5, libraryHighlightIndex(page, 5, dragging = false))
+            assertEquals(0, libraryHighlightIndex(page, 0, dragging = false))
+            assertEquals(page, libraryHighlightIndex(page, 5, dragging = true))
         }
-        assertEquals(1f, libraryTabFill(0f), 0f)
-        assertEquals(0f, libraryTabFill(1f), 0f)
     }
 
     @Test fun playlistAndShareBothExpandBeyondTheMenu() {
@@ -36,17 +55,10 @@ class PlayerNavigationMotionTest {
         assertEquals(setOf("local"), playlistSongIds("local", null, "content://audio/1"))
     }
 
-    @Test fun swipeMotionIsSymmetricContinuousAndStopsAtRest() {
-        assertEquals(0f, libraryTabPulse(0f), 0f)
-        assertEquals(1f, libraryTabPulse(0.5f), 0f)
-        assertEquals(0f, libraryTabPulse(1f), 0f)
-        assertEquals(0f, libraryTabPulse(-2f), 0f)
-        for (i in 0..100) {
-            val offset = i / 100f
-            val progress = libraryTabPulse(offset)
-            assertTrue(progress in 0f..1f)
-            assertEquals(progress, libraryTabPulse(-offset), 0.00001f)
-            assertEquals(progress, libraryTabPulse(offset - 1f), 0.00001f)
-        }
+    @Test fun tabCornersStayBoundedDuringSpringOvershootAndReducedMotion() {
+        assertEquals(12f, libraryTabCorner(12f, false), 0f)
+        assertEquals(24f, libraryTabCorner(27f, false), 0f)
+        assertEquals(0f, libraryTabCorner(-1f, false), 0f)
+        assertEquals(24f, libraryTabCorner(12f, true), 0f)
     }
 }

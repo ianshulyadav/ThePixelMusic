@@ -35,10 +35,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.selected
@@ -59,6 +56,7 @@ import com.unshoo.pixelmusic.presentation.viewmodel.PlaylistViewModel
 import com.unshoo.pixelmusic.presentation.viewmodel.SongInfoBottomSheetViewModel
 import com.unshoo.pixelmusic.ui.theme.GoogleSansRounded
 import com.unshoo.pixelmusic.ui.theme.LocalPerformanceModeEnabled
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 // Let the sheet carry the album tint and separate light action cards with white.
@@ -71,6 +69,14 @@ private val ColorScheme.optionCard: Color
 internal enum class OptionPage(val usesMenuHeight: Boolean = false) {
     Actions(true), Artists, Timer, Playlist, Share, Clear
 }
+
+// Share is measured at its final window height. Resizing the host at the same
+// time would move the modal's expanded anchor throughout the crossfade.
+internal fun OptionPage.animateHeightTo(next: OptionPage): Boolean =
+    this != next && this != OptionPage.Share && next != OptionPage.Share
+
+internal fun OptionPage.visibleDuringEntry(entryComplete: Boolean): OptionPage =
+    if (this == OptionPage.Share && !entryComplete) OptionPage.Actions else this
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
@@ -88,6 +94,17 @@ internal fun PlayerOptionsSheet(
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val info: SongInfoBottomSheetViewModel = hiltViewModel()
     var page by remember { mutableStateOf(OptionPage.Actions) }
+    // Expanding the content while ModalBottomSheet.show() is still running retargets
+    // its spring. Keep the requested page for Back, but change height only after entry.
+    // Latch once so dragging or dismissing Share cannot bring Actions back underneath.
+    var entryComplete by remember(sheet) { mutableStateOf(false) }
+    LaunchedEffect(sheet) {
+        snapshotFlow {
+            sheet.currentValue == SheetValue.Expanded &&
+                sheet.targetValue == SheetValue.Expanded && !sheet.isAnimationRunning
+        }.first { it }
+        entryComplete = true
+    }
     val openedSongId = remember { song.id }
     // Close the whole options/share sheet when the track changes while open.
     LaunchedEffect(song.id) {
@@ -95,8 +112,6 @@ internal fun PlayerOptionsSheet(
             onDismiss()
         }
     }
-    // The picker shares menu bounds. Share needs the available window for a full story preview.
-    var menuHeightPx by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
     val topClearance = maxOf(
         WindowInsets.statusBarsIgnoringVisibility.getTop(density),
@@ -153,9 +168,8 @@ internal fun PlayerOptionsSheet(
         ) {
             PlayerDialogBars()
             BackHandler(enabled = page != OptionPage.Actions) { page = OptionPage.Actions }
-            val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
             AnimatedContent(
-                targetState = page,
+                targetState = page.visibleDuringEntry(entryComplete),
                 modifier = Modifier.fillMaxWidth().layout { measurable, constraints ->
                     val cap = (constraints.maxHeight - topClearance).coerceAtLeast(constraints.minHeight)
                     val child = measurable.measure(constraints.copy(maxHeight = cap))
@@ -167,16 +181,15 @@ internal fun PlayerOptionsSheet(
                     else {
                         val enter = fadeIn(tween(200, easing = FastOutSlowInEasing))
                         val exit = fadeOut(tween(160, easing = FastOutSlowInEasing))
-                        // Single smooth height glide + crossfade (no blank delay, slide, or scale jump).
-                        val resize = if (initialState.usesMenuHeight && targetState.usesMenuHeight) null
-                            else SizeTransform(clip = true) { _, _ -> tween(220, easing = FastOutSlowInEasing) }
+                        val resize = if (initialState.animateHeightTo(targetState)) {
+                            SizeTransform(clip = true) { _, _ -> tween(220, easing = FastOutSlowInEasing) }
+                        } else null
                         (enter togetherWith exit).using(resize)
                     }
                 },
                 label = "songOptionsPage",
             ) { target ->
                 val pageSize = when (target) {
-                    OptionPage.Actions -> Modifier.onSizeChanged { menuHeightPx = it.height }
                     OptionPage.Share, OptionPage.Playlist -> Modifier.fillMaxHeight()
                     else -> Modifier
                 }
