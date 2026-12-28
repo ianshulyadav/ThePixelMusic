@@ -1552,7 +1552,13 @@ private fun PlaylistVisibility(status: String, signedIn: Boolean, onSelect: (Str
                 options.chunked(2).forEach { pair ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         pair.forEach { (id, title, icon) ->
-                            PlaylistChoice(stringResource(title), icon, status == id, Modifier.weight(1f)) { onSelect(id) }
+                            PlaylistChoice(
+                                label = stringResource(title),
+                                icon = icon,
+                                selected = status == id,
+                                modifier = Modifier.weight(1f),
+                                unselectedCornerDp = 18.dp,
+                            ) { onSelect(id) }
                         }
                     }
                 }
@@ -1580,11 +1586,17 @@ private fun PlaylistChoiceRow(
 ) {
     Row(
         Modifier.padding(horizontal = 22.dp).fillMaxWidth().selectableGroup()
-            .clip(RoundedCornerShape(30.dp)).background(MaterialTheme.colorScheme.surfaceContainerLow).padding(4.dp),
+            .clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerLow).padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         labels.forEachIndexed { index, label ->
-            PlaylistChoice(label, icons.getOrNull(index), selectedIndex == index, Modifier.weight(1f)) { onSelect(index) }
+            PlaylistChoice(
+                label = label,
+                icon = icons.getOrNull(index),
+                selected = selectedIndex == index,
+                modifier = Modifier.weight(1f),
+                unselectedCornerDp = 24.dp,
+            ) { onSelect(index) }
         }
     }
 }
@@ -1595,15 +1607,19 @@ private fun PlaylistChoice(
     icon: ImageVector?,
     selected: Boolean,
     modifier: Modifier,
+    unselectedCornerDp: androidx.compose.ui.unit.Dp = 24.dp,
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val fill by animateColorAsState(if (selected) colors.primary else colors.surfaceContainerHigh, label = "choiceFill")
     val ink by animateColorAsState(if (selected) colors.onPrimary else colors.onSurfaceVariant, label = "choiceInk")
-    val corner by animateIntAsState(if (selected) 50 else 24, animationSpec = androidx.compose.animation.core.tween(200),
-        label = "choiceRadius")
+    val corner by androidx.compose.animation.core.animateDpAsState(
+        targetValue = if (selected) 24.dp else unselectedCornerDp,
+        animationSpec = androidx.compose.animation.core.tween(200),
+        label = "choiceRadius",
+    )
     Row(
-        modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(percent = corner)).background(fill)
+        modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(corner)).background(fill)
             .selectable(selected, role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = 6.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,

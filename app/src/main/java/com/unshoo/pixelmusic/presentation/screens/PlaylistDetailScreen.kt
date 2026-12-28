@@ -197,13 +197,21 @@ import androidx.compose.material3.Surface
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.Dp
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.LocalOverscrollFactory
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.runtime.CompositionLocalProvider
 import kotlin.math.roundToInt
 
 @androidx.annotation.OptIn(UnstableApi::class)
 @OptIn(
     ExperimentalMaterial3ExpressiveApi::class, ExperimentalFoundationApi::class,
-    ExperimentalMaterial3Api::class
+    ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class
 )
 @Composable
 fun PlaylistDetailScreen(
@@ -962,127 +970,139 @@ fun PlaylistDetailScreen(
             emptyList()
         }
 
+        val sheetScrollState = rememberScrollState()
         ModalBottomSheet(
             onDismissRequest = { showPlaylistOptionsSheet = false },
             sheetState = sheetState,
             containerColor = colors.surfaceContainerLow,
-            tonalElevation = 4.dp,
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+            tonalElevation = 0.dp,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            dragHandle = {
+                BottomSheetDefaults.DragHandle(
+                    modifier = Modifier.padding(top = 12.dp, bottom = 8.dp)
+                )
+            },
+            contentWindowInsets = {
+                BottomSheetDefaults.modalWindowInsets.union(
+                    WindowInsets.statusBarsIgnoringVisibility.only(WindowInsetsSides.Top)
+                )
+            },
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .navigationBarsPadding()
-                    .padding(bottom = 18.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
+            CompositionLocalProvider(LocalOverscrollFactory provides null) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                        .verticalScroll(sheetScrollState, enabled = sheetScrollState.maxValue > 0)
+                        .padding(bottom = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text(
-                        text = playlistOptionsTitle,
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontFamily = GoogleSansRounded,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.onSurface
-                    )
-                    currentPlaylist?.name?.let {
-                        Text(
-                            text = it,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontFamily = GoogleSansRounded,
-                            color = colors.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-
-                if (!isFolderPlaylist) {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            .padding(horizontal = 20.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        if (canAddSongs) {
+                        Text(
+                            text = playlistOptionsTitle,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontFamily = GoogleSansRounded,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.onSurface
+                        )
+                        currentPlaylist?.name?.let {
+                            Text(
+                                text = it,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontFamily = GoogleSansRounded,
+                                color = colors.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    if (!isFolderPlaylist) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (canAddSongs) {
+                                PlaylistOptionsQuickAction(
+                                    modifier = Modifier.weight(1f),
+                                    icon = rememberVectorPainter(Icons.Rounded.Add),
+                                    label = addLabel,
+                                    containerColor = colors.primary,
+                                    contentColor = colors.onPrimary,
+                                    onClick = {
+                                        showPlaylistOptionsSheet = false
+                                        showAddSongsSheet = true
+                                    }
+                                )
+                            }
                             PlaylistOptionsQuickAction(
                                 modifier = Modifier.weight(1f),
-                                icon = rememberVectorPainter(Icons.Rounded.Add),
-                                label = addLabel,
-                                containerColor = colors.primary,
-                                contentColor = colors.onPrimary,
+                                icon = rememberVectorPainter(Icons.Rounded.RemoveCircle),
+                                label = removeLabel,
+                                containerColor = if (isRemoveModeEnabled) colors.secondaryContainer else colors.surfaceContainerHigh,
+                                contentColor = if (isRemoveModeEnabled) colors.onSecondaryContainer else colors.onSurface,
                                 onClick = {
                                     showPlaylistOptionsSheet = false
-                                    showAddSongsSheet = true
+                                    isRemoveModeEnabled = !isRemoveModeEnabled
+                                }
+                            )
+                            PlaylistOptionsQuickAction(
+                                modifier = Modifier.weight(1f),
+                                icon = painterResource(R.drawable.drag_order_icon),
+                                label = reorderLabel,
+                                containerColor = if (isReorderModeEnabled) colors.secondaryContainer else colors.surfaceContainerHigh,
+                                contentColor = if (isReorderModeEnabled) colors.onSecondaryContainer else colors.onSurface,
+                                onClick = {
+                                    showPlaylistOptionsSheet = false
+                                    isReorderModeEnabled = !isReorderModeEnabled
                                 }
                             )
                         }
-                        PlaylistOptionsQuickAction(
-                            modifier = Modifier.weight(1f),
-                            icon = rememberVectorPainter(Icons.Rounded.RemoveCircle),
-                            label = removeLabel,
-                            containerColor = if (isRemoveModeEnabled) colors.secondaryContainer else colors.surfaceContainerHigh,
-                            contentColor = if (isRemoveModeEnabled) colors.onSecondaryContainer else colors.onSurface,
-                            onClick = {
-                                showPlaylistOptionsSheet = false
-                                isRemoveModeEnabled = !isRemoveModeEnabled
-                            }
-                        )
-                        PlaylistOptionsQuickAction(
-                            modifier = Modifier.weight(1f),
-                            icon = painterResource(R.drawable.drag_order_icon),
-                            label = reorderLabel,
-                            containerColor = if (isReorderModeEnabled) colors.secondaryContainer else colors.surfaceContainerHigh,
-                            contentColor = if (isReorderModeEnabled) colors.onSecondaryContainer else colors.onSurface,
-                            onClick = {
-                                showPlaylistOptionsSheet = false
-                                isReorderModeEnabled = !isReorderModeEnabled
-                            }
-                        )
                     }
-                }
 
-                if (playbackActions.isNotEmpty()) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        playbackActions.forEachIndexed { index, entry ->
-                            PlaylistActionItem(
-                                icon = entry.icon,
-                                label = entry.label,
-                                shape = playlistGroupedRowShape(index, playbackActions.size),
-                                isDestructive = entry.isDestructive,
-                                isDark = isDark,
-                                onClick = entry.onClick
-                            )
+                    if (playbackActions.isNotEmpty()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            playbackActions.forEachIndexed { index, entry ->
+                                PlaylistActionItem(
+                                    icon = entry.icon,
+                                    label = entry.label,
+                                    shape = playlistGroupedRowShape(index, playbackActions.size),
+                                    isDestructive = entry.isDestructive,
+                                    isDark = isDark,
+                                    onClick = entry.onClick
+                                )
+                            }
                         }
                     }
-                }
 
-                if (managementActions.isNotEmpty()) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        managementActions.forEachIndexed { index, entry ->
-                            PlaylistActionItem(
-                                icon = entry.icon,
-                                label = entry.label,
-                                shape = playlistGroupedRowShape(index, managementActions.size),
-                                isDestructive = entry.isDestructive,
-                                isDark = isDark,
-                                onClick = entry.onClick
-                            )
+                    if (managementActions.isNotEmpty()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            managementActions.forEachIndexed { index, entry ->
+                                PlaylistActionItem(
+                                    icon = entry.icon,
+                                    label = entry.label,
+                                    shape = playlistGroupedRowShape(index, managementActions.size),
+                                    isDestructive = entry.isDestructive,
+                                    isDark = isDark,
+                                    onClick = entry.onClick
+                                )
+                            }
                         }
                     }
                 }
@@ -1368,30 +1388,30 @@ private fun PlaylistOptionsQuickAction(
     contentColor: Color,
     onClick: () -> Unit
 ) {
-    Row(
+    Column(
         modifier = modifier
-            .height(52.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .heightIn(min = 60.dp)
+            .clip(RoundedCornerShape(18.dp))
             .background(containerColor)
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center
+            .padding(horizontal = 8.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)
     ) {
         Icon(
             painter = icon,
-            contentDescription = label,
+            contentDescription = null,
             tint = contentColor,
-            modifier = Modifier.size(18.dp)
+            modifier = Modifier.size(20.dp)
         )
-        Spacer(modifier = Modifier.width(6.dp))
         Text(
             text = label,
-            style = MaterialTheme.typography.labelLarge,
+            style = MaterialTheme.typography.labelMedium,
             fontFamily = GoogleSansRounded,
             fontWeight = FontWeight.SemiBold,
             color = contentColor,
             maxLines = 1,
+            softWrap = false,
             overflow = TextOverflow.Ellipsis
         )
     }
@@ -1432,31 +1452,31 @@ private fun PlaylistActionItem(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 66.dp)
+            .heightIn(min = 52.dp)
             .clip(shape)
             .background(rowBackground)
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             modifier = Modifier
-                .size(40.dp)
+                .size(36.dp)
                 .clip(CircleShape)
                 .background(badgeBackground),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 painter = icon,
-                contentDescription = label,
+                contentDescription = null,
                 tint = iconTint,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(18.dp)
             )
         }
         Spacer(modifier = Modifier.width(14.dp))
         Text(
             text = label,
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.bodyLarge,
             fontFamily = GoogleSansRounded,
             fontWeight = FontWeight.Medium,
             color = labelColor,
@@ -1629,21 +1649,29 @@ private fun ExportPlaylistSheet(
             // Action buttons row
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TextButton(
                     onClick = onDismiss,
-                    modifier = Modifier.weight(1f),
-                    shape = CircleShape
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    shape = CircleShape,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                 ) {
                     Icon(Icons.Default.Clear, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(cancelLabel, style = MaterialTheme.typography.labelLarge)
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        cancelLabel,
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
                 FilledTonalButton(
                     onClick = { if (selectedCsv) onSaveCsv() else onSaveM3u() },
-                    modifier = Modifier.weight(1.5f),
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                     shape = AbsoluteSmoothCornerShape(
                         cornerRadiusTL = 60.dp, smoothnessAsPercentTL = 60,
                         cornerRadiusTR = 14.dp, smoothnessAsPercentTR = 60,
@@ -1653,11 +1681,18 @@ private fun ExportPlaylistSheet(
                 ) {
                     Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(saveLabel, style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        saveLabel,
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
                 Button(
                     onClick = { if (selectedCsv) onShareCsv() else onShareM3u() },
-                    modifier = Modifier.weight(1.5f),
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                     shape = AbsoluteSmoothCornerShape(
                         cornerRadiusTL = 14.dp, smoothnessAsPercentTL = 60,
                         cornerRadiusTR = 60.dp, smoothnessAsPercentTR = 60,
@@ -1671,7 +1706,13 @@ private fun ExportPlaylistSheet(
                         modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = 90f }
                     )
                     Spacer(Modifier.width(6.dp))
-                    Text(shareLabel, style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        shareLabel,
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }
