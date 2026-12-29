@@ -1925,7 +1925,10 @@ class MusicService : MediaLibraryService() {
             // The user (or a pause action) stopped playback: never auto-resume it after a later restart.
             if (!playWhenReady) {
                 youtubeStalls.reset()
-                runCatching { resumeAfterKillPrefs.edit().remove("marked_at").apply() }
+                // Off the main thread: the first access to the prefs file loads it from disk.
+                serviceScope.launch(Dispatchers.IO) {
+                    runCatching { resumeAfterKillPrefs.edit().remove("marked_at").apply() }
+                }
             }
             when {
                 playWhenReady -> clearHeadsetReconnectResume()
@@ -2719,6 +2722,7 @@ class MusicService : MediaLibraryService() {
         PlaybackActivityTracker.setPlaybackActive(false)
         telemetryManager.destroy()
         playbackSnapshotPersistJob?.cancel()
+        playbackSnapshotDelayPending = false
         mediaSessionButtonRefreshJob?.cancel()
         followUpMediaSessionUiRefreshJob?.cancel()
         followUpWidgetUpdateJob?.cancel()
@@ -2898,15 +2902,26 @@ class MusicService : MediaLibraryService() {
         lastNoisyPauseRealtimeMs = 0L
     }
 
+    // True while a debounced snapshot write is waiting out its delay. Its snapshot is captured when
+    // it runs (not when it was scheduled), so further debounced requests in that window are
+    // coalesced into it instead of cancelling and relaunching the job on every event.
+    @Volatile
+    private var playbackSnapshotDelayPending = false
+
     private fun schedulePlaybackSnapshotPersist(immediate: Boolean = false) {
         if (isPlaybackUnloadInProgress) {
             return
         }
+        if (!immediate && playbackSnapshotDelayPending) {
+            return
+        }
         playbackSnapshotPersistJob?.cancel()
+        playbackSnapshotDelayPending = !immediate
         playbackSnapshotPersistJob = serviceScope.launch {
             if (!immediate) {
                 delay(PLAYBACK_SNAPSHOT_DEBOUNCE_MS)
             }
+            playbackSnapshotDelayPending = false
             persistPlaybackSnapshot()
         }
     }
@@ -3179,7 +3194,10 @@ class MusicService : MediaLibraryService() {
             }
         }
 
-        if (consumeResumeAfterKill()) {
+        // SharedPreferences read + commit() hit the disk: keep it off the main thread
+        // (StrictMode DiskRead at this call site). The result drives the Main-side resume below.
+        val resumeAfterKill = withContext(Dispatchers.IO) { consumeResumeAfterKill() }
+        if (resumeAfterKill) {
             withContext(Dispatchers.Main.immediate) {
                 val player = engine.masterPlayer
                 if (player.mediaItemCount > 0) {
