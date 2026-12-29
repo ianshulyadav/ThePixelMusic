@@ -17,12 +17,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Box
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -368,28 +362,36 @@ fun LibraryActionRow(
                     enter = slideInHorizontally(initialOffsetX = { it / 2 }) + fadeIn(),
                     exit = slideOutHorizontally(targetOffsetX = { it / 2 }) + fadeOut()
                 ) {
-                    if (librarySource != null) {
-                        LibrarySourceMenu(librarySource, filterButtonShape, onSourceSelected)
-                    } else {
-                        val tooltipText = stringResource(when (currentStorageFilter) {
-                            StorageFilter.ALL -> R.string.library_storage_filter_all_songs
-                            StorageFilter.LOCAL -> R.string.library_storage_filter_local
-                            StorageFilter.TELEGRAM -> R.string.library_storage_filter_telegram
-                            StorageFilter.YOUTUBE -> R.string.library_storage_filter_youtube
-                            StorageFilter.ONLINE -> R.string.library_storage_filter_online
-                        })
-                        TooltipBox(
-                            positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
-                            tooltip = { PlainTooltip { Text(tooltipText) } },
-                            state = rememberTooltipState()
-                        ) {
-                            FilledTonalIconButton(
-                                onClick = onStorageFilterClick,
-                                shape = filterButtonShape,
-                                modifier = Modifier.size(genHeight)
-                            ) {
-                                SourceIcon(currentStorageFilter.name, tooltipText)
+                    val activeSource = librarySource ?: currentStorageFilter.name
+                    val tooltipText = stringResource(
+                        if (librarySource != null) {
+                            librarySources[librarySource] ?: R.string.library_storage_filter_all_songs
+                        } else {
+                            when (currentStorageFilter) {
+                                StorageFilter.ALL -> R.string.library_storage_filter_all_songs
+                                StorageFilter.LOCAL -> R.string.library_storage_filter_local
+                                StorageFilter.TELEGRAM -> R.string.library_storage_filter_telegram
+                                StorageFilter.YOUTUBE -> R.string.library_storage_filter_youtube
+                                StorageFilter.ONLINE -> R.string.library_storage_filter_online
                             }
+                        }
+                    )
+                    val onFilterClick = if (librarySource != null) {
+                        { onSourceSelected(nextLibrarySource(librarySource)) }
+                    } else {
+                        onStorageFilterClick
+                    }
+                    TooltipBox(
+                        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
+                        tooltip = { PlainTooltip { Text(tooltipText) } },
+                        state = rememberTooltipState()
+                    ) {
+                        FilledTonalIconButton(
+                            onClick = onFilterClick,
+                            shape = filterButtonShape,
+                            modifier = Modifier.size(genHeight)
+                        ) {
+                            SourceIcon(activeSource, tooltipText)
                         }
                     }
                 }
@@ -553,37 +555,12 @@ private val librarySources = linkedMapOf(
     "LOCAL" to R.string.liked_source_local,
 )
 
-@Composable
-private fun LibrarySourceMenu(
-    selected: String,
-    shape: androidx.compose.ui.graphics.Shape,
-    onSelect: (String) -> Unit,
-) {
-    var expanded by remember { mutableStateOf(false) }
-    Box {
-        FilledTonalIconButton(
-            onClick = { expanded = true },
-            shape = shape,
-            modifier = Modifier.size(genHeight),
-        ) {
-            SourceIcon(selected, stringResource(librarySources.getValue(selected)))
-        }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            librarySources.forEach { (source, label) ->
-                DropdownMenuItem(
-                    text = { Text(stringResource(label)) },
-                    leadingIcon = { SourceIcon(source, null) },
-                    trailingIcon = {
-                        if (source == selected) Icon(Icons.Rounded.Check, contentDescription = null)
-                    },
-                    onClick = {
-                        expanded = false
-                        onSelect(source)
-                    },
-                )
-            }
-        }
-    }
+private val librarySourceOrder = librarySources.keys.toList()
+
+internal fun nextLibrarySource(selected: String): String {
+    val index = librarySourceOrder.indexOf(selected)
+    if (index < 0) return librarySourceOrder.first()
+    return librarySourceOrder[(index + 1) % librarySourceOrder.size]
 }
 
 @Composable
