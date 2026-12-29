@@ -530,13 +530,13 @@ class PlayerViewModel @Inject constructor(
         val currentUriClean = currentSong?.albumArtUriString?.substringBefore('?')
         val updatedUriClean = updatedArtUri.substringBefore('?')
 
-        // Let a freshly resolved Deezer cover swap in once over a fallback/thumbnail,
-        // and ignore subsequent TDLib thumbnail updates once the Deezer cover exists.
+        // Let a freshly resolved online cover (Deezer / JioSaavn / YTM) swap in once over a
+        // fallback/thumbnail, and ignore subsequent TDLib thumbnail updates once it exists.
         val artKey = updatedUriClean.removePrefix("telegram_art://").replace('/', '_')
-        val hasDeezerCover = userPreferencesRepository.telegramUseOnlineAlbumArtFlow.first() &&
-            java.io.File(context.cacheDir, "telegram_deezer_art_${artKey}.jpg").let { it.exists() && it.length() > 0 }
-        val refreshKey = if (hasDeezerCover) "deezer:$updatedUriClean" else updatedUriClean
-        if (!force && !hasDeezerCover && refreshedTelegramArt.contains("deezer:$updatedUriClean")) return
+        val hasOnlineCover = userPreferencesRepository.telegramUseOnlineAlbumArtFlow.first() &&
+            com.unshoo.pixelmusic.data.image.TelegramCoilFetcher.hasOnlineCover(context.cacheDir, artKey)
+        val refreshKey = if (hasOnlineCover) "online:$updatedUriClean" else updatedUriClean
+        if (!force && !hasOnlineCover && refreshedTelegramArt.contains("online:$updatedUriClean")) return
         if (currentUriClean == updatedUriClean && (force || refreshedTelegramArt.add(refreshKey))) {
             Timber.d("PlayerViewModel: Embedded art updated for current song, forcing refresh")
             
@@ -545,7 +545,7 @@ class PlayerViewModel @Inject constructor(
             val baseUri = currentUriClean
             
             // Remove from Memory Cache
-            context.imageLoader.memoryCache?.keys?.forEach { key ->
+            context.imageLoader.memoryCache?.keys?.toList()?.forEach { key ->
                 if (key.toString().contains(baseUri)) {
                     context.imageLoader.memoryCache?.remove(key)
                 }
@@ -566,6 +566,14 @@ class PlayerViewModel @Inject constructor(
                 val playing = state.currentSong
                 if (playing?.id == currentSong.id) state.copy(currentSong = playing.copy(albumArtUriString = newUri))
                 else state
+            }
+            // Update the queue entry too so the full player's carousel reflects the new art immediately.
+            _playerUiState.update { state ->
+                if (state.currentPlaybackQueue.none { it.id == currentSong.id }) return@update state
+                val updatedQueue = state.currentPlaybackQueue.map { qSong ->
+                    if (qSong.id == currentSong.id) qSong.copy(albumArtUriString = newUri) else qSong
+                }.toPlaybackQueue()
+                state.copy(currentPlaybackQueue = updatedQueue)
             }
             themeStateHolder.extractAndGenerateColorScheme(newUri.toUri(), newUri, isPreload = false)
         }
@@ -5264,6 +5272,8 @@ class PlayerViewModel @Inject constructor(
         }
 
         if (song != null && song.isTelegram) {
+            ensureTelegramPlaybackObserversStarted()
+            com.unshoo.pixelmusic.data.image.TelegramCoilFetcher.prioritize(song.albumArtUriString)
             _playbackAudioMetadata.value = PlaybackAudioMetadata(
                 mediaId = mediaId,
                 mimeType = song.mimeType,

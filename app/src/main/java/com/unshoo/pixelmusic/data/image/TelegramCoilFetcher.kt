@@ -1,5 +1,7 @@
 package com.unshoo.pixelmusic.data.image
 
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import android.content.Context
 import android.graphics.BitmapFactory
@@ -29,12 +31,18 @@ import java.io.FileOutputStream
 import javax.inject.Inject
 
 import com.unshoo.pixelmusic.data.network.deezer.DeezerApiService
+import com.unshoo.pixelmusic.data.remote.saavn.SaavnService
+import com.unshoo.pixelmusic.data.remote.saavn.SaavnSong
+import io.ktor.client.plugins.ClientRequestException
+import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.Dispatchers
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 internal const val TELEGRAM_ONLINE_ART = "telegramOnlineArt"
@@ -125,11 +133,22 @@ class TelegramCoilFetcher(
         private val backgroundArtScope = kotlinx.coroutines.CoroutineScope(
             kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO
         )
+        private val priorityArtScope = kotlinx.coroutines.CoroutineScope(
+            kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO
+        )
         private val recentlyLoggedFailures = ConcurrentHashMap<String, Long>()
         private const val LOG_FAILURE_COOLDOWN_MS = 60_000L
+        private const val PRIORITY_INLINE_WAIT_MS = 1_500L
+        private const val YTM_MIN_SPACING_MS = 2_000L
+        private const val YTM_COOLDOWN_MS = 15 * 60_000L
         private val extractionMapMutex = Mutex()
         private val extractionLocks = ConcurrentHashMap<String, Mutex>()
-        private val deezerFetchSemaphore = Semaphore(4)
+        private val listFetchSemaphore = Semaphore(3)
+        private val ytmFallbackSemaphore = Semaphore(1)
+        @Volatile private var activePriorityKey: String? = null
+        @Volatile private var ytmNextRequestAtMs: Long = 0L
+        @Volatile private var ytmCooldownUntilMs: Long = 0L
+        private val NON_ALNUM_REGEX = Regex("[^\\p{L}\\p{N}]+")
         private val AUDIO_EXT_REGEX = Regex(
             "\\.(?:mp3|flac|m4a|m4b|m4p|wav|ogg|opus|aac|ac3|ec3|eac3|ac4|alac|aiff|aif|wma|mka)$",
             RegexOption.IGNORE_CASE
@@ -141,6 +160,28 @@ class TelegramCoilFetcher(
             RegexOption.IGNORE_CASE
         )
         private val DEEZER_SIZE_REGEX = Regex("/\\d{2,4}x\\d{2,4}([\\-.])")
+
+        fun prioritize(chatId: Long, messageId: Long) {
+            activePriorityKey = "${chatId}_${messageId}"
+        }
+
+        fun prioritize(uriString: String?) {
+            val clean = uriString?.substringBefore('?') ?: return
+            if (!clean.startsWith("telegram_art://")) return
+            val parts = clean.removePrefix("telegram_art://").split('/')
+            val chatId = parts.getOrNull(0)?.toLongOrNull() ?: return
+            val messageId = parts.getOrNull(1)?.toLongOrNull() ?: return
+            prioritize(chatId, messageId)
+        }
+
+        fun hasOnlineCover(cacheDir: File, artKey: String): Boolean =
+            onlineCoverFiles(cacheDir, artKey).any { it.exists() && it.length() > 0 }
+
+        private fun onlineCoverFiles(cacheDir: File, artKey: String): List<File> = listOf(
+            File(cacheDir, "telegram_deezer_art_${artKey}.jpg"),
+            File(cacheDir, "telegram_saavn_art_${artKey}.jpg"),
+            File(cacheDir, "telegram_ytm_art_${artKey}.jpg"),
+        )
 
         private fun shouldLogFailure(key: String): Boolean {
             val now = System.currentTimeMillis()
@@ -176,16 +217,34 @@ class TelegramCoilFetcher(
             return minithumbnailResult(chatId, messageId)
         }
 
-        // Return any cached full-size cover immediately (Deezer, TDLib thumbnail, or embedded).
+        // Return any cached full-size cover immediately (Deezer, JioSaavn, YTM, TDLib thumbnail, or embedded).
         // Placeholder (?quality=thumb) requests never trigger network lookups.
         fastLocalResult(chatId, messageId, key, allowMinithumbnail = isThumbRequest)?.let { return it }
         if (isThumbRequest) return null
 
-        val cachedDeezerFile = File(cacheDir, "telegram_deezer_art_${key}.jpg")
+        val isPriority = key == activePriorityKey || uri.getQueryParameter("priority") == "high"
+        if (isPriority) {
+            // Active playing song bypasses the scrolling list queue so its cover arrives quickly.
+            val priorityJob = priorityArtScope.async {
+                runCatching { performDeepFetch(chatId, messageId, key, isPriority = true) }.getOrNull()
+            }
+            val immediate = withTimeoutOrNull(PRIORITY_INLINE_WAIT_MS) { priorityJob.await() }
+            if (immediate != null) return immediate
 
-        // Kick off Deezer / embedded extraction asynchronously instead of blocking Coil's pool.
+            // Took longer than the inline window: finish detached and push an update when ready.
+            priorityArtScope.launch {
+                val lateResult = runCatching { priorityJob.await() }.getOrNull()
+                if (lateResult != null) {
+                    telegramCacheManager?.notifyEmbeddedArtExtracted(chatId, messageId)
+                }
+            }
+            telegramRepository.enqueueHighQualityArtFetch(chatId, messageId)
+            return minithumbnailResult(chatId, messageId)
+        }
+
+        // Non-active list rows fetch in the throttled background lane without blocking Coil's pool.
         backgroundArtScope.launch {
-            val deepResult = runCatching { performDeepFetch(chatId, messageId, key, cachedDeezerFile) }.getOrNull()
+            val deepResult = runCatching { performDeepFetch(chatId, messageId, key, isPriority = false) }.getOrNull()
             if (deepResult != null) {
                 telegramCacheManager?.notifyEmbeddedArtExtracted(chatId, messageId)
             }
@@ -201,7 +260,7 @@ class TelegramCoilFetcher(
         val embedded = File(cacheDir, "telegram_embedded_art_${key}.jpg")
         val telegram = telegramCacheManager?.getPersistentArtFile(chatId, messageId)
         val candidates = if (preferOnline) {
-            listOfNotNull(File(cacheDir, "telegram_deezer_art_${key}.jpg"), telegram, embedded)
+            onlineCoverFiles(cacheDir, key) + listOfNotNull(telegram, embedded)
         } else {
             listOfNotNull(embedded, telegram)
         }
@@ -243,19 +302,15 @@ class TelegramCoilFetcher(
         chatId: Long,
         messageId: Long,
         key: String,
-        cachedDeezerFile: File
+        isPriority: Boolean,
     ): FetchResult? {
-        val noDeezerMarker = File(cacheDir, "telegram_deezer_art_${key}_v2_none")
-        val lock = extractionMapMutex.withLock { extractionLocks.getOrPut("deezer_$key") { Mutex() } }
-        val deezerResult = lock.withLock {
-            if (cachedDeezerFile.exists() && cachedDeezerFile.length() > 0) {
-                return@withLock SourceResult(
-                    source = coil.decode.ImageSource(cachedDeezerFile.absolutePath.toPath(), okio.FileSystem.SYSTEM),
-                    mimeType = "image/jpeg",
-                    dataSource = DataSource.DISK
-                )
+        val lock = extractionMapMutex.withLock { extractionLocks.getOrPut("online_$key") { Mutex() } }
+        val onlineResult = lock.withLock {
+            // Re-check any cached online cover after acquiring the single-flight lock.
+            onlineCoverFiles(cacheDir, key).firstOrNull { it.exists() && it.length() > 0 }?.let { cached ->
+                return@withLock fileSourceResult(cached, DataSource.DISK)
             }
-            if (noDeezerMarker.exists()) return@withLock null
+
             val message = telegramRepository.getMessage(chatId, messageId) ?: return@withLock null
             val rawTitle = when (val content = message.content) {
                 is TdApi.MessageAudio -> content.audio.title?.takeIf { it.isNotBlank() } ?: content.audio.fileName ?: ""
@@ -274,49 +329,20 @@ class TelegramCoilFetcher(
             }
             val artist = parsedArtist.trim()
             val cleanedTitle = stripFormatTags(parsedTitle)
-            if (cleanedTitle.isBlank()) {
-                noDeezerMarker.createNewFile()
-                return@withLock null
-            }
-            deezerFetchSemaphore.withPermit {
-                try {
-                    val query = if (artist.isNotBlank()) {
-                        "track:\"$cleanedTitle\" artist:\"$artist\""
-                    } else cleanedTitle
+            if (cleanedTitle.isBlank()) return@withLock null
 
-                    val searchResponse = deezerApiService.searchTrack(query, limit = 1)
-                    val coverUrl = searchResponse.data.firstOrNull()?.album?.let {
-                        it.coverXl ?: it.coverBig ?: it.coverMedium ?: it.cover
-                    }
+            suspend fun runWithLane(block: suspend () -> File?): File? =
+                if (isPriority) block() else listFetchSemaphore.withPermit { block() }
 
-                    if (coverUrl == null) {
-                        noDeezerMarker.createNewFile()
-                        return@withPermit null
-                    }
-                    val upgradedUrl = upgradeToHighResDeezerUrl(coverUrl)
-                    val tmp = File(cacheDir, "telegram_deezer_art_${key}.tmp")
-                    if (downloadDeezerCover(upgradedUrl, tmp) && tmp.length() > 0) {
-                        if (!tmp.renameTo(cachedDeezerFile)) {
-                            tmp.copyTo(cachedDeezerFile, overwrite = true)
-                            tmp.delete()
-                        }
-                        SourceResult(
-                            source = coil.decode.ImageSource(cachedDeezerFile.absolutePath.toPath(), okio.FileSystem.SYSTEM),
-                            mimeType = "image/jpeg",
-                            dataSource = DataSource.NETWORK
-                        )
-                    } else {
-                        tmp.delete()
-                        null
-                    }
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    null
-                }
-            }
+            // 1. Deezer (1000x1000) -> 2. JioSaavn (500x500) -> 3. Throttled YouTube Music fallback.
+            val fetchedFile = runWithLane {
+                fetchFromDeezer(key, cleanedTitle, artist)
+                    ?: fetchFromSaavn(key, cleanedTitle, artist)
+            } ?: fetchFromYouTubeMusic(key, cleanedTitle, artist)
+
+            fetchedFile?.let { fileSourceResult(it, DataSource.NETWORK) }
         }
-        if (deezerResult != null) return deezerResult
+        if (onlineResult != null) return onlineResult
 
         // Try embedded art extraction
         val embeddedArtPath = tryExtractEmbeddedArtIfSafe(chatId, messageId)
@@ -330,6 +356,168 @@ class TelegramCoilFetcher(
 
         return null
     }
+
+    private fun fileSourceResult(file: File, dataSource: DataSource) = SourceResult(
+        source = coil.decode.ImageSource(file.absolutePath.toPath(), okio.FileSystem.SYSTEM),
+        mimeType = "image/jpeg",
+        dataSource = dataSource,
+    )
+
+    private suspend fun fetchFromDeezer(key: String, cleanedTitle: String, artist: String): File? {
+        val outFile = File(cacheDir, "telegram_deezer_art_${key}.jpg")
+        if (outFile.exists() && outFile.length() > 0) return outFile
+        val missMarker = File(cacheDir, "telegram_deezer_art_${key}_v2_none")
+        if (missMarker.exists()) return null
+        return try {
+            val query = if (artist.isNotBlank()) {
+                "track:\"$cleanedTitle\" artist:\"$artist\""
+            } else cleanedTitle
+            val searchResponse = deezerApiService.searchTrack(query, limit = 1)
+            val coverUrl = searchResponse.data.firstOrNull()?.album?.let {
+                it.coverXl ?: it.coverBig ?: it.coverMedium ?: it.cover
+            }
+            if (coverUrl == null) {
+                missMarker.createNewFile()
+                return null
+            }
+            downloadCoverAtomically(upgradeToHighResDeezerUrl(coverUrl), outFile, "telegram_deezer_art_${key}.tmp")
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private suspend fun fetchFromSaavn(key: String, cleanedTitle: String, artist: String): File? {
+        val outFile = File(cacheDir, "telegram_saavn_art_${key}.jpg")
+        if (outFile.exists() && outFile.length() > 0) return outFile
+        val missMarker = File(cacheDir, "telegram_saavn_art_${key}_v1_none")
+        if (missMarker.exists()) return null
+        val query = listOfNotNull(cleanedTitle, artist.takeIf { it.isNotBlank() }).joinToString(" ")
+        val result = try {
+            SaavnService.searchSongs(query, limit = 5)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return null
+        }
+        val songs = result.getOrNull() ?: return null
+        val coverUrl = pickBestSaavnCoverUrl(songs, cleanedTitle, artist)
+        if (coverUrl == null) {
+            missMarker.createNewFile()
+            return null
+        }
+        return downloadCoverAtomically(coverUrl, outFile, "telegram_saavn_art_${key}.tmp")
+    }
+
+    private suspend fun fetchFromYouTubeMusic(key: String, cleanedTitle: String, artist: String): File? {
+        val outFile = File(cacheDir, "telegram_ytm_art_${key}.jpg")
+        if (outFile.exists() && outFile.length() > 0) return outFile
+        val missMarker = File(cacheDir, "telegram_ytm_art_${key}_v2_none")
+        if (missMarker.exists()) return null
+        if (System.currentTimeMillis() < ytmCooldownUntilMs) return null
+
+        return ytmFallbackSemaphore.withPermit {
+            val now = System.currentTimeMillis()
+            if (now < ytmCooldownUntilMs) return@withPermit null
+            val waitMs = ytmNextRequestAtMs - now
+            if (waitMs > 0L) delay(waitMs)
+            ytmNextRequestAtMs = System.currentTimeMillis() + YTM_MIN_SPACING_MS
+
+            val query = listOfNotNull(cleanedTitle, artist.takeIf { it.isNotBlank() }).joinToString(" ")
+            val result = try {
+                unshoo.ianshulyadav.pixelmusic.innertube.YouTube.search(
+                    query,
+                    unshoo.ianshulyadav.pixelmusic.innertube.YouTube.SearchFilter.FILTER_SONG,
+                )
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                return@withPermit null
+            }
+
+            val failure = result.exceptionOrNull()
+            if (failure != null) {
+                val status = (failure as? ClientRequestException)?.response?.status
+                if (status == HttpStatusCode.TooManyRequests || status == HttpStatusCode.Forbidden) {
+                    ytmCooldownUntilMs = System.currentTimeMillis() + YTM_COOLDOWN_MS
+                }
+                return@withPermit null
+            }
+
+            val song = result.getOrNull()?.items
+                ?.filterIsInstance<unshoo.ianshulyadav.pixelmusic.innertube.models.SongItem>()
+                ?.firstOrNull { it.thumbnail.isNotBlank() }
+            val coverUrl = com.unshoo.pixelmusic.data.remote.youtube.upgradeThumbnailUrlToHighQuality(song?.thumbnail)
+            if (coverUrl.isNullOrBlank()) {
+                missMarker.createNewFile()
+                return@withPermit null
+            }
+            downloadCoverAtomically(coverUrl, outFile, "telegram_ytm_art_${key}.tmp")
+        }
+    }
+
+    private suspend fun downloadCoverAtomically(url: String, outFile: File, tmpName: String): File? {
+        val tmp = File(cacheDir, tmpName)
+        return if (downloadDeezerCover(url, tmp) && tmp.length() > 0) {
+            if (!tmp.renameTo(outFile)) {
+                tmp.copyTo(outFile, overwrite = true)
+                tmp.delete()
+            }
+            outFile.takeIf { it.exists() && it.length() > 0 }
+        } else {
+            tmp.delete()
+            null
+        }
+    }
+
+    private fun pickBestSaavnCoverUrl(
+        results: List<SaavnSong>,
+        wantedTitle: String,
+        wantedArtist: String,
+    ): String? {
+        if (results.isEmpty()) return null
+        val normTitle = normalizeMatchText(wantedTitle)
+        val normArtist = normalizeMatchText(wantedArtist)
+        val titleTokens = normTitle.split(' ').filter { it.length >= 2 }.toSet()
+
+        fun imageUrl(song: SaavnSong): String? =
+            song.image.firstOrNull { it.quality == "500x500" && it.url.isNotBlank() }?.url
+                ?: song.image.lastOrNull { it.url.isNotBlank() }?.url
+
+        return results.mapNotNull { song ->
+            val url = imageUrl(song) ?: return@mapNotNull null
+            val candTitle = normalizeMatchText(song.name)
+            if (candTitle.isEmpty()) return@mapNotNull null
+            val titleExact = candTitle == normTitle
+            val titleContains = normTitle.length >= 3 && (candTitle.contains(normTitle) || normTitle.contains(candTitle))
+            val candTokens = candTitle.split(' ').filter { it.length >= 2 }.toSet()
+            val overlap = if (titleTokens.isNotEmpty() && candTokens.isNotEmpty()) {
+                titleTokens.intersect(candTokens).size.toDouble() / titleTokens.size
+            } else 0.0
+            if (!titleExact && !titleContains && overlap < 0.5) return@mapNotNull null
+
+            val artistMatch = if (normArtist.isNotEmpty()) {
+                val artistsText = song.artists.all.joinToString(" ") { normalizeMatchText(it.name) }
+                artistsText.contains(normArtist) ||
+                    normArtist.split(' ').filter { it.length >= 3 }.any { artistsText.contains(it) }
+            } else false
+
+            val score = (if (titleExact) 4 else 0) +
+                (if (titleContains) 2 else 0) +
+                (if (artistMatch) 3 else 0) +
+                overlap
+            url to score
+        }.maxByOrNull { it.second }?.first
+    }
+
+    private fun normalizeMatchText(raw: String): String = raw
+        .replace("&quot;", " ")
+        .replace("&#039;", "'")
+        .replace("&amp;", " ")
+        .lowercase(Locale.ROOT)
+        .replace(NON_ALNUM_REGEX, " ")
+        .trim()
 
     private fun extractMinithumbnail(content: TdApi.MessageContent): ByteArray? {
         return when (content) {

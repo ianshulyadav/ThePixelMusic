@@ -184,14 +184,12 @@ fun AlbumCarouselSection(
             carouselWidth = availableWidth, // Pass the full width for layout calculations
             itemKey = carouselItemKey,
             content = { index ->
-                // During an automatic transition the displayed song changes before the
-                // pager settles. Render that song on the focused page so the old page
-                // (often queue index 0) cannot flash its artwork for a frame.
+                // Always render currentSong on the focused page (when idle) so both crossfade
+                // transitions and in-place artwork refreshes (?v=...) reflect immediately.
                 val queuedSong = queue[index]
                 val song = if (index == carouselState.pagerState.currentPage &&
                     !carouselState.pagerState.isScrollInProgress &&
-                    currentSong != null &&
-                    queuedSong.id.removePrefix("song:") != currentSong.id.removePrefix("song:")
+                    currentSong != null
                 ) currentSong else queuedSong
                 val isFocusedItem = carouselState.pagerState.currentPage == index
                 Box(
@@ -230,9 +228,9 @@ fun AlbumCarouselSection(
                         modifier = Modifier.fillMaxSize(),
                         targetSize = targetSize,
                         loadHighQuality = highQualityUnlocked,
-                        placeholderModel = if (song.albumArtUriString?.startsWith("telegram_art") == true) {
-                             "${song.albumArtUriString}?quality=thumb"
-                        } else null
+                        placeholderModel = song.albumArtUriString?.takeIf { it.startsWith("telegram_art") }?.let { art ->
+                            if (art.contains("?")) "$art&quality=thumb" else "$art?quality=thumb"
+                        }
                     )
                     // Experimental canvas video, only on the page of the song that is playing.
                     if (isFocusedItem && currentSong != null &&

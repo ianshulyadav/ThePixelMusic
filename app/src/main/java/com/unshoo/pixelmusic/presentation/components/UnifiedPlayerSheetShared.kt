@@ -120,9 +120,9 @@ internal fun MiniPlayerContentInternal(
                     modifier = Modifier
                         .fillMaxSize()
                         .clip(CircleShape),
-                    placeholderModel = if (albumArtModel?.startsWith("telegram_art") == true) {
-                        "$albumArtModel?quality=thumb"
-                    } else null
+                    placeholderModel = albumArtModel?.takeIf { it.startsWith("telegram_art") }?.let { art ->
+                        if (art.contains("?")) "$art&quality=thumb" else "$art?quality=thumb"
+                    }
                 )
             }
             if (isCastConnecting) {

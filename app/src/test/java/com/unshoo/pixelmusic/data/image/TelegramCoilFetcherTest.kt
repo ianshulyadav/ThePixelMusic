@@ -25,6 +25,7 @@ class TelegramCoilFetcherTest {
             every { uri.host } returns "-100"
             every { uri.pathSegments } returns listOf("23")
             every { uri.getQueryParameter("quality") } returns null
+            every { uri.getQueryParameter("priority") } returns null
             val manager = mockk<TelegramCacheManager>()
             val thumb = File(cache, "tdlib.jpg").apply { writeText("telegram") }
             every { manager.getPersistentArtFile(-100L, 23L) } returns thumb
@@ -38,16 +39,21 @@ class TelegramCoilFetcherTest {
                     .fetch() as SourceResult
                 return result.source.use { it.source().readUtf8() }
             }
-            File(cache, "telegram_ytm_art_-100_23.jpg").writeText("matched")
-            File(cache, "telegram_deezer_art_-100_23.jpg").writeText("web")
+            File(cache, "telegram_ytm_art_-100_23.jpg").writeText("ytm")
+            val saavn = File(cache, "telegram_saavn_art_-100_23.jpg").apply { writeText("saavn") }
+            val deezerFile = File(cache, "telegram_deezer_art_-100_23.jpg").apply { writeText("deezer") }
             val embedded = File(cache, "telegram_embedded_art_-100_23.jpg").apply { writeText("embedded") }
-            assertThat(load(true)).isEqualTo("web")
+            assertThat(load(true)).isEqualTo("deezer")
+            deezerFile.delete()
+            assertThat(load(true)).isEqualTo("saavn")
+            saavn.delete()
+            assertThat(load(true)).isEqualTo("ytm")
             assertThat(load(false)).isEqualTo("embedded")
             embedded.delete()
             assertThat(load(false)).isEqualTo("telegram")
             every { uri.getQueryParameter("quality") } returns "thumb"
             assertThat(load(false)).isEqualTo("telegram")
-            assertThat(load(true)).isEqualTo("web")
+            assertThat(load(true)).isEqualTo("ytm")
             coVerify(exactly = 0) { deezer.searchTrack(any(), any()) }
         } finally {
             cache.deleteRecursively()
