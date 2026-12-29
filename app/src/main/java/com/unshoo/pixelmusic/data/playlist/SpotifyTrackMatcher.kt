@@ -111,6 +111,11 @@ internal object SpotifyTrackMatcher {
         }.maxByOrNull { it.second }?.takeIf { it.second >= 0.72 }?.first
     }
 
+    internal fun simpleQuery(track: SpotifyParsedTrack): String {
+        val cleanedTitle = youTubeStyleTitle(track.title)
+        return (cleanedTitle.replace(featuring, "") + " " + track.artist.substringBefore(", ").substringBefore(" • ")).trim()
+    }
+
     internal suspend fun <T> matchOne(
         track: SpotifyParsedTrack,
         search: suspend (String) -> List<SpotifyCandidate<T>>
@@ -124,7 +129,7 @@ internal object SpotifyTrackMatcher {
             search(query)
         }
         // Spotify often includes featured artists in both the title and subtitle.
-        val simpleQuery = (cleanedTitle.replace(featuring, "") + " " + track.artist.substringBefore(", ").substringBefore(" • ")).trim()
+        val simpleQuery = simpleQuery(track)
         return best(track, results) ?: if (simpleQuery.isNotBlank() && simpleQuery != query) {
             best(track, search(simpleQuery))
         } else null

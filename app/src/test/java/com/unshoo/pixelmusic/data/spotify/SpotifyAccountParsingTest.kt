@@ -8,6 +8,14 @@ import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class SpotifyAccountParsingTest {
+    @Test fun playlistCountsHandleNestedFieldsAndDistinguishZeroFromUnknown() {
+        assertEquals(0, JSONObject("""{"content":{"totalCount":0},"totalCount":42}""").spotifyPlaylistCount())
+        assertEquals(7, JSONObject("""{"tracks":{"totalCount":7}}""").spotifyPlaylistCount())
+        assertEquals(9, JSONObject("""{"tracks":{"total":9}}""").spotifyPlaylistCount())
+        assertEquals(12, JSONObject("""{"totalCount":12}""").spotifyPlaylistCount())
+        assertNull(JSONObject("""{"content":{},"totalCount":null}""").spotifyPlaylistCount())
+    }
+
     @Test
     fun radioMatchesDurationAndSkipsIncompleteRows() {
         val rows = org.json.JSONArray("""[

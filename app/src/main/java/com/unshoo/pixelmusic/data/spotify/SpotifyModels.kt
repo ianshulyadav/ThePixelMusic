@@ -2,6 +2,7 @@ package com.unshoo.pixelmusic.data.spotify
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import com.unshoo.pixelmusic.data.model.Playlist
 
 @Serializable
 data class SpotifyClientTokenRequest(
@@ -57,5 +58,33 @@ data class SpotifyUserPlaylistSummary(
     val name: String,
     val owner: String = "",
     val coverUrl: String? = null,
-    val trackCount: Int = 0,
+    val trackCount: Int? = null,
+    val description: String? = null,
 )
+
+// Keep unvisited Spotify rows in memory. A saved playlist owns its local edits and
+// playable membership, while Spotify supplies the count before hydration.
+internal fun SpotifyUserPlaylistSummary.asPlaylist(timestamp: Long = 0L) = Playlist(
+    id = "spotify_$id", name = name, songIds = emptyList(), source = "SPOTIFY",
+    coverImageUri = coverUrl, displaySongCount = trackCount, createdAt = timestamp, lastModified = timestamp,
+)
+
+internal fun mergeSpotifyLibrary(
+    saved: List<Playlist>,
+    summaries: Map<String, SpotifyUserPlaylistSummary>,
+): List<Playlist> {
+    if (summaries.isEmpty()) return saved
+    val remaining = summaries.toMutableMap()
+    val local = saved.map { playlist ->
+        if (!playlist.id.startsWith("spotify_")) return@map playlist
+        val remote = remaining.remove(playlist.id.removePrefix("spotify_")) ?: return@map playlist
+        if (playlist.source != "SPOTIFY") return@map playlist
+        playlist.copy(
+            coverImageUri = playlist.coverImageUri ?: remote.coverUrl.takeIf {
+                playlist.coverIconName == null && playlist.coverColorArgb == null
+            },
+            displaySongCount = remote.trackCount?.coerceAtLeast(playlist.songIds.size),
+        )
+    }
+    return local + remaining.values.map { it.asPlaylist() }
+}

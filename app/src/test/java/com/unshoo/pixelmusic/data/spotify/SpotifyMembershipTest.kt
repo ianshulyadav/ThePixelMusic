@@ -5,22 +5,42 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SpotifyMembershipTest {
-    @Test fun repeatedOpenPromotesOnlyPendingWork() {
+    @Test fun libraryShowsUnopenedRowsAndPreservesSavedEdits() {
+        val saved = SpotifyUserPlaylistSummary("a", "Local name", coverUrl = "custom")
+            .asPlaylist(100L).copy(songIds = listOf("1"))
+        val summaries = listOf(
+            SpotifyUserPlaylistSummary("a", "Remote name", coverUrl = "remote", trackCount = 5),
+            SpotifyUserPlaylistSummary("b", "New", trackCount = 12),
+        ).associateBy { it.id }
+        val rows = mergeSpotifyLibrary(listOf(saved), summaries)
+        assertEquals(listOf("spotify_a", "spotify_b"), rows.map { it.id })
+        assertEquals(saved.copy(displaySongCount = 5), rows.first())
+        assertTrue(rows.last().songIds.isEmpty())
+        assertEquals(12, rows.last().displaySongCount)
+        assertEquals(listOf(saved), mergeSpotifyLibrary(listOf(saved), emptyMap()))
+    }
+
+    @Test fun libraryRefreshDoesNotScheduleTrackDownloads() {
         val queue = SpotifySyncQueue()
-        queue.offer(listOf(SpotifySyncQueue.LIBRARY))
+        queue.refreshLibrary()
         assertEquals(SpotifySyncQueue.LIBRARY, queue.poll())
-        queue.promote("b", false)
-        queue.offer(listOf("a", "b", "b", "c"))
+        assertNull(queue.poll())
+    }
+
+    @Test fun tapsQueueOnlyRequestedPlaylistsAndCoalesceUntilFinished() {
+        val queue = SpotifySyncQueue()
+        queue.refreshLibrary()
+        assertEquals(SpotifySyncQueue.LIBRARY, queue.poll())
+        queue.open("a")
+        queue.open("b")
+        queue.open("b")
         assertEquals("b", queue.poll())
-        queue.promote("b", true)
-        queue.promote("c", false)
-        assertEquals("c", queue.poll())
+        queue.open("b")
         assertEquals("a", queue.poll())
         assertNull(queue.poll())
-        queue.promote("a", false)
-        assertNull(queue.poll())
-        queue.promote("a", true)
+        queue.open("a")
         assertEquals("a", queue.poll())
+        assertNull(queue.poll())
     }
 
     @Test fun sharedTracksKeepSourceOrderAndUnchangedResyncDoesNoWork() = runBlocking {

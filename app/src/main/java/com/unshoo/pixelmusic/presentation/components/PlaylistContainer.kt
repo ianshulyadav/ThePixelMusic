@@ -596,7 +596,7 @@ fun PlaylistItem(
                     }
                 }
                 val baseCount = playlist.displaySongCount ?: playlist.songIds.size
-                val baseCountText = if (playlist.source == "YOUTUBE" && playlist.songIds.isEmpty() && playlist.displaySongCount == null) {
+                val baseCountText = if ((playlist.source == "YOUTUBE" || playlist.source == "SPOTIFY") && playlist.songIds.isEmpty() && playlist.displaySongCount == null) {
                     ""
                 } else {
                     formatSongCount(baseCount)

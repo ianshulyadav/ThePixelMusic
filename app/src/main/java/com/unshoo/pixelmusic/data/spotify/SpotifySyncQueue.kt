@@ -10,19 +10,16 @@ internal class SpotifySyncQueue {
     private var priority: String? = null
 
     @Synchronized
-    fun offer(keys: Collection<String>) {
-        keys.forEach { if (it != active) pending.add(it) }
-        if (pending.isNotEmpty()) wake.trySend(Unit)
+    fun refreshLibrary() {
+        if (active != LIBRARY && pending.add(LIBRARY)) wake.trySend(Unit)
     }
 
     @Synchronized
-    fun promote(key: String, force: Boolean) {
+    fun open(key: String) {
         if (key == active) return
-        if (force) pending.add(key)
-        if (key in pending || active == LIBRARY || LIBRARY in pending) {
-            priority = key
-            wake.trySend(Unit)
-        }
+        pending.add(key)
+        priority = key
+        wake.trySend(Unit)
     }
 
     @Synchronized

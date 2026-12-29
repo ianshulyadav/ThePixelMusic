@@ -18,14 +18,11 @@ import com.unshoo.pixelmusic.data.preferences.UserPreferencesRepository
 import com.unshoo.pixelmusic.data.remote.youtube.DatastoreRepository
 import com.unshoo.pixelmusic.data.repository.MusicRepository
 import unshoo.ianshulyadav.pixelmusic.innertube.YouTube
-import unshoo.ianshulyadav.pixelmusic.innertube.models.SongItem
 import com.unshoo.pixelmusic.data.spotify.SpotifyPlaylistSyncCoordinator
 import com.unshoo.pixelmusic.data.playlist.SpotifyParsedPlaylist
 import com.unshoo.pixelmusic.data.playlist.SpotifyPlaylistParser
-import com.unshoo.pixelmusic.data.playlist.SpotifyCandidate
 import com.unshoo.pixelmusic.data.playlist.SpotifyTrackMatcher
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
 import com.unshoo.pixelmusic.data.remote.youtube.toNativeSong
 import com.unshoo.pixelmusic.data.remote.youtube.toYoutubeSong
 import com.unshoo.pixelmusic.data.remote.youtube.YouTubeItemFilter
@@ -42,6 +39,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
+import com.unshoo.pixelmusic.data.spotify.mergeSpotifyLibrary
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -146,6 +145,9 @@ class PlaylistViewModel @Inject constructor(
     private val _syncingPlaylists = MutableStateFlow<Set<String>>(emptySet())
     val syncingPlaylists: StateFlow<Set<String>> = _syncingPlaylists.asStateFlow()
 
+    private val libraryPlaylists = combine(
+        playlistPreferencesRepository.userPlaylistsFlow, spotifySync.library, ::mergeSpotifyLibrary
+    )
     val spotifySyncStatus = spotifySync.status
     val isSyncingSpotifyLibrary = spotifySync.running
     val spotifyActiveKey = spotifySync.activeKey
@@ -210,7 +212,7 @@ class PlaylistViewModel @Inject constructor(
             _uiState.update { it.copy(currentPlaylistSortOption = initialSortOption) }
 
             // Then, collect playlists and apply the sort option
-            playlistPreferencesRepository.userPlaylistsFlow.collect { playlists ->
+            libraryPlaylists.collect { playlists ->
                 val currentSortOption =
                     _uiState.value.currentPlaylistSortOption // Use the most up-to-date sort option
                 val sortedPlaylists = sortPlaylistsList(
@@ -244,7 +246,7 @@ class PlaylistViewModel @Inject constructor(
         viewModelScope.launch {
             userPreferencesRepository.showSmartMixPlaylistsFlow.collect { show ->
                 val currentSort = _uiState.value.currentPlaylistSortOption
-                val all = playlistPreferencesRepository.userPlaylistsFlow.first()
+                val all = libraryPlaylists.first()
                 _uiState.update {
                     it.copy(
                         showSmartMixPlaylists = show,
@@ -278,7 +280,6 @@ class PlaylistViewModel @Inject constructor(
     }
 
     fun loadPlaylistDetails(playlistId: String) {
-        if (playlistId.startsWith("spotify_")) prioritizeSpotify(playlistId)
         loadPlaylistJob?.cancel()
         loadPlaylistJob = viewModelScope.launch(Dispatchers.IO) {
             val shouldKeepExisting = _uiState.value.currentPlaylistDetails?.id?.removePrefix("VL") == playlistId.removePrefix("VL")
@@ -395,7 +396,7 @@ class PlaylistViewModel @Inject constructor(
                     }
 
                     val cleanPlaylistId = playlistId.removePrefix("VL")
-                    val playlist = playlistPreferencesRepository.userPlaylistsFlow.first()
+                    val playlist = libraryPlaylists.first()
                         .find { it.id == playlistId || it.id == cleanPlaylistId || "VL${it.id}" == playlistId }
 
                     if (playlist != null) {
@@ -900,13 +901,7 @@ class PlaylistViewModel @Inject constructor(
             _playlistSyncProgress.update { it + (playlistId to (done to total)) }
             onProgress(done, total)
         }) { query ->
-            delay(150)
-            withContext(Dispatchers.IO) {
-                YouTube.search(query, YouTube.SearchFilter.FILTER_SONG).getOrThrow()
-                    .items.filterIsInstance<SongItem>().map { item ->
-                        SpotifyCandidate(item.id, item.title, item.artists.map { it.name }, item.duration, item)
-                    }
-            }
+            withContext(Dispatchers.IO) { spotifySync.search(query) }
         }
         check(matches.songs.isNotEmpty()) { "No matching songs found for ${parsed.sourceCount} Spotify entries." }
         withContext(Dispatchers.IO) {
@@ -954,7 +949,7 @@ class PlaylistViewModel @Inject constructor(
         _syncingPlaylists.update { it + playlistId }
         viewModelScope.launch {
             val result: Result<SpotifyImportResult> = try {
-                val parsed = SpotifyPlaylistParser.parse(id)
+                val parsed = spotifySync.fetchPlaylistForImport(id)
                 Result.success(importSpotifyParsedPlaylist(playlistId, parsed, onProgress = onProgress))
             } catch (e: CancellationException) {
                 throw e

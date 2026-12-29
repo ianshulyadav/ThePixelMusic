@@ -387,7 +387,7 @@ class SpotifyAccountRepository @Inject constructor(
                         ?.optJSONObject(0)
                         ?.optString("url")
                         ?.takeIf { it.isNotBlank() }
-                    val trackCount = data.optInt("totalCount", 0)
+                    val trackCount = data.spotifyPlaylistCount()
                     playlists.add(
                         SpotifyUserPlaylistSummary(
                             id = id,
@@ -395,6 +395,7 @@ class SpotifyAccountRepository @Inject constructor(
                             owner = owner,
                             coverUrl = coverUrl,
                             trackCount = trackCount,
+                            description = data.optNonBlankString("description"),
                         ),
                     )
                 }
@@ -404,11 +405,39 @@ class SpotifyAccountRepository @Inject constructor(
         }
     }
 
+    private fun playlistPayload(playlistId: String, offset: Int, limit: Int) =
+        JSONObject()
+            .put("operationName", "fetchPlaylist")
+            .put(
+                "variables",
+                JSONObject()
+                    .put("uri", "spotify:playlist:$playlistId")
+                    .put("offset", offset)
+                    .put("limit", limit)
+                    .put("enableWatchFeedEntrypoint", false),
+            )
+            .put(
+                "extensions",
+                JSONObject().put(
+                    "persistedQuery",
+                    JSONObject()
+                        .put("version", 1)
+                        .put("sha256Hash", HASH_FETCH_PLAYLIST),
+                ),
+            )
+
+    internal suspend fun fetchPlaylistCount(id: String): Int? = withContext(Dispatchers.IO) {
+        checkCooldown()
+        val token = authRepository.getPersonalToken() ?: return@withContext null
+        val body = postPathfinder(playlistPayload(id, 0, 1), token, authRepository.getClientToken())
+        JSONObject(body).optJSONObject("data")?.optJSONObject("playlistV2")?.spotifyPlaylistCount()
+    }
+
     suspend fun fetchLikedSongsCount(): Int? = withContext(Dispatchers.IO) {
         checkCooldown()
         runCatching {
             val personalToken = authRepository.getPersonalToken() ?: return@withContext null
-            val clientToken = authRepository.getClientToken() ?: return@withContext null
+            val clientToken = authRepository.getClientToken()
             val payload = JSONObject()
                 .put("operationName", "fetchLibraryTracks")
                 .put(
@@ -432,7 +461,7 @@ class SpotifyAccountRepository @Inject constructor(
                 ?.optJSONObject("me")
                 ?.optJSONObject("library")
                 ?.optJSONObject("tracks")
-                ?.optInt("totalCount", 0)
+                ?.optInt("totalCount", -1)?.takeIf { it >= 0 }
         }.onFailure {
             if (it is SpotifySyncStopped || it is kotlinx.coroutines.CancellationException) throw it
             Timber.w("SpotifyAccount: failed to fetch liked songs count: %s", it.message)
@@ -511,26 +540,7 @@ class SpotifyAccountRepository @Inject constructor(
             var total = Int.MAX_VALUE
 
             while (offset < total) {
-                val payload = JSONObject()
-                    .put("operationName", "fetchPlaylist")
-                    .put(
-                        "variables",
-                        JSONObject()
-                            .put("uri", "spotify:playlist:$playlistId")
-                            .put("offset", offset)
-                            .put("limit", limit)
-                            .put("enableWatchFeedEntrypoint", false),
-                    )
-                    .put(
-                        "extensions",
-                        JSONObject().put(
-                            "persistedQuery",
-                            JSONObject()
-                                .put("version", 1)
-                                .put("sha256Hash", HASH_FETCH_PLAYLIST),
-                        ),
-                    )
-
+                val payload = playlistPayload(playlistId, offset, limit)
                 val body = postPathfinder(payload, personalToken, clientToken)
                 val playlistV2 = JSONObject(body)
                     .optJSONObject("data")
@@ -761,6 +771,15 @@ internal fun JSONObject.checkedItems(offset: Int, previousTotal: Int): org.json.
         "Spotify library changed or returned an incomplete page"
     }
     return items
+}
+
+internal fun JSONObject.spotifyPlaylistCount(): Int? {
+    fun JSONObject.count(field: String) = optInt(field, -1).takeIf { it >= 0 }
+    val tracks = optJSONObject("tracks")
+    return optJSONObject("content")?.count("totalCount")
+        ?: tracks?.count("totalCount")
+        ?: tracks?.count("total")
+        ?: count("totalCount")
 }
 
 internal fun parseSpotifyTrack(entry: JSONObject): SpotifyParsedTrack? {

@@ -304,11 +304,16 @@ fun PlaylistDetailScreen(
         }
     }
 
-    // One initial read. Refresh only when a sync batch changes this playlist's membership.
-    val liveSpotifySongCount = if (playlistId.startsWith("spotify_")) {
-        uiState.playlists.firstOrNull { it.id == playlistId }?.songIds?.size ?: -1
-    } else -1
-    LaunchedEffect(playlistId, liveSpotifySongCount) {
+    // Only entering the screen requests Spotify. Local batch and download updates
+    // below must never enqueue another remote fetch.
+    LaunchedEffect(playlistId) {
+        if (playlistId.startsWith("spotify_")) playlistViewModel.prioritizeSpotify(playlistId)
+    }
+
+    val liveSpotifyPlaylist = if (playlistId.startsWith("spotify_")) {
+        uiState.playlists.firstOrNull { it.id == playlistId }
+    } else null
+    LaunchedEffect(playlistId, liveSpotifyPlaylist) {
         playlistViewModel.loadPlaylistDetails(playlistId)
     }
 

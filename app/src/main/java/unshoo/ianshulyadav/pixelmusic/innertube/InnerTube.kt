@@ -342,13 +342,8 @@ class InnerTube {
                     delay(300L)
                     continue
                 }
-                // Only retry 429 Too Many Requests
-                if (e.response.status != HttpStatusCode.TooManyRequests) throw e
-                lastException = e
-                attempt++
-                if (attempt >= maxAttempts) throw e
-                delay(currentDelay)
-                currentDelay = (currentDelay * factor).toLong()
+                // A 429 must reach the caller immediately so it can honor Retry-After.
+                throw e
             }
         }
         throw lastException ?: IOException("withRetry exhausted all $maxAttempts attempts")
@@ -361,7 +356,7 @@ class InnerTube {
         continuation: String? = null,
         requestLocale: YouTubeLocale = locale,
         forceAnonymous: Boolean = false,
-    ) = withRetry {
+    ) = withRetry(maxAttempts = 1) {
         val login = !forceAnonymous && useLoginForBrowse
         val auth = currentAuthState().forLocale(requestLocale)
         try {
