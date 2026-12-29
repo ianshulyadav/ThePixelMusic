@@ -3,6 +3,7 @@ package com.unshoo.pixelmusic.presentation.components
 import com.unshoo.pixelmusic.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -18,9 +19,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.WarningAmber
@@ -73,16 +75,16 @@ fun AppUpdateCard(
     }
 
     Surface(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(cardShape),
         shape = cardShape,
         color = MaterialTheme.colorScheme.surfaceContainer,
-        tonalElevation = 1.dp
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .padding(vertical = 4.dp),
         ) {
             // Main clickable row: status + button
             Row(
@@ -95,7 +97,8 @@ fun AppUpdateCard(
                         } else {
                             onCheckForUpdates()
                         }
-                    },
+                    }
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 // Icon Box
@@ -116,9 +119,7 @@ fun AppUpdateCard(
                 Surface(
                     shape = CircleShape,
                     color = iconContainerColor,
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
+                    modifier = Modifier.size(40.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         AnimatedContent(
@@ -171,7 +172,7 @@ fun AppUpdateCard(
                     }
                 }
 
-                Spacer(modifier = Modifier.width(12.dp))
+                Spacer(modifier = Modifier.width(14.dp))
 
                 // Text Info
                 Column(modifier = Modifier.weight(1f)) {
@@ -209,19 +210,19 @@ fun AppUpdateCard(
                     )
                 }
 
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(10.dp))
 
-                // Check Action Chip / Button
+                // Check Action Pill
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = CircleShape,
                     color = if (updateResult is UpdateCheckResult.Available) {
                         MaterialTheme.colorScheme.primary
                     } else {
                         MaterialTheme.colorScheme.surfaceContainerHighest
                     },
                     modifier = Modifier
-                        .height(34.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .height(36.dp)
+                        .clip(CircleShape)
                         .clickable {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             if (updateResult is UpdateCheckResult.Available) {
@@ -233,7 +234,7 @@ fun AppUpdateCard(
                 ) {
                     Box(
                         contentAlignment = Alignment.Center,
-                        modifier = Modifier.padding(horizontal = 14.dp)
+                        modifier = Modifier.padding(horizontal = 16.dp)
                     ) {
                         if (isChecking) {
                             CircularProgressIndicator(
@@ -244,8 +245,8 @@ fun AppUpdateCard(
                         } else {
                             Text(
                                 text = if (updateResult is UpdateCheckResult.Available) stringResource(R.string.ui_state_update) else stringResource(R.string.ui_state_check),
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
                                 color = if (updateResult is UpdateCheckResult.Available) {
                                     MaterialTheme.colorScheme.onPrimary
                                 } else {
@@ -258,17 +259,27 @@ fun AppUpdateCard(
             }
 
             HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 16.dp),
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
                 thickness = 1.dp
             )
 
             // Auto-check in background toggle row
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onToggleAutoCheck(!autoCheckEnabled)
+                    }
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
                     Text(
                         text = stringResource(R.string.ui_label_automatic_background_check),
                         style = MaterialTheme.typography.bodyMedium,
@@ -282,7 +293,7 @@ fun AppUpdateCard(
                     )
                 }
 
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(12.dp))
 
                 Switch(
                     checked = autoCheckEnabled,
@@ -290,9 +301,26 @@ fun AppUpdateCard(
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         onToggleAutoCheck(it)
                     },
+                    thumbContent = {
+                        AnimatedContent(
+                            targetState = autoCheckEnabled,
+                            transitionSpec = { fadeIn(tween(100)) togetherWith fadeOut(tween(100)) },
+                            label = "update_auto_check_icon"
+                        ) { isChecked ->
+                            Icon(
+                                imageVector = if (isChecked) Icons.Rounded.Check else Icons.Rounded.Close,
+                                contentDescription = null,
+                                modifier = Modifier.size(SwitchDefaults.IconSize)
+                            )
+                        }
+                    },
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                        checkedTrackColor = MaterialTheme.colorScheme.primary
+                        checkedTrackColor = MaterialTheme.colorScheme.primary,
+                        checkedIconColor = MaterialTheme.colorScheme.primary,
+                        uncheckedThumbColor = MaterialTheme.colorScheme.onSurface,
+                        uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant,
+                        uncheckedIconColor = MaterialTheme.colorScheme.surfaceVariant
                     )
                 )
             }

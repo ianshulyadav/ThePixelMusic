@@ -14,12 +14,13 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -50,6 +51,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Balance
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -84,13 +86,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -256,11 +259,11 @@ fun AboutScreen(
         LazyColumn(
             state = lazyListState,
             contentPadding = PaddingValues(
-                top = currentTopBarHeightDp + 8.dp,
+                top = currentTopBarHeightDp + 12.dp,
                 bottom = MiniPlayerHeight +
                     WindowInsets.navigationBars
                         .asPaddingValues()
-                        .calculateBottomPadding() + 12.dp,
+                        .calculateBottomPadding() + 16.dp,
             ),
             modifier = Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -273,6 +276,7 @@ fun AboutScreen(
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp),
                     )
+                    Spacer(modifier = Modifier.height(12.dp))
                 }
             }
 
@@ -284,13 +288,12 @@ fun AboutScreen(
                     },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
-                        .padding(top = 8.dp),
+                        .padding(horizontal = 16.dp),
                 )
             }
 
             item(key = "app_update_card") {
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(12.dp))
                 AppUpdateCard(
                     currentVersion = versionName,
                     isChecking = isCheckingUpdates,
@@ -314,14 +317,14 @@ fun AboutScreen(
                 Spacer(modifier = Modifier.height(24.dp))
                 Text(
                     text = stringResource(R.string.ui_label_app_information),
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 24.dp)
+                        .padding(horizontal = 28.dp)
                 )
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(8.dp))
             }
 
             item(key = "more_actions_list") {
@@ -329,43 +332,16 @@ fun AboutScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    // Rate App Card (Star us on GitHub) - Dummy and Disabled
-                    RateAppCard()
-                    
-                    // Share Card - Dummy and Disabled
-                    ShareAppCard()
-                    
-                    // Privacy Policy Card - Active
+                    RateAppCard(shape = aboutGroupedShape(index = 0, count = 4))
+                    ShareAppCard(shape = aboutGroupedShape(index = 1, count = 4))
                     PrivacyPolicyCard(
+                        shape = aboutGroupedShape(index = 2, count = 4),
                         onClick = { showPrivacyDialog = true }
                     )
-                }
-            }
-
-            item(key = "licenses_title") {
-                Spacer(modifier = Modifier.height(24.dp))
-                Text(
-                    text = stringResource(R.string.about_licenses_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 24.dp)
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-            }
-
-            item(key = "licenses_list") {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
                     LicensesAndAttributionsCard(
+                        shape = aboutGroupedShape(index = 3, count = 4),
                         onClick = { navController.navigateSafely(Screen.Licenses.route) }
                     )
                 }
@@ -409,112 +385,95 @@ private fun AboutHeroCard(
     onVersionLongPress: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val heroShape = AbsoluteSmoothCornerShape(24.dp, 60)
+    val heroShape = AbsoluteSmoothCornerShape(28.dp, 60)
+    val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
+    val commitHash = com.unshoo.pixelmusic.BuildConfig.GIT_COMMIT_HASH
+    val isReleaseBuild = com.unshoo.pixelmusic.BuildConfig.IS_RELEASE_BUILD
+    val displayVersion = if (!isReleaseBuild && commitHash.isNotBlank()) {
+        "v$versionName #$commitHash"
+    } else {
+        "v$versionName"
+    }
 
     Surface(
         modifier = modifier,
         shape = heroShape,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        tonalElevation = 2.dp,
+        color = MaterialTheme.colorScheme.surfaceContainer,
     ) {
-        Box(
-            modifier = Modifier.fillMaxWidth(),
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 16.dp),
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(56.dp),
                 ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(52.dp),
-                        tonalElevation = 2.dp,
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                painter = painterResource(R.drawable.pixelmusic_base_monochrome),
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.size(36.dp),
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.width(12.dp))
-
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.about_app_name),
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = GoogleSansRounded,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = stringResource(R.string.about_tagline),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            painter = painterResource(R.drawable.pixelmusic_base_monochrome),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(36.dp),
                         )
                     }
                 }
 
-                val context = LocalContext.current
-                val commitHash = com.unshoo.pixelmusic.BuildConfig.GIT_COMMIT_HASH
-                val isReleaseBuild = com.unshoo.pixelmusic.BuildConfig.IS_RELEASE_BUILD
-                val displayVersion = if (!isReleaseBuild && commitHash.isNotBlank()) {
-                    "v$versionName #$commitHash"
-                } else {
-                    "v$versionName"
-                }
+                Spacer(modifier = Modifier.width(14.dp))
 
-                Box(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.secondaryContainer)
-                        .pointerInput(Unit) {
-                            detectTapGestures(
-                                onTap = {
-                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                                    val clip = android.content.ClipData.newPlainText("PixelMusic Version", displayVersion)
-                                    clipboard.setPrimaryClip(clip)
-                                    android.widget.Toast.makeText(context, context.getString(R.string.ui_message_copied_1_s, displayVersion), android.widget.Toast.LENGTH_SHORT).show()
-                                },
-                                onLongPress = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    onVersionLongPress()
-                                },
-                            )
-                        },
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     Text(
-                        text = displayVersion,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        text = stringResource(R.string.about_app_name),
+                        style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
+                        fontFamily = GoogleSansRounded,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = stringResource(R.string.about_tagline),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        lineHeight = 19.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                CommunitySignalsRow()
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                SocialLinksColumn()
             }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            CommunitySignalsRow(
+                displayVersion = displayVersion,
+                onVersionClick = {
+                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    val clip = android.content.ClipData.newPlainText("PixelMusic Version", displayVersion)
+                    clipboard.setPrimaryClip(clip)
+                    android.widget.Toast.makeText(
+                        context,
+                        context.getString(R.string.ui_message_copied_1_s, displayVersion),
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                },
+                onVersionLongPress = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onVersionLongPress()
+                },
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            SocialLinksColumn()
         }
     }
 }
@@ -522,197 +481,132 @@ private fun AboutHeroCard(
 @Composable
 private fun SocialLinksColumn() {
     val context = LocalContext.current
-    val buttonShape = AbsoluteSmoothCornerShape(16.dp, 60)
+    var showDonateDialog by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
-        var showDonateDialog by remember { mutableStateOf(false) }
+        // Donate for Support
+        SocialLinkRow(
+            title = stringResource(R.string.about_donate_support_title),
+            subtitle = stringResource(R.string.about_donate_support_desc),
+            iconRes = R.drawable.rounded_favorite_24,
+            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+            iconContainerColor = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.2f),
+            shape = aboutGroupedShape(index = 0, count = 3, outerRadius = 18.dp, innerRadius = 6.dp),
+            onClick = { showDonateDialog = true },
+        )
 
-        // Donate for Support button
-        Surface(
+        // Telegram
+        SocialLinkRow(
+            title = "Telegram",
+            subtitle = stringResource(R.string.ui_label_t_me_pixelmusicapp),
+            iconRes = R.drawable.telegram,
+            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            iconContainerColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.2f),
+            shape = aboutGroupedShape(index = 1, count = 3, outerRadius = 18.dp, innerRadius = 6.dp),
+            onClick = {
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/PixelMusicApp"))
+                try { context.startActivity(intent) } catch (_: ActivityNotFoundException) { }
+            },
+        )
+
+        // GitHub
+        SocialLinkRow(
+            title = "GitHub",
+            subtitle = stringResource(R.string.ui_label_ianshulyadav_pixelmusicapp),
+            iconRes = R.drawable.github,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            subtitleColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            iconContainerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+            shape = aboutGroupedShape(index = 2, count = 3, outerRadius = 18.dp, innerRadius = 6.dp),
+            onClick = {
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/ianshulyadav/PixelMusicApp"))
+                try { context.startActivity(intent) } catch (_: ActivityNotFoundException) { }
+            },
+        )
+    }
+
+    if (showDonateDialog) {
+        DonateOptionsDialog(
+            onDismiss = { showDonateDialog = false }
+        )
+    }
+}
+
+@Composable
+private fun SocialLinkRow(
+    title: String,
+    subtitle: String,
+    @DrawableRes iconRes: Int,
+    containerColor: Color,
+    contentColor: Color,
+    iconContainerColor: Color,
+    shape: Shape,
+    onClick: () -> Unit,
+    subtitleColor: Color = contentColor.copy(alpha = 0.78f),
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .clickable(onClick = onClick),
+        shape = shape,
+        color = containerColor,
+    ) {
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable {
-                    showDonateDialog = true
-                },
-            shape = buttonShape,
-            color = MaterialTheme.colorScheme.tertiaryContainer,
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            Surface(
+                shape = CircleShape,
+                color = iconContainerColor,
+                modifier = Modifier.size(40.dp),
             ) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.2f),
-                    modifier = Modifier.size(36.dp),
-                ) {
-                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                        Icon(
-                            painter = painterResource(R.drawable.rounded_favorite_24),
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.width(12.dp))
-
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.about_donate_support_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onTertiaryContainer,
-                        maxLines = 1,
-                    )
-                    Text(
-                        text = stringResource(R.string.about_donate_support_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.75f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                    Icon(
+                        painter = painterResource(iconRes),
+                        contentDescription = null,
+                        tint = contentColor,
+                        modifier = Modifier.size(20.dp),
                     )
                 }
+            }
 
-                Icon(
-                    imageVector = Icons.Rounded.ChevronRight,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.8f),
-                    modifier = Modifier.size(20.dp),
+            Spacer(modifier = Modifier.width(14.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = contentColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = subtitleColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
-        }
 
-        if (showDonateDialog) {
-            DonateOptionsDialog(
-                onDismiss = { showDonateDialog = false }
+            Spacer(modifier = Modifier.width(8.dp))
+
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                tint = contentColor.copy(alpha = 0.72f),
+                modifier = Modifier.size(20.dp),
             )
-        }
-
-        // Telegram button
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable {
-                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/PixelMusicApp"))
-                    try { context.startActivity(intent) } catch (_: ActivityNotFoundException) { }
-                },
-            shape = buttonShape,
-            color = MaterialTheme.colorScheme.secondaryContainer,
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.2f),
-                    modifier = Modifier.size(36.dp),
-                ) {
-                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                        Icon(
-                            painter = painterResource(R.drawable.telegram),
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.width(12.dp))
-
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Telegram",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        maxLines = 1,
-                    )
-                    Text(
-                        text = stringResource(R.string.ui_label_t_me_pixelmusicapp),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.75f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-
-                Icon(
-                    imageVector = Icons.Rounded.ChevronRight,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f),
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-        }
-
-        // GitHub button
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable {
-                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/ianshulyadav/PixelMusicApp"))
-                    try { context.startActivity(intent) } catch (_: ActivityNotFoundException) { }
-                },
-            shape = buttonShape,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
-                    modifier = Modifier.size(36.dp),
-                ) {
-                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                        Icon(
-                            painter = painterResource(R.drawable.github),
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.width(12.dp))
-
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "GitHub",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                    )
-                    Text(
-                        text = stringResource(R.string.ui_label_ianshulyadav_pixelmusicapp),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-
-                Icon(
-                    imageVector = Icons.Rounded.ChevronRight,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                    modifier = Modifier.size(20.dp),
-                )
-            }
         }
     }
 }
@@ -1079,45 +973,85 @@ private fun UpiPaymentDialog(
     )
 }
 
+private fun aboutGroupedShape(
+    index: Int,
+    count: Int,
+    outerRadius: Dp = 24.dp,
+    innerRadius: Dp = 4.dp,
+): RoundedCornerShape = when {
+    count <= 1 -> RoundedCornerShape(outerRadius)
+    index == 0 -> RoundedCornerShape(
+        topStart = outerRadius,
+        topEnd = outerRadius,
+        bottomStart = innerRadius,
+        bottomEnd = innerRadius,
+    )
+    index == count - 1 -> RoundedCornerShape(
+        topStart = innerRadius,
+        topEnd = innerRadius,
+        bottomStart = outerRadius,
+        bottomEnd = outerRadius,
+    )
+    else -> RoundedCornerShape(innerRadius)
+}
+
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
-private fun CommunitySignalsRow() {
-    Column(
+private fun CommunitySignalsRow(
+    displayVersion: String,
+    onVersionClick: () -> Unit,
+    onVersionLongPress: () -> Unit,
+) {
+    FlowRow(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        Surface(
+            modifier = Modifier
+                .clip(CircleShape)
+                .combinedClickable(
+                    role = Role.Button,
+                    onClick = onVersionClick,
+                    onLongClick = onVersionLongPress,
+                ),
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.secondaryContainer,
         ) {
-            SignalChip(
-                label = stringResource(R.string.about_signal_open_source),
-                icon = Icons.Rounded.Public
-            )
-            SignalChip(
-                label = stringResource(R.string.about_signal_community_first),
-                icon = Icons.Rounded.AutoAwesome
+            Text(
+                text = displayVersion,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
-        Row(
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            SignalChip(
-                label = stringResource(R.string.about_signal_material3),
-                icon = Icons.Rounded.Palette
-            )
-        }
+        SignalChip(
+            label = stringResource(R.string.about_signal_open_source),
+            icon = Icons.Rounded.Public,
+        )
+        SignalChip(
+            label = stringResource(R.string.about_signal_community_first),
+            icon = Icons.Rounded.AutoAwesome,
+        )
+        SignalChip(
+            label = stringResource(R.string.about_signal_material3),
+            icon = Icons.Rounded.Palette,
+        )
     }
 }
 
 @Composable
-private fun SignalChip(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector) {
+private fun SignalChip(label: String, icon: ImageVector) {
     Surface(
         shape = CircleShape,
         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -1140,186 +1074,133 @@ private fun SignalChip(label: String, icon: androidx.compose.ui.graphics.vector.
 }
 
 @Composable
-private fun RateAppCard() {
-    val context = LocalContext.current
+private fun AboutInfoRow(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    shape: Shape,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    trailingIcon: ImageVector = Icons.Rounded.ChevronRight,
+    subtitleMaxLines: Int = 1,
+) {
     Surface(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .clickable {
-                val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/ianshulyadav/ThePixelMusic"))
-                try { context.startActivity(intent) } catch (_: ActivityNotFoundException) { }
-            },
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+            .clip(shape)
+            .clickable(onClick = onClick),
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainer,
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 16.dp),
+                .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Surface(
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
-                modifier = Modifier.size(44.dp),
+                modifier = Modifier.size(40.dp),
             ) {
                 Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
                     Icon(
-                        imageVector = Icons.Rounded.Star,
+                        imageVector = icon,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(24.dp),
+                        modifier = Modifier.size(20.dp),
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.width(16.dp))
+            Spacer(modifier = Modifier.width(14.dp))
 
-            Column(modifier = Modifier.weight(1f)) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
                 Text(
-                    text = stringResource(R.string.ui_label_rate_pixelmusic),
+                    text = title,
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                )
-                Text(
-                    text = stringResource(R.string.ui_label_star_us_on_github),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = subtitleMaxLines,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
+
+            Spacer(modifier = Modifier.width(8.dp))
+
+            Icon(
+                imageVector = trailingIcon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                modifier = Modifier.size(if (trailingIcon == Icons.AutoMirrored.Rounded.OpenInNew) 18.dp else 20.dp),
+            )
         }
     }
 }
 
 @Composable
-private fun ShareAppCard() {
+private fun RateAppCard(shape: Shape) {
     val context = LocalContext.current
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable {
-                val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                    type = "text/plain"
-                    putExtra(Intent.EXTRA_SUBJECT, "PixelMusic")
-                    putExtra(
-                        Intent.EXTRA_TEXT,
-                        "Check out PixelMusic - the privacy-first audio player: https://github.com/ianshulyadav/ThePixelMusic"
-                    )
-                }
-                val chooser = Intent.createChooser(shareIntent, "Share PixelMusic via")
-                try {
-                    context.startActivity(chooser)
-                } catch (_: ActivityNotFoundException) { }
-            },
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
-                modifier = Modifier.size(44.dp),
-            ) {
-                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                    Icon(
-                        imageVector = Icons.Rounded.Share,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(24.dp),
-                    )
-                }
-            }
+    AboutInfoRow(
+        title = stringResource(R.string.ui_label_rate_pixelmusic),
+        subtitle = stringResource(R.string.ui_label_star_us_on_github),
+        icon = Icons.Rounded.Star,
+        shape = shape,
+        trailingIcon = Icons.AutoMirrored.Rounded.OpenInNew,
+        onClick = {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/ianshulyadav/ThePixelMusic"))
+            try { context.startActivity(intent) } catch (_: ActivityNotFoundException) { }
+        },
+    )
+}
 
-            Spacer(modifier = Modifier.width(16.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.ui_label_share_app),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                )
-                Text(
-                    text = stringResource(R.string.ui_label_recommend_pixelmusic_to_others),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+@Composable
+private fun ShareAppCard(shape: Shape) {
+    val context = LocalContext.current
+    AboutInfoRow(
+        title = stringResource(R.string.ui_label_share_app),
+        subtitle = stringResource(R.string.ui_label_recommend_pixelmusic_to_others),
+        icon = Icons.Rounded.Share,
+        shape = shape,
+        onClick = {
+            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, "PixelMusic")
+                putExtra(
+                    Intent.EXTRA_TEXT,
+                    "Check out PixelMusic - the privacy-first audio player: https://github.com/ianshulyadav/ThePixelMusic"
                 )
             }
-        }
-    }
+            val chooser = Intent.createChooser(shareIntent, "Share PixelMusic via")
+            try {
+                context.startActivity(chooser)
+            } catch (_: ActivityNotFoundException) { }
+        },
+    )
 }
 
 @Composable
 private fun PrivacyPolicyCard(
-    onClick: () -> Unit
+    shape: Shape,
+    onClick: () -> Unit,
 ) {
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
-                modifier = Modifier.size(44.dp),
-            ) {
-                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                    Icon(
-                        imageVector = Icons.Rounded.Lock,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(24.dp),
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.width(16.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.about_privacy_policy_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                )
-                Text(
-                    text = stringResource(R.string.about_privacy_policy_desc),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-
-            Icon(
-                imageVector = Icons.Rounded.ChevronRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                modifier = Modifier.size(24.dp),
-            )
-        }
-    }
+    AboutInfoRow(
+        title = stringResource(R.string.about_privacy_policy_title),
+        subtitle = stringResource(R.string.about_privacy_policy_desc),
+        icon = Icons.Rounded.Lock,
+        shape = shape,
+        onClick = onClick,
+    )
 }
 
 @Composable
@@ -1507,63 +1388,18 @@ private fun PrivacySection(title: String, body: String) {
 
 @Composable
 private fun LicensesAndAttributionsCard(
+    shape: Shape,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
-                modifier = Modifier.size(44.dp),
-            ) {
-                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                    Icon(
-                        imageVector = Icons.Rounded.Balance,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(24.dp),
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.width(16.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.about_licenses_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                )
-                Text(
-                    text = stringResource(R.string.about_licenses_subtitle),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-
-            Icon(
-                imageVector = Icons.Rounded.ChevronRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                modifier = Modifier.size(24.dp),
-            )
-        }
-    }
+    AboutInfoRow(
+        title = stringResource(R.string.about_licenses_title),
+        subtitle = stringResource(R.string.about_licenses_subtitle),
+        icon = Icons.Rounded.Balance,
+        shape = shape,
+        subtitleMaxLines = 2,
+        onClick = onClick,
+        modifier = modifier,
+    )
 }
 

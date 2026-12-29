@@ -31,7 +31,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
@@ -138,30 +143,58 @@ fun SupportersTicker(
     }
     val tickerCd = stringResource(R.string.supporters_ticker_cd, sentence)
 
-    Text(
-        text = tickerText,
-        style = MaterialTheme.typography.labelMedium,
-        fontWeight = FontWeight.Medium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 1,
-        softWrap = false,
-        overflow = if (reducedMotion) TextOverflow.Ellipsis else TextOverflow.Clip,
+    Surface(
         modifier = modifier
-            .padding(start = 6.dp)
-            .semantics { contentDescription = tickerCd }
-            .padding(vertical = 3.dp)
-            .then(
-                if (reducedMotion) Modifier else Modifier.basicMarquee(
-                    iterations = Int.MAX_VALUE,
-                    animationMode = MarqueeAnimationMode.Immediately,
-                    repeatDelayMillis = 0,
-                    initialDelayMillis = 400,
-                    // Same gap where the loop wraps around.
-                    spacing = MarqueeSpacing { _, _ -> (12.sp.toPx() * 0.5f * TickerGapLetters).roundToInt() },
-                    velocity = 26.dp,
+            .fillMaxWidth()
+            .semantics(mergeDescendants = true) { contentDescription = tickerCd },
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Text(
+            text = tickerText,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false,
+            overflow = if (reducedMotion) TextOverflow.Ellipsis else TextOverflow.Clip,
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(
+                    if (reducedMotion) {
+                        Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                    } else {
+                        Modifier
+                            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                            .drawWithContent {
+                                drawContent()
+                                if (size.width > 0f) {
+                                    val fadeFraction = (24.dp.toPx() / size.width).coerceIn(0f, 0.25f)
+                                    drawRect(
+                                        brush = Brush.horizontalGradient(
+                                            0f to Color.Transparent,
+                                            fadeFraction to Color.Black,
+                                            1f - fadeFraction to Color.Black,
+                                            1f to Color.Transparent,
+                                        ),
+                                        blendMode = BlendMode.DstIn,
+                                    )
+                                }
+                            }
+                            .basicMarquee(
+                                iterations = Int.MAX_VALUE,
+                                animationMode = MarqueeAnimationMode.Immediately,
+                                repeatDelayMillis = 0,
+                                initialDelayMillis = 400,
+                                // Same gap where the loop wraps around.
+                                spacing = MarqueeSpacing { _, _ -> (12.sp.toPx() * 0.5f * TickerGapLetters).roundToInt() },
+                                velocity = 26.dp,
+                            )
+                            .padding(vertical = 7.dp)
+                    },
                 ),
-            ),
-    )
+        )
+    }
 }
 
 private data class TierStyle(val container: Color, val content: Color, val accent: Color)
