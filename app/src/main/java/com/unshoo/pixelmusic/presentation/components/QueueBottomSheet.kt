@@ -156,6 +156,7 @@ import com.unshoo.pixelmusic.presentation.components.AutoScrollingText
 import com.unshoo.pixelmusic.presentation.components.SmartImage
 import com.unshoo.pixelmusic.presentation.components.subcomps.PlayingEqIcon
 import com.unshoo.pixelmusic.presentation.components.subcomps.ArtworkDownloadedBadge
+import com.unshoo.pixelmusic.presentation.components.subcomps.ArtworkSpotifyBadge
 import com.unshoo.pixelmusic.presentation.components.subcomps.rememberIsDownloaded
 import com.unshoo.pixelmusic.presentation.components.player.AnimatedPlaybackControls
 import com.unshoo.pixelmusic.presentation.viewmodel.PlayerUiState
@@ -2070,8 +2071,10 @@ fun QueuePlaylistSongItem(
                             contentScale = ContentScale.Crop,
                             targetSize = SmartImageCompactListTargetSize
                         )
-                        if (rememberIsDownloaded(song)) {
-                            ArtworkDownloadedBadge(ringColor = backgroundColor)
+                        val downloaded = rememberIsDownloaded(song)
+                        if (downloaded) ArtworkDownloadedBadge(ringColor = backgroundColor)
+                        if (song.isSpotifyRecommendation) {
+                            ArtworkSpotifyBadge(ringColor = backgroundColor, downloaded = downloaded)
                         }
                     }
 

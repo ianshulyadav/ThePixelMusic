@@ -13,6 +13,7 @@ import kotlinx.coroutines.launch
 @ViewModelScoped
 class QueueUndoStateHolder @Inject constructor() {
     private var queueItemUndoTimerJob: Job? = null
+    private var restorePending: (() -> Unit)? = null
 
     fun removeSongFromQueue(
         scope: CoroutineScope,
@@ -39,7 +40,17 @@ class QueueUndoStateHolder @Inject constructor() {
         val removedSong = currentQueue.find { it.id == songId } ?: return
 
         controller.removeMediaItem(indexToRemove)
+        showUndo(scope, removedSong, indexToRemove, updateUiState)
+    }
 
+    internal fun showUndo(
+        scope: CoroutineScope,
+        removedSong: Song,
+        indexToRemove: Int,
+        updateUiState: (((PlayerUiState) -> PlayerUiState) -> Unit),
+        restore: (() -> Unit)? = null,
+    ) {
+        restorePending = restore
         updateUiState {
             it.copy(
                 showQueueItemUndoBar = true,
@@ -51,14 +62,9 @@ class QueueUndoStateHolder @Inject constructor() {
         queueItemUndoTimerJob?.cancel()
         queueItemUndoTimerJob = scope.launch {
             delay(4000L)
-            if (getUiState().showQueueItemUndoBar) {
-                updateUiState {
-                    it.copy(
-                        showQueueItemUndoBar = false,
-                        lastRemovedQueueSong = null,
-                        lastRemovedQueueIndex = -1
-                    )
-                }
+            restorePending = null
+            updateUiState {
+                it.copy(showQueueItemUndoBar = false, lastRemovedQueueSong = null, lastRemovedQueueIndex = -1)
             }
         }
     }
@@ -73,8 +79,12 @@ class QueueUndoStateHolder @Inject constructor() {
         val index = uiState.lastRemovedQueueIndex
         if (index < 0) return
 
-        mediaController?.let { controller ->
-            val mediaItem = MediaItemBuilder.build(song)
+        val pending = restorePending
+        if (pending != null) {
+            pending()
+        } else mediaController?.let { controller ->
+            val mediaItem = if (song.isSpotifyRecommendation) MediaItemBuilder.spotifyRecommendation(song)
+                else MediaItemBuilder.build(song)
             val insertAt = index.coerceAtMost(controller.mediaItemCount)
             controller.addMediaItem(insertAt, mediaItem)
         }
@@ -86,6 +96,7 @@ class QueueUndoStateHolder @Inject constructor() {
         updateUiState: (((PlayerUiState) -> PlayerUiState) -> Unit),
     ) {
         queueItemUndoTimerJob?.cancel()
+        restorePending = null
         updateUiState {
             it.copy(
                 showQueueItemUndoBar = false,

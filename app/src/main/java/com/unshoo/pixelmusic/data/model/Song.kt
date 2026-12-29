@@ -44,6 +44,8 @@ data class Song(
     val youtubeId: String? = null, // YouTube video ID for dynamic streaming
     val albumBrowseId: String? = null, // YouTube album browse ID
     val isDisliked: Boolean = false,
+    // Only for the current playback queue. Never stored in the song library.
+    val isSpotifyRecommendation: Boolean = false,
 ) : Parcelable {
     /**
      * Returns the display string for artists.

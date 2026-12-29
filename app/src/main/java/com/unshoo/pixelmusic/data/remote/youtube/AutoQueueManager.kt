@@ -455,8 +455,13 @@ object AutoQueueManager {
             }
             // When a lazy Spotify seed session is active, wait until < 10 upcoming tracks remain
             // so we keep at least 10 songs queued without flooding with YouTube Music radio tracks.
-            if (spotifySeedManager.hasActiveSession() && remaining > SPOTIFY_REFILL_THRESHOLD) {
-                return
+            if (remaining > SPOTIFY_REFILL_THRESHOLD) {
+                val spotifyTail = withContext(Dispatchers.Main) {
+                    val player = livePlayer() ?: return@withContext false
+                    player.mediaItemCount > 0 &&
+                        MediaItemBuilder.isSpotifyRecommendation(player.getMediaItemAt(player.mediaItemCount - 1))
+                }
+                if (spotifySeedManager.hasActiveSession() || spotifyTail) return
             }
             if (remaining <= SPOTIFY_REFILL_THRESHOLD) {
                 loadSessionRecentPlayedOnce()
@@ -516,7 +521,8 @@ object AutoQueueManager {
                                 if (generation != refillGeneration.get()) return@resolveNextBatchForRefill false
                                 withContext(Dispatchers.Main) {
                                     val p = livePlayer() ?: return@withContext false
-                                    (p.isPlaying || p.playWhenReady) &&
+                                    !spotifySeedManager.hasInstantQueue() &&
+                                        (p.isPlaying || p.playWhenReady) &&
                                         p.currentMediaItem?.mediaId == curMediaId &&
                                         computeRemainingUpcoming(p) <= SPOTIFY_REFILL_THRESHOLD
                                 }
@@ -528,18 +534,26 @@ object AutoQueueManager {
                         Timber.tag(TAG).d(e, "Spotify queue refill unavailable, falling back")
                         emptyList()
                     }
-                    if (generation != refillGeneration.get()) return
-                    if (spotifySongs.isNotEmpty()) {
-                        val spotifyItems = spotifySongs.map { MediaItemBuilder.build(it) }
+                    if (generation != refillGeneration.get() || spotifySeedManager.hasInstantQueue()) return
+                    val spotifyItems = spotifySongs.map(MediaItemBuilder::spotifyRecommendation)
+                    val stillValid = withContext(Dispatchers.Main) {
+                        val player = livePlayer() ?: return@withContext false
+                        if (generation != refillGeneration.get() || spotifySeedManager.hasInstantQueue() ||
+                            player.currentMediaItem?.mediaId != curMediaId || !player.playWhenReady ||
+                            computeRemainingUpcoming(player) > SPOTIFY_REFILL_THRESHOLD
+                        ) return@withContext false
+                        if (spotifyItems.isNotEmpty()) {
+                            player.addMediaItems(spotifyItems)
+                            onQueueItemsAddedCallback?.invoke()
+                        }
+                        true
+                    }
+                    if (!stillValid) return
+                    if (spotifyItems.isNotEmpty()) {
                         for (item in spotifyItems) {
                             val yt = YouTubeIdUtils.extractVideoId(item.mediaId)
                             if (yt.isNotBlank()) sessionQueuedIds.add(yt)
                             sessionQueuedIds.add(item.mediaId)
-                        }
-                        withContext(Dispatchers.Main) {
-                            if (generation != refillGeneration.get()) return@withContext
-                            livePlayer()?.addMediaItems(spotifyItems)
-                            onQueueItemsAddedCallback?.invoke()
                         }
                         Timber.tag(TAG).d("Spotify refill appended %d items", spotifyItems.size)
                         return

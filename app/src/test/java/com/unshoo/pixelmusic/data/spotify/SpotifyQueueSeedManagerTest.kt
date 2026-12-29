@@ -1,0 +1,50 @@
+package com.unshoo.pixelmusic.data.spotify
+
+import android.content.Context
+import com.unshoo.pixelmusic.data.listenbrainz.MixTrack
+import com.unshoo.pixelmusic.data.model.Song
+import com.unshoo.pixelmusic.data.repository.MusicRepository
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SpotifyQueueSeedManagerTest {
+    @Test fun staleRefillKeepsItsCachedTracksForNextRequest() = runBlocking {
+        val context = mockk<Context>()
+        every { context.applicationContext } returns context
+        val settings = mockk<SpotifyPreferences>()
+        every { settings.seedingEnabled } returns flowOf(true)
+        every { settings.isConnected } returns flowOf(true)
+        val sync = mockk<SpotifyPlaylistSyncCoordinator>()
+        val music = mockk<MusicRepository>()
+        val manager = SpotifyQueueSeedManager(context, settings, mockk(), sync, music)
+        val tracks = (1..8).map { MixTrack("Title $it", "Artist $it") }
+        val songs = tracks.mapIndexed { i, track ->
+            Song.emptySong().copy(id = "id$i", title = track.name, artist = track.artist, youtubeId = "v$i")
+        }
+        tracks.forEachIndexed { i, track ->
+            every { sync.lookupCachedMatchId(match { it.title == track.name }) } returns songs[i].id
+        }
+        every { sync.flushMatchCache() } returns Unit
+        coEvery { music.getSongsByIdsOnce(any()) } returns songs
+        coEvery { music.insertYoutubeSongs(any()) } returns Unit
+        manager.activateSession(SpotifySeedSession("seed", "track", tracks))
+        suspend fun refill(valid: suspend () -> Boolean) = manager.resolveNextBatchForRefill(
+            seedTitle = "Seed", seedArtist = "Artist", seedDurationMs = 0L, remainingUpcoming = 1,
+            excludeIds = emptySet(), excludeVideoIds = emptySet(), excludeSignatures = emptySet(),
+            filterCoverAndLofi = false, filterKeywords = emptyList(), isStillValid = valid,
+        )
+        var checks = 0
+        assertTrue(refill { ++checks == 1 }.isEmpty())
+        assertEquals(songs.take(4), refill { true })
+        assertEquals(songs.drop(4), refill { true })
+        coVerify(exactly = 0) { sync.search(any()) }
+        coVerify(exactly = 3) { music.getSongsByIdsOnce(any()) }
+    }
+}

@@ -27,6 +27,16 @@ object MediaItemBuilder {
     internal fun asManuallyQueued(item: MediaItem): MediaItem =
         withQueueMetadata(item) { putBoolean(EXTRA_MANUAL_QUEUE_ITEM, true) }
 
+    private const val EXTRA_SPOTIFY_RECOMMENDATION = "com.unshoo.pixelmusic.SPOTIFY_RECOMMENDATION"
+
+    internal fun isSpotifyRecommendation(item: MediaItem): Boolean =
+        item.mediaMetadata.extras?.getBoolean(EXTRA_SPOTIFY_RECOMMENDATION) == true
+
+    internal fun asSpotifyRecommendation(item: MediaItem): MediaItem =
+        withQueueMetadata(item) { putBoolean(EXTRA_SPOTIFY_RECOMMENDATION, true) }
+
+    internal fun spotifyRecommendation(song: Song): MediaItem = asSpotifyRecommendation(build(song))
+
     private fun withQueueMetadata(item: MediaItem, editExtras: Bundle.() -> Unit): MediaItem {
         val extras = Bundle(item.mediaMetadata.extras ?: Bundle.EMPTY).apply(editExtras)
         return item.buildUpon().setMediaMetadata(item.mediaMetadata.buildUpon().setExtras(extras).build()).build()

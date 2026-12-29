@@ -1,7 +1,11 @@
 package com.unshoo.pixelmusic.presentation.components.subcomps
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.scale
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -128,6 +132,35 @@ fun DownloadedBadge(
                         drawPath(path = tick, color = tickColor, style = stroke)
                     }
                 }
+        )
+    }
+}
+
+/** Share the download badge footprint. Keep both badges visible on downloaded tracks. */
+@Composable
+fun BoxScope.ArtworkSpotifyBadge(
+    ringColor: Color,
+    downloaded: Boolean,
+    size: Dp = 12.dp,
+) {
+    val overhang = size * 0.35f
+    val label = stringResource(R.string.spotify_queue_badge_label)
+    Box(
+        modifier = Modifier
+            .align(if (downloaded) Alignment.BottomStart else Alignment.BottomEnd)
+            .offset(x = if (downloaded) -overhang else overhang, y = overhang)
+            .size(size + 2.dp)
+            .semantics { contentDescription = label }
+            .background(ringColor, CircleShape)
+            .padding(1.dp)
+            .background(Color.Black, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Image(
+            painter = painterResource(R.drawable.ic_spotify),
+            contentDescription = null,
+            // The green disk occupies 20 of the vector’s 24 viewport units.
+            modifier = Modifier.size(size).scale(24f / 20f),
         )
     }
 }

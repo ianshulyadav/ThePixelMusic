@@ -258,7 +258,7 @@ internal suspend fun resolveSeedTrackIdViaPathfinder(
  * - 24h in-memory + optional disk cache keyed by normalized "artist|title|durationSec"
  * - Single-flight mutex so concurrent requests never double-hit Spotify
  * - Minimum spacing between uncached Spotify seed requests
- * - Strict queue threshold (<= 2 tracks remaining) for AutoQueue refills
+ * - Caller-configured low queue threshold for AutoQueue refills
  */
 internal class SpotifySeedPolicy(
     private val ttlMs: Long = DEFAULT_TTL_MS,
@@ -280,7 +280,6 @@ internal class SpotifySeedPolicy(
         if (diskLoaded) return
         synchronized(this) {
             if (diskLoaded) return
-            diskLoaded = true
             val loaded = diskStore?.load().orEmpty()
             val now = clockMs()
             loaded.forEach { (key, entry) ->
@@ -288,6 +287,7 @@ internal class SpotifySeedPolicy(
                     memoryCache[key] = entry
                 }
             }
+            diskLoaded = true
         }
     }
 
@@ -320,14 +320,14 @@ internal class SpotifySeedPolicy(
         isLibrarySyncActive: Boolean,
         remainingUpcoming: Int = 0,
     ): Boolean {
-        if (title.isBlank() || !seedingEnabled || !isConnected || isCooldownActive || isLibrarySyncActive) {
+        if (title.isBlank() || !seedingEnabled || !isConnected) {
             return false
         }
         if (trigger == SpotifySeedTrigger.QUEUE_REFILL && remainingUpcoming > refillMaxRemaining) {
             return false
         }
         if (getCached(title, artist, durationMs) != null) return true
-        if (seedMutex.isLocked) return false
+        if (isCooldownActive || isLibrarySyncActive || seedMutex.isLocked) return false
         val now = clockMs()
         val key = SpotifySeedKey.from(title, artist, durationMs)
         val minSpacing = if (trigger == SpotifySeedTrigger.QUEUE_REFILL) minRefillSpacingMs else minExplicitSpacingMs
@@ -353,8 +353,6 @@ internal class SpotifySeedPolicy(
     ): SpotifySeedFetchOutcome {
         if (title.isBlank()) return SpotifySeedFetchOutcome.Skipped("blank_title")
         if (!seedingEnabled || !isConnected) return SpotifySeedFetchOutcome.Skipped("disabled_or_disconnected")
-        if (isCooldownActive) return SpotifySeedFetchOutcome.Skipped("spotify_cooldown")
-        if (isLibrarySyncActive) return SpotifySeedFetchOutcome.Skipped("library_sync_active")
         if (trigger == SpotifySeedTrigger.QUEUE_REFILL && remainingUpcoming > refillMaxRemaining) {
             return SpotifySeedFetchOutcome.Skipped("queue_not_low")
         }
@@ -364,6 +362,8 @@ internal class SpotifySeedPolicy(
             return SpotifySeedFetchOutcome.Seeded(cached, fromCache = true)
         }
 
+        if (isCooldownActive) return SpotifySeedFetchOutcome.Skipped("spotify_cooldown")
+        if (isLibrarySyncActive) return SpotifySeedFetchOutcome.Skipped("library_sync_active")
         if (!seedMutex.tryLock()) return SpotifySeedFetchOutcome.Skipped("in_flight")
         return try {
             val now = clockMs()
@@ -464,12 +464,10 @@ internal suspend fun resolveSeedBatchSequentially(
     onYoutubeBlocked: (code: Int, retryAfterHeader: String?) -> Unit,
     onMatched: suspend (MixTrack, Song) -> Unit,
     delayFn: suspend (Long) -> Unit = { delay(it) },
+    accept: (Song) -> Boolean = { true },
 ): SeedBatchResolution {
     if (tracks.isEmpty() || batchSize <= 0) {
         return SeedBatchResolution(emptyList(), consumedCount = 0, blockedByYoutubeCooldown = false)
-    }
-    if (isYoutubeCooldownBlocked()) {
-        return SeedBatchResolution(emptyList(), consumedCount = 0, blockedByYoutubeCooldown = true)
     }
 
     val resolved = mutableListOf<Song>()
@@ -479,21 +477,21 @@ internal suspend fun resolveSeedBatchSequentially(
     var blocked = false
 
     for (track in tracks) {
-        if (resolved.size >= batchSize || attempts >= maxSearchAttempts) break
+        if (resolved.size >= batchSize) break
+        val cached = lookupCached(track)
+        if (cached != null) {
+            consumed++
+            if (accept(cached) && seenIds.add(cached.youtubeId ?: cached.id.removePrefix("youtube_"))) {
+                resolved.add(cached)
+            }
+            continue
+        }
+        if (attempts >= maxSearchAttempts) break
         if (isYoutubeCooldownBlocked()) {
             blocked = true
             break
         }
         consumed++
-
-        val cached = lookupCached(track)
-        if (cached != null) {
-            if (seenIds.add(cached.id)) {
-                resolved.add(cached)
-            }
-            continue
-        }
-
         if (delayMs > 0L) delayFn(delayMs)
         if (isYoutubeCooldownBlocked()) {
             blocked = true
@@ -505,6 +503,10 @@ internal suspend fun resolveSeedBatchSequentially(
             searchYoutube(track)
         } catch (e: CancellationException) {
             throw e
+        } catch (e: SpotifySyncStopped) {
+            // The shared search gate has already recorded the cooldown.
+            blocked = true
+            break
         } catch (e: YoutubeSearchBlockedException) {
             onYoutubeBlocked(e.statusCode, e.retryAfterHeader)
             blocked = true
@@ -513,7 +515,7 @@ internal suspend fun resolveSeedBatchSequentially(
             null
         }
 
-        if (matched != null && seenIds.add(matched.id)) {
+        if (matched != null && accept(matched) && seenIds.add(matched.youtubeId ?: matched.id.removePrefix("youtube_"))) {
             onMatched(track, matched)
             resolved.add(matched)
         }

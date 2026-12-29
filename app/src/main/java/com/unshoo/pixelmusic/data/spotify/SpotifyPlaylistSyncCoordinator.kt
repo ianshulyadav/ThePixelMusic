@@ -387,7 +387,7 @@ class SpotifyPlaylistSyncCoordinator @Inject constructor(
     internal fun flushMatchCache() = persistMatchCache()
 
     internal fun checkYoutubeSearchCooldown(forceCheck: Boolean = false): YoutubeCooldownDecision =
-        resolveYoutubeCooldown(forceCheck)
+        if (hasStoredYoutubeCooldown()) resolveYoutubeCooldown(forceCheck) else YoutubeCooldownDecision.Allow
 
     internal fun recordYoutubeSearchBlock(code: Int, retryAfterHeader: String?): Long =
         recordYoutubeCooldown(code, retryAfterHeader)
@@ -452,9 +452,9 @@ class SpotifyPlaylistSyncCoordinator @Inject constructor(
                 val name = knownPlaylistNames[key] ?: "Spotify playlist"
                 updateStatus(if (loadingList) "Loading Spotify playlists…" else "Loading $name…", force = true)
                 try {
-                    spotify.librarySync.withLock {
-                        spotify.checkCooldown()
-                        if (loadingList) {
+                    if (loadingList) {
+                        spotify.librarySync.withLock {
+                            spotify.checkCooldown()
                             fullSync = true
                             prefs.edit().remove(LAST_SYNC_ACCOUNT).apply()
                             val summaries = spotify.fetchUserPlaylists().getOrThrow()
@@ -466,11 +466,14 @@ class SpotifyPlaylistSyncCoordinator @Inject constructor(
                             })
                             // Let small playlists become playable before large collections.
                             work.offer(entries.sortedBy { if (it.trackCount > 0) it.trackCount else Int.MAX_VALUE }.map { it.id })
-                        } else {
-                            val parsed = fetchTracks(key)
-                            if (preferences.syncAccount.first() != account) return
-                            unmatched += matchAndSaveSafe(parsed, parsed.title.ifBlank { name }, account)
                         }
+                    } else {
+                        val parsed = spotify.librarySync.withLock {
+                            spotify.checkCooldown()
+                            fetchTracks(key)
+                        }
+                        if (preferences.syncAccount.first() != account) return
+                        unmatched += matchAndSaveSafe(parsed, parsed.title.ifBlank { name }, account)
                     }
                 } catch (e: CancellationException) {
                     throw e
@@ -519,7 +522,10 @@ class SpotifyPlaylistSyncCoordinator @Inject constructor(
         }
     }
 
-    private suspend fun search(query: String): List<SpotifyCandidate<SongItem>> {
+    // Radio and imports share a single paced search stream, including the first search after a block.
+    private val searchMutex = kotlinx.coroutines.sync.Mutex()
+
+    internal suspend fun search(query: String): List<SpotifyCandidate<SongItem>> = searchMutex.withLock {
         queries[query]?.let { return it }
         if (hasStoredYoutubeCooldown()) {
             val decision = resolveYoutubeCooldown(forceCheck = false)
@@ -531,13 +537,20 @@ class SpotifyPlaylistSyncCoordinator @Inject constructor(
         val wait = nextSearchAt - SystemClock.elapsedRealtime()
         if (wait > 0) delay(wait)
         nextSearchAt = SystemClock.elapsedRealtime() + SEARCH_DELAY_MS
-        val results = YouTube.search(query, YouTube.SearchFilter.FILTER_SONG, exactQuery = true)
-            .getOrThrow().items.filterIsInstance<SongItem>().map {
+        val page = try {
+            YouTube.search(query, YouTube.SearchFilter.FILTER_SONG, exactQuery = true).getOrThrow()
+        } catch (e: ClientRequestException) {
+            val code = e.response.status.value
+            if (code != 403 && code != 429) throw e
+            val minutes = recordYoutubeCooldown(code, e.response.headers["Retry-After"])
+            throw SpotifySyncStopped("YouTube search paused for $minutes min.")
+        }
+        val results = page.items.filterIsInstance<SongItem>().map {
                 SpotifyCandidate(it.id, it.title, it.artists.map { artist -> artist.name }, it.duration, it)
             }
         if (queries.size >= MAX_QUERY_CACHE_ENTRIES) queries.clear()
-        if (results.isNotEmpty()) queries[query] = results
-        return results
+        if (_running.value && results.isNotEmpty()) queries[query] = results
+        results
     }
 
     private var nextSearchAt = 0L

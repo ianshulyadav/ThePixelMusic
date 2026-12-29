@@ -233,12 +233,10 @@ class SpotifyAccountRepository @Inject constructor(
             preferences.getPersonalToken() != token) return@withContext null
 
         val safeLimit = limit.coerceIn(1, SEED_RECOMMENDATION_LIMIT)
-        var apolloReturnedHttp200 = false
         val tracks = fetchSpotifyRecommendationsWithFallback(
             seedTrackId = cleanSeedId,
             apolloRadio = { id ->
                 val json = getJsonOrNull(spotifyApolloRadioUrl(id, safeLimit)) ?: return@fetchSpotifyRecommendationsWithFallback emptyList()
-                apolloReturnedHttp200 = true
                 json.radioTracks(source = "radio-apollo")
                     .filter { it.id != id }
                     .distinctBy { it.id }
@@ -256,7 +254,6 @@ class SpotifyAccountRepository @Inject constructor(
                     .take(safeLimit)
                     .map { it.value }
             },
-            allowFallback = { !apolloReturnedHttp200 },
         )
 
         if (tracks.isEmpty()) null else SpotifySeedResult(cleanSeedId, tracks)

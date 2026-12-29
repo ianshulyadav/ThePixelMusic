@@ -709,4 +709,78 @@ class SpotifySeedPolicyTest {
         assertEquals(listOf("fallback-hash"), triedSearchHashes)
         assertEquals(PathfinderOperationOutcome.ErrorOrMissing, deduped)
     }
+
+    @Test
+    fun instantQueueMarksOnlyRecommendationsAndSkipsKnownDuplicates() {
+        val tracks = (0..4).map { MixTrack("T$it", "A$it") }
+        val cached = fakeSong("cached").copy(id = "-123", youtubeId = "cached")
+        val entries = buildSpotifyQueueEntries(
+            tracks,
+            cachedIds = mapOf(0 to "seed", 1 to "-123", 2 to "again", 3 to "missing"),
+            songs = mapOf("seed" to fakeSong("original"), "-123" to cached, "again" to fakeSong("cached")),
+            allowCached = { it.id != "youtube_original" },
+            pending = { _, index -> fakeSong("pending$index").copy(id = "$SPOTIFY_PENDING_ID_PREFIX$index") },
+        )
+        assertEquals(listOf("T1", "T3", "T4"), entries.map { it.mixTrack.name })
+        assertEquals(listOf(true, false, false), entries.map { it.isResolved })
+        assertTrue(entries.all { it.displaySong.isSpotifyRecommendation })
+        assertFalse(cached.isSpotifyRecommendation)
+    }
+
+    @Test
+    fun cachedRadioWorksDuringSyncAndCooldownWithoutBypassingUserSettings() = runBlocking {
+        val policy = SpotifySeedPolicy()
+        var calls = 0
+        suspend fun attempt(enabled: Boolean, connected: Boolean, busy: Boolean) = policy.seed(
+            title = "Title", artist = "Artist", durationMs = 123_000L,
+            trigger = SpotifySeedTrigger.START_MIX, seedingEnabled = enabled,
+            isConnected = connected, isCooldownActive = busy, isLibrarySyncActive = busy,
+        ) {
+            calls++
+            SpotifySeedResult("seed", listOf(MixTrack("Next", "Artist")))
+        }
+        assertTrue(attempt(true, true, false) is SpotifySeedFetchOutcome.Seeded)
+        assertTrue((attempt(true, true, true) as SpotifySeedFetchOutcome.Seeded).fromCache)
+        assertTrue(attempt(false, true, true) is SpotifySeedFetchOutcome.Skipped)
+        assertTrue(attempt(true, false, true) is SpotifySeedFetchOutcome.Skipped)
+        assertEquals(1, calls)
+    }
+
+    @Test
+    fun refillDeduplicatesLibraryAndNetworkIdsAndStopsAtFirstBlockedLookup() = runBlocking {
+        val tracks = (1..3).map { MixTrack("T$it", "Artist") }
+        val result = resolveSeedBatchSequentially(
+            tracks = tracks,
+            isYoutubeCooldownBlocked = { true },
+            lookupCached = {
+                when (it.name) {
+                    "T1" -> fakeSong("ab").copy(id = "-123", youtubeId = "ab")
+                    "T2" -> fakeSong("ab")
+                    else -> null
+                }
+            },
+            searchYoutube = { error("must not search while blocked") },
+            onYoutubeBlocked = { _, _ -> error("no remote request") },
+            onMatched = { _, _ -> error("no remote match") },
+            delayFn = { error("cached songs should not wait") },
+        )
+        assertEquals(listOf("-123"), result.songs.map { it.id })
+        assertEquals(2, result.consumedCount)
+        assertTrue(result.blockedByYoutubeCooldown)
+    }
+
+    @Test
+    fun excludedCacheHitsAreSkippedWithoutRetryingTheSameSearch() = runBlocking {
+        var searches = 0
+        val result = resolveSeedBatchSequentially(
+            tracks = listOf(MixTrack("Disliked", "Artist"), MixTrack("Other", "Artist")),
+            batchSize = 1, isYoutubeCooldownBlocked = { false },
+            lookupCached = { fakeSong(it.name) },
+            accept = { it.id != "youtube_Disliked" },
+            searchYoutube = { searches++; null },
+            onYoutubeBlocked = { _, _ -> }, onMatched = { _, _ -> },
+        )
+        assertEquals(listOf("youtube_Other"), result.songs.map { it.id })
+        assertEquals(0, searches)
+    }
 }
