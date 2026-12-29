@@ -19,6 +19,7 @@ import com.unshoo.pixelmusic.data.model.Song
 import com.unshoo.pixelmusic.data.network.lyrics.LrcLibApiService
 import com.unshoo.pixelmusic.data.network.lyrics.LrcLibResponse
 import com.unshoo.pixelmusic.data.network.lyrics.LrcRedClient
+import com.unshoo.pixelmusic.data.network.lyrics.LyricsProviderBackoff
 import com.unshoo.pixelmusic.utils.LyricsImportSecurity
 import com.unshoo.pixelmusic.utils.LyricsImportValidationResult
 import com.unshoo.pixelmusic.utils.LogUtils
@@ -201,6 +202,8 @@ class LyricsRepositoryImpl @Inject constructor(
 
     private val lrclibGate = LyricsRequestGate()
     private val lrcRedGate = LyricsRequestGate()
+    // Negative cache for providers that keep failing (401/404/empty search). See LyricsProviderBackoff.
+    private val lyricsBackoff = LyricsProviderBackoff()
 
     private suspend fun runStrategies(strategies: List<RemoteSearchStrategy>): List<LrcLibResponse> {
         for (strategy in strategies) {
@@ -219,6 +222,8 @@ class LyricsRepositoryImpl @Inject constructor(
             title.trim().takeIf { it.isNotBlank() },
             artist?.trim()?.takeIf { it.isNotBlank() },
         ).joinToString(" ")
+        val backoffKey = "lrcred:" + query.lowercase()
+        if (lyricsBackoff.isSuppressed(backoffKey)) return null
         try {
             val fetched = lrcRedGate.request {
                 LrcRedClient.fetch(
@@ -228,7 +233,13 @@ class LyricsRepositoryImpl @Inject constructor(
                     artist = artist,
                     durationMs = song?.duration ?: 0L,
                 )
-            } ?: return null
+            }
+            if (fetched == null) {
+                // Search answered without a usable hit: don't ask again for this query for a while.
+                lyricsBackoff.markFailed(backoffKey, LyricsProviderBackoff.TTL_EMPTY_RESULT_MS)
+                return null
+            }
+            lyricsBackoff.markSucceeded(backoffKey)
             val raw = fetched.lyrics.syncedLrc?.takeIf { it.isNotBlank() }
                 ?: fetched.lyrics.plainText?.takeIf { it.isNotBlank() }
                 ?: return null
@@ -602,6 +613,30 @@ class LyricsRepositoryImpl @Inject constructor(
         }
     }
 
+    /**
+     * [httpGet] for providers with a negative cache: skips the request while [backoffKey] is in a
+     * failure window, and records definitive HTTP failures (401/403/404/429/5xx) for it. Network
+     * exceptions propagate unchanged and are not cached.
+     */
+    private fun httpGetWithBackoff(backoffKey: String, url: String, referer: String? = null): String? {
+        if (lyricsBackoff.isSuppressed(backoffKey)) return null
+        val request = Request.Builder().url(url).get()
+            .header("User-Agent", "Mozilla/5.0 (Android) PixelMusic")
+            .apply { if (referer != null) header("Referer", referer) }
+            .build()
+        return okHttpClient.newCall(request).execute().use { response ->
+            if (response.isSuccessful) {
+                lyricsBackoff.markSucceeded(backoffKey)
+                response.body.string()
+            } else {
+                LyricsProviderBackoff.ttlForHttpStatus(response.code)?.let {
+                    lyricsBackoff.markFailed(backoffKey, it)
+                }
+                null
+            }
+        }
+    }
+
     private fun enc(value: String): String = java.net.URLEncoder.encode(value, "UTF-8")
 
     /**
@@ -638,7 +673,7 @@ class LyricsRepositoryImpl @Inject constructor(
         val title = providerTitle(song).ifBlank { return null }
         val artist = providerArtist(song)
         val durationParam = if (song.duration > 0L) "&d=${song.duration / 1000}" else ""
-        val body = httpGet("$BETTER_LYRICS_URL?s=${enc(title)}&a=${enc(artist)}$durationParam") ?: return null
+        val body = httpGetWithBackoff("betterlyrics", "$BETTER_LYRICS_URL?s=${enc(title)}&a=${enc(artist)}$durationParam") ?: return null
         val ttml = runCatching { org.json.JSONObject(body).optString("ttml") }.getOrNull()
         if (ttml.isNullOrBlank()) return null
         return parsedProviderLyrics(convertAmlTtmlToLrc(ttml), "BetterLyrics")
@@ -699,7 +734,7 @@ class LyricsRepositoryImpl @Inject constructor(
             ) continue
             val id = candidate.optLong("id").takeIf { it > 0L } ?: continue
             // AMLL TTML database: word-by-word lyrics keyed by the NetEase id, when it has the song.
-            val amlTtml = runCatching { httpGet("$AMLLDB_NCM_LYRICS_BASE_URL$id") }.getOrNull()
+            val amlTtml = runCatching { httpGetWithBackoff("amlldb:$id", "$AMLLDB_NCM_LYRICS_BASE_URL$id") }.getOrNull()
             if (!amlTtml.isNullOrBlank() && !amlTtml.contains("歌词不存在")) {
                 convertAmlTtmlToLrc(amlTtml)
                     ?.let { parsedProviderLyrics(it, "AMLL TTML (NetEase)") }
@@ -1111,6 +1146,8 @@ class LyricsRepositoryImpl @Inject constructor(
 
     private suspend fun fetchFromAmlldb(song: Song): Lyrics? = withContext(Dispatchers.IO) {
         val neteaseSongId = resolveNeteaseSongId(song) ?: return@withContext null
+        val backoffKey = "amlldb:$neteaseSongId"
+        if (lyricsBackoff.isSuppressed(backoffKey)) return@withContext null
         val request = Request.Builder()
             .url("$AMLLDB_NCM_LYRICS_BASE_URL$neteaseSongId")
             .get()
@@ -1123,15 +1160,26 @@ class LyricsRepositoryImpl @Inject constructor(
             ) {
                 okHttpClient.newCall(request).execute().use { response ->
                     when {
-                        response.isSuccessful -> response.body.string()
+                        response.isSuccessful -> {
+                            lyricsBackoff.markSucceeded(backoffKey)
+                            response.body.string()
+                        }
                         response.code.isRetryableHttpStatusCode() ->
                             throw IOException("AMLLDB HTTP ${response.code} for songId=$neteaseSongId")
-                        else -> ""
+                        else -> {
+                            LyricsProviderBackoff.ttlForHttpStatus(response.code)?.let {
+                                lyricsBackoff.markFailed(backoffKey, it)
+                            }
+                            ""
+                        }
                     }
                 }
             }
 
-            if (ttml.isBlank() || ttml.contains("歌词不存在")) return@withContext null
+            if (ttml.isBlank() || ttml.contains("歌词不存在")) {
+                lyricsBackoff.markFailed(backoffKey, LyricsProviderBackoff.TTL_NOT_FOUND_MS)
+                return@withContext null
+            }
             val lrc = convertAmlTtmlToLrc(ttml) ?: return@withContext null
             val parsed = LyricsUtils.parseLyrics(lrc)
             if (!parsed.isValid()) return@withContext null
