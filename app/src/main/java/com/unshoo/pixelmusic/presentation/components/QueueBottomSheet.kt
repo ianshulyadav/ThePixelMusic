@@ -624,7 +624,9 @@ fun QueueBottomSheet(
                     onVerticalDrag = { change, dragAmount ->
                         change.consume()
                         dragTotal += dragAmount
-                        dragVelocityTracker.addPosition(change.uptimeMillis, change.position)
+                        // Use cumulative drag instead of local change.position: the header moves
+                        // with the sheet, which otherwise zeros out tracked downward velocity.
+                        dragVelocityTracker.addPosition(change.uptimeMillis, Offset(0f, dragTotal))
                         updatedOnQueueDrag(dragAmount)
                     },
                     onDragEnd = {

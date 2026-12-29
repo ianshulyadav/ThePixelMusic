@@ -32,12 +32,14 @@ internal class QueueSheetController(
     private var dragOffsetCache: Float? = null
     private var pendingDragTarget: Float? = null
     private var dragSnapJob: Job? = null
+    private var dragStartedExpanded: Boolean? = null
 
     private fun resetDragPipeline() {
         dragOffsetCache = null
         pendingDragTarget = null
         dragSnapJob?.cancel()
         dragSnapJob = null
+        dragStartedExpanded = null
     }
 
     private fun launchDragSnapLoopIfNeeded() {
@@ -141,7 +143,9 @@ internal class QueueSheetController(
         val hiddenOffset = hiddenOffsetProvider()
         if (hiddenOffset == 0f || !allowInteractionProvider()) return
         resetDragPipeline()
-        dragOffsetCache = queueSheetOffset.value
+        val startOffset = queueSheetOffset.value
+        dragOffsetCache = startOffset
+        dragStartedExpanded = startOffset <= hiddenOffset * 0.5f
         onShowQueueSheetChange(true)
         scope.launch { queueSheetOffset.stop() }
     }
@@ -162,6 +166,7 @@ internal class QueueSheetController(
 
         // Freeze pending deltas before deciding snap target.
         val settledOffset = pendingDragTarget ?: dragOffsetCache ?: queueSheetOffset.value
+        val startedExpanded = dragStartedExpanded ?: (showQueueSheetProvider() && settledOffset <= hiddenOffset * 0.5f)
         resetDragPipeline()
 
         val isFastUpward = velocity < -520f
@@ -170,14 +175,27 @@ internal class QueueSheetController(
         val hasMeaningfulUpwardTravel = totalDrag < -minFlingTravelPx
         // Quick upward flicks on full player can be short in travel but high in intent.
         val hasQuickUpwardTravel = totalDrag < -(minFlingTravelPx * 0.35f)
+        val hasQuickDownwardTravel = totalDrag > (minFlingTravelPx * 0.35f)
         val shouldExpandFromQuickFling = isFastUpward && hasQuickUpwardTravel
+        val shouldCollapseFromQuickFling = isFastDownward && hasQuickDownwardTravel
         val dragThresholdPx = dragThresholdPxProvider()
-        val shouldExpand = shouldExpandFromQuickFling ||
-            (isFastUpward && hasMeaningfulUpwardTravel) ||
-            (!isFastDownward && (
-                settledOffset < hiddenOffset - dragThresholdPx ||
-                    totalDrag < -dragThresholdPx
-                ))
+        val shouldExpand = if (startedExpanded) {
+            // Closing an open sheet: collapse on a downward flick or once dragged past dragThresholdPx
+            // from the top (not hiddenOffset - dragThresholdPx, which sits ~94% down the screen).
+            when {
+                shouldCollapseFromQuickFling -> false
+                isFastUpward -> true
+                settledOffset > dragThresholdPx -> false
+                else -> true
+            }
+        } else {
+            shouldExpandFromQuickFling ||
+                (isFastUpward && hasMeaningfulUpwardTravel) ||
+                (!isFastDownward && (
+                    settledOffset < hiddenOffset - dragThresholdPx ||
+                        totalDrag < -dragThresholdPx
+                    ))
+        }
 
         animate(shouldExpand)
     }
