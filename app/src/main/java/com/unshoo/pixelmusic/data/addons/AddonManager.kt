@@ -137,7 +137,12 @@ object AddonManager {
             // returning the still-empty list, which made addon sources vanish right after a cold
             // start and let a quick install be overwritten by the late disk load.
             runCatching {
-                kotlinx.coroutines.runBlocking {
+                // PERF: pin the wait to Dispatchers.IO. An unqualified runBlocking parks the
+                // *calling* thread, and ensureLoadedBlocking() is reached from the stream-resolution
+                // path (LosslessStreamResolver.isEnabled -> hasActiveInstalledAddons); when that
+                // path runs on a caller-owned thread it must not be parked for up to
+                // INITIAL_LOAD_WAIT_MS. The reference app qualifies every runBlocking the same way.
+                kotlinx.coroutines.runBlocking(Dispatchers.IO) {
                     kotlinx.coroutines.withTimeoutOrNull(INITIAL_LOAD_WAIT_MS) { initialLoadDone.await() }
                 }
             }

@@ -1042,7 +1042,7 @@ class DualPlayerEngine @Inject constructor(
         invalidateResolvedUri("youtube://$videoId")
         val source = Uri.parse("youtube://$videoId")
         val fresh = runCatching {
-            kotlinx.coroutines.runBlocking {
+            kotlinx.coroutines.runBlocking(Dispatchers.IO) {
                 kotlinx.coroutines.withTimeoutOrNull(LOAD_THREAD_RESOLVE_AWAIT_MS) { resolveCloudUri(source) }
             }
         }.getOrNull() ?: return null
@@ -2722,7 +2722,7 @@ class DualPlayerEngine @Inject constructor(
                     }
 
                     try {
-                        val awaited = kotlinx.coroutines.runBlocking {
+                        val awaited = kotlinx.coroutines.runBlocking(Dispatchers.IO) {
                             kotlinx.coroutines.withTimeoutOrNull(LOAD_THREAD_RESOLVE_AWAIT_MS) {
                                 resolveCloudUri(uri)
                             }

@@ -87,8 +87,13 @@ android {
             )
         }
         jniLibs {
-            // Enable compressed JNI libraries in APK to maintain compact APK filesize
-            useLegacyPackaging = true
+            // PERF: store JNI libraries uncompressed (STORE, not DEFLATE) so the dynamic linker
+            // mmaps them straight out of the APK. With useLegacyPackaging = true every .so had to
+            // be extracted and inflated into the app's lib dir the first time it was loaded - which
+            // for this app is ffmpeg (audio decoding), media3-midi, taglib/jaudiotagger JNI and the
+            // DSP/spatial-audio native libs, i.e. exactly the first-tap and first-playback moments.
+            // Matches the reference build (PixelMusic), where useLegacyPackaging is false.
+            useLegacyPackaging = false
         }
     }
 
