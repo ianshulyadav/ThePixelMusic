@@ -17,6 +17,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
@@ -85,51 +86,29 @@ class MorphingExpressiveShape(private val phase: Float) : Shape {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Shared shimmer brush — call once per screen and pass down to avoid N
-// independent InfiniteTransition instances inside a single LazyColumn.
-// ─────────────────────────────────────────────────────────────────────────────
-
-@Composable
-fun rememberShimmerBrush(): Brush {
-    val colors = MaterialTheme.colorScheme
-    if (com.unshoo.pixelmusic.ui.theme.LocalPerformanceModeEnabled.current) {
-        return androidx.compose.ui.graphics.SolidColor(colors.onSurface.copy(alpha = 0.10f))
-    }
-    val transition = rememberInfiniteTransition(label = "shimmer_transition")
-    val translateAnim = transition.animateFloat(
-        initialValue = -300f,
-        targetValue = 600f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1500, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "shimmer_translation"
-    )
-    val baseColor = colors.onSurface.copy(alpha = 0.08f)
-    val highlightColor = colors.onSurface.copy(alpha = 0.22f)
-    return Brush.linearGradient(
-        colors = listOf(baseColor, highlightColor, baseColor),
-        start = Offset(translateAnim.value, 0f),
-        end = Offset(translateAnim.value + 250f, 0f)
-    )
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
 // ShapeShiftingPlaceholder — retained for backward compat but NOT used in
 // loading paths (it runs heavy geometry math every frame).
 // ─────────────────────────────────────────────────────────────────────────────
 
+// Pre-built morph shapes for every quantized phase step (k / 8 for k in 0..32, the same values the
+// old per-frame `MorphingExpressiveShape(quantizedPhase)` produced). Shapes are stateless, so one
+// shared table replaces a remember/allocation per placeholder and per step.
+private val morphingShapes: Array<MorphingExpressiveShape> =
+    Array(33) { MorphingExpressiveShape(it / 8f) }
+
 @Composable
 fun ShapeShiftingPlaceholder(
     modifier: Modifier = Modifier,
-    shimmerBrush: Brush = rememberShimmerBrush()
+    shimmerState: ShimmerState = rememberShimmerState()
 ) {
     val performanceModeEnabled = com.unshoo.pixelmusic.ui.theme.LocalPerformanceModeEnabled.current
-    val phase = if (performanceModeEnabled) {
-        0f
+    // The morph phase stays a State: it is read only inside graphicsLayer (draw phase), so the
+    // continuous animation no longer recomposes every placeholder on every frame.
+    val phase: androidx.compose.runtime.State<Float>? = if (performanceModeEnabled) {
+        null
     } else {
         val transition = rememberInfiniteTransition(label = "morphing_transition")
-        val animPhase by transition.animateFloat(
+        transition.animateFloat(
             initialValue = 0f,
             targetValue = 4f,
             animationSpec = infiniteRepeatable(
@@ -138,21 +117,17 @@ fun ShapeShiftingPlaceholder(
             ),
             label = "morphing_phase"
         )
-        animPhase
     }
-    // BUGFIX (was: remember(phase) → invalidates every frame because the
-    // animation is continuous): the new MorphingExpressiveShape only
-    // has 4 discrete states (state 0-3) plus the fractional blend
-    // between them, so quantizing phase to 8 buckets (one per ~750ms)
-    // gives visually identical morphing while cutting shape recomputes
-    // by ~8x. With 10 placeholders on screen that's a meaningful
-    // reduction in Path/Skia work per frame.
-    val quantizedPhase = (phase * 8f).toInt() / 8f
-    val shape = remember(quantizedPhase) { MorphingExpressiveShape(quantizedPhase) }
+    // BUGFIX (kept): quantize the phase to 8 steps per unit (~750ms) so the morph shape only
+    // changes 32 times per cycle, not every frame.
     Box(
         modifier = modifier
-            .clip(shape)
-            .background(shimmerBrush)
+            .graphicsLayer {
+                clip = true
+                val step = ((phase?.value ?: 0f) * 8f).toInt().coerceIn(0, 32)
+                shape = morphingShapes[step]
+            }
+            .shimmer(shimmerState)
     )
 }
 
@@ -161,8 +136,8 @@ fun ShapeShiftingPlaceholder(
 // ─────────────────────────────────────────────────────────────────────────────
 
 @Composable
-fun ShimmerBox(modifier: Modifier, shimmerBrush: Brush) {
-    Box(modifier = modifier.background(shimmerBrush))
+fun ShimmerBox(modifier: Modifier, shimmerState: ShimmerState) {
+    Box(modifier = modifier.shimmer(shimmerState))
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -181,7 +156,7 @@ fun ExploreSkeletonGrid(
     paddingValues: PaddingValues = PaddingValues()
 ) {
     // Single shared brush: one InfiniteTransition for the whole screen
-    val shimmerBrush = rememberShimmerBrush()
+    val shimmerState = rememberShimmerState()
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -203,7 +178,7 @@ fun ExploreSkeletonGrid(
                             .width(w)
                             .height(32.dp)
                             .clip(RoundedCornerShape(16.dp))
-                            .background(shimmerBrush)
+                            .shimmer(shimmerState)
                     )
                 }
             }
@@ -217,7 +192,7 @@ fun ExploreSkeletonGrid(
                     .height(80.dp)
                     .padding(horizontal = 16.dp)
                     .clip(AbsoluteSmoothCornerShape(24.dp, 60))
-                    .background(shimmerBrush)
+                    .shimmer(shimmerState)
             )
         }
 
@@ -237,14 +212,14 @@ fun ExploreSkeletonGrid(
                             .width(120.dp)
                             .height(22.dp)
                             .clip(RoundedCornerShape(6.dp))
-                            .background(shimmerBrush)
+                            .shimmer(shimmerState)
                     )
                     Box(
                         modifier = Modifier
                             .width(64.dp)
                             .height(36.dp)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(shimmerBrush)
+                            .shimmer(shimmerState)
                     )
                 }
                 Spacer(modifier = Modifier.height(10.dp))
@@ -259,7 +234,7 @@ fun ExploreSkeletonGrid(
                         Column(modifier = Modifier.width(140.dp)) {
                             ShapeShiftingPlaceholder(
                                 modifier = Modifier.size(140.dp),
-                                shimmerBrush = shimmerBrush
+                                shimmerState = shimmerState
                             )
                             Spacer(modifier = Modifier.height(8.dp))
                             Box(
@@ -267,7 +242,7 @@ fun ExploreSkeletonGrid(
                                     .fillMaxWidth(0.9f)
                                     .height(13.dp)
                                     .clip(RoundedCornerShape(4.dp))
-                                    .background(shimmerBrush)
+                                    .shimmer(shimmerState)
                             )
                             Spacer(modifier = Modifier.height(5.dp))
                             Box(
@@ -275,7 +250,7 @@ fun ExploreSkeletonGrid(
                                     .fillMaxWidth(0.6f)
                                     .height(11.dp)
                                     .clip(RoundedCornerShape(4.dp))
-                                    .background(shimmerBrush)
+                                    .shimmer(shimmerState)
                             )
                         }
                     }
@@ -298,14 +273,14 @@ fun ExploreSkeletonGrid(
                             .width(130.dp)
                             .height(22.dp)
                             .clip(RoundedCornerShape(6.dp))
-                            .background(shimmerBrush)
+                            .shimmer(shimmerState)
                     )
                     Box(
                         modifier = Modifier
                             .width(55.dp)
                             .height(16.dp)
                             .clip(RoundedCornerShape(4.dp))
-                            .background(shimmerBrush)
+                            .shimmer(shimmerState)
                     )
                 }
                 Spacer(modifier = Modifier.height(10.dp))
@@ -322,13 +297,13 @@ fun ExploreSkeletonGrid(
                                 .width(260.dp)
                                 .height(100.dp)
                                 .clip(AbsoluteSmoothCornerShape(24.dp, 80))
-                                .background(shimmerBrush)
+                                .shimmer(shimmerState)
                                 .padding(10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             ShapeShiftingPlaceholder(
                                 modifier = Modifier.size(80.dp),
-                                shimmerBrush = shimmerBrush
+                                shimmerState = shimmerState
                             )
                             Spacer(modifier = Modifier.width(10.dp))
                             Column(
@@ -374,7 +349,7 @@ fun ExploreSkeletonGrid(
                         .width(150.dp)
                         .height(22.dp)
                         .clip(RoundedCornerShape(6.dp))
-                        .background(shimmerBrush)
+                        .shimmer(shimmerState)
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 Row(
@@ -387,7 +362,7 @@ fun ExploreSkeletonGrid(
                         Column(modifier = Modifier.width(140.dp)) {
                             ShapeShiftingPlaceholder(
                                 modifier = Modifier.size(140.dp),
-                                shimmerBrush = shimmerBrush
+                                shimmerState = shimmerState
                             )
                             Spacer(modifier = Modifier.height(8.dp))
                             Box(
@@ -395,7 +370,7 @@ fun ExploreSkeletonGrid(
                                     .fillMaxWidth(0.85f)
                                     .height(13.dp)
                                     .clip(RoundedCornerShape(4.dp))
-                                    .background(shimmerBrush)
+                                    .shimmer(shimmerState)
                             )
                             Spacer(modifier = Modifier.height(5.dp))
                             Box(
@@ -403,7 +378,7 @@ fun ExploreSkeletonGrid(
                                     .fillMaxWidth(0.55f)
                                     .height(11.dp)
                                     .clip(RoundedCornerShape(4.dp))
-                                    .background(shimmerBrush)
+                                    .shimmer(shimmerState)
                             )
                         }
                     }
@@ -423,7 +398,7 @@ fun ExploreSkeletonGrid(
 fun SearchSkeletonList(
     modifier: Modifier = Modifier
 ) {
-    val shimmerBrush = rememberShimmerBrush()
+    val shimmerState = rememberShimmerState()
     val itemShape = remember { RoundedCornerShape(24.dp) }
     LazyColumn(
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -445,7 +420,7 @@ fun SearchSkeletonList(
                     modifier = Modifier
                         .size(56.dp)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(shimmerBrush)
+                        .shimmer(shimmerState)
                 )
                 Spacer(modifier = Modifier.width(14.dp))
                 // Title + subtitle
@@ -455,7 +430,7 @@ fun SearchSkeletonList(
                             .fillMaxWidth(0.62f)
                             .height(15.dp)
                             .clip(RoundedCornerShape(4.dp))
-                            .background(shimmerBrush)
+                            .shimmer(shimmerState)
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Box(
@@ -463,7 +438,7 @@ fun SearchSkeletonList(
                             .fillMaxWidth(0.42f)
                             .height(12.dp)
                             .clip(RoundedCornerShape(4.dp))
-                            .background(shimmerBrush)
+                            .shimmer(shimmerState)
                     )
                 }
                 Spacer(modifier = Modifier.width(12.dp))
@@ -472,7 +447,7 @@ fun SearchSkeletonList(
                     modifier = Modifier
                         .size(32.dp)
                         .clip(CircleShape)
-                        .background(shimmerBrush)
+                        .shimmer(shimmerState)
                 )
             }
         }
@@ -494,7 +469,7 @@ fun SearchSkeletonList(
 fun PlaylistSkeletonDetail(
     modifier: Modifier = Modifier
 ) {
-    val shimmerBrush = rememberShimmerBrush()
+    val shimmerState = rememberShimmerState()
     Column(
         modifier = modifier.fillMaxSize()
     ) {
@@ -503,7 +478,7 @@ fun PlaylistSkeletonDetail(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(280.dp)
-                .background(shimmerBrush)
+                .shimmer(shimmerState)
         ) {
             // Back button circle overlay (top-left)
             Box(
@@ -531,7 +506,7 @@ fun PlaylistSkeletonDetail(
                     .fillMaxWidth(0.72f)
                     .height(26.dp)
                     .clip(RoundedCornerShape(6.dp))
-                    .background(shimmerBrush)
+                    .shimmer(shimmerState)
             )
             Spacer(modifier = Modifier.height(8.dp))
 
@@ -541,7 +516,7 @@ fun PlaylistSkeletonDetail(
                     .width(130.dp)
                     .height(14.dp)
                     .clip(RoundedCornerShape(4.dp))
-                    .background(shimmerBrush)
+                    .shimmer(shimmerState)
             )
             Spacer(modifier = Modifier.height(20.dp))
 
@@ -555,14 +530,14 @@ fun PlaylistSkeletonDetail(
                         .weight(1f)
                         .height(48.dp)
                         .clip(RoundedCornerShape(24.dp))
-                        .background(shimmerBrush)
+                        .shimmer(shimmerState)
                 )
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
                         .clip(RoundedCornerShape(24.dp))
-                        .background(shimmerBrush)
+                        .shimmer(shimmerState)
                 )
             }
             Spacer(modifier = Modifier.height(14.dp))
@@ -578,7 +553,7 @@ fun PlaylistSkeletonDetail(
                             .width(w)
                             .height(34.dp)
                             .clip(RoundedCornerShape(17.dp))
-                            .background(shimmerBrush)
+                            .shimmer(shimmerState)
                     )
                 }
             }
@@ -601,7 +576,7 @@ fun PlaylistSkeletonDetail(
                 ) {
                     ShapeShiftingPlaceholder(
                         modifier = Modifier.size(50.dp),
-                        shimmerBrush = shimmerBrush
+                        shimmerState = shimmerState
                     )
                     Spacer(modifier = Modifier.width(14.dp))
                     Column(modifier = Modifier.weight(1f)) {
@@ -610,7 +585,7 @@ fun PlaylistSkeletonDetail(
                                 .fillMaxWidth(0.65f)
                                 .height(15.dp)
                                 .clip(RoundedCornerShape(4.dp))
-                                .background(shimmerBrush)
+                                .shimmer(shimmerState)
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Box(
@@ -618,7 +593,7 @@ fun PlaylistSkeletonDetail(
                                 .fillMaxWidth(0.42f)
                                 .height(12.dp)
                                 .clip(RoundedCornerShape(4.dp))
-                                .background(shimmerBrush)
+                                .shimmer(shimmerState)
                         )
                     }
                     Spacer(modifier = Modifier.width(12.dp))
@@ -626,7 +601,7 @@ fun PlaylistSkeletonDetail(
                         modifier = Modifier
                             .size(32.dp)
                             .clip(CircleShape)
-                            .background(shimmerBrush)
+                            .shimmer(shimmerState)
                     )
                 }
             }
@@ -647,7 +622,7 @@ fun PlaylistSkeletonDetail(
 fun AlbumSkeletonDetail(
     modifier: Modifier = Modifier
 ) {
-    val shimmerBrush = rememberShimmerBrush()
+    val shimmerState = rememberShimmerState()
     Column(
         modifier = modifier.fillMaxSize()
     ) {
@@ -656,7 +631,7 @@ fun AlbumSkeletonDetail(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(300.dp)
-                .background(shimmerBrush)
+                .shimmer(shimmerState)
         ) {
             Box(
                 modifier = Modifier
@@ -681,7 +656,7 @@ fun AlbumSkeletonDetail(
                     .fillMaxWidth(0.68f)
                     .height(28.dp)
                     .clip(RoundedCornerShape(6.dp))
-                    .background(shimmerBrush)
+                    .shimmer(shimmerState)
             )
             Spacer(modifier = Modifier.height(8.dp))
             // Artist subtitle
@@ -690,7 +665,7 @@ fun AlbumSkeletonDetail(
                     .width(140.dp)
                     .height(15.dp)
                     .clip(RoundedCornerShape(4.dp))
-                    .background(shimmerBrush)
+                    .shimmer(shimmerState)
             )
             Spacer(modifier = Modifier.height(20.dp))
 
@@ -704,14 +679,14 @@ fun AlbumSkeletonDetail(
                         .weight(1f)
                         .height(48.dp)
                         .clip(RoundedCornerShape(24.dp))
-                        .background(shimmerBrush)
+                        .shimmer(shimmerState)
                 )
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
                         .clip(RoundedCornerShape(24.dp))
-                        .background(shimmerBrush)
+                        .shimmer(shimmerState)
                 )
             }
             Spacer(modifier = Modifier.height(20.dp))
@@ -734,7 +709,7 @@ fun AlbumSkeletonDetail(
                     // Album art thumbnail
                     ShapeShiftingPlaceholder(
                         modifier = Modifier.size(50.dp),
-                        shimmerBrush = shimmerBrush
+                        shimmerState = shimmerState
                     )
                     Spacer(modifier = Modifier.width(14.dp))
                     Column(modifier = Modifier.weight(1f)) {
@@ -744,7 +719,7 @@ fun AlbumSkeletonDetail(
                                 .fillMaxWidth(if (index % 2 == 0) 0.7f else 0.55f)
                                 .height(15.dp)
                                 .clip(RoundedCornerShape(4.dp))
-                                .background(shimmerBrush)
+                                .shimmer(shimmerState)
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         // Artist
@@ -753,7 +728,7 @@ fun AlbumSkeletonDetail(
                                 .fillMaxWidth(if (index % 2 == 0) 0.45f else 0.35f)
                                 .height(12.dp)
                                 .clip(RoundedCornerShape(4.dp))
-                                .background(shimmerBrush)
+                                .shimmer(shimmerState)
                         )
                     }
                     Spacer(modifier = Modifier.width(12.dp))
@@ -762,7 +737,7 @@ fun AlbumSkeletonDetail(
                         modifier = Modifier
                             .size(32.dp)
                             .clip(CircleShape)
-                            .background(shimmerBrush)
+                            .shimmer(shimmerState)
                     )
                 }
             }
@@ -780,7 +755,7 @@ fun AlbumSkeletonDetail(
 fun QuickPicksSkeletonSection(
     modifier: Modifier = Modifier
 ) {
-    val shimmerBrush = rememberShimmerBrush()
+    val shimmerState = rememberShimmerState()
     val pillWidths = remember { listOf(160.dp, 180.dp, 150.dp, 190.dp, 170.dp) }
 
     Column(
@@ -801,14 +776,14 @@ fun QuickPicksSkeletonSection(
                     .width(120.dp)
                     .height(20.dp)
                     .clip(RoundedCornerShape(6.dp))
-                    .background(shimmerBrush)
+                    .shimmer(shimmerState)
             )
             Box(
                 modifier = Modifier
                     .width(60.dp)
                     .height(16.dp)
                     .clip(RoundedCornerShape(6.dp))
-                    .background(shimmerBrush)
+                    .shimmer(shimmerState)
             )
         }
 
@@ -842,7 +817,7 @@ fun QuickPicksSkeletonSection(
                                     modifier = Modifier
                                         .size(36.dp)
                                         .clip(CircleShape)
-                                        .background(shimmerBrush)
+                                        .shimmer(shimmerState)
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Box(
@@ -850,7 +825,7 @@ fun QuickPicksSkeletonSection(
                                             .fillMaxWidth(0.75f)
                                             .height(12.dp)
                                             .clip(RoundedCornerShape(3.dp))
-                                            .background(shimmerBrush)
+                                            .shimmer(shimmerState)
                                     )
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Box(
@@ -858,7 +833,7 @@ fun QuickPicksSkeletonSection(
                                             .fillMaxWidth(0.45f)
                                             .height(10.dp)
                                             .clip(RoundedCornerShape(3.dp))
-                                            .background(shimmerBrush)
+                                            .shimmer(shimmerState)
                                     )
                                 }
                             }

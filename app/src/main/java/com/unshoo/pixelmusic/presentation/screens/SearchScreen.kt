@@ -117,6 +117,8 @@ import androidx.compose.runtime.produceState
 import com.unshoo.pixelmusic.data.model.SearchResultItem
 import com.unshoo.pixelmusic.data.model.Song
 import com.unshoo.pixelmusic.data.remote.youtube.toNativeSong
+import com.unshoo.pixelmusic.presentation.components.rememberShimmerState
+import com.unshoo.pixelmusic.presentation.components.shimmer
 import com.unshoo.pixelmusic.presentation.components.bounceClick
 import com.unshoo.pixelmusic.presentation.components.SmartImage
 import com.unshoo.pixelmusic.presentation.components.SmartImageListTargetSize
@@ -627,14 +629,14 @@ fun SearchScreen(
                                         .padding(vertical = 4.dp, horizontal = 4.dp),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    val shimmerBrush = com.unshoo.pixelmusic.presentation.components.rememberShimmerBrush()
+                                    val shimmerState = rememberShimmerState()
                                     repeat(6) {
                                         Box(
                                             modifier = Modifier
                                                 .width(80.dp)
                                                 .height(32.dp)
                                                 .clip(RoundedCornerShape(16.dp))
-                                                .background(shimmerBrush)
+                                                .shimmer(shimmerState)
                                         )
                                     }
                                 }
