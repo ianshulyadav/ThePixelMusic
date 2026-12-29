@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -88,6 +89,7 @@ import com.unshoo.pixelmusic.presentation.components.CollapsibleCommonTopBar
 import com.unshoo.pixelmusic.presentation.components.MiniPlayerHeight
 import com.unshoo.pixelmusic.presentation.telegram.auth.TelegramLoginActivity
 import com.unshoo.pixelmusic.presentation.components.QuickImportCard
+import com.unshoo.pixelmusic.data.spotify.SpotifySyncProgress
 import com.unshoo.pixelmusic.presentation.viewmodel.AccountsViewModel
 import com.unshoo.pixelmusic.presentation.viewmodel.ExternalAccountUiModel
 import com.unshoo.pixelmusic.presentation.viewmodel.ExternalServiceAccount
@@ -245,7 +247,8 @@ fun AccountsScreen(
             }
 
             item {
-                val spotifyProgress by playlistViewModel.spotifySyncStatus.collectAsStateWithLifecycle()
+                val spotifyStatus by playlistViewModel.spotifySyncStatus.collectAsStateWithLifecycle()
+                val spotifySyncProgress by playlistViewModel.spotifyProgress.collectAsStateWithLifecycle()
                 val isSpotifySyncing by playlistViewModel.isSyncingSpotifyLibrary.collectAsStateWithLifecycle()
                 val syncPlaylistsAndLikes by viewModel.spotifySyncPlaylistsAndLikes.collectAsStateWithLifecycle()
                 val seedingEnabled by viewModel.spotifySeedingEnabled.collectAsStateWithLifecycle()
@@ -253,7 +256,8 @@ fun AccountsScreen(
                 SpotifyAccountCard(
                     account = spotifyAccount,
                     isSyncing = isSpotifySyncing,
-                    syncStatus = spotifyProgress,
+                    syncStatus = spotifyStatus,
+                    syncProgress = spotifySyncProgress,
                     syncPlaylistsAndLikes = syncPlaylistsAndLikes,
                     seedingEnabled = seedingEnabled,
                     onToggleSyncPlaylistsAndLikes = { viewModel.toggleSpotifySyncPlaylistsAndLikes(it) },
@@ -1108,6 +1112,7 @@ private fun YouTubeOptionToggleRow(
 @Composable
 private fun SpotifyAccountCard(
     syncStatus: String,
+    syncProgress: SpotifySyncProgress? = null,
     account: ExternalAccountUiModel?,
     isSyncing: Boolean,
     syncPlaylistsAndLikes: Boolean,
@@ -1243,7 +1248,7 @@ private fun SpotifyAccountCard(
                         )
                         SpotifyOptionToggleRow(
                             title = "Sync Playlists & Liked Songs",
-                            subtitle = "Allow importing private playlists and Liked Songs from Spotify.",
+                            subtitle = "Show your Spotify library and load tracks when you open a playlist or select Spotify in Liked Songs.",
                             checked = syncPlaylistsAndLikes,
                             onCheckedChange = onToggleSyncPlaylistsAndLikes
                         )
@@ -1265,27 +1270,61 @@ private fun SpotifyAccountCard(
                     onClick = onSync,
                     enabled = !isSyncing && syncPlaylistsAndLikes,
                     shape = RoundedCornerShape(18.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                     colors = ButtonDefaults.filledTonalButtonColors(
                         containerColor = Color.White,
                         contentColor = Color(0xFF0A3D1F),
-                        disabledContainerColor = Color.White.copy(alpha = 0.3f),
-                        disabledContentColor = Color.White.copy(alpha = 0.6f)
+                        disabledContainerColor = Color.White.copy(alpha = 0.24f),
+                        disabledContentColor = if (isSyncing) Color.White.copy(alpha = 0.92f) else Color.White.copy(alpha = 0.6f)
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp)
+                        .heightIn(min = 48.dp)
                 ) {
                     if (isSyncing) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            color = Color(0xFF0A3D1F),
-                            strokeWidth = 2.dp
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = syncStatus.ifBlank { stringResource(R.string.accounts_syncing_library) },
-                            fontWeight = FontWeight.SemiBold
-                        )
+                        val hasCount = syncProgress != null && syncProgress.total > 0
+                        val syncingFallback = stringResource(R.string.accounts_syncing_library)
+                        val syncLabel = (if (hasCount) syncStatus.substringBeforeLast(" · ") else syncStatus)
+                            .ifBlank { syncingFallback }
+                        val spinnerColor = Color.White.copy(alpha = 0.92f)
+                        if (hasCount) {
+                            CircularProgressIndicator(
+                                progress = { (syncProgress.done.toFloat() / syncProgress.total).coerceIn(0f, 1f) },
+                                modifier = Modifier.size(16.dp),
+                                color = spinnerColor,
+                                trackColor = Color.White.copy(alpha = 0.28f),
+                                strokeWidth = 2.dp
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = syncLabel,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "${syncProgress.done}/${syncProgress.total}",
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        } else {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                color = spinnerColor,
+                                strokeWidth = 2.dp
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = syncLabel,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                        }
                     } else {
                         Icon(
                             imageVector = Icons.Rounded.Sync,
