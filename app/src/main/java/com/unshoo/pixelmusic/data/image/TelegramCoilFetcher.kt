@@ -289,6 +289,7 @@ class TelegramCoilFetcher(
                 val title = when (val content = message.content) {
                     is TdApi.MessageAudio -> content.audio.title ?: ""
                     is TdApi.MessageDocument -> content.document.fileName ?: ""
+                    is TdApi.MessageVideo -> content.video.fileName ?: ""
                     else -> ""
                 }
                 val artist = (message.content as? TdApi.MessageAudio)?.audio?.performer ?: ""
@@ -350,6 +351,7 @@ class TelegramCoilFetcher(
                 val rawTitle = when (val content = message.content) {
                     is TdApi.MessageAudio -> content.audio.title?.takeIf { it.isNotBlank() } ?: content.audio.fileName ?: ""
                     is TdApi.MessageDocument -> content.document.fileName ?: ""
+                    is TdApi.MessageVideo -> content.video.fileName ?: ""
                     else -> ""
                 }
                 val artist = (message.content as? TdApi.MessageAudio)?.audio?.performer
@@ -391,6 +393,7 @@ class TelegramCoilFetcher(
         return when (content) {
             is TdApi.MessageAudio -> content.audio.albumCoverMinithumbnail?.data
             is TdApi.MessageDocument -> content.document.minithumbnail?.data
+            is TdApi.MessageVideo -> content.cover?.minithumbnail?.data ?: content.video.minithumbnail?.data
             else -> null
         }
     }
@@ -413,6 +416,7 @@ class TelegramCoilFetcher(
                 val audioFileId = when (val c = message.content) {
                     is TdApi.MessageAudio -> c.audio.audio.id
                     is TdApi.MessageDocument -> c.document.document.id
+                    is TdApi.MessageVideo -> c.video.video.id
                     else -> null
                 } ?: return@withLock null
                 val audioFile = telegramRepository.getFile(audioFileId)
@@ -467,6 +471,9 @@ class TelegramCoilFetcher(
                 candidates.maxByOrNull { it.width * it.height }?.file?.id
             }
             is TdApi.MessageDocument -> content.document.thumbnail?.file?.id
+            is TdApi.MessageVideo ->
+                content.cover?.sizes?.maxByOrNull { it.width * it.height }?.photo?.id
+                    ?: content.video.thumbnail?.file?.id
             else -> null
         }
     }

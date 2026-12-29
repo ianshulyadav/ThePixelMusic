@@ -46,6 +46,7 @@ import com.unshoo.pixelmusic.data.repository.LyricsRepository
 import com.unshoo.pixelmusic.utils.AlbumArtCacheManager
 import com.unshoo.pixelmusic.utils.AlbumArtUtils
 import com.unshoo.pixelmusic.utils.AudioMetaUtils.getAudioMetadata
+import com.unshoo.pixelmusic.utils.AudioMetaUtils.mimeTypeToFormat
 import com.unshoo.pixelmusic.utils.DirectoryRuleResolver
 import com.unshoo.pixelmusic.utils.LocalArtworkUri
 import com.unshoo.pixelmusic.utils.buildLocalAudioSelection
@@ -1611,7 +1612,12 @@ constructor(
         try {
             val rawTelegramSongs = telegramDao.getAllTelegramSongs().first()
             val telegramSongs = rawTelegramSongs
-                .groupBy { "${it.title.lowercase().trim()}|${it.artist.lowercase().trim()}" }
+                .groupBy {
+                    val formatKey = mimeTypeToFormat(it.mimeType)
+                        .takeIf { fmt -> fmt != "-" }
+                        ?: it.mimeType.lowercase().trim()
+                    "${it.title.lowercase().trim()}|${it.artist.lowercase().trim()}|$formatKey"
+                }
                 .map { (_, group) ->
                     group.maxWithOrNull(
                         compareBy<TelegramSongEntity> { it.filePath.isNotEmpty() && java.io.File(it.filePath).exists() }

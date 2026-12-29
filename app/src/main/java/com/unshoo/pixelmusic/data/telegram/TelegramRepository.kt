@@ -193,117 +193,14 @@ class TelegramRepository @Inject constructor(
 
     suspend fun getAudioMessages(chatId: Long): List<Song> = fetchAudio(chatId, null)
 
+    private val audioFetcher = TelegramAudioFetcher(
+        send = { clientManager.sendRequest<TdApi.Object>(it) },
+        onThumbnailCached = { fileId, localPath -> resolvedPathCache[fileId] = localPath }
+    )
+
     // Propagate any page failure before callers replace the previously synced tracks.
-    private suspend fun fetchAudio(chatId: Long, topic: TdApi.MessageTopic?): List<Song> {
-        val songs = mutableListOf<Song>()
-        var offsetId = 0L
-        do {
-            val request = TdApi.SearchChatMessages().apply {
-                this.chatId = chatId
-                topicId = topic
-                query = ""
-                fromMessageId = offsetId
-                limit = 100
-                filter = TdApi.SearchMessagesFilterAudio()
-            }
-            val response = clientManager.sendRequest<TdApi.FoundChatMessages>(request)
-            response.messages.forEach { message ->
-                mapMessageToSong(message)?.let(songs::add)
-            }
-            val next = response.nextFromMessageId
-            check(next == 0L || next != offsetId) { "Telegram returned a repeated audio page" }
-            offsetId = next
-        } while (offsetId != 0L)
-        return songs
-    }
-
-    private suspend fun mapMessageToSong(message: TdApi.Message): Song? {
-        val content = message.content
-
-        return when (content) {
-            is TdApi.MessageAudio -> {
-                val audio = content.audio
-
-                val albumArtPath = "telegram_art://${message.chatId}/${message.id}"
-                var thumbnail = audio.albumCoverThumbnail
-
-                if (thumbnail == null && audio.externalAlbumCovers?.isNotEmpty() == true) {
-                    thumbnail = audio.externalAlbumCovers.maxByOrNull { it.width * it.height }
-                }
-
-                if (thumbnail != null) {
-                    if (thumbnail.file.local.isDownloadingCompleted && thumbnail.file.local.path.isNotEmpty()) {
-                        resolvedPathCache[thumbnail.file.id] = thumbnail.file.local.path
-                    }
-                }
-
-                Song(
-                    id = "${message.chatId}_${message.id}",
-                    title = audio.title.takeIf { it.isNotEmpty() }
-                        ?: audio.fileName.substringBeforeLast('.').ifEmpty { "Unknown Title" },
-                    artist = audio.performer.takeIf { it.isNotEmpty() } ?: "Unknown Artist",
-                    artistId = -1,
-                    album = "Telegram Stream",
-                    albumId = -1,
-                    path = "",
-                    contentUriString = "telegram://${message.chatId}/${message.id}",
-                    albumArtUriString = albumArtPath,
-                    duration = audio.duration * 1000L,
-                    telegramFileId = audio.audio.id,
-                    telegramChatId = message.chatId,
-                    mimeType = audio.mimeType,
-                    bitrate = 0,
-                    sampleRate = 0,
-                    year = 0,
-                    trackNumber = 0,
-                    dateAdded = message.date.toLong(),
-                    isFavorite = false
-                )
-            }
-            is TdApi.MessageDocument -> {
-                val document = content.document
-
-                val isAudioMime = document.mimeType.startsWith("audio/") || document.mimeType == "application/ogg"
-                val isAudioExtension = document.fileName.lowercase().run {
-                    endsWith(".mp3") || endsWith(".flac") || endsWith(".wav") ||
-                            endsWith(".m4a") || endsWith(".ogg") || endsWith(".aac")
-                }
-
-                if (isAudioMime || isAudioExtension) {
-                    val albumArtPath = "telegram_art://${message.chatId}/${message.id}"
-                    val thumbnail = document.thumbnail
-                    if (thumbnail != null) {
-                        if (thumbnail.file.local.isDownloadingCompleted && thumbnail.file.local.path.isNotEmpty()) {
-                            resolvedPathCache[thumbnail.file.id] = thumbnail.file.local.path
-                        }
-                    }
-
-                    Song(
-                        id = "${message.chatId}_${message.id}",
-                        title = document.fileName.substringBeforeLast('.').ifEmpty { "Unknown Track" },
-                        artist = "Telegram Audio",
-                        artistId = -1,
-                        album = "Telegram Stream",
-                        albumId = -1,
-                        path = "",
-                        contentUriString = "telegram://${message.chatId}/${message.id}",
-                        albumArtUriString = albumArtPath,
-                        duration = 0L,
-                        telegramFileId = document.document.id,
-                        telegramChatId = message.chatId,
-                        mimeType = document.mimeType,
-                        bitrate = 0,
-                        sampleRate = 0,
-                        year = 0,
-                        trackNumber = 0,
-                        dateAdded = message.date.toLong(),
-                        isFavorite = false
-                    )
-                } else null
-            }
-            else -> null
-        }
-    }
+    private suspend fun fetchAudio(chatId: Long, topic: TdApi.MessageTopic?): List<Song> =
+        audioFetcher.fetch(chatId, topic)
 
     suspend fun downloadedAudioPath(chatId: Long, messageId: Long): String? =
         dao.getSongsByIds(listOf("${chatId}_$messageId")).first().firstOrNull()?.filePath
@@ -408,6 +305,7 @@ class TelegramRepository @Inject constructor(
         val result = when (val content = message.content) {
             is TdApi.MessageAudio -> Pair(content.audio.audio.id, content.audio.audio.size)
             is TdApi.MessageDocument -> Pair(content.document.document.id, content.document.document.size)
+            is TdApi.MessageVideo -> Pair(content.video.video.id, content.video.video.size)
             else -> null
         }
 
@@ -526,6 +424,9 @@ class TelegramRepository @Inject constructor(
                 thumbnail?.file?.id
             }
             is TdApi.MessageDocument -> content.document.thumbnail?.file?.id
+            is TdApi.MessageVideo ->
+                content.cover?.sizes?.maxByOrNull { it.width * it.height }?.photo?.id
+                    ?: content.video.thumbnail?.file?.id
             else -> null
         }
     }
