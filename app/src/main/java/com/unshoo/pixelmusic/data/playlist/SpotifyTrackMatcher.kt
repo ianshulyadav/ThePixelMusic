@@ -111,7 +111,7 @@ internal object SpotifyTrackMatcher {
         }.maxByOrNull { it.second }?.takeIf { it.second >= 0.72 }?.first
     }
 
-    private suspend fun <T> matchOne(
+    internal suspend fun <T> matchOne(
         track: SpotifyParsedTrack,
         search: suspend (String) -> List<SpotifyCandidate<T>>
     ): SpotifyCandidate<T>? {

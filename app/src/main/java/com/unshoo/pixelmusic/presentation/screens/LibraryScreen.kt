@@ -29,9 +29,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.FilterChip
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -1024,13 +1021,19 @@ fun LibraryScreen(
 
                         val playlistUiState by playlistViewModel.uiState.collectAsStateWithLifecycle()
                         var playlistSource by rememberSaveable { mutableStateOf("ALL") }
-                        var likedSource by rememberSaveable { mutableStateOf("YOUTUBE") }
-                        val spotifyLikes = playlistUiState.playlists.firstOrNull { it.id == "spotify_liked_songs" }?.songIds.orEmpty()
+                        var likedSource by rememberSaveable { mutableStateOf("ALL") }
+                        val spotifyLikes = if (currentTab == LibraryTabId.LIKED &&
+                            (likedSource == "ALL" || likedSource == "SPOTIFY")
+                        ) {
+                            playlistUiState.playlists.firstOrNull { it.id == "spotify_liked_songs" }?.songIds.orEmpty()
+                        } else emptyList()
                         val likedSort = playerUiState.currentFavoriteSortOption
                         val likedQueueTitle = when (likedSource) {
                             "SPOTIFY" -> "Spotify Liked Songs"
                             "LOCAL" -> "Local Liked Songs"
-                            else -> "YouTube Liked Songs"
+                            "YOUTUBE" -> "YouTube Liked Songs"
+                            "TELEGRAM" -> "Telegram Liked Songs"
+                            else -> "Liked Songs"
                         }
                         val likedSongs = if (currentTab == LibraryTabId.LIKED) {
                             androidx.compose.runtime.key(likedSource) {
@@ -1050,9 +1053,13 @@ fun LibraryScreen(
                             val allPlaylists = playlistUiState.playlists.filterNot {
                                 it.id == "spotify_liked_songs" ||
                                     (it.source == "YOUTUBE" && it.id.removePrefix("VL") in setOf("LM", "liked_songs"))
-                            }
-                            if (playlistSource != "ALL") {
-                                return@remember allPlaylists.filter { it.source == playlistSource }
+                            }.filter { playlist ->
+                                when (playlistSource) {
+                                    "ALL" -> true
+                                    "TELEGRAM" -> playlist.source == "TELEGRAM" || playlist.source == "TELEGRAM_TOPIC"
+                                    "YOUTUBE" -> playlist.source == "YOUTUBE" || playlist.source == "YOUTUBE_MUSIC"
+                                    else -> playlist.source == playlistSource
+                                }
                             }
 
                             // When Telegram cloud is hidden, remove all Telegram playlists
@@ -1278,7 +1285,21 @@ fun LibraryScreen(
                                     onFolderClick = { playerViewModel.navigateToFolder(it) },
                                     onNavigateBack = { playerViewModel.navigateBackFolder() },
                                     isShuffleEnabled = isShuffleEnabled,
-                                    showStorageFilterButton = currentTab == LibraryTabId.SONGS ||
+                                    librarySource = when (currentTab) {
+                                        LibraryTabId.PLAYLISTS -> playlistSource
+                                        LibraryTabId.LIKED -> likedSource
+                                        else -> null
+                                    },
+                                    onSourceSelected = { source ->
+                                        if (currentTab == LibraryTabId.PLAYLISTS) playlistSource = source
+                                        else {
+                                            likedSource = source
+                                            if (source == "SPOTIFY") playlistViewModel.prioritizeSpotify("liked_songs")
+                                        }
+                                    },
+                                    showStorageFilterButton = currentTab == LibraryTabId.PLAYLISTS ||
+                                            currentTab == LibraryTabId.LIKED ||
+                                            currentTab == LibraryTabId.SONGS ||
                                             currentTab == LibraryTabId.ALBUMS ||
                                             currentTab == LibraryTabId.ARTISTS ||
                                             (ENABLE_FOLDERS_STORAGE_FILTER && currentTab == LibraryTabId.FOLDERS),
@@ -1612,24 +1633,6 @@ fun LibraryScreen(
 
                                     LibraryTabId.PLAYLISTS -> {
                                         Column(Modifier.fillMaxSize()) {
-                                            Row(
-                                                modifier = Modifier.horizontalScroll(rememberScrollState())
-                                                    .padding(horizontal = 16.dp),
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                for ((source, label) in listOf(
-                                                    "ALL" to R.string.library_playlist_source_all,
-                                                    "SPOTIFY" to R.string.library_playlist_source_spotify,
-                                                    "YOUTUBE" to R.string.library_playlist_source_youtube
-                                                )) {
-                                                    FilterChip(
-                                                        selected = playlistSource == source,
-                                                        enabled = !isPlaylistSelectionMode,
-                                                        onClick = { playlistSource = source },
-                                                        label = { Text(stringResource(label)) }
-                                                    )
-                                                }
-                                            }
                                             LibraryPlaylistsTab(
                                                 playlistUiState = playlistUiState,
                                                 filteredPlaylists = visiblePlaylists,
@@ -1650,27 +1653,6 @@ fun LibraryScreen(
 
                                     LibraryTabId.LIKED -> {
                                         Column(Modifier.fillMaxSize()) {
-                                            Row(
-                                                modifier = Modifier.horizontalScroll(rememberScrollState())
-                                                    .padding(horizontal = 16.dp),
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                for ((source, label) in listOf(
-                                                    "YOUTUBE" to R.string.liked_source_youtube,
-                                                    "LOCAL" to R.string.liked_source_local,
-                                                    "SPOTIFY" to R.string.liked_source_spotify
-                                                )) {
-                                                    FilterChip(
-                                                        selected = likedSource == source,
-                                                        enabled = !isSelectionMode,
-                                                        onClick = {
-                                                            likedSource = source
-                                                            if (source == "SPOTIFY") playlistViewModel.prioritizeSpotify("liked_songs")
-                                                        },
-                                                        label = { Text(stringResource(label)) }
-                                                    )
-                                                }
-                                            }
                                             val favoritePagingItems = remember(likedSongs) {
                                                 kotlinx.coroutines.flow.flowOf(androidx.paging.PagingData.from(likedSongs))
                                             }.collectAsLazyPagingItems()
@@ -1694,7 +1676,12 @@ fun LibraryScreen(
                                                 sortOption = playerUiState.currentFavoriteSortOption,
                                                 onLocateCurrentSongVisibilityChanged = { likedShowLocateButton = it },
                                                 onRegisterLocateCurrentSongAction = { likedLocateAction = it },
-                                                storageFilter = if (likedSource == "LOCAL") StorageFilter.LOCAL else StorageFilter.YOUTUBE,
+                                                storageFilter = when (likedSource) {
+                                                    "LOCAL" -> StorageFilter.LOCAL
+                                                    "TELEGRAM" -> StorageFilter.TELEGRAM
+                                                    "YOUTUBE" -> StorageFilter.YOUTUBE
+                                                    else -> StorageFilter.ALL
+                                                },
                                                 hasCurrentSong = hasCurrentSong
                                             )
                                         }

@@ -40,25 +40,45 @@ class LibraryViewModel @Inject constructor(
     val favoritesPagingFlow = libraryStateHolder.favoritesPagingFlow.cachedIn(viewModelScope)
 
     fun sourceFavorites(source: String, sort: SortOption, spotifyIds: List<String>): Flow<List<Song>> {
-        if (source == "SPOTIFY") {
-            return musicRepository.getSongsByIds(spotifyIds).map { songs ->
-                when (sort) {
-                    SortOption.LikedSongTitleAZ -> songs.sortedBy { it.title.lowercase() }
-                    SortOption.LikedSongTitleZA -> songs.sortedByDescending { it.title.lowercase() }
-                    SortOption.LikedSongArtist -> songs.sortedBy { it.artist.lowercase() }
-                    SortOption.LikedSongArtistDesc -> songs.sortedByDescending { it.artist.lowercase() }
-                    SortOption.LikedSongAlbum -> songs.sortedBy { it.album.lowercase() }
-                    SortOption.LikedSongAlbumDesc -> songs.sortedByDescending { it.album.lowercase() }
-                    SortOption.LikedSongDateLikedAsc -> songs.reversed()
-                    else -> songs
-                }
-            }.flowOn(Dispatchers.Default)
+        val filter = when (source) {
+            "YOUTUBE" -> StorageFilter.YOUTUBE
+            "TELEGRAM" -> StorageFilter.TELEGRAM
+            "LOCAL" -> StorageFilter.LOCAL
+            else -> StorageFilter.ALL
         }
-        val filter = if (source == "YOUTUBE") StorageFilter.YOUTUBE else StorageFilter.LOCAL
-        return musicRepository.getFavoriteSongCountFlow(filter).map {
+        val favorites = musicRepository.getFavoriteSongCountFlow(filter).map {
             musicRepository.getFavoriteSongsPage(Int.MAX_VALUE, 0, sort, filter)
-                .filter { if (source == "YOUTUBE") it.isYouTube else it.isLocal }
+                .filter { song ->
+                    when (filter) {
+                        StorageFilter.LOCAL -> song.isLocal
+                        StorageFilter.YOUTUBE -> song.isYouTube
+                        StorageFilter.TELEGRAM -> song.isTelegram
+                        else -> true
+                    }
+                }
         }.flowOn(Dispatchers.IO)
+        if (source != "ALL" && source != "SPOTIFY") return favorites
+
+        val spotify = musicRepository.getSongsByIds(spotifyIds).map {
+            if (sort == SortOption.LikedSongDateLikedAsc) it.reversed() else it
+        }
+        val songs = if (source == "SPOTIFY") spotify else {
+            // Spotify matches can already be in the user's YouTube favorites.
+            kotlinx.coroutines.flow.combine(favorites, spotify) { saved, imported ->
+                (saved + imported).distinctBy { it.id }
+            }
+        }
+        return songs.map { list ->
+            when (sort) {
+                SortOption.LikedSongTitleAZ -> list.sortedBy { it.title.lowercase() }
+                SortOption.LikedSongTitleZA -> list.sortedByDescending { it.title.lowercase() }
+                SortOption.LikedSongArtist -> list.sortedBy { it.artist.lowercase() }
+                SortOption.LikedSongArtistDesc -> list.sortedByDescending { it.artist.lowercase() }
+                SortOption.LikedSongAlbum -> list.sortedBy { it.album.lowercase() }
+                SortOption.LikedSongAlbumDesc -> list.sortedByDescending { it.album.lowercase() }
+                else -> list
+            }
+        }.flowOn(Dispatchers.Default)
     }
 
     val favoriteSongCountFlow = libraryStateHolder.favoriteSongCountFlow

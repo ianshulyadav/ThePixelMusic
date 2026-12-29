@@ -149,6 +149,8 @@ class PlaylistViewModel @Inject constructor(
     val spotifySyncStatus = spotifySync.status
     val isSyncingSpotifyLibrary = spotifySync.running
     val spotifyActiveKey = spotifySync.activeKey
+    val spotifyProgress = spotifySync.progress
+    fun isSpotifyQueued(key: String) = spotifySync.isQueued(key)
 
     private val _playlistSyncProgress = MutableStateFlow<Map<String, Pair<Int, Int>>>(emptyMap())
     val playlistSyncProgress: StateFlow<Map<String, Pair<Int, Int>>> = _playlistSyncProgress.asStateFlow()

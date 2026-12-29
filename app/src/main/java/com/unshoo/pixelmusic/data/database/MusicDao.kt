@@ -711,6 +711,9 @@ interface MusicDao {
     @Query("SELECT " + SONG_LIST_PROJECTION + " FROM songs WHERE id IN (:songIds)")
     suspend fun getSongsByIdsListSimple(songIds: List<Long>): List<SongEntity>
 
+    @Query("SELECT id FROM songs WHERE id IN (:ids)")
+    suspend fun existingSongIds(ids: List<Long>): List<Long>
+
     @Query("SELECT id, lyrics FROM songs WHERE id IN (:songIds) AND lyrics IS NOT NULL")
     suspend fun getStoredLyricsForScan(songIds: List<Long>): List<StoredScanLyrics>
 

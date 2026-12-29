@@ -7,9 +7,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.geometry.center
 
@@ -88,6 +86,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import com.unshoo.pixelmusic.data.spotify.SpotifySyncProgress
+import kotlinx.coroutines.flow.StateFlow
 import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -200,7 +200,6 @@ import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.material3.Surface
-import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -269,7 +268,6 @@ fun PlaylistDetailScreen(
         currentPlaylist?.source.equals("SPOTIFY", ignoreCase = true) || playlistId.startsWith("spotify_")
     }
     val spotifySyncRunning by playlistViewModel.isSyncingSpotifyLibrary.collectAsStateWithLifecycle()
-    val spotifySyncStatus by playlistViewModel.spotifySyncStatus.collectAsStateWithLifecycle()
     val spotifyActiveKey by playlistViewModel.spotifyActiveKey.collectAsStateWithLifecycle()
     val spotifyPlaylistKey = remember(playlistId) { playlistId.removePrefix("spotify_") }
     val isThisSpotifyPlaylistActive = isSpotifyPlaylist && spotifySyncRunning && spotifyActiveKey == spotifyPlaylistKey
@@ -306,17 +304,12 @@ fun PlaylistDetailScreen(
         }
     }
 
-    LaunchedEffect(playlistId) {
-        playlistViewModel.loadPlaylistDetails(playlistId)
-    }
-
+    // One initial read. Refresh only when a sync batch changes this playlist's membership.
     val liveSpotifySongCount = if (playlistId.startsWith("spotify_")) {
         uiState.playlists.firstOrNull { it.id == playlistId }?.songIds?.size ?: -1
     } else -1
     LaunchedEffect(playlistId, liveSpotifySongCount) {
-        if (playlistId.startsWith("spotify_") && liveSpotifySongCount > songsInPlaylist.size) {
-            playlistViewModel.loadPlaylistDetails(playlistId)
-        }
+        playlistViewModel.loadPlaylistDetails(playlistId)
     }
 
     var showAddSongsSheet by remember { mutableStateOf(false) }
@@ -569,14 +562,6 @@ fun PlaylistDetailScreen(
                 ) {
                 val currentTopBarHeightDp = with(density) { topBarHeightPx.toDp() }
 
-                val spotifySyncLabel = remember(isThisSpotifyPlaylistActive, displayedSongs.isNotEmpty(), spotifySyncStatus) {
-                    if (isThisSpotifyPlaylistActive && displayedSongs.isNotEmpty()) {
-                        extractSpotifySyncProgress(spotifySyncStatus)?.let { "Syncing $it" } ?: "Syncing…"
-                    } else {
-                        null
-                    }
-                }
-
                 CollapsingPlaylistTopBar(
                     playlist = currentPlaylist,
                     songs = displayedSongs,
@@ -584,7 +569,7 @@ fun PlaylistDetailScreen(
                     headerHeight = currentTopBarHeightDp,
                     headerImageRequestSize = headerImageRequestSize,
                     playlistColorScheme = playlistColorScheme,
-                    spotifySyncLabel = spotifySyncLabel,
+                    spotifyProgress = if (isThisSpotifyPlaylistActive) playlistViewModel.spotifyProgress else null,
                     onHeaderArtworkState = { state ->
                         if (state is AsyncImagePainter.State.Success) {
                             headerArtworkLoaded = true
@@ -741,7 +726,9 @@ fun PlaylistDetailScreen(
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
-                                } else if (isSpotifyPlaylist && spotifySyncRunning) {
+                                } else if (isThisSpotifyPlaylistActive ||
+                                    (isSpotifyPlaylist && spotifySyncRunning && playlistViewModel.isSpotifyQueued(spotifyPlaylistKey))
+                                ) {
                                     CircularProgressIndicator(modifier = Modifier.size(42.dp))
                                     Spacer(Modifier.height(12.dp))
                                     Text(
@@ -753,18 +740,6 @@ fun PlaylistDetailScreen(
                                         style = MaterialTheme.typography.titleMedium,
                                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                                         modifier = Modifier.padding(horizontal = 24.dp),
-                                    )
-                                    Spacer(Modifier.height(4.dp))
-                                    Text(
-                                        text = if (isThisSpotifyPlaylistActive && spotifySyncStatus.isNotBlank()) {
-                                            spotifySyncStatus
-                                        } else {
-                                            "This playlist has been prioritized and its tracks will appear here shortly."
-                                        },
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                                        modifier = Modifier.padding(horizontal = 32.dp),
                                     )
                                 } else if (isSpotifyPlaylist) {
                                     Icon(
@@ -1821,9 +1796,30 @@ private fun ExportPlaylistSheet(
     }
 }
 
-private fun extractSpotifySyncProgress(status: String): String? {
-    val candidate = status.substringAfterLast('·', "").trim()
-    return candidate.takeIf { it.isNotEmpty() && it.contains('/') }
+@Composable
+private fun SpotifySyncSubtitle(key: String, progress: StateFlow<SpotifySyncProgress?>) {
+    val current by progress.collectAsStateWithLifecycle()
+    val step = current?.takeIf { it.key == key && it.total > 0 }
+    val color = MaterialTheme.colorScheme.primary
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (step != null) {
+            CircularProgressIndicator(
+                progress = { step.done.toFloat() / step.total },
+                modifier = Modifier.size(14.dp),
+                strokeWidth = 2.dp,
+                color = color,
+            )
+        }
+        Text(
+            text = if (step == null) stringResource(R.string.sync_status_syncing_ellipsis)
+                else stringResource(R.string.spotify_sync_song_progress, step.done, step.total),
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = color,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -1835,7 +1831,7 @@ private fun CollapsingPlaylistTopBar(
     headerHeight: Dp,
     headerImageRequestSize: Size,
     playlistColorScheme: androidx.compose.material3.ColorScheme,
-    spotifySyncLabel: String? = null,
+    spotifyProgress: StateFlow<SpotifySyncProgress?>? = null,
     onHeaderArtworkState: ((AsyncImagePainter.State) -> Unit)? = null,
     onBackPressed: () -> Unit,
     showPlaylistOptionsSheet: () -> Unit,
@@ -1939,16 +1935,12 @@ private fun CollapsingPlaylistTopBar(
                 formatTotalDuration(songs)
             )
         }
-        val showCollapsedSyncSubtitle = collapseFraction >= 0.45f && !spotifySyncLabel.isNullOrBlank()
-        val songCountLabel = if (showCollapsedSyncSubtitle) {
-            "$baseSongCountLabel • $spotifySyncLabel"
-        } else {
-            baseSongCountLabel
-        }
-
         CollapsibleCommonTopBar(
             title = playlist.name,
-            subtitle = songCountLabel,
+            subtitle = if (spotifyProgress == null) baseSongCountLabel else null,
+            supportingContent = if (spotifyProgress != null) {
+                { SpotifySyncSubtitle(playlist.id.removePrefix("spotify_"), spotifyProgress) }
+            } else null,
             collapseFraction = collapseFraction,
             headerHeight = headerHeight,
             onBackClick = onBackPressed,
@@ -1994,40 +1986,6 @@ private fun CollapsingPlaylistTopBar(
                 }
             }
         )
-
-        if (!spotifySyncLabel.isNullOrBlank() && expandedContentAlpha > 0.01f) {
-            androidx.compose.material3.Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.88f),
-                border = BorderStroke(1.dp, Color(0xFF1DB954).copy(alpha = 0.45f)),
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
-                    .padding(start = 60.dp, end = 104.dp, top = 10.dp)
-                    .zIndex(6f)
-                    .graphicsLayer { alpha = expandedContentAlpha }
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp)
-                ) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(12.dp),
-                        strokeWidth = 1.8.dp,
-                        color = Color(0xFF1DB954)
-                    )
-                    Text(
-                        text = spotifySyncLabel,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-        }
     }
 }
 

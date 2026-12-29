@@ -165,7 +165,7 @@ fun ExpressiveTopBarContent(
                     )
                 }
                 if (supportingContent != null) {
-                    Box(modifier = Modifier.graphicsLayer { alpha = 1f - clampedFraction }) {
+                    Box(modifier = Modifier.graphicsLayer { alpha = subtitleAlpha }) {
                         supportingContent()
                     }
                 }

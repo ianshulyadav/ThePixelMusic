@@ -17,6 +17,12 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -79,6 +85,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.unshoo.pixelmusic.R
 import com.unshoo.pixelmusic.data.model.MusicFolder
+import com.unshoo.pixelmusic.data.model.StorageFilter
 import com.unshoo.pixelmusic.ui.theme.GoogleSansRounded
 import java.io.File
 import androidx.compose.ui.res.stringResource
@@ -118,8 +125,10 @@ fun LibraryActionRow(
     isShuffleEnabled: Boolean = false,
     // Storage Filter
     showStorageFilterButton: Boolean = false,
-    currentStorageFilter: com.unshoo.pixelmusic.data.model.StorageFilter = com.unshoo.pixelmusic.data.model.StorageFilter.ALL,
-    onStorageFilterClick: () -> Unit = {}
+    currentStorageFilter: StorageFilter = StorageFilter.ALL,
+    onStorageFilterClick: () -> Unit = {},
+    librarySource: String? = null,
+    onSourceSelected: (String) -> Unit = {},
 ) {
     val shouldShowImport = isPlaylistTab && showImportButton
 
@@ -359,42 +368,28 @@ fun LibraryActionRow(
                     enter = slideInHorizontally(initialOffsetX = { it / 2 }) + fadeIn(),
                     exit = slideOutHorizontally(targetOffsetX = { it / 2 }) + fadeOut()
                 ) {
-                     val finalIcon = when(currentStorageFilter) {
-                          com.unshoo.pixelmusic.data.model.StorageFilter.ALL -> Icons.Rounded.Dataset
-                          com.unshoo.pixelmusic.data.model.StorageFilter.LOCAL -> Icons.Rounded.PhoneAndroid
-                          com.unshoo.pixelmusic.data.model.StorageFilter.TELEGRAM -> ImageVector.vectorResource(id = R.drawable.telegram)
-                          com.unshoo.pixelmusic.data.model.StorageFilter.YOUTUBE -> ImageVector.vectorResource(id = R.drawable.ic_youtube)
-                          com.unshoo.pixelmusic.data.model.StorageFilter.ONLINE -> Icons.Rounded.Cloud
-                      }
-                      val tooltipText = when(currentStorageFilter) {
-                          com.unshoo.pixelmusic.data.model.StorageFilter.ALL -> stringResource(R.string.library_storage_filter_all_songs)
-                          com.unshoo.pixelmusic.data.model.StorageFilter.LOCAL -> stringResource(R.string.library_storage_filter_local)
-                          com.unshoo.pixelmusic.data.model.StorageFilter.TELEGRAM -> stringResource(R.string.library_storage_filter_telegram)
-                          com.unshoo.pixelmusic.data.model.StorageFilter.YOUTUBE -> stringResource(R.string.library_storage_filter_youtube)
-                          com.unshoo.pixelmusic.data.model.StorageFilter.ONLINE -> stringResource(R.string.library_storage_filter_online)
-                      }
-                     val tooltipState = rememberTooltipState()
-
-                    @OptIn(ExperimentalMaterial3Api::class)
-                    TooltipBox(
-                        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
-                        tooltip = {
-                            PlainTooltip {
-                                Text(tooltipText)
-                            }
-                        },
-                        state = tooltipState
-                    ) {
-                        FilledTonalIconButton(
-                            onClick = onStorageFilterClick,
-                            shape = filterButtonShape,
-                            modifier = Modifier.size(genHeight)
+                    if (librarySource != null) {
+                        LibrarySourceMenu(librarySource, filterButtonShape, onSourceSelected)
+                    } else {
+                        val tooltipText = stringResource(when (currentStorageFilter) {
+                            StorageFilter.ALL -> R.string.library_storage_filter_all_songs
+                            StorageFilter.LOCAL -> R.string.library_storage_filter_local
+                            StorageFilter.TELEGRAM -> R.string.library_storage_filter_telegram
+                            StorageFilter.YOUTUBE -> R.string.library_storage_filter_youtube
+                            StorageFilter.ONLINE -> R.string.library_storage_filter_online
+                        })
+                        TooltipBox(
+                            positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
+                            tooltip = { PlainTooltip { Text(tooltipText) } },
+                            state = rememberTooltipState()
                         ) {
-                             Icon(
-                                 imageVector = finalIcon,
-                                 contentDescription = tooltipText,
-                                 tint = if (currentStorageFilter == com.unshoo.pixelmusic.data.model.StorageFilter.YOUTUBE) Color.Unspecified else androidx.compose.material3.LocalContentColor.current
-                             )
+                            FilledTonalIconButton(
+                                onClick = onStorageFilterClick,
+                                shape = filterButtonShape,
+                                modifier = Modifier.size(genHeight)
+                            ) {
+                                SourceIcon(currentStorageFilter.name, tooltipText)
+                            }
                         }
                     }
                 }
@@ -548,4 +543,61 @@ fun Breadcrumbs(
         }
     }
     }
+}
+
+private val librarySources = linkedMapOf(
+    "ALL" to R.string.library_storage_filter_all_songs,
+    "YOUTUBE" to R.string.liked_source_youtube,
+    "TELEGRAM" to R.string.library_storage_filter_telegram,
+    "SPOTIFY" to R.string.liked_source_spotify,
+    "LOCAL" to R.string.liked_source_local,
+)
+
+@Composable
+private fun LibrarySourceMenu(
+    selected: String,
+    shape: androidx.compose.ui.graphics.Shape,
+    onSelect: (String) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        FilledTonalIconButton(
+            onClick = { expanded = true },
+            shape = shape,
+            modifier = Modifier.size(genHeight),
+        ) {
+            SourceIcon(selected, stringResource(librarySources.getValue(selected)))
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            librarySources.forEach { (source, label) ->
+                DropdownMenuItem(
+                    text = { Text(stringResource(label)) },
+                    leadingIcon = { SourceIcon(source, null) },
+                    trailingIcon = {
+                        if (source == selected) Icon(Icons.Rounded.Check, contentDescription = null)
+                    },
+                    onClick = {
+                        expanded = false
+                        onSelect(source)
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SourceIcon(source: String, description: String?) {
+    val icon = when (source) {
+        "ONLINE" -> Icons.Rounded.Cloud
+        "LOCAL" -> Icons.Rounded.PhoneAndroid
+        "TELEGRAM" -> ImageVector.vectorResource(R.drawable.telegram)
+        "YOUTUBE" -> ImageVector.vectorResource(R.drawable.ic_youtube)
+        "SPOTIFY" -> ImageVector.vectorResource(R.drawable.ic_spotify)
+        else -> Icons.Rounded.Dataset
+    }
+    Icon(icon, description, tint = when (source) {
+        "SPOTIFY", "YOUTUBE" -> Color.Unspecified
+        else -> androidx.compose.material3.LocalContentColor.current
+    })
 }

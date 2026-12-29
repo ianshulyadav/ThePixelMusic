@@ -83,6 +83,22 @@ interface LocalPlaylistDao {
         })
     }
 
+    @Query("SELECT COALESCE(MAX(sort_order), -1) + 1 FROM playlist_songs WHERE playlist_id = :id")
+    suspend fun nextPlaylistPosition(id: String): Int
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertMissingPlaylistSongs(entities: List<PlaylistSongEntity>)
+
+    /** Account sync is additive. Keep existing edits, ordering and covers even on partial reads. */
+    @Transaction
+    suspend fun appendSpotifySongs(id: String, ids: List<String>) {
+        if (ids.isEmpty() || getPlaylistById(id)?.source != "SPOTIFY") return
+        val start = nextPlaylistPosition(id)
+        insertMissingPlaylistSongs(ids.distinct().mapIndexed { index, songId ->
+            PlaylistSongEntity(playlistId = id, songId = songId, sortOrder = start + index)
+        })
+    }
+
     @Transaction
     suspend fun saveSpotifyImport(
         entity: PlaylistEntity, songIds: List<String>, unmatched: Int, librarySync: Boolean = false

@@ -254,6 +254,16 @@ class PlaylistPreferencesRepository @Inject constructor(
         localPlaylistDao.addMissingSpotifyPlaylists(playlists.map { it.toEntity() })
     }
 
+    suspend fun spotifyMembers(id: String): List<String> = localPlaylistDao.getSongIdsForPlaylist(id)
+
+    suspend fun existingSpotifyMatches(ids: Collection<String>): Set<String> =
+        ids.mapNotNull { it.toLongOrNull() }.distinct().chunked(800)
+            .flatMap { musicDao.existingSongIds(it) }.mapTo(hashSetOf()) { it.toString() }
+
+    suspend fun appendSpotifySongs(id: String, ids: List<String>) {
+        localPlaylistDao.appendSpotifySongs(id, ids)
+    }
+
     suspend fun extendSpotifyImport(id: String, ids: List<String>) {
         localPlaylistDao.extendSpotifyImport(id, ids)
     }

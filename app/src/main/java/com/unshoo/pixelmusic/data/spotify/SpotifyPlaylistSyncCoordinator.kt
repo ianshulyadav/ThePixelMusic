@@ -22,7 +22,9 @@ import io.ktor.client.plugins.ClientRequestException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -133,13 +135,7 @@ internal fun hashIpLiteral(raw: String?): String? {
     return digest.joinToString("") { "%02x".format(it) }
 }
 
-/**
- * On-demand Spotify library coordinator (LastWave-style + strict rate-limit safety):
- * - No background WorkManager worker and no daily auto-matching.
- * - "Sync Library Now" only fetches playlist metadata (1 lightweight request) and shows all playlists immediately.
- * - Opening an empty Spotify playlist (or tapping Sync) matches only that playlist sequentially (450ms spacing),
- *   reusing a persistent disk match cache across playlists/restarts and respecting a persistent YouTube 403/429 cooldown.
- */
+/** Session-scoped library queue with durable matches shared by Spotify recommendations. */
 @Singleton
 class SpotifyPlaylistSyncCoordinator @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -153,8 +149,6 @@ class SpotifyPlaylistSyncCoordinator @Inject constructor(
     private val matchCacheFile by lazy { File(context.cacheDir, MATCH_CACHE_FILE) }
     private val queries = ConcurrentHashMap<String, List<SpotifyCandidate<SongItem>>>()
     private val knownPlaylistNames = ConcurrentHashMap<String, String>()
-    private val attemptedEmptyKeys = ConcurrentHashMap.newKeySet<String>()
-    private val blockedToastKeys = ConcurrentHashMap.newKeySet<String>()
     private val ipCheckBaseClient by lazy {
         OkHttpClient.Builder()
             .connectTimeout(3, TimeUnit.SECONDS)
@@ -165,6 +159,8 @@ class SpotifyPlaylistSyncCoordinator @Inject constructor(
     }
 
     // Persistent track match cache: "normalizedArtist|normalizedTitle|durationSec" -> unified YouTube Long ID string.
+    // Unlike the bounded seed cache, these track links must survive cache eviction.
+    private val libraryMatches by lazy { context.getSharedPreferences("spotify_library_matches", Context.MODE_PRIVATE) }
     private val matchCache by lazy { loadMatchCache() }
     private val matchCacheFileLock = Any()
     @Volatile private var matchCacheDirty = false
@@ -173,7 +169,6 @@ class SpotifyPlaylistSyncCoordinator @Inject constructor(
     @Volatile private var lastIpCheckProxyKey: String? = null
     @Volatile private var lastIpHash: String? = null
 
-    private var activeJob: Job? = null
     private var lastStatusAtMs = 0L
 
     private val _running = MutableStateFlow(false)
@@ -216,8 +211,6 @@ class SpotifyPlaylistSyncCoordinator @Inject constructor(
             .remove(KEY_YT_COOLDOWN_PROXY)
             .remove(KEY_YT_COOLDOWN_IP_HASH)
             .apply()
-        attemptedEmptyKeys.clear()
-        blockedToastKeys.clear()
     }
 
     private fun currentNetworkKey(): String? {
@@ -336,7 +329,6 @@ class SpotifyPlaylistSyncCoordinator @Inject constructor(
         editor.putString(KEY_YT_COOLDOWN_PROXY, proxyKey)
         if (ipHash != null) editor.putString(KEY_YT_COOLDOWN_IP_HASH, ipHash) else editor.remove(KEY_YT_COOLDOWN_IP_HASH)
         editor.apply()
-        blockedToastKeys.clear()
         return ((cooldownMs + 59_999L) / 60_000L).coerceAtLeast(1L)
     }
 
@@ -384,7 +376,7 @@ class SpotifyPlaylistSyncCoordinator @Inject constructor(
     }
 
     internal fun lookupCachedMatchId(track: SpotifyParsedTrack): String? =
-        matchCache[trackCacheKey(track)]
+        trackCacheKey(track).let { key -> libraryMatches.getString(key, null) ?: matchCache[key] }
 
     internal fun putCachedMatchId(track: SpotifyParsedTrack, unifiedId: String) {
         if (unifiedId.isBlank()) return
@@ -400,266 +392,227 @@ class SpotifyPlaylistSyncCoordinator @Inject constructor(
     internal fun recordYoutubeSearchBlock(code: Int, retryAfterHeader: String?): Long =
         recordYoutubeCooldown(code, retryAfterHeader)
 
-    /** Fetches only the playlist list & cover URLs so all Spotify playlists appear instantly without matching tracks. */
-    fun syncPlaylistList() {
-        val current = activeJob
-        if (current?.isActive == true && _activeKey.value == LIST_KEY) return
-        current?.cancel()
-        activeJob = scope.launch {
-            if (!spotify.librarySync.tryLock()) return@launch
-            _running.value = true
-            _activeKey.value = LIST_KEY
-            updateStatus("Loading Spotify playlists…", force = true)
-            try {
-                val active = preferences.syncAccount.first()
-                if (active == null) {
-                    toast("Connect Spotify and enable 'Sync Playlists & Liked Songs' first.")
-                    return@launch
-                }
-                spotify.checkCooldown()
-                val summaries = spotify.fetchUserPlaylists().getOrThrow()
-                summaries.forEach { knownPlaylistNames[it.id] = it.name }
-                val liked = Playlist("spotify_liked_songs", "Spotify Liked Songs", emptyList(), source = "SPOTIFY")
-                playlists.addMissingSpotifyPlaylists(
-                    listOf(liked) + summaries.map {
-                        Playlist("spotify_${it.id}", it.name, emptyList(), coverImageUri = it.coverUrl, source = "SPOTIFY")
+    // syncAccount becomes non-null only after token verification and while sync is enabled.
+    // The session UUID changes on sign-in, not on ordinary access-token refresh.
+    @Volatile private var queue: SpotifySyncQueue? = null
+    private val _progress = MutableStateFlow<SpotifySyncProgress?>(null)
+    val progress = _progress.asStateFlow()
+
+    init {
+        scope.launch {
+            preferences.syncAccount.distinctUntilChanged().collectLatest { account ->
+                if (account == null) return@collectLatest
+                val work = SpotifySyncQueue()
+                queue = work
+                try {
+                    if (prefs.getString(LAST_SYNC_ACCOUNT, null) != account) {
+                        work.offer(listOf(SpotifySyncQueue.LIBRARY))
                     }
-                )
-                if (hasStoredYoutubeCooldown()) {
-                    resolveYoutubeCooldown(forceCheck = true)
+                    while (true) {
+                        work.awaitWork()
+                        drainQueue(account, work)
+                    }
+                } finally {
+                    queue = null
                 }
-                attemptedEmptyKeys.clear()
-                toast("Loaded ${summaries.size} Spotify playlists. Open any playlist to sync its songs.")
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: SpotifySyncStopped) {
-                toast(e.message ?: "Spotify sync stopped")
-            } catch (e: Exception) {
-                Timber.w(e, "Spotify playlist list sync failed")
-                toast("Could not load Spotify playlists.")
-            } finally {
-                _status.value = ""
-                _activeKey.value = null
-                _running.value = false
-                spotify.librarySync.unlock()
             }
         }
     }
 
-    /**
-     * Fetches and matches a single Spotify playlist on demand.
-     * Respects any active YouTube 403/429 cooldown so repeated taps don't prolong a temporary block.
-     */
+    fun isQueued(key: String): Boolean = queue?.isPending(key) == true
+
+    fun syncPlaylistList() {
+        queue?.offer(listOf(SpotifySyncQueue.LIBRARY)) ?: showSyncUnavailable()
+    }
+
     fun syncPlaylistOnOpen(rawKey: String, forceRefresh: Boolean = false) {
         val key = rawKey.removePrefix("spotify_").trim()
         if (key.isBlank()) return
-        if (activeJob?.isActive == true && _activeKey.value == key) return
-        if (!forceRefresh && !hasStoredYoutubeCooldown() && key in attemptedEmptyKeys) return
+        val work = queue
+        if (work != null) work.promote(key, forceRefresh)
+        else if (forceRefresh) showSyncUnavailable()
+    }
 
-        val previousJob = activeJob
-        if (previousJob?.isActive == true) {
-            if (!forceRefresh && _activeKey.value == LIST_KEY) return
-            previousJob.cancel()
-        }
+    private fun showSyncUnavailable() {
+        scope.launch { toast("Connect Spotify and enable playlist sync in Accounts.") }
+    }
 
-        activeJob = scope.launch {
-            if (!forceRefresh) {
-                val existing = playlists.userPlaylistsFlow.first().firstOrNull { it.id == "spotify_$key" }
-                if (existing != null && existing.songIds.isNotEmpty()) return@launch
-            }
-            val active = preferences.syncAccount.first() ?: return@launch
-
-            val cooldownDecision = resolveYoutubeCooldown(forceCheck = forceRefresh)
-            if (cooldownDecision is YoutubeCooldownDecision.Blocked) {
-                if (forceRefresh || blockedToastKeys.add(key)) {
-                    val message = if (cooldownDecision.sameIp) {
-                        "Same IP detected. YouTube search is paused for ${cooldownDecision.remainingMinutes} min."
-                    } else {
-                        "YouTube search is paused after a block. Try again in ${cooldownDecision.remainingMinutes} min."
+    private suspend fun drainQueue(account: String, work: SpotifySyncQueue) {
+        var key = work.poll() ?: return
+        var fullSync = false
+        var failures = 0
+        var unmatched = 0
+        _running.value = true
+        try {
+            while (true) {
+                if (preferences.syncAccount.first() != account) return
+                _activeKey.value = key
+                _progress.value = null
+                val loadingList = key == SpotifySyncQueue.LIBRARY
+                val name = knownPlaylistNames[key] ?: "Spotify playlist"
+                updateStatus(if (loadingList) "Loading Spotify playlists…" else "Loading $name…", force = true)
+                try {
+                    spotify.librarySync.withLock {
+                        spotify.checkCooldown()
+                        if (loadingList) {
+                            fullSync = true
+                            prefs.edit().remove(LAST_SYNC_ACCOUNT).apply()
+                            val summaries = spotify.fetchUserPlaylists().getOrThrow()
+                            if (preferences.syncAccount.first() != account) return
+                            val entries = summaries + SpotifyUserPlaylistSummary("liked_songs", "Spotify Liked Songs")
+                            playlists.addMissingSpotifyPlaylists(entries.map {
+                                knownPlaylistNames[it.id] = it.name
+                                Playlist("spotify_${it.id}", it.name, emptyList(), coverImageUri = it.coverUrl, source = "SPOTIFY")
+                            })
+                            // Let small playlists become playable before large collections.
+                            work.offer(entries.sortedBy { if (it.trackCount > 0) it.trackCount else Int.MAX_VALUE }.map { it.id })
+                        } else {
+                            val parsed = fetchTracks(key)
+                            if (preferences.syncAccount.first() != account) return
+                            unmatched += matchAndSaveSafe(parsed, parsed.title.ifBlank { name }, account)
+                        }
                     }
-                    toast(message)
-                }
-                return@launch
-            }
-
-            if (!forceRefresh && !attemptedEmptyKeys.add(key)) return@launch
-
-            previousJob?.join()
-            spotify.librarySync.lock()
-            _running.value = true
-            _activeKey.value = key
-            val displayLabel = if (key == "liked_songs") "Liked Songs" else knownPlaylistNames[key] ?: "Spotify playlist"
-            updateStatus("Loading $displayLabel…", force = true)
-            try {
-                spotify.checkCooldown()
-                val parsed = if (key == "liked_songs") {
-                    spotify.fetchLikedSongs().getOrThrow()
-                } else {
-                    val authed = spotify.fetchPlaylist(key).getOrElse { error ->
-                        if (error is CancellationException || error is SpotifySyncStopped) throw error
-                        Timber.w(error, "Authenticated Spotify fetch failed for %s; using public embed fallback", key)
-                        null
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: SpotifySyncStopped) {
+                    throw e
+                } catch (e: ClientRequestException) {
+                    val code = e.response.status.value
+                    if (code == 403 || code == 429) {
+                        val minutes = recordYoutubeCooldown(code, e.response.headers["Retry-After"])
+                        throw SpotifySyncStopped("YouTube search paused for $minutes min.")
                     }
-                    if (authed != null && authed.tracks.isNotEmpty()) authed
-                    else SpotifyPlaylistParser.parse(key)
+                    failures++
+                    Timber.w(e, "Spotify matching failed for %s", key)
+                } catch (e: Exception) {
+                    failures++
+                    Timber.w(e, "Spotify sync failed for %s", key)
                 }
-                if (preferences.syncAccount.first() != active) return@launch
-                val label = parsed.title.ifBlank { displayLabel }
-                knownPlaylistNames[key] = label
-                matchAndSaveSafe(parsed, label, active)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: SpotifySyncStopped) {
-                Timber.w("Spotify on-demand sync stopped: %s", e.message)
-                toast(e.message ?: "Spotify sync stopped")
-            } catch (e: ClientRequestException) {
-                val code = e.response.status.value
-                val msg = if (code == 403 || code == 429) {
-                    val mins = recordYoutubeCooldown(code, e.response.headers["Retry-After"])
-                    "YouTube temporarily blocked search (HTTP $code). Paused matching for $mins min."
-                } else {
-                    "YouTube search error (HTTP $code)."
-                }
-                Timber.w(e, "Spotify on-demand sync stopped (HTTP %d)", code)
-                toast(msg)
-            } catch (e: Exception) {
-                Timber.w(e, "Spotify on-demand sync failed for %s", key)
-                toast("Could not sync $displayLabel.")
-            } finally {
-                persistMatchCache()
-                _status.value = ""
-                _activeKey.value = null
-                _running.value = false
-                spotify.librarySync.unlock()
+                key = work.poll() ?: break
             }
+            if (failures > 0) {
+                toast("Could not sync $failures Spotify collection(s). Saved tracks were kept.")
+            } else if (preferences.syncAccount.first() == account) {
+                if (fullSync) prefs.edit().putString(LAST_SYNC_ACCOUNT, account).apply()
+                if (unmatched > 0) toast("Couldn't match $unmatched Spotify tracks. Sync again to retry.")
+            }
+        } catch (e: SpotifySyncStopped) {
+            work.clear()
+            toast(e.message ?: "Spotify sync paused")
+        } finally {
+            _progress.value = null
+            _activeKey.value = null
+            _status.value = ""
+            _running.value = false
+            // Failed candidates must not mask new results on a later manual retry.
+            queries.clear()
+            persistMatchCache()
         }
     }
+
+    private suspend fun fetchTracks(key: String): SpotifyParsedPlaylist {
+        if (key == "liked_songs") return spotify.fetchLikedSongs().getOrThrow()
+        return spotify.fetchPlaylist(key).getOrElse { error ->
+            if (error is CancellationException || error is SpotifySyncStopped) throw error
+            Timber.w(error, "Trying public Spotify playlist %s", key)
+            SpotifyPlaylistParser.parse(key)
+        }
+    }
+
+    private suspend fun search(query: String): List<SpotifyCandidate<SongItem>> {
+        queries[query]?.let { return it }
+        if (hasStoredYoutubeCooldown()) {
+            val decision = resolveYoutubeCooldown(forceCheck = false)
+            if (decision is YoutubeCooldownDecision.Blocked) {
+                throw SpotifySyncStopped("YouTube search paused for ${decision.remainingMinutes} min.")
+            }
+        }
+        // Count request time toward the spacing, rather than sleeping after every response.
+        val wait = nextSearchAt - SystemClock.elapsedRealtime()
+        if (wait > 0) delay(wait)
+        nextSearchAt = SystemClock.elapsedRealtime() + SEARCH_DELAY_MS
+        val results = YouTube.search(query, YouTube.SearchFilter.FILTER_SONG, exactQuery = true)
+            .getOrThrow().items.filterIsInstance<SongItem>().map {
+                SpotifyCandidate(it.id, it.title, it.artists.map { artist -> artist.name }, it.duration, it)
+            }
+        if (queries.size >= MAX_QUERY_CACHE_ENTRIES) queries.clear()
+        if (results.isNotEmpty()) queries[query] = results
+        return results
+    }
+
+    private var nextSearchAt = 0L
 
     private suspend fun matchAndSaveSafe(
         parsed: SpotifyParsedPlaylist,
         label: String,
         expectedAccount: String,
-    ) {
+    ): Int {
+        val tracks = parsed.tracks
+        if (tracks.isEmpty()) return 0
+        val keys = tracks.map(::trackCacheKey)
         val playlistId = "spotify_${parsed.id}"
-        if (parsed.tracks.isEmpty()) {
-            val empty = Playlist(playlistId, parsed.title, emptyList(), coverImageUri = parsed.coverUrl, source = "SPOTIFY")
-            playlists.saveSpotifyImport(empty, unmatched = 0, librarySync = true) { null }
-            return
-        }
-
-        // Pre-resolve tracks already present in the persistent match cache and local songs table (0 network calls).
-        val cachedUnifiedIds = matchCache.values.distinct()
-        val existingSongIds = if (cachedUnifiedIds.isEmpty()) emptySet() else {
-            music.getSongsByIdsOnce(cachedUnifiedIds).mapTo(HashSet()) { it.id }
-        }
-        val resolvedByIndex = arrayOfNulls<String>(parsed.tracks.size)
-        val uncachedIndices = mutableListOf<Int>()
-        for ((index, track) in parsed.tracks.withIndex()) {
-            val cachedId = matchCache[trackCacheKey(track)]
-            if (cachedId != null && cachedId in existingSongIds) {
-                resolvedByIndex[index] = cachedId
-            } else {
-                uncachedIndices.add(index)
-            }
-        }
-
-        var missed = (parsed.sourceCount - parsed.tracks.size).coerceAtLeast(0)
-        val pendingSongs = mutableListOf<SongItem>()
-        var lastFlushedCount = 0
-
-        fun orderedIds(): List<String> {
-            val out = linkedSetOf<String>()
-            for (id in resolvedByIndex) {
-                if (id != null) out.add(id)
-            }
-            return out.toList()
-        }
-
-        suspend fun flush() {
-            if (pendingSongs.isNotEmpty()) {
-                val batch = pendingSongs.toList()
-                pendingSongs.clear()
-                music.insertYoutubeSongs(batch.map { it.toNativeSong() })
-            }
-            val currentIds = orderedIds()
-            if (currentIds.isNotEmpty() && currentIds.size > lastFlushedCount) {
-                playlists.extendSpotifyImport(playlistId, currentIds)
-                lastFlushedCount = currentIds.size
-            }
-            persistMatchCache()
-        }
-
-        try {
-            var pos = 0
-            while (pos < uncachedIndices.size) {
-                if (preferences.syncAccount.first() != expectedAccount) return
-                val end = minOf(pos + BATCH_SIZE, uncachedIndices.size)
-                val batchIndices = uncachedIndices.subList(pos, end)
-                val batchTracks = batchIndices.map { parsed.tracks[it] }
-                val doneBefore = parsed.tracks.size - uncachedIndices.size + pos
-                updateStatus("$label · $doneBefore/${parsed.tracks.size}", force = pos == 0)
-
-                val matchedIds = linkedSetOf<String>()
-                for ((localIdx, track) in batchTracks.withIndex()) {
-                    val originalIndex = batchIndices[localIdx]
-                    val single = parsed.copy(tracks = listOf(track), sourceCount = 1)
-                    val matches = SpotifyTrackMatcher.resolve(
-                        playlist = single,
-                        onProgress = { _, _ -> },
-                        concurrency = 1,
-                    ) { query ->
-                        queries[query] ?: run {
-                            delay(SEARCH_DELAY_MS)
-                            val results = YouTube.search(
-                                query,
-                                YouTube.SearchFilter.FILTER_SONG,
-                                exactQuery = true,
-                            ).getOrThrow()
-                                .items.filterIsInstance<SongItem>().map {
-                                    SpotifyCandidate(it.id, it.title, it.artists.map { artist -> artist.name }, it.duration, it)
-                                }
-                            if (queries.size >= MAX_QUERY_CACHE_ENTRIES) queries.clear()
-                            if (results.isNotEmpty()) queries[query] = results
-                            results
-                        }
-                    }
-                    val song = matches.songs.firstOrNull()
-                    if (song != null) {
-                        val unifiedId = YouTubeIdUtils.toUnifiedYoutubeSongId(song.id).toString()
-                        resolvedByIndex[originalIndex] = unifiedId
-                        if (matchedIds.add(unifiedId)) pendingSongs.add(song)
-                        matchCache[trackCacheKey(track)] = unifiedId
-                        matchCacheDirty = true
-                    } else {
-                        missed++
-                    }
-                    updateStatus("$label · ${doneBefore + localIdx + 1}/${parsed.tracks.size}")
+        val members = playlists.spotifyMembers(playlistId)
+        val uniqueKeys = keys.toSet()
+        val cached = uniqueKeys.mapNotNull { key ->
+            (libraryMatches.getString(key, null) ?: matchCache[key])?.let { key to it }
+        }.toMap()
+        val existing = playlists.existingSpotifyMatches(cached.values)
+        val valid = cached.filterValues { it in existing }.toMutableMap()
+        // Older URL imports didn't save match links. Reuse exact matches from this playlist
+        // before searching, without trusting positions after edits or Spotify reordering.
+        if (valid.size < uniqueKeys.size && members.isNotEmpty()) {
+            val unlinked = members.filterNot { it in existing }
+            if (unlinked.isNotEmpty()) {
+                for (song in music.getSongsByIdsOnce(unlinked)) {
+                    if (!song.isYouTube || song.duration <= 0) continue
+                    val key = trackCacheKey(SpotifyParsedTrack(song.title, song.displayArtist, song.duration))
+                    if (key in uniqueKeys) valid.putIfAbsent(key, song.id)
                 }
-                pos = end
-                flush()
             }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            runCatching { flush() }
-            throw e
         }
+        // Promote old seed/cache hits once, without rewriting unchanged links on a resync.
+        val legacy = valid.filter { (key, id) -> libraryMatches.getString(key, null) != id }
+        if (legacy.isNotEmpty()) storeMatches(legacy)
 
-        flush()
-        val finalIds = orderedIds()
-        if (finalIds.isEmpty()) {
-            toast("No matching songs found for $label.")
-            return
+        val pending = linkedMapOf<String, SongItem>()
+        fun report(done: Int) {
+            _progress.value = SpotifySyncProgress(parsed.id, done, tracks.size)
+            updateStatus("$label · $done/${tracks.size}", force = done == 0 || done == tracks.size)
         }
-        val playlist = Playlist(playlistId, parsed.title, finalIds, coverImageUri = parsed.coverUrl, source = "SPOTIFY")
-        playlists.saveSpotifyImport(playlist, missed, librarySync = true) { null }
-        val reusedCount = parsed.tracks.size - uncachedIndices.size
-        val summary = if (reusedCount > 0) {
-            "Synced ${finalIds.size}/${parsed.sourceCount} songs in $label ($reusedCount cached)."
-        } else {
-            "Synced ${finalIds.size}/${parsed.sourceCount} songs in $label."
-        }
-        toast(summary)
+        report(0)
+        val missed = syncSpotifyMembership(
+            keys = keys,
+            validMatches = valid,
+            members = members,
+            batchSize = BATCH_SIZE,
+            resolve = { index ->
+                SpotifyTrackMatcher.matchOne(tracks[index], ::search)?.value?.let { song ->
+                    val id = YouTubeIdUtils.toUnifiedYoutubeSongId(song.id).toString()
+                    pending[id] = song
+                    id
+                }
+            },
+            save = { links, additions ->
+                if (preferences.syncAccount.first() == expectedAccount) {
+                    if (pending.isNotEmpty()) {
+                        val present = playlists.existingSpotifyMatches(pending.keys)
+                        val missing = pending.filterKeys { it !in present }.values
+                        if (missing.isNotEmpty()) music.insertYoutubeSongs(missing.map { it.toNativeSong() })
+                        pending.clear()
+                    }
+                    if (links.isNotEmpty()) storeMatches(links)
+                    if (additions.isNotEmpty()) playlists.appendSpotifySongs(playlistId, additions)
+                }
+            },
+            report = ::report,
+        )
+        return missed
+    }
+
+    private fun storeMatches(links: Map<String, String>) {
+        val edit = libraryMatches.edit()
+        links.forEach { (key, id) -> edit.putString(key, id) }
+        edit.apply()
     }
 
     private companion object {
@@ -669,7 +622,7 @@ class SpotifyPlaylistSyncCoordinator @Inject constructor(
         const val KEY_YT_COOLDOWN_PROXY = "youtube_search_cooldown_proxy"
         const val KEY_YT_COOLDOWN_IP_HASH = "youtube_search_cooldown_ip_hash"
         const val MATCH_CACHE_FILE = "spotify_yt_match_cache.json"
-        const val LIST_KEY = "__list__"
+        const val LAST_SYNC_ACCOUNT = "last_completed_library_session"
         const val BATCH_SIZE = 10
         const val SEARCH_DELAY_MS = 450L
         const val YT_COOLDOWN_MS = 15 * 60_000L
