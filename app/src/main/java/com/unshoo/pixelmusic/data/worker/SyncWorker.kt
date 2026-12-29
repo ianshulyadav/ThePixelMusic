@@ -45,6 +45,8 @@ import com.unshoo.pixelmusic.data.preferences.PlaylistPreferencesRepository
 import com.unshoo.pixelmusic.data.repository.LyricsRepository
 import com.unshoo.pixelmusic.utils.AlbumArtCacheManager
 import com.unshoo.pixelmusic.utils.AlbumArtUtils
+import com.unshoo.pixelmusic.data.telegram.isPlaceholderTelegramArtist
+import com.unshoo.pixelmusic.data.telegram.parseTelegramArtistAndTitle
 import com.unshoo.pixelmusic.utils.AudioMetaUtils.getAudioMetadata
 import com.unshoo.pixelmusic.utils.AudioMetaUtils.mimeTypeToFormat
 import com.unshoo.pixelmusic.utils.DirectoryRuleResolver
@@ -1656,8 +1658,11 @@ constructor(
                 val finalSongId = if (songId == 0L) -1L else songId
                 
                 // 2. Metadata Refinement (ID3 for Downloaded Files)
-                var realTitle = tSong.title
-                var realArtistName = tSong.artist
+                var (realArtistName, realTitle) = if (isPlaceholderTelegramArtist(tSong.artist)) {
+                    parseTelegramArtistAndTitle(tSong.title, tSong.artist)
+                } else {
+                    tSong.artist to tSong.title
+                }
                 var realAlbumName = channelName
                 var realDateAdded = tSong.dateAdded
                 var realYear = 0

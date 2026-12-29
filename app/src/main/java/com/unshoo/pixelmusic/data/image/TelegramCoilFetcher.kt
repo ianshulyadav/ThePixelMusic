@@ -18,6 +18,8 @@ import coil.intercept.Interceptor
 import coil.memory.MemoryCache
 import com.unshoo.pixelmusic.data.preferences.UserPreferencesRepository
 import com.unshoo.pixelmusic.data.telegram.TelegramRepository
+import com.unshoo.pixelmusic.data.telegram.isPlaceholderTelegramArtist
+import com.unshoo.pixelmusic.data.telegram.parseTelegramArtistAndTitle
 import kotlinx.coroutines.flow.first
 import okio.Path.Companion.toPath
 import org.drinkless.tdlib.TdApi
@@ -134,6 +136,10 @@ class TelegramCoilFetcher(
         )
         private val LEADING_BRACKET_NUM_REGEX = Regex("^\\[\\d+]")
         private val LEADING_TRACK_NUM_REGEX = Regex("^\\d+\\s*-\\s*")
+        private val FORMAT_TAG_SUFFIX_REGEX = Regex(
+            "\\s*[(\\[](?:dolby\\s+atmos|dolby\\s+digital(?:\\s+plus)?|atmos|e?-?ac-?3|ac-?4|flac|hi-?res|lossless|alac|24\\s*bit|16\\s*bit)[)\\]]$",
+            RegexOption.IGNORE_CASE
+        )
         private val DEEZER_SIZE_REGEX = Regex("/\\d{2,4}x\\d{2,4}([\\-.])")
 
         private fun shouldLogFailure(key: String): Boolean {
@@ -239,7 +245,7 @@ class TelegramCoilFetcher(
         key: String,
         cachedDeezerFile: File
     ): FetchResult? {
-        val noDeezerMarker = File(cacheDir, "telegram_deezer_art_${key}_none")
+        val noDeezerMarker = File(cacheDir, "telegram_deezer_art_${key}_v2_none")
         val lock = extractionMapMutex.withLock { extractionLocks.getOrPut("deezer_$key") { Mutex() } }
         val deezerResult = lock.withLock {
             if (cachedDeezerFile.exists() && cachedDeezerFile.length() > 0) {
@@ -251,17 +257,23 @@ class TelegramCoilFetcher(
             }
             if (noDeezerMarker.exists()) return@withLock null
             val message = telegramRepository.getMessage(chatId, messageId) ?: return@withLock null
-            val title = when (val content = message.content) {
+            val rawTitle = when (val content = message.content) {
                 is TdApi.MessageAudio -> content.audio.title?.takeIf { it.isNotBlank() } ?: content.audio.fileName ?: ""
                 is TdApi.MessageDocument -> content.document.fileName ?: ""
                 is TdApi.MessageVideo -> content.video.fileName ?: ""
                 else -> ""
             }
-            val artist = (message.content as? TdApi.MessageAudio)?.audio?.performer
-                ?.takeIf { it.isNotBlank() && !it.equals("Unknown Artist", ignoreCase = true) }
+            val rawArtist = (message.content as? TdApi.MessageAudio)?.audio?.performer
+                ?.takeIf { !isPlaceholderTelegramArtist(it) }
                 .orEmpty()
-
-            val cleanedTitle = cleanTitle(title)
+            val strippedTitle = cleanTitle(rawTitle)
+            val (parsedArtist, parsedTitle) = if (rawArtist.isBlank()) {
+                parseTelegramArtistAndTitle(strippedTitle, "")
+            } else {
+                rawArtist to strippedTitle
+            }
+            val artist = parsedArtist.trim()
+            val cleanedTitle = stripFormatTags(parsedTitle)
             if (cleanedTitle.isBlank()) {
                 noDeezerMarker.createNewFile()
                 return@withLock null
@@ -411,8 +423,17 @@ class TelegramCoilFetcher(
     private fun cleanTitle(title: String): String = title
         .replace(AUDIO_EXT_REGEX, "")
         .replace(LEADING_BRACKET_NUM_REGEX, "")
-        .replace(LEADING_TRACK_NUM_REGEX, "")
         .trim()
+
+    private fun stripFormatTags(title: String): String {
+        var result = title.replace(LEADING_TRACK_NUM_REGEX, "").trim()
+        while (true) {
+            val next = result.replace(FORMAT_TAG_SUFFIX_REGEX, "").trim()
+            if (next == result) break
+            result = next
+        }
+        return result
+    }
 
     private fun upgradeToHighResDeezerUrl(url: String): String = DEEZER_SIZE_REGEX.replace(url, "/1000x1000$1")
 

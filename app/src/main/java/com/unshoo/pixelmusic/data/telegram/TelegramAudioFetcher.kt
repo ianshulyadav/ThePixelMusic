@@ -4,6 +4,39 @@ import com.unshoo.pixelmusic.data.model.Song
 import java.util.Locale
 import org.drinkless.tdlib.TdApi
 
+private val LEADING_TRACK_PREFIX_REGEX = Regex("^\\d{1,3}\\s*[-.)]\\s*(?=.+\\s+[-–—]\\s+)")
+private val ARTIST_TITLE_SEPARATOR_REGEX = Regex("\\s+[-–—]\\s+")
+
+/**
+ * Splits filenames formatted as "{artist} - {title}" (optionally prefixed by a track number
+ * like "01. " or "01 - "). Leaves text untouched when there is no separator or the left side
+ * is blank or purely numeric.
+ */
+internal fun parseTelegramArtistAndTitle(
+    rawTitle: String,
+    fallbackArtist: String,
+): Pair<String, String> {
+    val trimmed = rawTitle.trim()
+    if (trimmed.isEmpty()) return fallbackArtist to trimmed
+    val withoutTrackPrefix = trimmed.replace(LEADING_TRACK_PREFIX_REGEX, "")
+    val parts = withoutTrackPrefix.split(ARTIST_TITLE_SEPARATOR_REGEX, limit = 2)
+    if (parts.size == 2) {
+        val artist = parts[0].trim()
+        val title = parts[1].trim()
+        if (artist.isNotEmpty() && title.isNotEmpty() && !artist.all(Char::isDigit)) {
+            return artist to title
+        }
+    }
+    return fallbackArtist to trimmed
+}
+
+internal fun isPlaceholderTelegramArtist(artist: String?): Boolean {
+    val normalized = artist?.trim().orEmpty()
+    return normalized.isEmpty() ||
+        normalized.equals("Telegram Audio", ignoreCase = true) ||
+        normalized.equals("Unknown Artist", ignoreCase = true)
+}
+
 /**
  * Fetches audio tracks from a Telegram chat or forum topic across audio, document,
  * and video message filters so formats Telegram does not index as MessageAudio
@@ -97,10 +130,15 @@ internal class TelegramAudioFetcher(
                     ?: audio.externalAlbumCovers?.maxByOrNull { it.width * it.height }
                 cacheThumbnailIfDownloaded(thumbnail)
 
-                val resolvedTitle = audio.title?.trim().takeIf { !it.isNullOrEmpty() }
+                val rawTitle = audio.title?.trim().takeIf { !it.isNullOrEmpty() }
                     ?: titleFromFileName(audio.fileName, UNKNOWN_TITLE)
-                val resolvedArtist = audio.performer?.trim().takeIf { !it.isNullOrEmpty() }
+                val rawArtist = audio.performer?.trim().takeIf { !it.isNullOrEmpty() }
                     ?: UNKNOWN_ARTIST
+                val (resolvedArtist, resolvedTitle) = if (isPlaceholderTelegramArtist(rawArtist)) {
+                    parseTelegramArtistAndTitle(rawTitle, rawArtist)
+                } else {
+                    rawArtist to rawTitle
+                }
 
                 buildSong(
                     message = message,
@@ -117,10 +155,15 @@ internal class TelegramAudioFetcher(
                     ?: return null
                 cacheThumbnailIfDownloaded(document.thumbnail)
 
+                val (resolvedArtist, resolvedTitle) = parseTelegramArtistAndTitle(
+                    rawTitle = titleFromFileName(document.fileName, UNKNOWN_TRACK),
+                    fallbackArtist = DOCUMENT_ARTIST
+                )
+
                 buildSong(
                     message = message,
-                    title = titleFromFileName(document.fileName, UNKNOWN_TRACK),
-                    artist = DOCUMENT_ARTIST,
+                    title = resolvedTitle,
+                    artist = resolvedArtist,
                     durationMs = 0L,
                     fileId = document.document.id,
                     mimeType = mimeType
@@ -132,10 +175,15 @@ internal class TelegramAudioFetcher(
                     ?: return null
                 cacheThumbnailIfDownloaded(video.thumbnail)
 
+                val (resolvedArtist, resolvedTitle) = parseTelegramArtistAndTitle(
+                    rawTitle = titleFromFileName(video.fileName, UNKNOWN_TRACK),
+                    fallbackArtist = DOCUMENT_ARTIST
+                )
+
                 buildSong(
                     message = message,
-                    title = titleFromFileName(video.fileName, UNKNOWN_TRACK),
-                    artist = DOCUMENT_ARTIST,
+                    title = resolvedTitle,
+                    artist = resolvedArtist,
                     durationMs = video.duration * 1000L,
                     fileId = video.video.id,
                     mimeType = mimeType

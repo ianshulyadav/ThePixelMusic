@@ -282,4 +282,63 @@ class TelegramAudioFetcherTest {
             runBlocking { repeatedFetcher.fetch(chatId, null) }
         }
     }
+
+    @Test
+    fun parsesArtistAndTitleFromFilenamesAndUntaggedAudio() {
+        val fetcher = TelegramAudioFetcher(send = { error("unused") })
+
+        val doc = fetcher.mapMessageToSong(
+            documentMessage(1L, 10, "Aditya Rikhari - Rehle.m4a", "audio/mp4")
+        )!!
+        assertEquals("Aditya Rikhari", doc.artist)
+        assertEquals("Rehle", doc.title)
+
+        val numberedDot = fetcher.mapMessageToSong(
+            documentMessage(2L, 10, "01. Aditya Rikhari - Rehle.m4a", "audio/mp4")
+        )!!
+        assertEquals("Aditya Rikhari", numberedDot.artist)
+        assertEquals("Rehle", numberedDot.title)
+
+        val numberedDash = fetcher.mapMessageToSong(
+            documentMessage(3L, 10, "01 - Aditya Rikhari - Rehle.m4a", "audio/mp4")
+        )!!
+        assertEquals("Aditya Rikhari", numberedDash.artist)
+        assertEquals("Rehle", numberedDash.title)
+
+        val hyphenatedArtist = fetcher.mapMessageToSong(
+            videoMessage(4L, 10, "Jay-Z - Empire State of Mind.m4a", "video/mp4")
+        )!!
+        assertEquals("Jay-Z", hyphenatedArtist.artist)
+        assertEquals("Empire State of Mind", hyphenatedArtist.title)
+
+        val numericBand = fetcher.mapMessageToSong(
+            documentMessage(5L, 10, "50 Cent - In Da Club.m4a", "audio/mp4")
+        )!!
+        assertEquals("50 Cent", numericBand.artist)
+        assertEquals("In Da Club", numericBand.title)
+
+        val multiDash = fetcher.mapMessageToSong(
+            documentMessage(6L, 10, "Aditya Rikhari - Aaja - Acoustic.m4a", "audio/mp4")
+        )!!
+        assertEquals("Aditya Rikhari", multiDash.artist)
+        assertEquals("Aaja - Acoustic", multiDash.title)
+
+        val trackNumberOnly = fetcher.mapMessageToSong(
+            documentMessage(7L, 10, "01 - Rehle.m4a", "audio/mp4")
+        )!!
+        assertEquals("Telegram Audio", trackNumberOnly.artist)
+        assertEquals("01 - Rehle", trackNumberOnly.title)
+
+        val untaggedAudio = fetcher.mapMessageToSong(
+            audioMessage(8L, 10, "", "", "Aditya Rikhari - Rehle.m4a", "audio/mp4")
+        )!!
+        assertEquals("Aditya Rikhari", untaggedAudio.artist)
+        assertEquals("Rehle", untaggedAudio.title)
+
+        val taggedAudio = fetcher.mapMessageToSong(
+            audioMessage(9L, 10, "Part I - Intro", "Real Artist", "ignored.m4a", "audio/mp4")
+        )!!
+        assertEquals("Real Artist", taggedAudio.artist)
+        assertEquals("Part I - Intro", taggedAudio.title)
+    }
 }
