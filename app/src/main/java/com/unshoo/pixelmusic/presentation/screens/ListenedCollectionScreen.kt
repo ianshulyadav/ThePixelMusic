@@ -1,5 +1,8 @@
 package com.unshoo.pixelmusic.presentation.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -18,8 +21,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -37,6 +42,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -52,10 +58,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -63,16 +71,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.unshoo.pixelmusic.R
 import com.unshoo.pixelmusic.data.model.Song
+import com.unshoo.pixelmusic.presentation.components.ExpressiveScrollBar
 import com.unshoo.pixelmusic.presentation.components.MiniPlayerHeight
 import com.unshoo.pixelmusic.presentation.components.PlaylistBottomSheet
 import com.unshoo.pixelmusic.presentation.components.SmartImage
-import com.unshoo.pixelmusic.presentation.components.rememberArtworkCardColor
 import com.unshoo.pixelmusic.presentation.components.resolveNavBarOccupiedHeight
 import com.unshoo.pixelmusic.presentation.navigation.Screen
 import com.unshoo.pixelmusic.presentation.navigation.navigateSafely
 import com.unshoo.pixelmusic.presentation.viewmodel.PlayerViewModel
 import com.unshoo.pixelmusic.presentation.viewmodel.PlaylistViewModel
-import com.unshoo.pixelmusic.ui.theme.LocalPixelMusicDarkTheme
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -85,7 +92,10 @@ private data class ListenedAlbumGroup(
     val songs: List<Song>
 )
 
-private val HeaderHeight = 330.dp
+private val HeaderHeight = 254.dp
+private val ActionHeight = 60.dp
+private val ActionPadding = 12.dp
+private val ActionRowHeight = ActionHeight + ActionPadding * 2
 
 /**
  * An album or artist opened from Most listened. It lists only the songs played
@@ -114,15 +124,12 @@ fun ListenedCollectionScreen(
     val expanded = remember { mutableStateMapOf<String, Boolean>() }
     val scope = rememberCoroutineScope()
 
-    val scheme = MaterialTheme.colorScheme
-    val isDark = LocalPixelMusicDarkTheme.current
-    val artColor = rememberArtworkCardColor(image, scheme.primaryContainer, isDark)
-    val background = lerp(scheme.surface, artColor, if (isArtist) 0.12f else 0.3f)
-    val cardColor = scheme.onSurface.copy(alpha = 0.09f).compositeOver(background)
-    val groupColor = scheme.onSurface.copy(alpha = 0.04f).compositeOver(background)
-    val sideButtonColor = scheme.onSurface.copy(alpha = 0.14f).compositeOver(background)
-    val playButtonColor = lerp(Color(0xFFF7F2F2), artColor, 0.1f)
-
+    val scheme = rememberListenedColors(image)
+    val background = scheme.surface
+    val cardColor = scheme.surfaceContainerLow
+    val groupColor = scheme.surfaceContainerLow
+    val sideButtonColor = scheme.surfaceContainerHighest
+    val playButtonColor = lerp(Color(0xFFF7F2F2), scheme.primary, 0.24f)
     val loaded = songs.orEmpty()
     val groups = remember(loaded) {
         loaded.groupBy { it.album.ifBlank { it.title } }
@@ -145,186 +152,228 @@ fun ListenedCollectionScreen(
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(background)
-    ) {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = MiniPlayerHeight + navBottom + 32.dp)
+    val listState = rememberLazyListState()
+    val barHeight = statusTop + 60.dp
+    val collapseAt = with(LocalDensity.current) { (HeaderHeight - barHeight).roundToPx() }
+    val collapsed by remember(listState, collapseAt) {
+        derivedStateOf {
+            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset >= collapseAt
+        }
+    }
+    val songCount = if (loaded.size == 1) stringResource(R.string.listened_one_song)
+        else stringResource(R.string.listened_songs, loaded.size)
+    val albumCount = if (groups.size == 1) stringResource(R.string.listened_one_album)
+        else stringResource(R.string.listened_albums, groups.size)
+    val bottomInset = navBottom + if (currentSongId == null) 0.dp else MiniPlayerHeight
+
+    MaterialTheme(colorScheme = scheme) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(background)
         ) {
-            item(key = "header") {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(HeaderHeight)
-                ) {
-                    SmartImage(
-                        model = image,
-                        contentDescription = null,
-                        modifier = Modifier.fillMaxSize()
-                    )
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                state = listState,
+                contentPadding = PaddingValues(bottom = bottomInset + 32.dp)
+            ) {
+                item(key = "header") {
                     Box(
                         modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    0f to background.copy(alpha = 0.15f),
-                                    0.45f to background.copy(alpha = 0.35f),
-                                    1f to background
-                                )
-                            )
-                    )
-                    Column(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
                             .fillMaxWidth()
-                            .padding(horizontal = 24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                            .height(HeaderHeight)
                     ) {
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.headlineLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = scheme.onSurface,
-                            textAlign = TextAlign.Center,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
+                        SmartImage(
+                            model = image,
+                            contentDescription = null,
+                            modifier = Modifier.fillMaxSize()
                         )
-                        Spacer(Modifier.height(10.dp))
-                        if (isArtist) {
-                            val albumCount = groups.size
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        0f to background.copy(alpha = 0.15f),
+                                        0.45f to background.copy(alpha = 0.35f),
+                                        1f to background
+                                    )
+                                )
+                        )
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .padding(horizontal = 24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
                             Text(
-                                text = if (albumCount == 1) stringResource(R.string.listened_one_album)
-                                else stringResource(R.string.listened_albums, albumCount),
-                                style = MaterialTheme.typography.titleMedium,
-                                color = scheme.onSurfaceVariant
+                                text = title,
+                                style = MaterialTheme.typography.headlineLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = scheme.onSurface,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
                             )
-                        } else if (!subtitle.isNullOrBlank()) {
-                            ArtistChip(
-                                name = subtitle,
-                                avatar = avatar,
-                                color = sideButtonColor,
-                                onClick = {
-                                    scope.launch {
-                                        val artistName = subtitle.substringBefore(',').trim()
-                                        val id = playerViewModel.resolveArtistIdByName(artistName)
-                                        navController.navigateSafely(
-                                            id?.let { Screen.ArtistDetail.createRoute(it) }
-                                                ?: Screen.ArtistDetail.createRoute(android.net.Uri.encode(artistName))
-                                        )
+                            Spacer(Modifier.height(10.dp))
+                            if (isArtist) {
+                                Text(
+                                    text = albumCount,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = scheme.onSurfaceVariant
+                                )
+                            } else if (!subtitle.isNullOrBlank()) {
+                                ArtistChip(
+                                    name = subtitle,
+                                    avatar = avatar,
+                                    color = sideButtonColor,
+                                    onClick = {
+                                        scope.launch {
+                                            val artistName = subtitle.substringBefore(',').trim()
+                                            val id = playerViewModel.resolveArtistIdByName(artistName)
+                                            navController.navigateSafely(
+                                                id?.let { Screen.ArtistDetail.createRoute(it) }
+                                                    ?: Screen.ArtistDetail.createRoute(android.net.Uri.encode(artistName))
+                                            )
+                                        }
                                     }
-                                }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                item(key = "actions") { Spacer(Modifier.height(ActionRowHeight)) }
+
+                item(key = "count") {
+                    Text(
+                        text = if (totalMinutes >= 60) {
+                            stringResource(R.string.listened_count_hours, songCount, totalMinutes / 60, totalMinutes % 60)
+                        } else stringResource(R.string.listened_count_duration, songCount, totalMinutes),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = scheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 24.dp, top = 12.dp, bottom = 10.dp)
+                    )
+                }
+
+                if (songs == null) {
+                    item(key = "loading") {
+                        Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator()
+                        }
+                    }
+                } else if (!isArtist) {
+                    itemsIndexed(loaded, key = { _, song -> song.id }) { index, song ->
+                        ListenedSongCard(
+                            song = song,
+                            isPlaying = song.id == currentSongId,
+                            color = cardColor,
+                            shape = segmentShape(index, loaded.size),
+                            onClick = { playSong(song, loaded) },
+                            onMore = { songForOptions = song },
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
+                        )
+                    }
+                } else {
+                    groups.forEach { group ->
+                        item(key = "group_${group.key}") {
+                            val isOpen = expanded[group.key] ?: true
+                            ListenedAlbumGroupCard(
+                                group = group,
+                                isOpen = isOpen,
+                                currentSongId = currentSongId,
+                                groupColor = groupColor,
+                                cardColor = cardColor,
+                                onToggle = { expanded[group.key] = !isOpen },
+                                onPlayGroup = { group.songs.firstOrNull()?.let { playSong(it, group.songs) } },
+                                onSongClick = { song -> playSong(song, loaded) },
+                                onSongMore = { songForOptions = it },
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
                             )
                         }
                     }
                 }
             }
 
-            item(key = "actions") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 24.dp, end = 24.dp, top = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+            // Follow the artwork until the controls meet the compact title bar.
+            Row(
+                modifier = Modifier
+                    .offset {
+                        val scroll = if (listState.firstVisibleItemIndex == 0) {
+                            listState.firstVisibleItemScrollOffset
+                        } else collapseAt
+                        IntOffset(0, HeaderHeight.roundToPx() - scroll.coerceAtMost(collapseAt))
+                    }
+                    .fillMaxWidth()
+                    .background(background)
+                    .padding(horizontal = 38.dp, vertical = ActionPadding),
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                ActionSegment(
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp, topEnd = 10.dp, bottomEnd = 10.dp),
+                    color = sideButtonColor,
+                    onClick = { if (loaded.isNotEmpty()) playerViewModel.playSongsShuffled(loaded, queueName, startAtZero = true) }
                 ) {
-                    ActionSegment(
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp, topEnd = 10.dp, bottomEnd = 10.dp),
-                        color = sideButtonColor,
-                        onClick = { if (loaded.isNotEmpty()) playerViewModel.playSongsShuffled(loaded, queueName, startAtZero = true) }
-                    ) {
-                        Icon(Icons.Rounded.Shuffle, contentDescription = stringResource(R.string.cd_shuffle_play_album), tint = scheme.onSurface)
-                    }
-                    ActionSegment(
-                        modifier = Modifier.weight(2f),
-                        shape = RoundedCornerShape(10.dp),
-                        color = playButtonColor,
-                        onClick = { loaded.firstOrNull()?.let { playSong(it, loaded) } }
-                    ) {
-                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color(0xFF1F1A1A))
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = stringResource(R.string.play_playback),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = Color(0xFF1F1A1A)
-                        )
-                    }
-                    ActionSegment(
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(topStart = 10.dp, bottomStart = 10.dp, topEnd = 28.dp, bottomEnd = 28.dp),
-                        color = sideButtonColor,
-                        onClick = { if (loaded.isNotEmpty()) songsForPlaylist = loaded }
-                    ) {
-                        Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.cd_add_to_playlist), tint = scheme.onSurface)
-                    }
+                    Icon(Icons.Rounded.Shuffle, contentDescription = stringResource(R.string.cd_shuffle_play_album), tint = scheme.onSurface)
                 }
-            }
-
-            item(key = "count") {
-                val songCount = if (loaded.size == 1) stringResource(R.string.listened_one_song)
-                else stringResource(R.string.listened_songs, loaded.size)
-                Text(
-                    text = stringResource(R.string.listened_count_duration, songCount, totalMinutes),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = scheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 24.dp, top = 22.dp, bottom = 10.dp)
-                )
-            }
-
-            if (songs == null) {
-                item(key = "loading") {
-                    Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator()
-                    }
-                }
-            } else if (!isArtist) {
-                itemsIndexed(loaded, key = { _, song -> song.id }) { index, song ->
-                    ListenedSongCard(
-                        song = song,
-                        isPlaying = song.id == currentSongId,
-                        color = cardColor,
-                        shape = segmentShape(index, loaded.size),
-                        onClick = { playSong(song, loaded) },
-                        onMore = { songForOptions = song },
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
+                ActionSegment(
+                    modifier = Modifier.weight(2f),
+                    shape = RoundedCornerShape(10.dp),
+                    color = playButtonColor,
+                    onClick = { loaded.firstOrNull()?.let { playSong(it, loaded) } }
+                ) {
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color(0xFF1F1A1A))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(R.string.play_playback),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color(0xFF1F1A1A)
                     )
                 }
-            } else {
-                groups.forEach { group ->
-                    item(key = "group_${group.key}") {
-                        val isOpen = expanded[group.key] ?: true
-                        ListenedAlbumGroupCard(
-                            group = group,
-                            isOpen = isOpen,
-                            currentSongId = currentSongId,
-                            groupColor = groupColor,
-                            cardColor = cardColor,
-                            onToggle = { expanded[group.key] = !isOpen },
-                            onPlayGroup = { group.songs.firstOrNull()?.let { playSong(it, group.songs) } },
-                            onSongClick = { song -> playSong(song, loaded) },
-                            onSongMore = { songForOptions = it },
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
-                        )
-                    }
+                ActionSegment(
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(topStart = 10.dp, bottomStart = 10.dp, topEnd = 28.dp, bottomEnd = 28.dp),
+                    color = sideButtonColor,
+                    onClick = { if (loaded.isNotEmpty()) songsForPlaylist = loaded }
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.cd_add_to_playlist), tint = scheme.onSurface)
                 }
             }
-        }
 
-        IconButton(
-            onClick = { navController.popBackStack() },
-            modifier = Modifier
-                .padding(start = 12.dp, top = statusTop + 8.dp)
-                .size(44.dp)
-                .clip(CircleShape)
-                .background(Color.Black.copy(alpha = 0.35f))
-        ) {
-            Icon(
-                Icons.AutoMirrored.Rounded.ArrowBack,
-                contentDescription = stringResource(R.string.cd_back),
-                tint = Color.White
+            AnimatedVisibility(visible = collapsed, enter = fadeIn(), exit = fadeOut()) {
+                Column(
+                    Modifier.fillMaxWidth().background(background).padding(top = statusTop)
+                        .height(60.dp).padding(start = 68.dp, end = 20.dp),
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
+                        color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        if (isArtist) albumCount else listOfNotNull(subtitle, songCount).joinToString(" · "),
+                        style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            ExpressiveScrollBar(
+                listState = listState,
+                modifier = Modifier.align(Alignment.CenterEnd).padding(top = barHeight + ActionRowHeight, bottom = bottomInset + 8.dp)
             )
+            IconButton(
+                onClick = { navController.popBackStack() },
+                modifier = Modifier
+                    .padding(start = 12.dp, top = statusTop + 8.dp)
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.35f))
+            ) {
+                Icon(
+                    Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = stringResource(R.string.cd_back),
+                    tint = Color.White
+                )
+            }
         }
     }
 
@@ -374,7 +423,7 @@ private fun ActionSegment(
 ) {
     Row(
         modifier = modifier
-            .height(56.dp)
+            .height(ActionHeight)
             .clip(shape)
             .background(color)
             .clickable(onClick = onClick),

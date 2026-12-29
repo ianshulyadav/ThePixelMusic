@@ -34,9 +34,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -71,7 +69,8 @@ fun MostPlayedSection(
     onSeeAllClick: () -> Unit,
     modifier: Modifier = Modifier,
     artistImages: Map<String, String> = emptyMap(),
-    initialTab: Int = 0,
+    tab: Int,
+    onTabChange: (Int) -> Unit,
     rangeLabel: String? = null,
     /** Tap on a song card: play it (with the other top songs queued). */
     onSongClick: ((songId: String, topSongIds: List<String>) -> Unit)? = null,
@@ -85,7 +84,6 @@ fun MostPlayedSection(
      */
     onOpenRanking: ((tab: Int) -> Unit)? = null,
 ) {
-    var tab by rememberSaveable(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
 
     val songs = remember(summary.topSongs) {
         summary.topSongs.take(10).map {
@@ -156,7 +154,7 @@ fun MostPlayedSection(
                     selected = tab == index,
                     first = index == 0,
                     last = index == labels.lastIndex,
-                    onClick = { tab = index },
+                    onClick = { onTabChange(index) },
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -322,6 +320,10 @@ internal fun pastelCardAccent(argb: Int, isDark: Boolean): Color {
 }
 
 @Composable
+internal fun playCountLabel(count: Int) = if (count == 1) stringResource(R.string.listened_one_play)
+    else stringResource(R.string.presentation_batch_g_stats_n_plays, count)
+
+@Composable
 private fun MostPlayedCard(rank: Int, item: RankedItem, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val isDark = com.unshoo.pixelmusic.ui.theme.LocalPixelMusicDarkTheme.current
@@ -331,6 +333,7 @@ private fun MostPlayedCard(rank: Int, item: RankedItem, onClick: () -> Unit) {
     val subContent = content.copy(alpha = 0.80f)
     val badgeBg = androidx.compose.ui.graphics.lerp(container, Color.White, if (lightContainer) 0.45f else 0.62f)
     val badgeFg = Color(0xFF1B1B1F)
+    val plays = playCountLabel(item.playCount)
     val cardShape = RoundedCornerShape(30.dp)
 
     val badge: @Composable (Modifier) -> Unit = { m ->
@@ -355,7 +358,7 @@ private fun MostPlayedCard(rank: Int, item: RankedItem, onClick: () -> Unit) {
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = stringResource(R.string.presentation_batch_g_stats_n_plays, item.playCount),
+                text = plays,
                 color = subContent,
                 style = MaterialTheme.typography.bodyMedium,
                 maxLines = 1
@@ -366,7 +369,7 @@ private fun MostPlayedCard(rank: Int, item: RankedItem, onClick: () -> Unit) {
     if (!item.circular) {
         ArtworkFadeCard(
             title = item.title,
-            subtitle = stringResource(R.string.presentation_batch_g_stats_n_plays, item.playCount),
+            subtitle = plays,
             imageModel = item.imageModel,
             onClick = onClick,
             topStart = { badge(Modifier.padding(12.dp)) }

@@ -4,7 +4,11 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -41,6 +45,7 @@ import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FloatingActionButtonMenu
 import androidx.compose.material3.FloatingActionButtonMenuItem
@@ -55,8 +60,9 @@ import androidx.compose.material3.ToggleFloatingActionButtonDefaults.animateIcon
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -68,11 +74,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalDensity
@@ -81,27 +85,28 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.zIndex
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.unshoo.pixelmusic.R
+import com.unshoo.pixelmusic.data.model.Song
 import com.unshoo.pixelmusic.data.stats.PlaybackStatsRepository
 import com.unshoo.pixelmusic.data.stats.StatsTimeRange
 import com.unshoo.pixelmusic.presentation.components.EqualizerAnimation
 import com.unshoo.pixelmusic.presentation.components.MiniPlayerHeight
 import com.unshoo.pixelmusic.presentation.components.PlaylistBottomSheet
-import com.unshoo.pixelmusic.presentation.components.SongInfoBottomSheet
-import com.unshoo.pixelmusic.presentation.components.resolveNavBarOccupiedHeight
-import com.unshoo.pixelmusic.presentation.viewmodel.PlaylistViewModel
-import com.unshoo.pixelmusic.data.model.Song
 import com.unshoo.pixelmusic.presentation.components.SmartImage
-import com.unshoo.pixelmusic.presentation.components.rememberArtworkCardColor
+import com.unshoo.pixelmusic.presentation.components.SongInfoBottomSheet
+import com.unshoo.pixelmusic.presentation.components.playCountLabel
+import com.unshoo.pixelmusic.presentation.components.resolveNavBarOccupiedHeight
+import com.unshoo.pixelmusic.presentation.components.scoped.lerpColorScheme
 import com.unshoo.pixelmusic.presentation.navigation.Screen
 import com.unshoo.pixelmusic.presentation.navigation.navigateSafely
 import com.unshoo.pixelmusic.presentation.viewmodel.PlayerViewModel
+import com.unshoo.pixelmusic.presentation.viewmodel.PlaylistViewModel
 import com.unshoo.pixelmusic.presentation.viewmodel.StatsViewModel
-import com.unshoo.pixelmusic.ui.theme.LocalPixelMusicDarkTheme
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -125,6 +130,7 @@ private data class RankedEntry(
     val playedSongIds: List<String> = emptyList()
 )
 
+internal const val RankingTabResult = "most_listened_tab"
 private const val MAX_ENTRIES = 50
 
 /**
@@ -196,9 +202,39 @@ fun MostListenedScreen(
     }
 
 
-    val scheme = MaterialTheme.colorScheme
-    val isDark = LocalPixelMusicDarkTheme.current
-    val heroColor = rememberArtworkCardColor(entries.firstOrNull()?.image, scheme.primaryContainer, isDark)
+    val leaders = remember(entries) { entries.take(3) }
+    // Keep the entrance outside the lazy item so scrolling back up does not replay it.
+    val entrance = remember(kind, leaders.size) { List(leaders.size) { Animatable(0f) } }
+    LaunchedEffect(entrance) {
+        entrance.forEachIndexed { slot, pop ->
+            launch {
+                delay(65L + slot * 60L)
+                pop.animateTo(1f, spring(dampingRatio = 0.63f, stiffness = 420f))
+            }
+        }
+    }
+    val palettes = leaders.map { rememberListenedColors(it.image) }
+    var focused by remember(kind, leaders.size) { mutableIntStateOf(0) }
+    LaunchedEffect(kind, leaders.size) {
+        if (leaders.size < 2) return@LaunchedEffect
+        delay(2700)
+        while (true) {
+            focused = (focused + 1) % leaders.size
+            delay(4400)
+        }
+    }
+    val target = palettes.getOrNull(focused) ?: MaterialTheme.colorScheme
+    var scheme by remember(kind, leaders.isEmpty()) { mutableStateOf(target) }
+    LaunchedEffect(target, kind) {
+        val from = scheme
+        if (from != target) {
+            Animatable(0f).animateTo(1f, tween(1400, easing = SpotlightEasing)) {
+                scheme = lerpColorScheme(from, target, value)
+            }
+        }
+    }
+    val heroColor = scheme.primaryContainer
+    val playerInset = if (currentSongId == null) 0.dp else MiniPlayerHeight
 
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -228,12 +264,12 @@ fun MostListenedScreen(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(460.dp)
+                .height(370.dp)
                 // The artwork gradient fades out as the header scrolls away.
                 .graphicsLayer { alpha = 1f - headerProgress }
                 .background(
                     Brush.verticalGradient(
-                        0f to heroColor.copy(alpha = 0.85f),
+                        0f to heroColor,
                         1f to scheme.surface
                     )
                 )
@@ -243,10 +279,10 @@ fun MostListenedScreen(
             state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
-                top = statusBarTop + 64.dp + ListTopGap,
-                bottom = MiniPlayerHeight + navBottom + 112.dp
+                top = statusBarTop + 30.dp,
+                bottom = playerInset + navBottom + 112.dp
             ),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             item(key = "header", contentType = "header") {
                 Column(
@@ -254,31 +290,27 @@ fun MostListenedScreen(
                         .fillMaxWidth()
                         .graphicsLayer { alpha = 1f - headerProgress }
                 ) {
-                    AnimatedContent(
-                        targetState = kind,
-                        transitionSpec = { fadeIn() togetherWith fadeOut() },
-                        label = "podium"
-                    ) { shownKind ->
-                        Podium(
-                            entries = entriesByKind?.get(shownKind).orEmpty().take(3),
-                            onClick = onEntryClick
-                        )
+                    key(kind) {
+                        Podium(leaders, focused, scheme, { entrance[it].value }, onEntryClick)
                     }
                     Spacer(Modifier.height(20.dp))
                     Text(
                         text = stringResource(R.string.home_most_played_title),
                         style = MaterialTheme.typography.displaySmall,
+                        fontSize = 40.sp,
+                        lineHeight = 48.sp,
                         fontWeight = FontWeight.Bold,
                         color = scheme.onSurface,
                         modifier = Modifier.padding(horizontal = 24.dp)
                     )
                     Spacer(Modifier.height(10.dp))
                     KindChip(
+                        scheme = scheme,
                         kind = kind,
                         totalPlays = entries.sumOf { it.playCount },
                         modifier = Modifier.padding(horizontal = 24.dp)
                     )
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(24.dp))
                 }
             }
 
@@ -296,6 +328,7 @@ fun MostListenedScreen(
             itemsIndexed(entries, key = { _, e -> "${kind.name}_${e.id}" }, contentType = { _, _ -> "row" }) { index, entry ->
                 RankedRow(
                     rank = index + 1,
+                    last = index == entries.lastIndex,
                     entry = entry,
                     showChevron = kind != MostListenedKind.SONGS,
                     isPlaying = kind == MostListenedKind.SONGS && currentSongId != null &&
@@ -314,8 +347,8 @@ fun MostListenedScreen(
             item(key = "fill", contentType = "fill") {
                 val viewportPx = listState.layoutInfo.viewportSize.height
                 val fill = with(density) {
-                    val rows = (RowHeight + 8.dp) * entries.size
-                    val pads = statusBarTop + 64.dp + ListTopGap + MiniPlayerHeight + navBottom + 112.dp
+                    val rows = (RowHeight + 4.dp) * entries.size
+                    val pads = statusBarTop + 64.dp + ListTopGap + playerInset + navBottom + 112.dp
                     (viewportPx.toDp() - pads - rows).coerceAtLeast(0.dp)
                 }
                 Spacer(Modifier.height(fill))
@@ -339,8 +372,8 @@ fun MostListenedScreen(
             IconButton(
                 onClick = { navController.popBackStack() },
                 colors = IconButtonDefaults.iconButtonColors(
-                    containerColor = if (showCompactBar) lerp(heroColor, Color.White, 0.8f) else scheme.surfaceContainerHighest,
-                    contentColor = if (showCompactBar) Color(0xFF1B1B1F) else scheme.onSurface
+                    containerColor = scheme.primaryFixed,
+                    contentColor = scheme.onPrimaryFixed
                 )
             ) {
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.cd_back))
@@ -356,41 +389,48 @@ fun MostListenedScreen(
             }
         }
 
-        FloatingActionButtonMenu(
-            expanded = menuExpanded,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(bottom = MiniPlayerHeight + navBottom + 8.dp),
-            button = {
-                ToggleFloatingActionButton(
-                    checked = menuExpanded,
-                    onCheckedChange = { menuExpanded = it }
-                ) {
-                    val icon by remember {
-                        derivedStateOf { if (checkedProgress > 0.5f) Icons.Rounded.Close else Icons.Rounded.FilterList }
+        AnimatedVisibility(visible = menuExpanded, enter = fadeIn(), exit = fadeOut()) {
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.42f))
+                .clickable(interactionSource = null, indication = null) { menuExpanded = false })
+        }
+        MaterialTheme(colorScheme = scheme.copy(primaryContainer = scheme.primary, onPrimaryContainer = scheme.onPrimary)) {
+            FloatingActionButtonMenu(
+                expanded = menuExpanded,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(bottom = playerInset + navBottom + 8.dp),
+                button = {
+                    ToggleFloatingActionButton(
+                        checked = menuExpanded,
+                        onCheckedChange = { menuExpanded = it }
+                    ) {
+                        val icon by remember {
+                            derivedStateOf { if (checkedProgress > 0.5f) Icons.Rounded.Close else Icons.Rounded.FilterList }
+                        }
+                        Icon(
+                            painter = rememberVectorPainter(icon),
+                            contentDescription = stringResource(R.string.most_listened_filter),
+                            modifier = Modifier.animateIcon({ checkedProgress })
+                        )
                     }
-                    Icon(
-                        painter = rememberVectorPainter(icon),
-                        contentDescription = stringResource(R.string.most_listened_filter),
-                        modifier = Modifier.animateIcon({ checkedProgress })
+                }
+            ) {
+                MostListenedKind.entries.forEach { option ->
+                    // Only the kind being shown is coloured; the others stay neutral.
+                    val selected = option == kind
+                    FloatingActionButtonMenuItem(
+                        containerColor = if (selected) scheme.primary else scheme.surfaceContainerHighest,
+                        contentColor = if (selected) scheme.onPrimary else scheme.onSurfaceVariant,
+                        onClick = {
+                            kindIndex = option.ordinal
+                            navController.previousBackStackEntry?.savedStateHandle?.set(RankingTabResult, kindIndex)
+                            menuExpanded = false
+                            scope.launch { listState.scrollToItem(0) }
+                        },
+                        icon = { Icon(option.icon, contentDescription = null) },
+                        text = { Text(stringResource(option.labelRes)) }
                     )
                 }
-            }
-        ) {
-            MostListenedKind.entries.forEach { option ->
-                // Only the kind being shown is coloured; the others stay neutral.
-                val selected = option == kind
-                FloatingActionButtonMenuItem(
-                    containerColor = if (selected) scheme.primaryContainer else scheme.surfaceContainerHighest,
-                    contentColor = if (selected) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
-                    onClick = {
-                        kindIndex = option.ordinal
-                        menuExpanded = false
-                        scope.launch { listState.scrollToItem(0) }
-                    },
-                    icon = { Icon(option.icon, contentDescription = null) },
-                    text = { Text(stringResource(option.labelRes)) }
-                )
             }
         }
 
@@ -528,49 +568,87 @@ private fun buildEntries(
     )
 }
 
+private val SpotlightEasing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0f, 0f, 1f)
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun Podium(entries: List<RankedEntry>, onClick: (RankedEntry) -> Unit) {
-    if (entries.isEmpty()) {
-        Spacer(Modifier.height(180.dp))
-        return
-    }
-    val scheme = MaterialTheme.colorScheme
-    // Visual order: 2nd, 1st, 3rd.
-    val slots = listOf(1, 0, 2)
+private fun Podium(
+    entries: List<RankedEntry>,
+    focused: Int,
+    scheme: ColorScheme,
+    entrance: (Int) -> Float,
+    onClick: (RankedEntry) -> Unit
+) {
+    // Reserve the full height so the title stays still while the steps rise.
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 32.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth().height(172.dp).padding(horizontal = 30.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.Bottom
     ) {
-        slots.forEach { slot ->
-            val entry = entries.getOrNull(slot)
-            Box(modifier = Modifier.weight(1f)) {
-                if (entry != null) {
-                    val (pillarHeight, imageSize, colors) = when (slot) {
-                        // Tall enough that the rank and plays stay clear of the artwork above.
-                        0 -> Triple(132.dp, 88.dp, scheme.primaryContainer to scheme.onPrimaryContainer)
-                        1 -> Triple(112.dp, 72.dp, scheme.secondaryContainer to scheme.onSecondaryContainer)
-                        else -> Triple(104.dp, 72.dp, scheme.tertiaryContainer to scheme.onTertiaryContainer)
+        for (slot in listOf(1, 0, 2)) {
+            val first = slot == 0
+            Box(Modifier.weight(if (first) 1.14f else 1f)) {
+                val entry = entries.getOrNull(slot) ?: return@Box
+                val colors = when (slot) {
+                    0 -> scheme.primary to scheme.onPrimary
+                    1 -> scheme.secondary to scheme.onSecondary
+                    else -> scheme.tertiary to scheme.onTertiary
+                }
+                val shape = when (slot) {
+                    0 -> MaterialShapes.Cookie12Sided.toShape()
+                    1 -> MaterialShapes.Cookie6Sided.toShape()
+                    else -> CircleShape
+                }
+                val lift by animateFloatAsState(
+                    if (focused == slot) 1f else 0f,
+                    tween(1400, easing = SpotlightEasing), label = "podiumLift"
+                )
+                val height = (when (slot) { 0 -> 84; 1 -> 68; else -> 60 }).dp + 6.dp * lift
+                val size = (if (first) 78.dp else 66.dp) + 6.dp * lift
+                Box(
+                    Modifier.fillMaxWidth().height(height + size - 6.dp)
+                        .graphicsLayer {
+                            val pop = entrance(slot)
+                            transformOrigin = TransformOrigin(0.5f, 1f)
+                            scaleX = pop * (1f + 0.045f * lift)
+                            scaleY = pop
+                            alpha = pop.coerceIn(0f, 1f)
+                        }
+                        .clickable { onClick(entry) }
+                ) {
+                    Column(
+                        Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(height)
+                            .clip(RoundedCornerShape(26.dp, 26.dp, 8.dp, 8.dp))
+                            .background(colors.first),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Spacer(Modifier.height(if (first) 10.dp else 14.dp))
+                        Text(
+                            text = (slot + 1).toString(),
+                            style = if (first) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.second
+                        )
+                        Text(
+                            text = playCountLabel(entry.playCount),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.second.copy(alpha = 0.8f),
+                            maxLines = 1
+                        )
                     }
-                    PodiumStep(
-                        rank = slot + 1,
-                        entry = entry,
-                        pillarHeight = pillarHeight,
-                        imageSize = imageSize,
-                        container = colors.first,
-                        content = colors.second,
-                        // Each step has its own shape: scalloped for 1st, soft hexagon for 2nd,
-                        // circle for 3rd.
-                        imageShape = when (slot) {
-                            0 -> MaterialShapes.Cookie12Sided.toShape()
-                            1 -> MaterialShapes.Cookie6Sided.toShape()
-                            else -> CircleShape
-                        },
-                        onClick = { onClick(entry) }
-                    )
+                    Box(
+                        Modifier.align(Alignment.TopCenter).size(size).clip(shape)
+                            .background(scheme.surface).padding(PodiumOutline)
+                    ) {
+                        SmartImage(
+                            model = entry.image,
+                            contentDescription = entry.title,
+                            shape = shape,
+                            targetSize = PodiumImageSize,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
                 }
             }
         }
@@ -578,71 +656,7 @@ private fun Podium(entries: List<RankedEntry>, onClick: (RankedEntry) -> Unit) {
 }
 
 @Composable
-private fun PodiumStep(
-    rank: Int,
-    entry: RankedEntry,
-    pillarHeight: Dp,
-    imageSize: Dp,
-    container: Color,
-    content: Color,
-    imageShape: Shape,
-    onClick: () -> Unit
-) {
-    val overlap = 20.dp + PodiumOutline
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp, bottomStart = 12.dp, bottomEnd = 12.dp))
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.TopCenter
-    ) {
-        Column(
-            modifier = Modifier
-                .padding(top = imageSize - overlap)
-                .fillMaxWidth()
-                .height(pillarHeight)
-                .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp, bottomStart = 12.dp, bottomEnd = 12.dp))
-                .background(container)
-                .padding(bottom = 10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Bottom
-        ) {
-            Text(
-                text = rank.toString(),
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-                color = content
-            )
-            Text(
-                text = stringResource(R.string.presentation_batch_g_stats_n_plays, entry.playCount),
-                style = MaterialTheme.typography.labelSmall,
-                color = content.copy(alpha = 0.8f),
-                maxLines = 1
-            )
-        }
-        // Dark outline around the artwork, following its shape.
-        Box(
-            modifier = Modifier
-                .zIndex(1f)
-                .size(imageSize + PodiumOutline * 2)
-                .clip(imageShape)
-                .background(MaterialTheme.colorScheme.surfaceContainerLowest)
-                .padding(PodiumOutline)
-        ) {
-            SmartImage(
-                model = entry.image,
-                contentDescription = entry.title,
-                shape = imageShape,
-                targetSize = PodiumImageSize,
-                modifier = Modifier.fillMaxSize()
-            )
-        }
-    }
-}
-
-@Composable
-private fun KindChip(kind: MostListenedKind, totalPlays: Int, modifier: Modifier = Modifier) {
-    val scheme = MaterialTheme.colorScheme
+private fun KindChip(scheme: ColorScheme, kind: MostListenedKind, totalPlays: Int, modifier: Modifier = Modifier) {
     AnimatedContent(
         targetState = kind to totalPlays,
         transitionSpec = { fadeIn() togetherWith fadeOut() },
@@ -652,21 +666,21 @@ private fun KindChip(kind: MostListenedKind, totalPlays: Int, modifier: Modifier
         Row(
             modifier = Modifier
                 .clip(CircleShape)
-                .background(scheme.primaryContainer)
+                .background(scheme.primary)
                 .padding(horizontal = 14.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
                 imageVector = shownKind.icon,
                 contentDescription = null,
-                tint = scheme.onPrimaryContainer,
+                tint = scheme.onPrimary,
                 modifier = Modifier.size(16.dp)
             )
             Spacer(Modifier.width(6.dp))
             Text(
                 text = stringResource(R.string.most_listened_kind_plays, stringResource(shownKind.labelRes), plays),
                 style = MaterialTheme.typography.labelLarge,
-                color = scheme.onPrimaryContainer
+                color = scheme.onPrimary
             )
         }
     }
@@ -675,6 +689,7 @@ private fun KindChip(kind: MostListenedKind, totalPlays: Int, modifier: Modifier
 @Composable
 private fun RankedRow(
     rank: Int,
+    last: Boolean,
     entry: RankedEntry,
     showChevron: Boolean,
     isPlaying: Boolean,
@@ -682,16 +697,14 @@ private fun RankedRow(
     modifier: Modifier = Modifier,
     onMoreClick: (() -> Unit)? = null
 ) {
-    val scheme = MaterialTheme.colorScheme
-    val isDark = LocalPixelMusicDarkTheme.current
-    val container = rememberArtworkCardColor(entry.image, scheme.surfaceContainerHigh, isDark)
-    val lightContainer = container.luminance() > 0.45f
-    val content = if (lightContainer) Color(0xFF1B1B1F) else Color(0xFFF6F2FA)
-    val rankBg = lerp(container, Color.White, if (lightContainer) 0.45f else 0.62f)
-    val moreBg = lerp(container, if (lightContainer) Color.Black else Color.White, 0.10f)
-    // The playing song's row turns into a full pill with an outline.
-    val corner by animateDpAsState(if (isPlaying) 40.dp else 20.dp, label = "rowCorner")
-    val shape = RoundedCornerShape(corner)
+    val scheme = rememberListenedColors(entry.image)
+    val container = scheme.primaryContainer
+    val content = scheme.onPrimaryContainer
+    val rankBg = scheme.primary
+    val moreBg = content.copy(alpha = 0.08f)
+    val top by animateDpAsState(if (isPlaying) 40.dp else if (rank == 1) 24.dp else 8.dp, label = "rowTop")
+    val bottom by animateDpAsState(if (isPlaying) 40.dp else if (last) 24.dp else 8.dp, label = "rowBottom")
+    val shape = RoundedCornerShape(top, top, bottom, bottom)
     // Its artwork turns round too.
     val artCorner by animateDpAsState(if (isPlaying) 27.dp else 12.dp, label = "rowArtCorner")
 
@@ -709,7 +722,7 @@ private fun RankedRow(
         // Rank in a tall pill.
         Box(
             modifier = Modifier
-                .size(width = 38.dp, height = 48.dp)
+                .size(width = 36.dp, height = 48.dp)
                 .clip(CircleShape)
                 .background(rankBg),
             contentAlignment = Alignment.Center
@@ -718,7 +731,7 @@ private fun RankedRow(
                 text = rank.toString(),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
-                color = Color(0xFF1B1B1F)
+                color = scheme.onPrimary
             )
         }
         Spacer(Modifier.width(12.dp))
@@ -727,7 +740,7 @@ private fun RankedRow(
             contentDescription = entry.title,
             shape = if (entry.circular) CircleShape else RoundedCornerShape(artCorner),
             targetSize = RowImageSize,
-            modifier = Modifier.size(54.dp)
+            modifier = Modifier.size(50.dp)
         )
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -740,7 +753,7 @@ private fun RankedRow(
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = entry.subtitle ?: stringResource(R.string.presentation_batch_g_stats_n_plays, entry.playCount),
+                text = entry.subtitle ?: playCountLabel(entry.playCount),
                 style = MaterialTheme.typography.bodyMedium,
                 color = content.copy(alpha = 0.8f),
                 maxLines = 1,
@@ -760,7 +773,7 @@ private fun RankedRow(
             Box(
                 modifier = Modifier
                     .padding(start = 4.dp)
-                    .size(width = 38.dp, height = 48.dp)
+                    .size(width = 24.dp, height = 40.dp)
                     .clip(CircleShape)
                     .background(moreBg)
                     .clickable(onClick = onMoreClick),
