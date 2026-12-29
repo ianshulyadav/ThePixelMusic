@@ -250,7 +250,7 @@ fun SettingsScreen(
                         ProfileHeaderCard(
                             uiState = uiState,
                             onClick = {
-                                if (uiState.ytUsername.isNotEmpty()) {
+                                if (uiState.ytUsername.isNotEmpty() || uiState.spotifyConnected) {
                                     showAccountDialog = true
                                 } else {
                                     navController.navigateSafely(Screen.YoutubeAuth.route)
@@ -377,11 +377,45 @@ fun SettingsScreen(
 
 
 
-        if (showAccountDialog && uiState.ytUsername.isNotEmpty()) {
-            val nameText = uiState.ytUsername
-            val handleText = uiState.ytHandle
-            val avatarUrl = uiState.ytAvatarUrl
-            
+        if (showAccountDialog && (uiState.ytUsername.isNotEmpty() || uiState.spotifyConnected)) {
+            val isYoutubeAccount = uiState.ytUsername.isNotEmpty()
+            val nameText = if (isYoutubeAccount) {
+                uiState.ytUsername
+            } else {
+                uiState.spotifyDisplayName.ifBlank { "Spotify" }
+            }
+            val handleText = if (isYoutubeAccount) {
+                uiState.ytHandle
+            } else if (uiState.spotifyDisplayName.isNotBlank()) {
+                "Spotify"
+            } else {
+                "Connected"
+            }
+            val avatarUrl = if (isYoutubeAccount) uiState.ytAvatarUrl else uiState.spotifyAvatarUrl
+            val badgeRes = if (isYoutubeAccount) R.drawable.ic_youtube else R.drawable.ic_spotify
+            val dialogTitle = if (isYoutubeAccount) {
+                stringResource(R.string.ui_label_youtube_music_account)
+            } else {
+                "Spotify Account"
+            }
+            val initialFallback = if (isYoutubeAccount) "Y" else "S"
+            val manageRoute = if (isYoutubeAccount) Screen.YoutubeAuth.route else Screen.SpotifyAuth.route
+            val manageTitle = if (isYoutubeAccount) {
+                stringResource(R.string.yt_manage)
+            } else {
+                "Manage Spotify session"
+            }
+            val manageSubtitle = if (isYoutubeAccount) {
+                stringResource(R.string.yt_switch_detail)
+            } else {
+                "Update or reconnect your Spotify account"
+            }
+            val logoutSubtitle = if (isYoutubeAccount) {
+                stringResource(R.string.ui_label_disconnect_youtube_music_and_clear_cache)
+            } else {
+                "Disconnect your Spotify account"
+            }
+
             val dialogPrimary = MaterialTheme.colorScheme.primary
             val dialogSecondary = MaterialTheme.colorScheme.secondaryContainer
             val dialogAvatarGradient = remember(dialogPrimary, dialogSecondary) {
@@ -399,12 +433,12 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Image(
-                            painter = painterResource(id = R.drawable.ic_youtube),
+                            painter = painterResource(id = badgeRes),
                             contentDescription = null,
                             modifier = Modifier.size(28.dp)
                         )
                         Text(
-                            text = stringResource(R.string.ui_label_youtube_music_account),
+                            text = dialogTitle,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
@@ -441,7 +475,7 @@ fun SettingsScreen(
                                         contentScale = ContentScale.Crop
                                     )
                                 } else {
-                                    val initial = nameText.firstOrNull()?.toString()?.uppercase() ?: "Y"
+                                    val initial = nameText.firstOrNull()?.toString()?.uppercase() ?: initialFallback
                                     Text(
                                         text = initial,
                                         style = MaterialTheme.typography.titleMedium,
@@ -468,7 +502,7 @@ fun SettingsScreen(
                                 )
                             }
                         }
-                        
+
                         HorizontalDivider(
                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                         )
@@ -476,7 +510,7 @@ fun SettingsScreen(
                         Surface(
                             onClick = {
                                 showAccountDialog = false
-                                navController.navigateSafely(Screen.YoutubeAuth.route)
+                                navController.navigateSafely(manageRoute)
                             },
                             shape = RoundedCornerShape(12.dp),
                             color = Color.Transparent,
@@ -497,13 +531,13 @@ fun SettingsScreen(
                                 )
                                 Column {
                                     Text(
-                                        text = stringResource(R.string.yt_manage),
+                                        text = manageTitle,
                                         style = MaterialTheme.typography.bodyLarge,
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
-                                        text = stringResource(R.string.yt_switch_detail),
+                                        text = manageSubtitle,
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -514,7 +548,11 @@ fun SettingsScreen(
                         Surface(
                             onClick = {
                                 showAccountDialog = false
-                                settingsViewModel.logoutYoutube()
+                                if (isYoutubeAccount) {
+                                    settingsViewModel.logoutYoutube()
+                                } else {
+                                    settingsViewModel.logoutSpotify()
+                                }
                             },
                             shape = RoundedCornerShape(12.dp),
                             color = Color.Transparent,
@@ -541,7 +579,7 @@ fun SettingsScreen(
                                         color = MaterialTheme.colorScheme.error
                                     )
                                     Text(
-                                        text = stringResource(R.string.ui_label_disconnect_youtube_music_and_clear_cache),
+                                        text = logoutSubtitle,
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -787,10 +825,25 @@ private fun ProfileHeaderCard(
         )
     }
 
-    val hasProfile = uiState.ytUsername.isNotEmpty()
-    val nameText = if (hasProfile) uiState.ytUsername else "Guest User"
-    val handleText = if (hasProfile) uiState.ytHandle else "Sign in to sync"
-    val avatarUrl = if (hasProfile) uiState.ytAvatarUrl else ""
+    val hasYoutube = uiState.ytUsername.isNotEmpty()
+    val hasSpotify = !hasYoutube && uiState.spotifyConnected
+    val hasProfile = hasYoutube || hasSpotify
+    val nameText = when {
+        hasYoutube -> uiState.ytUsername
+        hasSpotify -> uiState.spotifyDisplayName.ifBlank { "Spotify" }
+        else -> "Guest User"
+    }
+    val handleText = when {
+        hasYoutube -> uiState.ytHandle
+        hasSpotify -> if (uiState.spotifyDisplayName.isNotBlank()) "Spotify" else "Connected"
+        else -> "Sign in to sync"
+    }
+    val avatarUrl = when {
+        hasYoutube -> uiState.ytAvatarUrl
+        hasSpotify -> uiState.spotifyAvatarUrl
+        else -> ""
+    }
+    val badgeRes = if (hasYoutube) R.drawable.ic_youtube else R.drawable.ic_spotify
 
     Surface(
         modifier = modifier,
@@ -864,7 +917,7 @@ private fun ProfileHeaderCard(
             ) {
                 if (hasProfile) {
                     Image(
-                        painter = painterResource(id = R.drawable.ic_youtube),
+                        painter = painterResource(id = badgeRes),
                         contentDescription = null,
                         modifier = Modifier.size(32.dp)
                     )

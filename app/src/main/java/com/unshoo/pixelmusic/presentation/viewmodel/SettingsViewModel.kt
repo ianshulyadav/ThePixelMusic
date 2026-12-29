@@ -171,6 +171,9 @@ data class SettingsUiState(
     val ytUsername: String = "",
     val ytHandle: String = "",
     val ytAvatarUrl: String = "",
+    val spotifyConnected: Boolean = false,
+    val spotifyDisplayName: String = "",
+    val spotifyAvatarUrl: String = "",
     val performanceModeEnabled: Boolean = false,
     val audioOffloadEnabled: Boolean = false,
     val deduplicateQueueEntries: Boolean = true,
@@ -299,6 +302,7 @@ class SettingsViewModel @Inject constructor(
     private val musicRepository: MusicRepository,
     private val backupManager: BackupManager,
     private val datastoreRepository: DatastoreRepository,
+    private val spotifyPreferences: com.unshoo.pixelmusic.data.spotify.SpotifyPreferences,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
 
@@ -1135,6 +1139,23 @@ class SettingsViewModel @Inject constructor(
                 _uiState.update { it.copy(ytAvatarUrl = value) }
             }
         }
+        viewModelScope.launch {
+            combine(
+                spotifyPreferences.isConnected,
+                spotifyPreferences.displayName,
+                spotifyPreferences.avatarUrl,
+            ) { connected, displayName, avatarUrl ->
+                Triple(connected, displayName.orEmpty(), avatarUrl.orEmpty())
+            }.distinctUntilChanged().collect { (connected, displayName, avatarUrl) ->
+                _uiState.update {
+                    it.copy(
+                        spotifyConnected = connected,
+                        spotifyDisplayName = displayName,
+                        spotifyAvatarUrl = avatarUrl,
+                    )
+                }
+            }
+        }
     }
 
     fun setPureYtMusicOnly(enabled: Boolean) {
@@ -1158,6 +1179,15 @@ class SettingsViewModel @Inject constructor(
             android.webkit.WebStorage.getInstance().deleteAllData()
             // Keep downloaded YouTube songs after logout. Users expect offline downloads to remain
             // available; clearing the YouTube DB here also made the Downloaded playlist show wrong counts.
+        }
+    }
+
+    fun logoutSpotify() {
+        viewModelScope.launch {
+            spotifyPreferences.clearConnection()
+            val cookieManager = android.webkit.CookieManager.getInstance()
+            cookieManager.removeAllCookies(null)
+            cookieManager.flush()
         }
     }
 
