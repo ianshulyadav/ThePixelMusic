@@ -41,12 +41,13 @@ class TelegramCoilFetcherTest {
             File(cache, "telegram_ytm_art_-100_23.jpg").writeText("matched")
             File(cache, "telegram_deezer_art_-100_23.jpg").writeText("web")
             val embedded = File(cache, "telegram_embedded_art_-100_23.jpg").apply { writeText("embedded") }
-            assertThat(load(true)).isEqualTo("matched")
+            assertThat(load(true)).isEqualTo("web")
             assertThat(load(false)).isEqualTo("embedded")
             embedded.delete()
             assertThat(load(false)).isEqualTo("telegram")
             every { uri.getQueryParameter("quality") } returns "thumb"
             assertThat(load(false)).isEqualTo("telegram")
+            assertThat(load(true)).isEqualTo("web")
             coVerify(exactly = 0) { deezer.searchTrack(any(), any()) }
         } finally {
             cache.deleteRecursively()

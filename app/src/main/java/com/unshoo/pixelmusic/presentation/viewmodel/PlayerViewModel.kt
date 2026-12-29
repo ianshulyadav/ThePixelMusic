@@ -530,16 +530,13 @@ class PlayerViewModel @Inject constructor(
         val currentUriClean = currentSong?.albumArtUriString?.substringBefore('?')
         val updatedUriClean = updatedArtUri.substringBefore('?')
 
-        // BUGFIX (blurred cover): this used to return early whenever the YouTube Music cover
-        // existed on disk — but that is exactly the case where it arrived AFTER a fallback image
-        // was already shown, so the UI kept the low-res Telegram cover. Now: the YT Music cover
-        // gets exactly one swap-in (its own one-shot key); other upgrades (TDLib thumbnail) are
-        // ignored once the YT cover exists, so the art changes at most once and never flickers.
+        // Let a freshly resolved Deezer cover swap in once over a fallback/thumbnail,
+        // and ignore subsequent TDLib thumbnail updates once the Deezer cover exists.
         val artKey = updatedUriClean.removePrefix("telegram_art://").replace('/', '_')
-        val hasYtmCover = userPreferencesRepository.telegramUseOnlineAlbumArtFlow.first() &&
-            java.io.File(context.cacheDir, "telegram_ytm_art_${artKey}.jpg").let { it.exists() && it.length() > 0 }
-        val refreshKey = if (hasYtmCover) "ytm:$updatedUriClean" else updatedUriClean
-        if (!force && !hasYtmCover && refreshedTelegramArt.contains("ytm:$updatedUriClean")) return
+        val hasDeezerCover = userPreferencesRepository.telegramUseOnlineAlbumArtFlow.first() &&
+            java.io.File(context.cacheDir, "telegram_deezer_art_${artKey}.jpg").let { it.exists() && it.length() > 0 }
+        val refreshKey = if (hasDeezerCover) "deezer:$updatedUriClean" else updatedUriClean
+        if (!force && !hasDeezerCover && refreshedTelegramArt.contains("deezer:$updatedUriClean")) return
         if (currentUriClean == updatedUriClean && (force || refreshedTelegramArt.add(refreshKey))) {
             Timber.d("PlayerViewModel: Embedded art updated for current song, forcing refresh")
             

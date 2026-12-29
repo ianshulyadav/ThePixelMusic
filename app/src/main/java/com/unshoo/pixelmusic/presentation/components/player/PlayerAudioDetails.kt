@@ -70,7 +70,7 @@ internal fun PlayerAudioDetailsBadge(
             horizontalArrangement = Arrangement.Center,
         ) {
             if (isDolbyAtmos) {
-                Icon(painterResource(R.drawable.dolby_mark), contentDescription = null, modifier = Modifier.size(20.dp, 14.dp))
+                Icon(painterResource(R.drawable.dolby_mark), contentDescription = null, modifier = Modifier.size(14.dp, 9.8.dp))
                 Spacer(Modifier.width(4.dp))
             }
             Text(
