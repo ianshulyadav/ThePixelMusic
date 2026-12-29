@@ -13,6 +13,7 @@ import com.unshoo.pixelmusic.data.remote.youtube.queue.ResilientRadioQueue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -29,6 +30,7 @@ import com.unshoo.pixelmusic.data.model.Song
 import com.unshoo.pixelmusic.data.database.MusicDao
 import com.unshoo.pixelmusic.data.preferences.UserPreferencesRepository
 import com.unshoo.pixelmusic.data.spotify.SpotifyQueueSeedManager
+import com.unshoo.pixelmusic.data.spotify.SpotifyRefillOutcome
 import com.unshoo.pixelmusic.utils.ContentFilterUtils
 import com.unshoo.pixelmusic.data.lossless.audiosource.TitleMatch
 import com.unshoo.pixelmusic.utils.MediaItemBuilder
@@ -82,6 +84,7 @@ object AutoQueueManager {
     @Volatile private var lastReseedRequestAtMs = 0L
     @Volatile private var lastTrimRequestAtMs = 0L
     @Volatile private var suppressRefillUntilMs = 0L
+    @Volatile private var deferredSpotifyRetryJob: Job? = null
     private val refillGeneration = java.util.concurrent.atomic.AtomicLong()
     @Volatile private var lastNonManualSeedId: String? = null
     @Volatile private var sessionRecentPlayedLoaded = false
@@ -214,6 +217,8 @@ object AutoQueueManager {
 
     private fun resetHistory(next: AutoQueueHistory) {
         refillGeneration.incrementAndGet()
+        deferredSpotifyRetryJob?.cancel()
+        deferredSpotifyRetryJob = null
         currentQueue = EmptyQueue
         lastNonManualSeedId = null
         history = next
@@ -322,6 +327,20 @@ object AutoQueueManager {
         )
         Timber.tag(TAG).d("seed() videoId=%s hasContinuation=%b", videoId, continuation != null)
         getActiveScope().launch(Dispatchers.IO) { ensureLocalSeed(videoId) }
+    }
+
+    private fun scheduleDeferredSpotifyRetry(generation: Long, delayMs: Long) {
+        val clamped = delayMs.coerceIn(300L, 10_000L)
+        deferredSpotifyRetryJob?.cancel()
+        deferredSpotifyRetryJob = getActiveScope().launch(Dispatchers.IO) {
+            delay(clamped)
+            if (generation != refillGeneration.get()) return@launch
+            val waitMs = suppressRefillUntilMs - android.os.SystemClock.elapsedRealtime()
+            if (waitMs > 0) delay(waitMs)
+            refills.explicit {
+                if (generation == refillGeneration.get()) refillSafely(forceRefresh = false)
+            }
+        }
     }
 
     fun scheduleAdaptiveRefill(delayMs: Long? = null, forceRefresh: Boolean = false) {
@@ -506,8 +525,8 @@ object AutoQueueManager {
                         addAll(sessionQueuedIds)
                         addAll(sessionRecentPlayedIds)
                     }
-                    val spotifySongs = try {
-                        spotifySeedManager.resolveNextBatchForRefill(
+                    val spotifyOutcome = try {
+                        spotifySeedManager.resolveNextBatchForRefillDetailed(
                             seedTitle = seedMeta.first,
                             seedArtist = seedMeta.second,
                             seedDurationMs = seedMeta.third,
@@ -518,7 +537,7 @@ object AutoQueueManager {
                             filterCoverAndLofi = filterCoverLofi,
                             filterKeywords = filterKeywords,
                             isStillValid = {
-                                if (generation != refillGeneration.get()) return@resolveNextBatchForRefill false
+                                if (generation != refillGeneration.get()) return@resolveNextBatchForRefillDetailed false
                                 withContext(Dispatchers.Main) {
                                     val p = livePlayer() ?: return@withContext false
                                     !spotifySeedManager.hasInstantQueue() &&
@@ -532,31 +551,52 @@ object AutoQueueManager {
                         throw e
                     } catch (e: Exception) {
                         Timber.tag(TAG).d(e, "Spotify queue refill unavailable, falling back")
-                        emptyList()
+                        SpotifyRefillOutcome.Unavailable("exception")
                     }
                     if (generation != refillGeneration.get() || spotifySeedManager.hasInstantQueue()) return
-                    val spotifyItems = spotifySongs.map(MediaItemBuilder::spotifyRecommendation)
-                    val stillValid = withContext(Dispatchers.Main) {
-                        val player = livePlayer() ?: return@withContext false
-                        if (generation != refillGeneration.get() || spotifySeedManager.hasInstantQueue() ||
-                            player.currentMediaItem?.mediaId != curMediaId || !player.playWhenReady ||
-                            computeRemainingUpcoming(player) > SPOTIFY_REFILL_THRESHOLD
-                        ) return@withContext false
-                        if (spotifyItems.isNotEmpty()) {
-                            player.addMediaItems(spotifyItems)
-                            onQueueItemsAddedCallback?.invoke()
+                    when (spotifyOutcome) {
+                        is SpotifyRefillOutcome.Deferred -> {
+                            Timber.tag(TAG).d(
+                                "Spotify refill deferred (%s; retry=%dms); keeping Spotify queue",
+                                spotifyOutcome.reason,
+                                spotifyOutcome.retryAfterMs,
+                            )
+                            if (spotifyOutcome.retryAfterMs > 0L && generation == refillGeneration.get()) {
+                                scheduleDeferredSpotifyRetry(generation, spotifyOutcome.retryAfterMs)
+                            }
+                            return
                         }
-                        true
-                    }
-                    if (!stillValid) return
-                    if (spotifyItems.isNotEmpty()) {
-                        for (item in spotifyItems) {
-                            val yt = YouTubeIdUtils.extractVideoId(item.mediaId)
-                            if (yt.isNotBlank()) sessionQueuedIds.add(yt)
-                            sessionQueuedIds.add(item.mediaId)
+                        is SpotifyRefillOutcome.Unavailable -> {
+                            Timber.tag(TAG).d(
+                                "Spotify refill unavailable (%s); falling back to YouTube",
+                                spotifyOutcome.reason,
+                            )
                         }
-                        Timber.tag(TAG).d("Spotify refill appended %d items", spotifyItems.size)
-                        return
+                        is SpotifyRefillOutcome.Appended -> {
+                            val spotifyItems = spotifyOutcome.songs.map(MediaItemBuilder::spotifyRecommendation)
+                            val stillValid = withContext(Dispatchers.Main) {
+                                val player = livePlayer() ?: return@withContext false
+                                if (generation != refillGeneration.get() || spotifySeedManager.hasInstantQueue() ||
+                                    player.currentMediaItem?.mediaId != curMediaId || !player.playWhenReady ||
+                                    computeRemainingUpcoming(player) > SPOTIFY_REFILL_THRESHOLD
+                                ) return@withContext false
+                                if (spotifyItems.isNotEmpty()) {
+                                    player.addMediaItems(spotifyItems)
+                                    onQueueItemsAddedCallback?.invoke()
+                                }
+                                true
+                            }
+                            if (!stillValid) return
+                            if (spotifyItems.isNotEmpty()) {
+                                for (item in spotifyItems) {
+                                    val yt = YouTubeIdUtils.extractVideoId(item.mediaId)
+                                    if (yt.isNotBlank()) sessionQueuedIds.add(yt)
+                                    sessionQueuedIds.add(item.mediaId)
+                                }
+                                Timber.tag(TAG).d("Spotify refill appended %d items", spotifyItems.size)
+                                return
+                            }
+                        }
                     }
                 }
             }

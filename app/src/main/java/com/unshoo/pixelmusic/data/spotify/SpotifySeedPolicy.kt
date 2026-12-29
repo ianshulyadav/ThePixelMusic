@@ -149,6 +149,32 @@ internal fun isSearchQueueName(queueName: String): Boolean =
         queueName == "Recent searches"
 
 /**
+ * Allows Spotify seeding for single-song playback from Search, Home, Explore, Library, etc.,
+ * while skipping playlists, quick picks/mixes, radio mixes, favorites/downloads, and podcasts.
+ */
+internal fun shouldSeedSpotifyForSingleSong(
+    queueName: String,
+    playlistId: String? = null,
+): Boolean {
+    if (!playlistId.isNullOrBlank()) return false
+    val normalized = queueName.trim().lowercase()
+    if (normalized.isEmpty()) return true
+    return normalized != "quick picks" &&
+        normalized != "quick picks radio" &&
+        normalized != "quick mix" &&
+        normalized != "your mix" &&
+        !normalized.startsWith("daily mix") &&
+        !normalized.startsWith("mix:") &&
+        !normalized.endsWith(" mix") &&
+        !normalized.endsWith(" mix radio") &&
+        !normalized.contains("playlist") &&
+        !normalized.startsWith("podcast:") &&
+        normalized != "liked songs" &&
+        normalized != "favorites" &&
+        normalized != "downloads"
+}
+
+/**
  * Resolves the Spotify seed track ID via Pathfinder first (far less rate-limited than v1/search
  * on web-player tokens), falling back at most once to /v1/search only when [allowFallback] returns
  * true (i.e., Pathfinder genuinely returned HTTP 200 without GraphQL errors and yielded no match).
@@ -305,6 +331,12 @@ internal class SpotifySeedPolicy(
         return entry
     }
 
+    fun remainingRemoteSpacingMs(trigger: SpotifySeedTrigger): Long {
+        if (lastRemoteAttemptAtMs <= 0L) return 0L
+        val minSpacing = if (trigger == SpotifySeedTrigger.QUEUE_REFILL) minRefillSpacingMs else minExplicitSpacingMs
+        return (minSpacing - (clockMs() - lastRemoteAttemptAtMs)).coerceAtLeast(0L)
+    }
+
     /**
      * Checks whether a remote refill attempt would currently be allowed (without acquiring the lock).
      * Used to skip debounce waits when seeding is clearly gated off.
@@ -429,7 +461,7 @@ internal class SpotifySeedPolicy(
     companion object {
         const val DEFAULT_TTL_MS = 24L * 60L * 60L * 1000L
         const val DEFAULT_EXPLICIT_SPACING_MS = 5_000L
-        const val DEFAULT_REFILL_SPACING_MS = 30_000L
+        const val DEFAULT_REFILL_SPACING_MS = 8_000L
         const val DEFAULT_EMPTY_SEED_BACKOFF_MS = 10L * 60L * 1000L
         const val DEFAULT_MAX_CACHED_ENTRIES = 150
         const val DEFAULT_REFILL_MAX_REMAINING = 2

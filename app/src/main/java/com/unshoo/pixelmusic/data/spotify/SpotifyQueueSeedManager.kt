@@ -75,6 +75,16 @@ data class SpotifySeedInitialResult(
     val blockedByYoutubeCooldown: Boolean,
 )
 
+sealed class SpotifyRefillOutcome {
+    data class Appended(val songs: List<Song>) : SpotifyRefillOutcome()
+
+    /** Temporarily busy, stale, or spaced: retry shortly instead of falling back to YouTube. */
+    data class Deferred(val reason: String, val retryAfterMs: Long = 0L) : SpotifyRefillOutcome()
+
+    /** Spotify cannot serve tracks right now: allow YouTube fallback. */
+    data class Unavailable(val reason: String) : SpotifyRefillOutcome()
+}
+
 /**
  * Coordinates safe, low-request Spotify-seeded recommendations for Start Mix, Search playback,
  * and AutoQueue refills:
@@ -95,6 +105,8 @@ class SpotifyQueueSeedManager @Inject constructor(
     private val appContext = context.applicationContext
     private val policy by lazy {
         SpotifySeedPolicy(
+            minExplicitSpacingMs = EXPLICIT_SPACING_MS,
+            minRefillSpacingMs = REFILL_SPACING_MS,
             refillMaxRemaining = REFILL_TRIGGER_REMAINING,
             diskStore = FileSpotifySeedDiskStore(File(appContext.cacheDir, SEED_CACHE_FILE)),
         )
@@ -139,6 +151,9 @@ class SpotifyQueueSeedManager @Inject constructor(
         }
     }
 
+    suspend fun isSeedingReady(): Boolean =
+        preferences.seedingEnabled.first() && preferences.isConnected.first()
+
     /**
      * Fetches the ~30-track Spotify recommendation list (~2s uncached, 0s on 24h cache hit),
      * pre-resolves any entries already present in the persistent disk match cache + local DB
@@ -154,10 +169,13 @@ class SpotifyQueueSeedManager @Inject constructor(
     ): InstantSpotifyQueue? = withContext(Dispatchers.IO) {
         val seedingEnabled = preferences.seedingEnabled.first()
         val isConnected = preferences.isConnected.first()
+        if (!seedingEnabled || !isConnected) {
+            return@withContext null
+        }
         val isCooldownActive = preferences.spotifyRetryAt() > System.currentTimeMillis()
         val isLibrarySyncActive = spotify.librarySync.isLocked
 
-        val outcome = policy.seed(
+        suspend fun attemptSeed(): SpotifySeedFetchOutcome = policy.seed(
             title = song.title,
             artist = song.artist,
             durationMs = song.duration,
@@ -171,6 +189,21 @@ class SpotifyQueueSeedManager @Inject constructor(
             withTimeoutOrNull(SEED_TIMEOUT_MS) {
                 spotify.seedMixWithId(song.title, song.artist, song.duration)
             }
+        }
+
+        var outcome = attemptSeed()
+        if (outcome is SpotifySeedFetchOutcome.Skipped &&
+            (outcome.reason == "min_spacing" || outcome.reason == "in_flight")
+        ) {
+            // Wait briefly during rapid song switching (cancelled immediately if user taps again).
+            val retryMs = if (outcome.reason == "in_flight") {
+                IN_FLIGHT_RETRY_MS
+            } else {
+                policy.remainingRemoteSpacingMs(trigger).coerceIn(MIN_SPACING_WAIT_MS, EXPLICIT_SPACING_MS + 250L)
+            }
+            Timber.d("SpotifyQueueSeed: waiting %dms after %s", retryMs, outcome.reason)
+            delay(retryMs)
+            outcome = attemptSeed()
         }
 
         val seeded = when (outcome) {
@@ -224,6 +257,7 @@ class SpotifyQueueSeedManager @Inject constructor(
         excludeIds: Set<String> = emptySet(),
         excludeVideoIds: Set<String> = emptySet(),
         excludeSignatures: Set<String> = emptySet(),
+        spacing: YoutubeSearchSpacing = YoutubeSearchSpacing.QUEUE_LOOKAHEAD,
     ): SingleTrackResolution = withContext(Dispatchers.IO) {
         val normalizedExcludes = excludeIds.mapTo(HashSet()) { it.removePrefix("youtube_") }
         val parsed = SpotifyParsedTrack(track.name, track.artist, track.durationMs)
@@ -241,7 +275,7 @@ class SpotifyQueueSeedManager @Inject constructor(
         }
 
         val resolved = try {
-            searchRecommendation(parsed) ?: return@withContext SingleTrackResolution.Unmatched
+            searchRecommendation(parsed, spacing = spacing) ?: return@withContext SingleTrackResolution.Unmatched
         } catch (e: CancellationException) {
             throw e
         } catch (_: SpotifySyncStopped) {
@@ -254,13 +288,25 @@ class SpotifyQueueSeedManager @Inject constructor(
             return@withContext SingleTrackResolution.Unmatched
         }
         music.insertYoutubeSongs(listOf(resolved))
-        syncCoordinator.flushMatchCache()
+        // Batch disk writes so lookahead and taps stay fast and avoid repeated full-file rewrites.
+        syncCoordinator.scheduleMatchCacheFlush()
         SingleTrackResolution.Resolved(resolved.copy(isSpotifyRecommendation = true))
     }
 
-    private suspend fun searchRecommendation(track: SpotifyParsedTrack): Song? {
-        val query = "${SpotifyTrackMatcher.youTubeStyleTitle(track.title)} ${track.artist}".trim()
-        val match = SpotifyTrackMatcher.best(track, syncCoordinator.search(query)) ?: return null
+    private suspend fun searchRecommendation(
+        track: SpotifyParsedTrack,
+        spacing: YoutubeSearchSpacing = YoutubeSearchSpacing.QUEUE_LOOKAHEAD,
+    ): Song? {
+        val primaryQuery = "${SpotifyTrackMatcher.youTubeStyleTitle(track.title)} ${track.artist}".trim()
+        val match = SpotifyTrackMatcher.best(track, syncCoordinator.search(primaryQuery, spacing = spacing))
+            ?: run {
+                // Only spend a fallback search when the user explicitly tapped this track.
+                if (spacing != YoutubeSearchSpacing.USER_TAP) return@run null
+                val fallbackQuery = SpotifyTrackMatcher.simpleQuery(track)
+                if (fallbackQuery.isBlank() || fallbackQuery == primaryQuery) return@run null
+                SpotifyTrackMatcher.best(track, syncCoordinator.search(fallbackQuery, spacing = YoutubeSearchSpacing.USER_TAP))
+            }
+            ?: return null
         val id = YouTubeIdUtils.toUnifiedYoutubeSongId(match.value.id).toString()
         syncCoordinator.putCachedMatchId(track, id)
         return match.value.toNativeSong()
@@ -432,9 +478,38 @@ class SpotifyQueueSeedManager @Inject constructor(
         filterCoverAndLofi: Boolean,
         filterKeywords: List<String>,
         isStillValid: suspend () -> Boolean,
-    ): List<Song> = withContext(Dispatchers.IO) {
+    ): List<Song> = when (
+        val outcome = resolveNextBatchForRefillDetailed(
+            seedTitle = seedTitle,
+            seedArtist = seedArtist,
+            seedDurationMs = seedDurationMs,
+            remainingUpcoming = remainingUpcoming,
+            excludeIds = excludeIds,
+            excludeVideoIds = excludeVideoIds,
+            excludeSignatures = excludeSignatures,
+            filterCoverAndLofi = filterCoverAndLofi,
+            filterKeywords = filterKeywords,
+            isStillValid = isStillValid,
+        )
+    ) {
+        is SpotifyRefillOutcome.Appended -> outcome.songs
+        is SpotifyRefillOutcome.Deferred, is SpotifyRefillOutcome.Unavailable -> emptyList()
+    }
+
+    suspend fun resolveNextBatchForRefillDetailed(
+        seedTitle: String,
+        seedArtist: String,
+        seedDurationMs: Long,
+        remainingUpcoming: Int,
+        excludeIds: Set<String>,
+        excludeVideoIds: Set<String>,
+        excludeSignatures: Set<String>,
+        filterCoverAndLofi: Boolean,
+        filterKeywords: List<String>,
+        isStillValid: suspend () -> Boolean,
+    ): SpotifyRefillOutcome = withContext(Dispatchers.IO) {
         if (remainingUpcoming > REFILL_TRIGGER_REMAINING) {
-            return@withContext emptyList()
+            return@withContext SpotifyRefillOutcome.Deferred("queue_not_low")
         }
         // Publish a playable batch quickly. The timeline listener requests the next one if needed.
         val neededCount = minOf(REFILL_BATCH_SIZE, REFILL_TRIGGER_REMAINING + 1 - remainingUpcoming)
@@ -442,13 +517,17 @@ class SpotifyQueueSeedManager @Inject constructor(
         val isConnected = preferences.isConnected.first()
         if (!seedingEnabled || !isConnected) {
             clearActiveSession()
-            return@withContext emptyList()
+            return@withContext SpotifyRefillOutcome.Unavailable("disabled_or_disconnected")
         }
 
-        if (!sessionResolveMutex.tryLock()) return@withContext emptyList()
+        if (!sessionResolveMutex.tryLock()) {
+            return@withContext SpotifyRefillOutcome.Deferred("session_busy", SESSION_BUSY_RETRY_MS)
+        }
         try {
             // 1. Drain the already-fetched Spotify session lazily (0 Spotify requests).
-            if (hasInstantQueue() || !isStillValid()) return@withContext emptyList()
+            if (hasInstantQueue() || !isStillValid()) {
+                return@withContext SpotifyRefillOutcome.Deferred("stale_or_instant")
+            }
             val (pendingSession, pendingSnapshot) = synchronized(sessionLock) {
                 activeSession to activeSession?.pendingTracks?.toList().orEmpty()
             }
@@ -464,7 +543,9 @@ class SpotifyQueueSeedManager @Inject constructor(
                     excludeVideoIds = excludeVideoIds,
                     excludeSignatures = excludeSignatures,
                 )
-                if (!isStillValid() || hasInstantQueue()) return@withContext emptyList()
+                if (!isStillValid() || hasInstantQueue()) {
+                    return@withContext SpotifyRefillOutcome.Deferred("stale_or_instant")
+                }
                 val consumedTracks = pendingSnapshot.take(
                     pendingSnapshot.size.coerceAtMost(
                         countConsumedRawTracks(pendingSnapshot, excludeSignatures, resolution.consumedCount),
@@ -472,7 +553,9 @@ class SpotifyQueueSeedManager @Inject constructor(
                 )
                 synchronized(sessionLock) {
                     val session = activeSession
-                    if (session !== pendingSession) return@withContext emptyList()
+                    if (session !== pendingSession) {
+                        return@withContext SpotifyRefillOutcome.Deferred("session_replaced")
+                    }
                     if (session != null) {
                         repeat(consumedTracks.size) {
                             if (session.pendingTracks.isNotEmpty()) session.pendingTracks.removeFirst()
@@ -484,37 +567,41 @@ class SpotifyQueueSeedManager @Inject constructor(
                 }
                 if (resolution.songs.isNotEmpty()) {
                     music.insertYoutubeSongs(resolution.songs)
-                    return@withContext resolution.songs
+                    return@withContext SpotifyRefillOutcome.Appended(resolution.songs)
                 }
                 if (resolution.blockedByYoutubeCooldown) {
-                    return@withContext emptyList()
+                    return@withContext SpotifyRefillOutcome.Unavailable("youtube_cooldown")
                 }
             }
 
             // 2. Active session exhausted: fetch at most one new Spotify seed session after debounce.
-            if (seedTitle.isBlank()) return@withContext emptyList()
+            if (seedTitle.isBlank()) return@withContext SpotifyRefillOutcome.Unavailable("blank_title")
             val isCooldownActive = preferences.spotifyRetryAt() > System.currentTimeMillis()
+            if (isCooldownActive) return@withContext SpotifyRefillOutcome.Unavailable("spotify_cooldown")
             val isLibrarySyncActive = spotify.librarySync.isLocked
-            if (!policy.canAttempt(
-                    title = seedTitle,
-                    artist = seedArtist,
-                    durationMs = seedDurationMs,
-                    trigger = SpotifySeedTrigger.QUEUE_REFILL,
-                    seedingEnabled = seedingEnabled,
-                    isConnected = isConnected,
-                    isCooldownActive = isCooldownActive,
-                    isLibrarySyncActive = isLibrarySyncActive,
-                    remainingUpcoming = remainingUpcoming,
-                )
-            ) {
-                return@withContext emptyList()
-            }
-
-            // Skip debounce wait if already cached (0 Spotify requests).
+            if (isLibrarySyncActive) return@withContext SpotifyRefillOutcome.Unavailable("library_sync_active")
             val cachedHit = policy.getCached(seedTitle, seedArtist, seedDurationMs) != null
             if (!cachedHit) {
+                val waitMs = policy.remainingRemoteSpacingMs(SpotifySeedTrigger.QUEUE_REFILL)
+                if (waitMs > 0L) {
+                    return@withContext SpotifyRefillOutcome.Deferred("min_spacing", waitMs)
+                }
+                if (!policy.canAttempt(
+                        title = seedTitle,
+                        artist = seedArtist,
+                        durationMs = seedDurationMs,
+                        trigger = SpotifySeedTrigger.QUEUE_REFILL,
+                        seedingEnabled = seedingEnabled,
+                        isConnected = isConnected,
+                        isCooldownActive = false,
+                        isLibrarySyncActive = false,
+                        remainingUpcoming = remainingUpcoming,
+                    )
+                ) {
+                    return@withContext SpotifyRefillOutcome.Unavailable("policy_blocked")
+                }
                 delay(REFILL_DEBOUNCE_MS)
-                if (!isStillValid()) return@withContext emptyList()
+                if (!isStillValid()) return@withContext SpotifyRefillOutcome.Deferred("stale_after_debounce")
             }
 
             val outcome = policy.seed(
@@ -534,11 +621,20 @@ class SpotifyQueueSeedManager @Inject constructor(
             }
 
             val seeded = when (outcome) {
-                is SpotifySeedFetchOutcome.Skipped -> return@withContext emptyList()
+                is SpotifySeedFetchOutcome.Skipped -> {
+                    return@withContext when (outcome.reason) {
+                        "in_flight" -> SpotifyRefillOutcome.Deferred("in_flight", SESSION_BUSY_RETRY_MS)
+                        "min_spacing" -> SpotifyRefillOutcome.Deferred(
+                            "min_spacing",
+                            policy.remainingRemoteSpacingMs(SpotifySeedTrigger.QUEUE_REFILL).coerceAtLeast(MIN_SPACING_WAIT_MS),
+                        )
+                        else -> SpotifyRefillOutcome.Unavailable(outcome.reason)
+                    }
+                }
                 is SpotifySeedFetchOutcome.Seeded -> outcome.entry
             }
 
-            if (!isStillValid()) return@withContext emptyList()
+            if (!isStillValid()) return@withContext SpotifyRefillOutcome.Deferred("stale_after_seed")
 
             val filtered = filterCandidates(
                 seedTitle = seedTitle,
@@ -550,7 +646,7 @@ class SpotifyQueueSeedManager @Inject constructor(
                 val sig = trackSignature(track.name, track.artist)
                 sig != null && sig in excludeSignatures
             }
-            if (filtered.isEmpty()) return@withContext emptyList()
+            if (filtered.isEmpty()) return@withContext SpotifyRefillOutcome.Unavailable("empty_filtered")
 
             val resolution = resolveBatchInternal(
                 candidates = filtered,
@@ -559,10 +655,14 @@ class SpotifyQueueSeedManager @Inject constructor(
                 excludeVideoIds = excludeVideoIds,
                 excludeSignatures = excludeSignatures,
             )
-            if (!isStillValid() || hasInstantQueue()) return@withContext emptyList()
+            if (!isStillValid() || hasInstantQueue()) {
+                return@withContext SpotifyRefillOutcome.Deferred("stale_after_resolve")
+            }
             if (resolution.songs.isNotEmpty()) {
                 music.insertYoutubeSongs(resolution.songs)
-                if (!isStillValid() || hasInstantQueue()) return@withContext emptyList()
+                if (!isStillValid() || hasInstantQueue()) {
+                    return@withContext SpotifyRefillOutcome.Deferred("stale_after_insert")
+                }
                 val remaining = filtered.drop(resolution.consumedCount)
                 if (!resolution.blockedByYoutubeCooldown && remaining.isNotEmpty()) {
                     activateSession(
@@ -573,8 +673,12 @@ class SpotifyQueueSeedManager @Inject constructor(
                         ),
                     )
                 }
+                SpotifyRefillOutcome.Appended(resolution.songs)
+            } else if (resolution.blockedByYoutubeCooldown) {
+                SpotifyRefillOutcome.Unavailable("youtube_cooldown")
+            } else {
+                SpotifyRefillOutcome.Unavailable("no_matches")
             }
-            resolution.songs
         } finally {
             sessionResolveMutex.unlock()
         }
@@ -600,7 +704,7 @@ class SpotifyQueueSeedManager @Inject constructor(
                 maxSearchAttempts = batchSize + MAX_EXTRA_SEARCH_ATTEMPTS,
                 delayMs = 0, // The shared search mutex enforces spacing.
                 isYoutubeCooldownBlocked = {
-                    syncCoordinator.checkYoutubeSearchCooldown(forceCheck = false) is YoutubeCooldownDecision.Blocked
+                    syncCoordinator.isYoutubeSearchPaused()
                 },
                 lookupCached = { track -> cachedIds[track]?.let(cached::get) },
                 accept = { !it.isExcluded(excludeIds, normalizedExcludes, excludeVideoIds, excludeSignatures) },
@@ -695,12 +799,17 @@ class SpotifyQueueSeedManager @Inject constructor(
     private companion object {
         const val SEED_CACHE_FILE = "spotify_seed_mix_cache.json"
         const val SEED_TIMEOUT_MS = 8_000L
+        const val EXPLICIT_SPACING_MS = 2_000L
+        const val REFILL_SPACING_MS = 8_000L
+        const val IN_FLIGHT_RETRY_MS = 450L
+        const val SESSION_BUSY_RETRY_MS = 800L
+        const val MIN_SPACING_WAIT_MS = 250L
         const val TARGET_UPCOMING_COUNT = 30
         const val PROGRESSIVE_CHUNK_SIZE = 5
         const val REFILL_TRIGGER_REMAINING = 9
         const val REFILL_BATCH_SIZE = 4
         const val MAX_EXTRA_SEARCH_ATTEMPTS = 4
-        const val REFILL_DEBOUNCE_MS = 1_500L
+        const val REFILL_DEBOUNCE_MS = 500L
         const val MAX_TRACKS_PER_ARTIST = 3
     }
 }

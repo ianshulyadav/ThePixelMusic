@@ -47,4 +47,19 @@ class SpotifyQueueSeedManagerTest {
         coVerify(exactly = 0) { sync.search(any()) }
         coVerify(exactly = 3) { music.getSongsByIdsOnce(any()) }
     }
+
+    @Test fun staleRefillReportsDeferredInsteadOfUnavailable() = runBlocking {
+        val context = mockk<Context>()
+        every { context.applicationContext } returns context
+        val settings = mockk<SpotifyPreferences>()
+        every { settings.seedingEnabled } returns flowOf(true)
+        every { settings.isConnected } returns flowOf(true)
+        val manager = SpotifyQueueSeedManager(context, settings, mockk(), mockk(), mockk())
+        val outcome = manager.resolveNextBatchForRefillDetailed(
+            seedTitle = "Seed", seedArtist = "Artist", seedDurationMs = 0L, remainingUpcoming = 1,
+            excludeIds = emptySet(), excludeVideoIds = emptySet(), excludeSignatures = emptySet(),
+            filterCoverAndLofi = false, filterKeywords = emptyList(), isStillValid = { false },
+        )
+        assertTrue(outcome is SpotifyRefillOutcome.Deferred)
+    }
 }

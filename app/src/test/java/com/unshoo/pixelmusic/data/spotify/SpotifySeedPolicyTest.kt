@@ -228,6 +228,8 @@ class SpotifySeedPolicyTest {
 
         // Minimum spacing blocks rapid explicit seed for a different track.
         nowMs += 2_000L
+        assertEquals(3_000L, policy.remainingRemoteSpacingMs(SpotifySeedTrigger.EXPLICIT_SEARCH_PLAY))
+        assertEquals(28_000L, policy.remainingRemoteSpacingMs(SpotifySeedTrigger.QUEUE_REFILL))
         val spaced = policy.seed(
             title = "C",
             artist = "Z",
@@ -643,6 +645,46 @@ class SpotifySeedPolicyTest {
         assertFalse(isSearchQueueName("Library"))
         assertFalse(isSearchQueueName("Mix: Blinding Lights"))
         assertFalse(isSearchQueueName("Quick Picks"))
+    }
+
+    @Test
+    fun singleSongSpotifySeedingAllowsGeneralSourcesAndSkipsPlaylistsAndMixes() {
+        for (allowed in listOf(
+            "",
+            "Search: blinding lights",
+            "Search Results",
+            "Recent searches",
+            "Library",
+            "Feed",
+            "Home",
+            "Current Context",
+            "Recently Played",
+            "Recently added",
+            "Most listened",
+            "Speed Dial",
+        )) {
+            assertTrue("Expected seeding allowed for '$allowed'", shouldSeedSpotifyForSingleSong(allowed))
+        }
+        assertFalse(shouldSeedSpotifyForSingleSong("Library", playlistId = "PL123"))
+        for (blocked in listOf(
+            "Quick Picks",
+            "Quick Picks Radio",
+            "Quick Mix",
+            "Your Mix",
+            "Daily Mix",
+            "Daily Mix 2",
+            "Mix: Blinding Lights",
+            "Chill Mix",
+            "Asees Kaur Mix Radio",
+            "My Playlist",
+            "YouTube Music Playlist",
+            "Liked Songs",
+            "Favorites",
+            "Downloads",
+            "Podcast: Tech News",
+        )) {
+            assertFalse("Expected seeding blocked for '$blocked'", shouldSeedSpotifyForSingleSong(blocked))
+        }
     }
 
     @Test
