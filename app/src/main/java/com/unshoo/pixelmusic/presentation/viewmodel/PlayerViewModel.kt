@@ -5263,6 +5263,18 @@ class PlayerViewModel @Inject constructor(
             return
         }
 
+        if (song != null && song.isTelegram) {
+            _playbackAudioMetadata.value = PlaybackAudioMetadata(
+                mediaId = mediaId,
+                mimeType = song.mimeType,
+                bitrate = song.bitrate?.takeIf { it > 0 },
+                sampleRate = song.sampleRate?.takeIf { it > 0 },
+                sourceName = "Telegram",
+                isConfirmed = false,
+            )
+            return
+        }
+
         if (localPlayback && song?.isLocal != true) {
             // The queue entry describes the online track. Wait for the actual file's format.
             _playbackAudioMetadata.value = PlaybackAudioMetadata(mediaId = mediaId, sourceName = LOCAL_STORAGE_SOURCE)
@@ -5398,10 +5410,91 @@ class PlayerViewModel @Inject constructor(
                     album = song.album.takeIf { it.isNotBlank() },
                     durationMs = song.duration.takeIf { it > 0L },
                 )
-                if (unifiedSourceId == UnifiedSourceId.JIOSAAVN) {
-                    com.unshoo.pixelmusic.data.remote.youtube.YoutubeHelper.selectedSaavnStream(context, request)
-                } else {
-                    LosslessStreamResolver.resolve(context, request, manualSource = unifiedSourceId)
+                when (unifiedSourceId) {
+                    UnifiedSourceId.JIOSAAVN ->
+                        com.unshoo.pixelmusic.data.remote.youtube.YoutubeHelper.selectedSaavnStream(context, request)
+                    UnifiedSourceId.LOCAL -> {
+                        val localPath = withContext(Dispatchers.IO) {
+                            val candidates = musicDao.getLocalAudioCandidates()
+                            val durationSec = song.duration.takeIf { it > 0L }?.let { (it / 1000L).toInt() }
+                            com.unshoo.pixelmusic.utils.LocalAudioDuplicateMatcher.findMatchingLocalSong(
+                                localSongs = candidates,
+                                title = song.title,
+                                artist = song.artist,
+                                durationSeconds = durationSec,
+                                allowLossless = true,
+                                context = context,
+                            )?.let { match ->
+                                com.unshoo.pixelmusic.utils.LocalAudioDuplicateMatcher.resolveLocalSongPath(context, match)
+                            }
+                        }
+                        localPath?.let { path ->
+                            val localUri = if (path.startsWith("content://") || path.startsWith("file://")) {
+                                path
+                            } else {
+                                Uri.fromFile(java.io.File(path)).toString()
+                            }
+                            LosslessStreamResolver.Result(
+                                mediaId = videoId,
+                                uri = localUri,
+                                mimeType = "audio/*",
+                                codecs = "",
+                                bitrate = 0,
+                                sampleRate = 0,
+                                bitDepth = null,
+                                contentLength = 0L,
+                                label = LOCAL_STORAGE_SOURCE,
+                                source = com.unshoo.pixelmusic.data.lossless.constants.AudioSourceType.LOCAL,
+                                providerDisplayName = LOCAL_STORAGE_SOURCE,
+                            )
+                        }
+                    }
+                    UnifiedSourceId.TELEGRAM -> {
+                        val tgSong = withContext(Dispatchers.IO) {
+                            val key = telegramAlternativeKey(song.title, song.artist)
+                            val tgSongs = musicRepository.getTelegramSongsOnce()
+                                .filter { it.contentUriString.startsWith("telegram://") }
+                            tgSongs.firstOrNull { key != null && telegramAlternativeKey(it.title, it.artist) == key }
+                                ?: tgSongs.firstOrNull {
+                                    com.unshoo.pixelmusic.utils.LocalAudioDuplicateMatcher.isSongMatch(
+                                        targetTitle = song.title,
+                                        targetArtist = song.artist,
+                                        targetDurationSeconds = song.duration.takeIf { d -> d > 0L }?.let { d -> (d / 1000L).toInt() },
+                                        candidateTitle = it.title,
+                                        candidateArtist = it.artist,
+                                        candidateDurationSeconds = it.duration.takeIf { d -> d > 0L }?.let { d -> (d / 1000L).toInt() },
+                                    )
+                                }
+                        }
+                        tgSong?.let { matched ->
+                            val base = item.buildUpon()
+                                .setUri(Uri.parse(matched.contentUriString))
+                                .setMimeType(matched.mimeType)
+                                .setDrmConfiguration(null)
+                                .setCustomCacheKey(null)
+                                .build()
+                            val resolvedItem = withContext(Dispatchers.IO) {
+                                runCatching { dualPlayerEngine.preResolveForPlayback(base) }.getOrDefault(base)
+                            }
+                            val resolvedUri = resolvedItem.localConfiguration?.uri?.toString()
+                            if (!resolvedUri.isNullOrBlank() && !resolvedUri.startsWith("telegram://")) {
+                                LosslessStreamResolver.Result(
+                                    mediaId = videoId,
+                                    uri = resolvedUri,
+                                    mimeType = matched.mimeType ?: "audio/*",
+                                    codecs = "",
+                                    bitrate = matched.bitrate ?: 0,
+                                    sampleRate = matched.sampleRate ?: 0,
+                                    bitDepth = null,
+                                    contentLength = 0L,
+                                    label = "Telegram",
+                                    source = com.unshoo.pixelmusic.data.lossless.constants.AudioSourceType.TELEGRAM,
+                                    providerDisplayName = "Telegram",
+                                )
+                            } else null
+                        }
+                    }
+                    else -> LosslessStreamResolver.resolve(context, request, manualSource = unifiedSourceId)
                 }
             } else null
             fun stillActive() = master === dualPlayerEngine.masterPlayer &&
@@ -5414,9 +5507,14 @@ class PlayerViewModel @Inject constructor(
             if (explicit) invalidatePrevious()
             item.localConfiguration?.uri?.toString()?.let { dualPlayerEngine.invalidateResolvedUri(it) }
             val replacement = if (selected != null) {
-                if (unifiedSourceId == UnifiedSourceId.JIOSAAVN) {
+                if (unifiedSourceId == UnifiedSourceId.JIOSAAVN ||
+                    unifiedSourceId == UnifiedSourceId.LOCAL ||
+                    unifiedSourceId == UnifiedSourceId.TELEGRAM
+                ) {
                     LosslessStreamResolver.setUnifiedSongSourceOverride(context, videoId, unifiedSourceId)
-                    LosslessStreamResolver.markUriFresh(selected.uri, 2 * 60 * 60 * 1000L)
+                    if (unifiedSourceId == UnifiedSourceId.JIOSAAVN) {
+                        LosslessStreamResolver.markUriFresh(selected.uri, 2 * 60 * 60 * 1000L)
+                    }
                 }
                 dualPlayerEngine.selectedStreamItem(item, selected)
             } else {
@@ -5521,7 +5619,14 @@ class PlayerViewModel @Inject constructor(
 
             val playingUri = resolvePlayingUri(player, mediaId)
             val playingUriString = playingUri?.toString().orEmpty()
-            val localPlayback = isLocalPlayback(playingUriString, offered?.uri)
+            val currentSong = playbackStateHolder.stablePlayerState.value.currentSong?.takeIf { it.id == mediaId }
+                ?: libraryStateHolder.allSongsById.value[mediaId]
+                ?: runCatching { player.currentMediaItem?.let(::resolveSongFromMediaItem) }.getOrNull()
+            val isTelegramPlayback = currentSong?.isTelegram == true ||
+                playingUriString.startsWith("telegram://") ||
+                (playingUriString.contains("127.0.0.1") && playingUriString.contains("/stream/")) ||
+                playingUriString.contains("/tdlib_files/")
+            val localPlayback = !isTelegramPlayback && isLocalPlayback(playingUriString, offered?.uri)
             val isSaavnUri = playingUriString.contains("saavncdn.com") || playingUriString.contains("jiosaavn.com")
             if (!localPlayback && isSaavnUri) {
                 _playbackAudioMetadata.value = PlaybackAudioMetadata(
@@ -5569,8 +5674,10 @@ class PlayerViewModel @Inject constructor(
                     channelCount = selectedAudioFormat.channelCount.takeIf { it > 0 },
                     bitDepth = extractBitDepthFromPcmEncoding(selectedAudioFormat.pcmEncoding),
                 ),
-                offered = youtubeOffer(cleanMediaId, playingUriString) ?: offered?.toOfferedStream(),
-                previous = previous,
+                offered = if (isTelegramPlayback) null else youtubeOffer(cleanMediaId, playingUriString) ?: offered?.toOfferedStream(),
+                previous = if (isTelegramPlayback) {
+                    previous?.copy(sourceName = "Telegram") ?: PlaybackAudioMetadata(mediaId = mediaId, sourceName = "Telegram")
+                } else previous,
                 localPlayback = localPlayback,
             )
 

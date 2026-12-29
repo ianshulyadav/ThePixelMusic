@@ -385,6 +385,8 @@ fun AudioFormatInfoSheet(
     val resolvedProvider = remember(provider, song, formatTag) {
         when {
             song?.isLocal == true -> LOCAL_STORAGE_SOURCE
+            song?.isTelegram == true || song?.contentUriString?.startsWith("telegram://") == true ->
+                if (!provider.isNullOrBlank() && provider != LOCAL_STORAGE_SOURCE && provider != "YouTube") provider else "Telegram"
             !provider.isNullOrBlank() -> provider
             song?.id?.startsWith("monochrome_") == true ||
                 song?.contentUriString?.startsWith("monochrome://") == true -> "Monochrome"
@@ -1244,6 +1246,7 @@ private fun ProviderMark(provider: StreamProvider?, modifier: Modifier, tint: Co
         StreamProvider.YOUTUBE -> Image(painterResource(R.drawable.ic_youtube_music), null, modifier)
         StreamProvider.MONOCHROME -> Icon(painterResource(R.drawable.ic_monochrome_provider), null, modifier, tint)
         StreamProvider.LOCAL -> Icon(Icons.Rounded.LibraryMusic, null, modifier, tint)
+        StreamProvider.TELEGRAM -> Icon(painterResource(R.drawable.telegram), null, modifier, tint)
         null -> Icon(Icons.Rounded.GraphicEq, null, modifier, tint)
     }
 }

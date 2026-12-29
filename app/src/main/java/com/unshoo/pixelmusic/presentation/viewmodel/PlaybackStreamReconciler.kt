@@ -201,5 +201,5 @@ object PlaybackStreamReconciler {
     }
 
     /** Source names that are not lossless resolver providers, so they cannot go stale on a codec change. */
-    private val NON_RESOLVER_SOURCES = setOf("JioSaavn", "YouTube")
+    private val NON_RESOLVER_SOURCES = setOf("JioSaavn", "YouTube", "Telegram")
 }

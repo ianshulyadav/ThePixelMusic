@@ -15,6 +15,10 @@ class StreamProviderTest {
     @Test
     fun matchesProviderAliasesBeforeChoosingTheIcon() {
         assertEquals(StreamProvider.LOCAL, StreamProvider.from("Local Storage"))
+        assertEquals(StreamProvider.LOCAL, StreamProvider.from("Local files"))
+        assertEquals(StreamProvider.TELEGRAM, StreamProvider.from("Telegram"))
+        assertEquals(StreamProvider.TELEGRAM, StreamProvider.from("Telegram Stream"))
+        assertEquals(StreamProvider.TELEGRAM, StreamProvider.from("Telegram Audio"))
         assertEquals(StreamProvider.APPLE, StreamProvider.from("APPLE_MUSIC"))
         assertEquals(StreamProvider.APPLE, StreamProvider.from("Apple Music (Lossless)"))
         assertEquals(StreamProvider.SAAVN, StreamProvider.from("JioSaavn"))

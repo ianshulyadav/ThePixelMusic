@@ -50,4 +50,28 @@ class StreamSourceOptionsTest {
         assertEquals(UnifiedSourceId.APPLE, menu.pinnedId)
         assertEquals(UnifiedSourceId.YOUTUBE, menu.activeId("YouTube Music"))
     }
+
+    @Test
+    fun includesEnabledLocalAndTelegramInConfiguredFallbackOrder() {
+        val customOrder = listOf(
+            UnifiedSourceId.TELEGRAM,
+            UnifiedSourceId.LOCAL,
+            UnifiedSourceId.MONOCHROME,
+            UnifiedSourceId.YOUTUBE,
+        )
+        val options = streamSourceEntries(
+            customOrder,
+            setOf(AudioSourceType.LOCAL, AudioSourceType.TELEGRAM, AudioSourceType.MONOCHROME, AudioSourceType.YOUTUBE),
+            emptyList(),
+        )
+        assertEquals(
+            listOf(null, UnifiedSourceId.TELEGRAM, UnifiedSourceId.LOCAL, UnifiedSourceId.MONOCHROME, UnifiedSourceId.YOUTUBE),
+            options.map { it.id },
+        )
+        assertEquals(StreamProvider.TELEGRAM, options[1].provider)
+        assertEquals(StreamProvider.LOCAL, options[2].provider)
+        val menu = StreamSourceOptions(options, null, UnifiedSourceId.YOUTUBE)
+        assertEquals(UnifiedSourceId.TELEGRAM, menu.activeId("Telegram"))
+        assertEquals(UnifiedSourceId.LOCAL, menu.activeId("Local"))
+    }
 }

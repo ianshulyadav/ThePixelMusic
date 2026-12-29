@@ -34,6 +34,8 @@ internal suspend fun loadStreamSources(context: Context, mediaId: String): Strea
         val settings = LosslessStreamResolver.readSettings(context)
         val enabled = buildSet {
             add(AudioSourceType.YOUTUBE)
+            if (settings.localEnabled) add(AudioSourceType.LOCAL)
+            if (settings.telegramEnabled) add(AudioSourceType.TELEGRAM)
             if (settings.saavnEnabled) add(AudioSourceType.JIOSAAVN)
             if (settings.losslessMasterEnabled) {
                 if (settings.monochromeEnabled) add(AudioSourceType.MONOCHROME)
@@ -84,7 +86,7 @@ internal fun streamSourceEntries(
 internal fun StreamSourceOptions.activeId(name: String?): String? {
     val label = name?.substringBefore('(')?.trim()?.takeIf { it.isNotEmpty() } ?: return playingId
     val provider = StreamProvider.from(label)
-    if (provider == StreamProvider.LOCAL) return null
+    if (provider == StreamProvider.LOCAL && entries.none { it.provider == StreamProvider.LOCAL }) return null
     return entries.firstOrNull {
         it.id != null && (it.title.equals(label, true) || (provider != null && it.provider == provider))
     }?.id ?: playingId
