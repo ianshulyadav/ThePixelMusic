@@ -151,6 +151,7 @@ fun WrappedScreen(
     viewModel: WrappedViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val prefs by viewModel.settings.collectAsStateWithLifecycle()
     val colors = MaterialTheme.colorScheme
 
     // Wrapped has its own player. The app's player keeps its song and queue; it is only paused
@@ -219,13 +220,21 @@ fun WrappedScreen(
                 }
             }
 
-            is WrappedUiState.Ready -> WrappedStory(
-                data = s.data,
-                viewModel = viewModel,
-                playerViewModel = playerViewModel,
-                onClose = { navController.popBackStack() },
-                onHandToMainPlayer = { handedToMainPlayer = true },
-            )
+            is WrappedUiState.Ready -> {
+                val scheme = if (prefs.artwork) {
+                    com.unshoo.pixelmusic.presentation.screens.rememberListenedColors(s.data.topSongs.firstOrNull()?.artUri)
+                } else colors
+                MaterialTheme(colorScheme = scheme) {
+                    WrappedStory(
+                        data = s.data,
+                        preferences = prefs,
+                        viewModel = viewModel,
+                        playerViewModel = playerViewModel,
+                        onClose = { navController.popBackStack() },
+                        onHandToMainPlayer = { handedToMainPlayer = true }
+                    )
+                }
+            }
         }
 
         if (state !is WrappedUiState.Ready) {
@@ -271,48 +280,53 @@ internal fun paletteFor(slide: WrappedSlide): SlidePalette {
     return when (slide) {
         WrappedSlide.INTRO -> SlidePalette(c.primaryContainer, c.onPrimaryContainer, c.primary, c.onPrimary)
         WrappedSlide.MINUTES -> SlidePalette(c.tertiaryContainer, c.onTertiaryContainer, c.tertiary, c.onTertiary)
-        WrappedSlide.TOP_SONGS -> SlidePalette(c.secondaryContainer, c.onSecondaryContainer, c.secondary, c.onSecondary)
+        WrappedSlide.TOP_SONG, WrappedSlide.REPEAT, WrappedSlide.TOP_SONGS -> SlidePalette(c.secondaryContainer, c.onSecondaryContainer, c.secondary, c.onSecondary)
         WrappedSlide.TOP_ARTIST -> SlidePalette(c.primary, c.onPrimary, c.onPrimary, c.primary)
         WrappedSlide.TOP_ALBUMS -> SlidePalette(c.tertiary, c.onTertiary, c.onTertiary, c.tertiary)
         WrappedSlide.GENRES -> SlidePalette(c.surfaceContainerHighest, c.onSurface, c.primary, c.onPrimary)
         WrappedSlide.CLOCK -> SlidePalette(c.inverseSurface, c.inverseOnSurface, c.inversePrimary, c.inverseSurface)
-        WrappedSlide.HABITS -> SlidePalette(c.secondary, c.onSecondary, c.onSecondary, c.secondary)
+        WrappedSlide.DISCOVERY, WrappedSlide.HABITS -> SlidePalette(c.secondary, c.onSecondary, c.onSecondary, c.secondary)
         WrappedSlide.PERSONALITY -> SlidePalette(c.primaryContainer, c.onPrimaryContainer, c.primary, c.onPrimary)
         WrappedSlide.SUMMARY -> SlidePalette(c.surfaceContainerLow, c.onSurface, c.inverseSurface, c.inverseOnSurface)
     }
 }
 
 @Composable
-private fun slideLabel(slide: WrappedSlide): String = stringResource(
+private fun slideLabel(slide: WrappedSlide): String = stringResource(slideLabelId(slide))
+
+internal fun slideLabelId(slide: WrappedSlide): Int =
     when (slide) {
         WrappedSlide.INTRO -> R.string.wrapped_label_intro
         WrappedSlide.MINUTES -> R.string.wrapped_label_minutes
+        WrappedSlide.TOP_SONG -> R.string.wrapped_top_song_option
+        WrappedSlide.DISCOVERY -> R.string.wrapped_discovery
+        WrappedSlide.REPEAT -> R.string.wrapped_repeat
         WrappedSlide.TOP_SONGS -> R.string.wrapped_label_top_songs
-        WrappedSlide.TOP_ARTIST -> R.string.wrapped_label_top_artist
+        WrappedSlide.TOP_ARTIST -> R.string.wrapped_artists_option
         WrappedSlide.TOP_ALBUMS -> R.string.wrapped_label_top_albums
         WrappedSlide.GENRES -> R.string.wrapped_label_genres
         WrappedSlide.CLOCK -> R.string.wrapped_label_clock
         WrappedSlide.HABITS -> R.string.wrapped_label_habits
         WrappedSlide.PERSONALITY -> R.string.wrapped_label_personality
         WrappedSlide.SUMMARY -> R.string.wrapped_label_summary
-    },
-)
+    }
 
 // ------------------------------------------------------------------ story host
 
 @Composable
 private fun WrappedStory(
+    preferences: com.unshoo.pixelmusic.data.preferences.WrappedPreferences,
     data: WrappedData,
     viewModel: WrappedViewModel,
     playerViewModel: PlayerViewModel,
     onClose: () -> Unit,
     onHandToMainPlayer: () -> Unit,
 ) {
-    val slides = remember(data) { data.slides }
+    val slides = remember(data, preferences.hidden) { data.slides.filter { it.name !in preferences.hidden } }
     var index by rememberSaveable { mutableIntStateOf(0) }
     var holding by remember { mutableStateOf(false) }
     var shareOpen by rememberSaveable { mutableStateOf(false) }
-    var soundOn by rememberSaveable { mutableStateOf(true) }
+    var soundOn by rememberSaveable(preferences.music) { mutableStateOf(preferences.music) }
     var replayToken by remember { mutableIntStateOf(0) }
     val slide = slides[index.coerceIn(0, slides.lastIndex)]
 
@@ -338,7 +352,7 @@ private fun WrappedStory(
 
     // ---- auto-advancing progress
     var progress by remember(index, replayToken) { mutableFloatStateOf(0f) }
-    val paused = holding || shareOpen
+    val paused = holding || shareOpen || !preferences.advance
     LaunchedEffect(index, paused, replayToken) {
         if (paused || index == slides.lastIndex) {
             if (index == slides.lastIndex) progress = 1f
@@ -454,6 +468,27 @@ private fun WrappedStory(
                 ) {
                     when (target) {
                         WrappedSlide.INTRO -> IntroSlide(data, p)
+                        WrappedSlide.TOP_SONG, WrappedSlide.REPEAT, WrappedSlide.DISCOVERY -> {
+                            val song = data.topSongs.firstOrNull()
+                            Column(Modifier.align(Alignment.Center).fillMaxWidth(),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                                Kicker(slideLabel(target), p, Modifier.enter(0))
+                                if (target == WrappedSlide.DISCOVERY) {
+                                    SlideTitle(stringResource(R.string.wrapped_discovered, data.discoveries), p.content, Modifier.enter(80), true)
+                                    TimelineBars(data, p, Modifier.enter(140))
+                                } else if (song != null) {
+                                    SmartImage(model = song.artUri, contentDescription = song.title,
+                                        shape = RoundedCornerShape(32.dp), modifier = Modifier.fillMaxWidth().aspectRatio(1f).enter(70))
+                                    SlideTitle(song.title, p.content, Modifier.enter(120), true)
+                                    Text(song.artist, color = p.content, style = MaterialTheme.typography.titleLarge)
+                                    val detail = if (target == WrappedSlide.REPEAT) {
+                                        stringResource(R.string.wrapped_repeat_days, data.repeatDays)
+                                    } else com.unshoo.pixelmusic.presentation.components.playCountLabel(song.plays)
+                                    InfoChip(detail, p)
+                                }
+                            }
+                        }
                         WrappedSlide.MINUTES -> MinutesSlide(data, p)
                         WrappedSlide.TOP_SONGS -> TopSongsSlide(data, p, currentSongId) { id ->
                             viewModel.playableById(id)?.let { playInWrapped(listOf(it)) }
@@ -492,13 +527,9 @@ private fun WrappedStory(
                 }
             }
 
-            // The summary's buttons need the room, so the pill steps aside there.
-            NowPlayingPill(
-                song = wrappedPlayer.currentSong?.takeIf { soundOn && slide != WrappedSlide.SUMMARY },
-                isPlaying = wrappedPlayer.isPlaying,
-                color = content,
-            )
-            WrappedWatermark(color = content)
+            if (soundOn && slide != WrappedSlide.SUMMARY && wrappedPlayer.currentSong != null) {
+                NowPlayingPill(wrappedPlayer.currentSong, wrappedPlayer.isPlaying, content)
+            }
         }
 
         AnimatedVisibility(
@@ -591,33 +622,6 @@ private fun StoryTopBar(
                 Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.wrapped_close))
             }
         }
-    }
-}
-
-/** The PixelMusic logo and site address at the bottom of every slide. */
-@Composable
-private fun WrappedWatermark(color: Color) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 12.dp, end = 20.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            painterResource(R.drawable.ic_pixelmusic_logo_monochrome),
-            contentDescription = null,
-            tint = color,
-            modifier = Modifier.size(40.dp),
-        )
-        Spacer(Modifier.weight(1f))
-        Text(
-            stringResource(R.string.wrapped_site),
-            color = color,
-            fontFamily = GoogleSansRounded,
-            fontWeight = FontWeight.ExtraBold,
-            fontSize = 14.sp,
-            letterSpacing = 0.03.em,
-        )
     }
 }
 
@@ -895,21 +899,22 @@ private fun BoxScope.IntroSlide(data: WrappedData, palette: SlidePalette) {
                     .clip(MaterialShapes.Cookie12Sided.toShape())
                     .background(palette.accent),
             )
-            Text(
-                text = if (data.isAllTime) stringResource(R.string.wrapped_all_time) else data.year.toString(),
-                color = palette.onAccent,
-                fontFamily = GoogleSansRounded,
-                fontWeight = FontWeight.Black,
-                fontSize = if (data.isAllTime) 44.sp else 72.sp,
-                letterSpacing = (-0.03).em,
-                textAlign = TextAlign.Center,
-            )
+            Column(Modifier.fillMaxWidth(0.78f), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(data.period.headline(), color = palette.onAccent,
+                    fontFamily = WideDisplayFamily, fontWeight = FontWeight.Black, maxLines = 1,
+                    autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(24.sp, 62.sp))
+                if (data.period.monthly) {
+                    Text(data.period.start.year.toString(), color = palette.accent,
+                        modifier = Modifier.background(palette.onAccent, CircleShape).padding(16.dp, 4.dp),
+                        style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                }
+            }
         }
         Spacer(Modifier.height(32.dp))
         SlideTitle(
             text = stringResource(
                 R.string.wrapped_intro_line,
-                if (data.isAllTime) stringResource(R.string.wrapped_all_time).lowercase() else data.year.toString(),
+                data.period.label,
             ),
             color = palette.content,
             center = true,
@@ -934,7 +939,7 @@ private fun BoxScope.MinutesSlide(data: WrappedData, palette: SlidePalette) {
             .align(Alignment.CenterStart)
             .fillMaxWidth(),
     ) {
-        Kicker(stringResource(R.string.wrapped_minutes_kicker), palette, Modifier.enter(0))
+        Kicker(stringResource(if (data.period.monthly) R.string.wrapped_month_minutes_kicker else R.string.wrapped_minutes_kicker), palette, Modifier.enter(0))
         Spacer(Modifier.height(16.dp))
         CountUpText(data.totalMinutes, palette.content, 92.sp, Modifier.enter(100))
         Text(
@@ -1091,7 +1096,7 @@ private fun BoxScope.TopArtistSlide(
             .fillMaxWidth()
             .verticalScroll(rememberScrollState()),
     ) {
-        Kicker(stringResource(R.string.wrapped_top_artist_kicker), palette, Modifier.enter(0))
+        Kicker(stringResource(if (data.period.monthly) R.string.wrapped_month_top_artist_kicker else R.string.wrapped_top_artist_kicker), palette, Modifier.enter(0))
         Spacer(Modifier.height(20.dp))
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.enter(100)) {
             Box(Modifier.size(150.dp), contentAlignment = Alignment.Center) {
@@ -1316,7 +1321,7 @@ private fun BoxScope.GenresSlide(data: WrappedData, palette: SlidePalette) {
     ) {
         Kicker(stringResource(R.string.wrapped_label_genres), palette, Modifier.enter(0))
         Spacer(Modifier.height(12.dp))
-        SlideTitle(stringResource(R.string.wrapped_genres_title, top.name), palette.content, Modifier.enter(80))
+        SlideTitle(stringResource(if (data.period.monthly) R.string.wrapped_month_genres_title else R.string.wrapped_genres_title, top.name), palette.content, Modifier.enter(80))
         Spacer(Modifier.height(28.dp))
         val max = data.topGenres.maxOf { it.percent }.coerceAtLeast(1f)
         data.topGenres.forEachIndexed { i, genre ->
@@ -1535,7 +1540,7 @@ private fun BoxScope.HabitsSlide(data: WrappedData, palette: SlidePalette) {
     ) {
         Kicker(stringResource(R.string.wrapped_label_habits), palette, Modifier.enter(0))
         Spacer(Modifier.height(12.dp))
-        SlideTitle(stringResource(R.string.wrapped_habits_title), palette.content, Modifier.enter(80))
+        SlideTitle(stringResource(if (data.period.monthly) R.string.wrapped_month_habits_title else R.string.wrapped_habits_title), palette.content, Modifier.enter(80))
         Spacer(Modifier.height(28.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.height(170.dp)) {
             HabitTile(
@@ -1695,7 +1700,7 @@ private fun BoxScope.SummarySlide(
     onPlayTop: () -> Unit,
 ) {
     val context = LocalContext.current
-    val playlistName = stringResource(R.string.wrapped_playlist_name, data.year)
+    val playlistName = stringResource(R.string.wrapped_period_title, data.period.label)
     val savedMsg = stringResource(R.string.wrapped_playlist_saved, playlistName)
     val failedMsg = stringResource(R.string.wrapped_playlist_failed)
     Column(

@@ -650,7 +650,7 @@ fun AppNavigation(
                 popExitTransition = { popExitTransition() },
             ) {
                 ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
-                    WrappedHubScreen(navController = navController)
+                    WrappedHubScreen(navController = navController, playerViewModel = playerViewModel)
                 }
             }
             composable(

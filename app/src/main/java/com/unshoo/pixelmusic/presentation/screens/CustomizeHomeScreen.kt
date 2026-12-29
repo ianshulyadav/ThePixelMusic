@@ -140,6 +140,7 @@ fun homeSectionLabel(section: HomeSectionId): String = stringResource(
         HomeSectionId.RECENTLY_PLAYED -> R.string.home_section_recently_played
         HomeSectionId.RECENTLY_ADDED -> R.string.home_section_recently_added
         HomeSectionId.MOST_LISTENED -> R.string.home_section_most_listened
+        HomeSectionId.WRAPPED -> R.string.wrapped_hub_title
         HomeSectionId.LISTENING_STATS -> R.string.home_section_listening_stats
         HomeSectionId.QUEUE_HISTORY -> R.string.home_queue_history_title
     }
@@ -152,6 +153,7 @@ fun homeSectionIcon(section: HomeSectionId): ImageVector = when (section) {
     HomeSectionId.RECENTLY_PLAYED -> Icons.Rounded.History
     HomeSectionId.RECENTLY_ADDED -> Icons.Rounded.LibraryAdd
     HomeSectionId.MOST_LISTENED -> Icons.Rounded.Album
+    HomeSectionId.WRAPPED -> Icons.Rounded.AutoAwesome
     HomeSectionId.LISTENING_STATS -> Icons.Rounded.BarChart
     HomeSectionId.QUEUE_HISTORY -> Icons.AutoMirrored.Rounded.QueueMusic
 }
@@ -164,6 +166,7 @@ private fun homeSectionShape(section: HomeSectionId): Shape = when (section) {
     HomeSectionId.RECENTLY_PLAYED -> MaterialShapes.Cookie6Sided.toShape()
     HomeSectionId.RECENTLY_ADDED -> MaterialShapes.Cookie12Sided.toShape()
     HomeSectionId.MOST_LISTENED -> MaterialShapes.Flower.toShape()
+    HomeSectionId.WRAPPED -> MaterialShapes.Flower.toShape()
     HomeSectionId.LISTENING_STATS -> MaterialShapes.Cookie4Sided.toShape()
     HomeSectionId.QUEUE_HISTORY -> MaterialShapes.Pill.toShape()
 }

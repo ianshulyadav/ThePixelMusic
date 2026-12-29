@@ -26,20 +26,22 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import com.unshoo.pixelmusic.data.preferences.*
+import java.time.LocalDate
+import java.time.ZoneId
+import kotlinx.coroutines.flow.*
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.Preferences
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.time.DayOfWeek
-import java.time.Year
 import java.util.Locale
 import javax.inject.Inject
 
 /** The story pages of Pixel Wrapped, in the order they are shown. */
 enum class WrappedSlide {
-    INTRO, MINUTES, TOP_SONGS, TOP_ARTIST, TOP_ALBUMS, GENRES, CLOCK, HABITS, PERSONALITY, SUMMARY
+    INTRO, MINUTES, TOP_SONG, TOP_SONGS, TOP_ARTIST, TOP_ALBUMS, GENRES, CLOCK, HABITS, DISCOVERY, REPEAT, PERSONALITY, SUMMARY
 }
 
 enum class WrappedPersonality {
@@ -84,8 +86,9 @@ data class WrappedGenre(
 
 @Immutable
 data class WrappedData(
-    val year: Int,
-    val isAllTime: Boolean,
+    val period: WrappedPeriod,
+    val discoveries: Int,
+    val repeatDays: Int,
     val totalMinutes: Long,
     val totalPlays: Int,
     val uniqueSongs: Int,
@@ -111,7 +114,7 @@ data class WrappedData(
     val slides: List<WrappedSlide>
         get() = WrappedSlide.entries.filter { slide ->
             when (slide) {
-                WrappedSlide.TOP_SONGS -> topSongs.isNotEmpty()
+                WrappedSlide.TOP_SONG, WrappedSlide.TOP_SONGS, WrappedSlide.REPEAT -> topSongs.isNotEmpty()
                 WrappedSlide.TOP_ARTIST -> topArtists.isNotEmpty()
                 WrappedSlide.TOP_ALBUMS -> topAlbums.isNotEmpty()
                 WrappedSlide.GENRES -> topGenres.isNotEmpty()
@@ -141,47 +144,69 @@ class WrappedViewModel @Inject constructor(
     private val _uiState = MutableStateFlow<WrappedUiState>(WrappedUiState.Loading)
     val uiState: StateFlow<WrappedUiState> = _uiState.asStateFlow()
 
-    /** The #1 song, played throughout Wrapped. */
+    /** Ordered playback candidates for each chapter. */
     private var soundtrack: Map<WrappedSlide, List<Song>> = emptyMap()
     private var playableById: Map<String, Song?> = emptyMap()
     private var allSongSummaries: List<SongPlaybackSummary> = emptyList()
     private var librarySongs: Map<String, Song> = emptyMap()
 
-    init {
-        load()
+    val settings = WrappedStore.observe(appContext).stateIn(viewModelScope, SharingStarted.Eagerly, WrappedPreferences())
+    private val chosen = MutableStateFlow<WrappedPeriod?>(null)
+    val selection = chosen.asStateFlow()
+    private val refresh = MutableStateFlow(0)
+    private val availablePeriods = MutableStateFlow<List<WrappedPeriod>>(emptyList())
+    val periods = availablePeriods.asStateFlow()
+
+    fun <T> set(key: Preferences.Key<T>, value: T) {
+        viewModelScope.launch { appContext.dataStore.edit { it[key] = value } }
     }
 
-    fun retry() {
-        if (_uiState.value is WrappedUiState.Loading) return
-        _uiState.value = WrappedUiState.Loading
-        load()
-    }
-
-    private fun load() {
+    fun toggleChapter(slide: WrappedSlide, enabled: Boolean) {
         viewModelScope.launch {
-            try {
-                val result = withContext(Dispatchers.IO) { build() }
-                _uiState.value = result?.let { WrappedUiState.Ready(it) } ?: WrappedUiState.Empty
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _uiState.value = WrappedUiState.Error(e.localizedMessage ?: e.javaClass.simpleName)
+            appContext.dataStore.edit {
+                val hidden = it[WrappedStore.hidden].orEmpty()
+                it[WrappedStore.hidden] = if (enabled) hidden - slide.name else hidden + slide.name
             }
         }
     }
 
-    private suspend fun build(): WrappedData? {
+    fun select(period: WrappedPeriod) { chosen.value = period }
+    fun retry() { refresh.value++ }
+
+    init {
+        viewModelScope.launch {
+            combine(WrappedStore.observe(appContext).map { it.monthly }.distinctUntilChanged(), selection, refresh) { monthly, selected, token ->
+                (selected?.takeIf { it.monthly == monthly } ?: WrappedPeriod.latest(monthly)) to token
+            }.distinctUntilChanged().collectLatest { (period, _) ->
+                _uiState.value = WrappedUiState.Loading
+                try {
+                    val result = withContext(Dispatchers.IO) { build(period) }
+                    _uiState.value = result?.let { WrappedUiState.Ready(it) } ?: WrappedUiState.Empty
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    _uiState.value = WrappedUiState.Error(e.localizedMessage ?: e.javaClass.simpleName)
+                }
+            }
+        }
+    }
+
+    private suspend fun build(period: WrappedPeriod): WrappedData? {
         val songs = musicDao.getAllSongsList().toSongs()
         librarySongs = songs.associateBy { it.id }
-
-        var isAllTime = false
-        var summary = playbackStatsRepository.loadSummary(StatsTimeRange.YEAR, songs)
-        if (summary.totalDurationMs < MIN_LISTENING_MS) {
-            // Early in the year there is little to show: fall back to all of the history.
-            summary = playbackStatsRepository.loadSummary(StatsTimeRange.ALL, songs)
-            isAllTime = true
-        }
-        if (summary.totalDurationMs < MIN_LISTENING_MS) return null
+        val zone = ZoneId.systemDefault()
+        val events = playbackStatsRepository.loadEventsSnapshot()
+        fun LocalDate.millis() = atStartOfDay(zone).toInstant().toEpochMilli()
+        val latest = WrappedPeriod.latest(period.monthly)
+        availablePeriods.value = (listOf(latest) + events.map {
+            val day = java.time.Instant.ofEpochMilli(it.timestamp).atZone(zone).toLocalDate()
+            WrappedPeriod(if (period.monthly) day.withDayOfMonth(1) else day.withDayOfYear(1), period.monthly)
+        }).distinct().filter { it.start <= latest.start }.sortedByDescending { it.start }
+        val summary = playbackStatsRepository.summaryBetween(
+            if (period.monthly) StatsTimeRange.MONTH else StatsTimeRange.YEAR, songs, events,
+            period.start.millis(), minOf(System.currentTimeMillis(), period.next.millis() - 1), zone
+        )
+        if (summary.totalDurationMs < RECAP_MIN_MS) return null
 
         allSongSummaries = summary.songs.ifEmpty { summary.topSongs }
         val total = summary.totalDurationMs.coerceAtLeast(1L)
@@ -242,12 +267,18 @@ class WrappedViewModel @Inject constructor(
             ?.takeIf { it.value > 0 }
             ?.key
 
-        val year = Year.now().value
-        val daysInRange = if (isAllTime) days.size.coerceAtLeast(summary.activeDays) else java.time.LocalDate.now().dayOfYear
-
+        val daysInRange = java.time.temporal.ChronoUnit.DAYS.between(
+            period.start, minOf(LocalDate.now().plusDays(1), period.next)
+        ).toInt()
         val data = WrappedData(
-            year = year,
-            isAllTime = isAllTime,
+            period = period,
+            discoveries = allSongSummaries.map { it.songId }.toSet().minus(
+                events.asSequence().filter { it.timestamp < period.start.millis() }.map { it.songId }.toSet()
+            ).size,
+            repeatDays = events.asSequence()
+                .filter { it.songId == topSongs.firstOrNull()?.id }
+                .map { java.time.Instant.ofEpochMilli(it.timestamp).atZone(zone).toLocalDate() }
+                .filter { it >= period.start && it < period.next }.distinct().count(),
             totalMinutes = summary.totalDurationMs.toMinutes(),
             totalPlays = summary.totalPlayCount,
             uniqueSongs = summary.uniqueSongs,
@@ -397,7 +428,8 @@ class WrappedViewModel @Inject constructor(
         val secondArtist = data.topArtists.getOrNull(1)?.name
 
         fun category(slide: WrappedSlide): List<SongPlaybackSummary> = when (slide) {
-            WrappedSlide.INTRO, WrappedSlide.TOP_SONGS -> ranked
+            WrappedSlide.INTRO, WrappedSlide.TOP_SONGS, WrappedSlide.DISCOVERY -> ranked
+            WrappedSlide.TOP_SONG, WrappedSlide.REPEAT -> allSongSummaries
             WrappedSlide.MINUTES -> ranked.drop(1)
             WrappedSlide.TOP_ARTIST -> data.topArtists.firstOrNull()?.let { songsByArtist(it.name) }.orEmpty()
             WrappedSlide.TOP_ALBUMS -> data.topAlbums.firstOrNull()?.let { songsByAlbum(it.name, it.artUri) }.orEmpty()
@@ -417,7 +449,8 @@ class WrappedViewModel @Inject constructor(
                 return@associateWith ranked.mapNotNull(::toPlayable).take(SOUNDTRACK_TRIES)
             }
             val pool = category(slide) + ranked
-            val fresh = pool.filter { it.songId !in used }
+            val fresh = if (slide == WrappedSlide.TOP_SONG || slide == WrappedSlide.REPEAT) emptyList()
+                else pool.filter { it.songId !in used }
             val choices = (fresh + pool).distinctBy { it.songId }.mapNotNull(::toPlayable).take(SOUNDTRACK_TRIES)
             choices.firstOrNull()?.let { first ->
                 pool.firstOrNull { toPlayable(it)?.id == first.id }?.let { used += it.songId }
@@ -503,7 +536,7 @@ class WrappedViewModel @Inject constructor(
     private fun Long.toMinutes(): Long = this / 60_000L
 
     companion object {
-        private const val MIN_LISTENING_MS = 5 * 60_000L
+
         private const val TOP_COUNT = 5
         private const val PLAYLIST_SIZE = 30
         private const val SOUNDTRACK_TRIES = 5

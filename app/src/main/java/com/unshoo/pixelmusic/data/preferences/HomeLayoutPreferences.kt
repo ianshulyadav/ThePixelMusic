@@ -15,6 +15,7 @@ enum class HomeSectionId(val storageKey: String) {
     DAILY_MIX("daily_mix"),
     RECENTLY_PLAYED("recently_played"),
     RECENTLY_ADDED("recently_added"),
+    WRAPPED("wrapped"),
     MOST_LISTENED("most_listened"),
     LISTENING_STATS("listening_stats"),
     QUEUE_HISTORY("queue_history");
@@ -24,7 +25,7 @@ enum class HomeSectionId(val storageKey: String) {
 
         /** Shown on a fresh install (Recently added is opt-in, like the reference design). */
         val DEFAULT_ORDER: List<HomeSectionId> = listOf(
-            QUICK_PICKS, YOUR_MIX, DAILY_MIX, RECENTLY_PLAYED, MOST_LISTENED, LISTENING_STATS, QUEUE_HISTORY
+            QUICK_PICKS, YOUR_MIX, DAILY_MIX, RECENTLY_PLAYED, MOST_LISTENED, WRAPPED, LISTENING_STATS, QUEUE_HISTORY
         )
     }
 }
@@ -74,6 +75,7 @@ object HomeLayoutPreferences {
     private val SECTIONS = stringPreferencesKey("home_layout_sections")
     private val QUEUE_HISTORY_CUSTOMIZABLE = booleanPreferencesKey("home_queue_history_customizable")
     private val YOUR_MIX_STYLE = stringPreferencesKey("home_your_mix_style")
+    private val WRAPPED_CUSTOMIZABLE = booleanPreferencesKey("home_wrapped_customizable")
     private val MOST_LISTENED_RANGE = stringPreferencesKey("home_most_listened_range")
     private val MOST_LISTENED_KIND = stringPreferencesKey("home_most_listened_kind")
     private val SHOW_GREETING = androidx.datastore.preferences.core.booleanPreferencesKey("home_show_greeting")
@@ -96,7 +98,9 @@ object HomeLayoutPreferences {
                 }
             }
             HomeLayoutConfig(
-                sections = sections,
+                sections = if (prefs[WRAPPED_CUSTOMIZABLE] != true && HomeSectionId.WRAPPED !in sections) {
+                    sections + HomeSectionId.WRAPPED
+                } else sections,
                 yourMixStyle = YourMixStyle.fromKey(prefs[YOUR_MIX_STYLE]),
                 mostListenedRange = MostListenedRange.fromKey(prefs[MOST_LISTENED_RANGE]),
                 mostListenedKind = MostListenedKind.fromKey(prefs[MOST_LISTENED_KIND]),
@@ -108,6 +112,7 @@ object HomeLayoutPreferences {
     suspend fun setSections(context: Context, sections: List<HomeSectionId>) {
         context.applicationContext.dataStore.edit {
             it[SECTIONS] = sections.distinct().joinToString(",") { s -> s.storageKey }
+            it[WRAPPED_CUSTOMIZABLE] = true
             it[QUEUE_HISTORY_CUSTOMIZABLE] = true
         }
     }

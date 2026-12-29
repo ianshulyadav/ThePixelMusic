@@ -5,7 +5,7 @@
     <string name="wrapped_site" translatable="false">PIXELMUSIC.ME/WRAPPED</string>
     <string name="wrapped_site_url" translatable="false">https://pixelmusic.me/wrapped</string>
     <string name="wrapped_entry_cd">Open Pixel Wrapped</string>
-    <string name="wrapped_loading">Wrapping up your year…</string>
+    <string name="wrapped_loading">Preparing your recap…</string>
     <string name="wrapped_empty_title">Your Wrapped is still brewing</string>
     <string name="wrapped_empty_body">Listen to a little more music and come back. Wrapped is built only from the listening history stored on this device.</string>
     <string name="wrapped_error_title">Couldn\'t build your Wrapped</string>
@@ -164,4 +164,44 @@
     <string name="wrapped_style_spotlight">Spotlight</string>
     <string name="wrapped_footer_brand" translatable="false">PixelMusic</string>
     <string name="wrapped_site_lower" translatable="false">pixelmusic.me/wrapped</string>
+    <string name="wrapped_recaps">Recaps</string>
+    <string name="wrapped_settings">Settings</string>
+    <string name="wrapped_every">Recap every</string>
+    <string name="wrapped_year">Year</string>
+    <string name="wrapped_month">Month</string>
+    <string name="wrapped_schedule">Yearly recaps cover January to December and open on 15 November. Monthly recaps open on the 16th.</string>
+    <string name="wrapped_home">Card on Home</string>
+    <string name="wrapped_stats">Card on Stats</string>
+    <string name="wrapped_off">Off</string>
+    <string name="wrapped_due">When ready</string>
+    <string name="wrapped_always">Always</string>
+    <string name="wrapped_home_help">When ready shows the card while a new recap is due. Always keeps your latest recap here. Change its position in Home sections.</string>
+    <string name="wrapped_stats_help">Always keeps PixelWrapped at the top of listening stats. When ready shows it for a week after a monthly recap opens, or two weeks for a yearly recap.</string>
+    <string name="wrapped_playback">Playback</string>
+    <string name="wrapped_advance">Advance automatically</string>
+    <string name="wrapped_advance_help">Move to the next chapter on a timer. Tap the sides to skip, hold to pause.</string>
+    <string name="wrapped_music">Play music</string>
+    <string name="wrapped_music_help">Play highlights of your songs between chapters. Your queue pauses while a recap plays.</string>
+    <string name="wrapped_colours">Colours</string>
+    <string name="wrapped_app_theme">App theme</string>
+    <string name="wrapped_top_song_option">Top song</string>
+    <string name="wrapped_chapters">Chapters</string>
+    <string name="wrapped_discovery">Discovery</string>
+    <string name="wrapped_repeat">On repeat</string>
+    <string name="wrapped_artists_option">Top artists</string>
+    <string name="wrapped_first">Your first recap is on its way</string>
+    <string name="wrapped_first_body">Keep listening. Monthly recaps open on the 16th and yearly ones on 15 November, once there is enough history on this device.</string>
+    <string name="wrapped_past">Past recaps</string>
+    <string name="wrapped_short">Not enough listening for a recap</string>
+    <string name="wrapped_discovered">%1$d songs you played for the first time</string>
+    <string name="wrapped_period_title">Pixel Wrapped %1$s</string>
+    <string name="wrapped_period_card">%1$s WRAPPED</string>
+    <string name="wrapped_period_share">My Pixel Wrapped %1$s 🎧 %2$s</string>
+    <string name="wrapped_repeat_days">Days played · %1$d</string>
+    <string name="wrapped_month_minutes_kicker">This month, you spent</string>
+    <string name="wrapped_month_top_artist_kicker">Your top artist of the month</string>
+    <string name="wrapped_month_genres_title">Your month sounded like %1$s</string>
+    <string name="wrapped_month_habits_title">Your month, by the numbers</string>
+    <string name="wrapped_ready_label">%1$s · ready to play</string>
+    <string name="wrapped_recap_minutes">%1$s minutes</string>
 </resources>

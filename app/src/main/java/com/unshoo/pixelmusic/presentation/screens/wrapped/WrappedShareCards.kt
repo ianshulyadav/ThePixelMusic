@@ -808,7 +808,7 @@ private fun PassCard(
             Spacer(Modifier.height(10.dp))
             Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
                 VerticalText(
-                    stringResource(R.string.wrapped_card_year_wrapped, data.year),
+                    stringResource(R.string.wrapped_period_card, data.period.label),
                     color = ink,
                     maxFontSize = 15.sp,
                     weight = FontWeight.Black,
@@ -1235,7 +1235,7 @@ private fun YearPill(data: WrappedData, sc: ShareColors, chip: Color = sc.chip, 
             modifier = Modifier.size(22.dp),
         )
         Text(
-            stringResource(R.string.wrapped_card_year_wrapped, data.year),
+            stringResource(R.string.wrapped_period_card, data.period.label),
             color = onChip,
             fontFamily = GoogleSansRounded,
             fontWeight = FontWeight.Bold,

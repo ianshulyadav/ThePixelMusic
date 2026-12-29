@@ -159,11 +159,11 @@ internal enum class WrappedCardType { TOP_ARTIST, TOP_SONG, MINUTES, GENRE, PERS
 
 internal fun cardForSlide(slide: WrappedSlide): WrappedCardType = when (slide) {
     WrappedSlide.TOP_ARTIST -> WrappedCardType.TOP_ARTIST
-    WrappedSlide.TOP_SONGS, WrappedSlide.TOP_ALBUMS -> WrappedCardType.TOP_SONG
+    WrappedSlide.TOP_SONG, WrappedSlide.REPEAT, WrappedSlide.TOP_SONGS, WrappedSlide.TOP_ALBUMS -> WrappedCardType.TOP_SONG
     WrappedSlide.MINUTES, WrappedSlide.CLOCK, WrappedSlide.HABITS -> WrappedCardType.MINUTES
     WrappedSlide.GENRES -> WrappedCardType.GENRE
     WrappedSlide.PERSONALITY -> WrappedCardType.PERSONALITY
-    WrappedSlide.INTRO, WrappedSlide.SUMMARY -> WrappedCardType.SUMMARY
+    WrappedSlide.DISCOVERY, WrappedSlide.INTRO, WrappedSlide.SUMMARY -> WrappedCardType.SUMMARY
 }
 
 private fun WrappedData.cardTypes(): List<WrappedCardType> = WrappedCardType.entries.filter {
@@ -215,7 +215,7 @@ internal fun WrappedShareOverlay(
     var busy by remember { mutableStateOf(false) }
     val savedMsg = stringResource(R.string.wrapped_saved_image)
     val saveFailedMsg = stringResource(R.string.wrapped_save_failed)
-    val shareText = stringResource(R.string.wrapped_share_text, data.year, stringResource(R.string.wrapped_site_url))
+    val shareText = stringResource(R.string.wrapped_period_share, data.period.label, stringResource(R.string.wrapped_site_url))
     val colors = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
 
@@ -227,7 +227,7 @@ internal fun WrappedShareOverlay(
             val bitmap = runCatching {
                 layer.toImageBitmap().asAndroidBitmap().copy(Bitmap.Config.ARGB_8888, false)
             }.getOrNull()
-            val name = "pixel_wrapped_${data.year}_${types[pager.currentPage].name.lowercase()}"
+            val name = "pixel_wrapped_${data.period.start}_${types[pager.currentPage].name.lowercase()}"
             val ok = bitmap != null && withContext(Dispatchers.IO) {
                 if (share) shareBitmap(context, bitmap!!, name, shareText) else saveBitmap(context, bitmap!!, name)
             }
@@ -442,7 +442,7 @@ internal fun SummaryCardContent(data: WrappedData, modifier: Modifier = Modifier
                 modifier = Modifier.size(36.dp),
             )
             Text(
-                stringResource(R.string.wrapped_brand_year, data.year),
+                stringResource(R.string.wrapped_period_title, data.period.label),
                 color = c.onSurface,
                 fontFamily = GoogleSansRounded,
                 fontWeight = FontWeight.ExtraBold,

@@ -19,6 +19,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
+import com.unshoo.pixelmusic.data.preferences.WrappedStore
+import com.unshoo.pixelmusic.data.preferences.RecapCard
+import com.unshoo.pixelmusic.data.preferences.WrappedPeriod
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -47,6 +52,36 @@ class StatsViewModel @Inject constructor(
 
     private val _uiState = MutableStateFlow(StatsUiState())
     val uiState: StateFlow<StatsUiState> = _uiState.asStateFlow()
+
+    data class WrappedPreview(
+        val period: WrappedPeriod,
+        val minutes: Long,
+        val days: Int,
+        val songs: Int,
+        val artist: String?,
+        val art: String?,
+    )
+
+    // The card needs only local totals and the first cover, never a story player or network lookup.
+    fun wrappedCard(context: android.content.Context, home: Boolean) =
+        combine(WrappedStore.observe(context), playbackStatsRepository.refreshFlow) { prefs, _ ->
+            val today = LocalDate.now()
+            if (!prefs.visible(home, today)) return@combine null
+            val period = WrappedPeriod.latest(prefs.monthly, today)
+            val zone = ZoneId.systemDefault()
+            val summary = playbackStatsRepository.summaryBetween(
+                if (period.monthly) StatsTimeRange.MONTH else StatsTimeRange.YEAR,
+                loadSongs(), playbackStatsRepository.loadEventsSnapshot(),
+                period.start.atStartOfDay(zone).toInstant().toEpochMilli(),
+                minOf(System.currentTimeMillis(), period.next.atStartOfDay(zone).toInstant().toEpochMilli() - 1), zone
+            )
+            if (summary.totalDurationMs < com.unshoo.pixelmusic.data.preferences.RECAP_MIN_MS) {
+                if ((if (home) prefs.home else prefs.stats) != RecapCard.ALWAYS) return@combine null
+                return@combine WrappedPreview(period, 0L, 0, 0, null, null)
+            }
+            WrappedPreview(period, summary.totalDurationMs / 60_000, summary.activeDays,
+                summary.uniqueSongs, summary.topArtists.firstOrNull()?.artist, summary.topSongs.firstOrNull()?.albumArtUri)
+        }.flowOn(Dispatchers.IO)
 
     private val _weeklyOverview = MutableStateFlow<PlaybackStatsSummary?>(null)
     val weeklyOverview: StateFlow<PlaybackStatsSummary?> = _weeklyOverview.asStateFlow()

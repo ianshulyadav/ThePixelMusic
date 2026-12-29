@@ -35,6 +35,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -67,6 +68,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -127,6 +130,15 @@ fun StatsScreen(
     navController: NavController,
     statsViewModel: StatsViewModel = hiltViewModel()
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val haptics = LocalHapticFeedback.current
+    val openWrapped: () -> Unit = {
+        haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+        navController.navigateSafely(Screen.WrappedHub.route)
+    }
+    val wrappedPreview by remember(statsViewModel, context) {
+        statsViewModel.wrappedCard(context, home = false)
+    }.collectAsStateWithLifecycle(initialValue = null)
     val uiState by statsViewModel.uiState.collectAsStateWithLifecycle()
     val artistImages by statsViewModel.artistImages.collectAsStateWithLifecycle()
     val summary = uiState.summary
@@ -265,13 +277,15 @@ fun StatsScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    item(key = "wrapped_entry") {
-                        com.unshoo.pixelmusic.presentation.screens.wrapped.WrappedEntryCard(
-                            onClick = { navController.navigateSafely(Screen.WrappedHub.route) },
-                            modifier = Modifier.padding(horizontal = 20.dp)
-                        )
-                    }
+                    // Keep the first key stable when the asynchronous recap preview arrives.
                     item(key = "hero") {
+                        wrappedPreview?.let { preview ->
+                            com.unshoo.pixelmusic.presentation.screens.wrapped.WrappedEntryCard(
+                                preview = preview,
+                                onClick = openWrapped,
+                                modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 16.dp)
+                            )
+                        }
                         StatsHero(summary = summary, modifier = Modifier.padding(horizontal = 20.dp))
                     }
                     item(key = "rhythm_header") {
@@ -364,6 +378,11 @@ fun StatsScreen(
                         onBackClick = { navController.popBackStack() },
                         containerColor = Color.Transparent,
                         actions = {
+                            if (wrappedPreview == null) {
+                                IconButton(onClick = openWrapped) {
+                                    Icon(Icons.Rounded.AutoAwesome, stringResource(R.string.wrapped_hub_title))
+                                }
+                            }
                             FilledIconButton(
                                 modifier = Modifier.padding(end = 12.dp),
                                 onClick = { navController.navigateSafely(Screen.ListeningInsights.route) },
