@@ -84,6 +84,7 @@ internal class InlineDockMorphSource {
     var skipContainerColor: Color = Color.Unspecified
     var skipContentColor: Color = Color.Unspecified
     var pillContainerColor: Color = Color.Unspecified
+    var dragHandler: com.unshoo.pixelmusic.presentation.components.scoped.SheetVerticalDragGestureHandler? = null
 }
 
 internal val LocalInlineDockMorphSource = staticCompositionLocalOf<InlineDockMorphSource?> { null }

@@ -40,6 +40,8 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.foundation.layout.size
@@ -827,7 +829,23 @@ internal fun InlineDockMiniPlayer(
                     Modifier.background(containerColor)
                 }
             )
-            .clickable { onExpand() },
+            .clickable { onExpand() }
+            .pointerInput(morphSource) {
+                if (morphSource == null) return@pointerInput
+                detectVerticalDragGestures(
+                    onDragStart = { morphSource.dragHandler?.onDragStart() },
+                    onVerticalDrag = { change, dragAmount ->
+                        val handler = morphSource.dragHandler ?: return@detectVerticalDragGestures
+                        change.consume()
+                        handler.onVerticalDrag(
+                            uptimeMillis = change.uptimeMillis,
+                            dragAmount = dragAmount,
+                        )
+                    },
+                    onDragEnd = { morphSource.dragHandler?.onDragEnd() },
+                    onDragCancel = { morphSource.dragHandler?.onDragCancel() },
+                )
+            },
     ) {
         Row(
             modifier = Modifier

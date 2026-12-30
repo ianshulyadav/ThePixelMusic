@@ -650,7 +650,20 @@ fun UnifiedPlayerSheetV2(
         }
     }
 
-    if (hideMiniPlayer || !showPlayerContentArea) return
+    val canBindInlineDrag = !hideMiniPlayer && showPlayerContentArea
+    androidx.compose.runtime.DisposableEffect(inlineDockMorphSource, sheetInteractionState.sheetVerticalDragGestureHandler, canBindInlineDrag) {
+        if (canBindInlineDrag) {
+            inlineDockMorphSource?.dragHandler = sheetInteractionState.sheetVerticalDragGestureHandler
+        } else {
+            inlineDockMorphSource?.dragHandler = null
+        }
+        onDispose {
+            if (inlineDockMorphSource?.dragHandler === sheetInteractionState.sheetVerticalDragGestureHandler) {
+                inlineDockMorphSource.dragHandler = null
+            }
+        }
+    }
+    if (!canBindInlineDrag) return
     val latestInlineDockProvider by rememberUpdatedState(inlineDockProgressProvider)
     val dockDropPx = remember(density) { with(density) { 54.dp.toPx() } }
     if (inlineDockMorphSource != null) {
