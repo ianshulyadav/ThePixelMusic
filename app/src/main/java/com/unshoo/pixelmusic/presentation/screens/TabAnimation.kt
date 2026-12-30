@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LocalRippleConfiguration
@@ -125,7 +126,11 @@ internal fun LibraryTabRow(
                         itemCenters[index] = coords.positionInParent().x + coords.size.width * 0.5f
                     }
                     .semantics { selected = isSelected },
-                shapes = ToggleButtonDefaults.shapesFor(ButtonDefaults.MinHeight),
+                shapes = ToggleButtonDefaults.shapes(
+                    shape = CircleShape,
+                    pressedShape = RoundedCornerShape(10.dp),
+                    checkedShape = CircleShape,
+                ),
                 colors = ToggleButtonDefaults.toggleButtonColors(
                     containerColor = scheme.surface,
                     contentColor = scheme.onSurface,
