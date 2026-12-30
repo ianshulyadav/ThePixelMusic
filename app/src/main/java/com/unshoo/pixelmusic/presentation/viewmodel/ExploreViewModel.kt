@@ -505,7 +505,7 @@ class ExploreViewModel @Inject constructor(
 
     companion object {
         internal const val EXPLORE_CACHE_FILE = "explore_cache_v4.json"
-        private const val FRESH_IN_MEMORY_TTL_MS = 5 * 60 * 1000L      // 5 min: In-memory fresh window to prevent network requests on frequent visits
+        private const val FRESH_IN_MEMORY_TTL_MS = 30 * 60 * 1000L     // 30 min: matches disk fresh tier to avoid unwanted entry refreshes
         private const val CACHE_TIER_FRESH_MS = 30 * 60 * 1000L        // 0–30 min: Fresh
         private const val CACHE_TIER_STALE_MS = 4 * 60 * 60 * 1000L    // 30 min–4 hours: Stale
         private const val CACHE_TIER_EXPIRED_MS = 24 * 60 * 60 * 1000L  // 4–24 hours: Old; > 24 hours: Expired
@@ -1136,7 +1136,7 @@ class ExploreViewModel @Inject constructor(
                 _isLoadingState.value = true
                 _isSettledState.value = false
                 _uiState.update { it.copy(isLoading = true, isSettled = false) }
-            } else {
+            } else if (force) {
                 _isRefreshingState.value = true
                 _uiState.update { it.copy(isRefreshing = true) }
             }
@@ -1177,7 +1177,7 @@ class ExploreViewModel @Inject constructor(
             if (force) {
                 YouTube.invalidateHomeCache()
             }
-            executeOnlineRefresh(generation, isSilent = false, forceRefresh = force)
+            executeOnlineRefresh(generation, isSilent = !force && hasContent, forceRefresh = force)
         }
         refreshCoordinatorJob = job
         return job
