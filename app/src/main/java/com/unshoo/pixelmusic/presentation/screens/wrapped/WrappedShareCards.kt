@@ -34,9 +34,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.Font
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -51,7 +48,6 @@ import com.unshoo.pixelmusic.presentation.components.SmartImage
 import com.unshoo.pixelmusic.presentation.components.meshGradient
 import com.unshoo.pixelmusic.presentation.viewmodel.WrappedData
 import com.unshoo.pixelmusic.presentation.viewmodel.WrappedViewModel
-import com.unshoo.pixelmusic.ui.theme.FontSettings
 import com.unshoo.pixelmusic.ui.theme.GoogleSansRounded
 import com.unshoo.pixelmusic.ui.theme.LocalPerformanceModeEnabled
 import java.time.format.TextStyle as DayStyle
@@ -129,33 +125,17 @@ internal fun WrappedCardType.palette(style: ShareStyle, automatic: PosterPalette
     }
 }
 
-@OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
-private val headline = FontFamily(
-    Font(
-        R.font.genre_variable, weight = FontWeight.Black,
-        variationSettings = FontVariation.Settings(
-            FontVariation.weight(780), FontVariation.width(53f), FontVariation.Setting("opsz", 42f),
-        ),
-    ),
-)
-
 @Composable
 private fun Type(
     text: String, size: Int, modifier: Modifier = Modifier, color: Color = white,
     display: Boolean = false, lines: Int = 1, align: TextAlign = TextAlign.Start,
-    weight: FontWeight = FontWeight.Bold, serif: Boolean = false,
+    weight: FontWeight = FontWeight.Bold,
 ) {
-    val family = when {
-        FontSettings.useSystemFont -> FontFamily.Default
-        serif -> FontFamily.Serif
-        display -> headline
-        else -> GoogleSansRounded
-    }
     BasicText(
         text, modifier,
         style = TextStyle(
-            color = color, fontFamily = family, fontWeight = if (display) FontWeight.Black else weight,
-            fontSize = size.sp, lineHeight = (if (display) .98 else 1.16).em, textAlign = align,
+            color = color, fontFamily = GoogleSansRounded, fontWeight = if (display) FontWeight.Black else weight,
+            fontSize = size.sp, lineHeight = (if (display) 1.08 else 1.16).em, textAlign = align,
             letterSpacing = (if (display) -.012 else if (size >= 18) -.025 else 0.0).em,
         ),
         maxLines = lines, overflow = TextOverflow.Ellipsis,
@@ -306,7 +286,7 @@ private fun Stat(value: String, label: String, fill: Color, modifier: Modifier, 
 
 @Composable
 private fun Cover(data: WrappedData, p: PosterPalette, period: String, morph: State<Float>) {
-    Type(stringResource(R.string.wrapped_my_year), 38, color = white, serif = true)
+    Type(stringResource(R.string.wrapped_my_year), 38, color = white)
     Spacer(Modifier.height(24.dp))
     Box(Modifier.size(308.dp).silhouette(MaterialShapes.Cookie12Sided, MaterialShapes.Sunny, morph)
         .meshGradient(p.button), contentAlignment = Alignment.Center) {
@@ -327,9 +307,9 @@ private fun Cover(data: WrappedData, p: PosterPalette, period: String, morph: St
 
 @Composable
 private fun Minutes(data: WrappedData, p: PosterPalette) {
-    Type(stringResource(R.string.wrapped_i_listened), 32, Modifier.fillMaxWidth(), serif = true)
+    Type(stringResource(R.string.wrapped_i_listened), 32, Modifier.fillMaxWidth())
     Type(formatNumber(data.totalMinutes), 136, Modifier.fillMaxWidth(), display = true)
-    Type(stringResource(R.string.wrapped_minutes_unit), 60, Modifier.fillMaxWidth(), p.accent, serif = true)
+    Type(stringResource(R.string.wrapped_minutes_unit), 60, Modifier.fillMaxWidth(), p.accent)
     Spacer(Modifier.height(14.dp))
     Type(stringResource(R.string.wrapped_per_active_day, (data.totalMinutes / data.activeDays.coerceAtLeast(1)).toInt()),
         22, Modifier.fillMaxWidth(), weight = FontWeight.Medium)
@@ -345,7 +325,7 @@ private fun Minutes(data: WrappedData, p: PosterPalette) {
 @Composable
 private fun Song(data: WrappedData, p: PosterPalette, morph: State<Float>) {
     val s = data.topSongs.first()
-    Type(stringResource(R.string.wrapped_card_my_top_song), 25, serif = true)
+    Type(stringResource(R.string.wrapped_card_my_top_song), 25)
     Spacer(Modifier.height(20.dp))
     Art(s.artUri, s.title, p, Modifier.size(300.dp).silhouette(MaterialShapes.Square, MaterialShapes.Cookie9Sided, morph))
     Spacer(Modifier.height(18.dp))
@@ -363,7 +343,7 @@ private fun Song(data: WrappedData, p: PosterPalette, morph: State<Float>) {
 @Composable
 private fun Artist(data: WrappedData, p: PosterPalette, morph: State<Float>) {
     val artist = data.topArtists.first()
-    Type(stringResource(R.string.wrapped_card_my_top_artist), 26, serif = true)
+    Type(stringResource(R.string.wrapped_card_my_top_artist), 26)
     Spacer(Modifier.height(20.dp))
     Art(artist.imageUrl, artist.name, p,
         Modifier.size(294.dp).silhouette(MaterialShapes.Cookie12Sided, MaterialShapes.Circle, morph))
@@ -391,7 +371,7 @@ private fun Ranking(data: WrappedData, p: PosterPalette, artists: Boolean) {
     }
     Type(stringResource(if (artists) R.string.wrapped_summary_top_artists else R.string.wrapped_summary_top_songs),
         58, Modifier.fillMaxWidth(), display = true)
-    Type(caption, 20, Modifier.fillMaxWidth(), p.accent, serif = true)
+    Type(caption, 20, Modifier.fillMaxWidth(), p.accent)
     Spacer(Modifier.height(24.dp))
     repeat(count) { i ->
         val name: String
@@ -512,7 +492,7 @@ private fun Clock(data: WrappedData, p: PosterPalette, morph: State<Float>) {
     val parts = dayParts(data.hourly)
     val active = parts.maxBy { it.second }
     val time = listeningTimeOf(data.hourly)
-    Type(stringResource(R.string.wrapped_label_clock), 19, color = p.glow, serif = true)
+    Type(stringResource(R.string.wrapped_label_clock), 19, color = p.glow)
     Spacer(Modifier.height(6.dp))
     Type(stringResource(time.type), 45, color = p.ink, display = true)
     Box(Modifier.size(300.dp), contentAlignment = Alignment.Center) {
@@ -587,7 +567,7 @@ private fun Habits(data: WrappedData, p: PosterPalette) {
 @Composable
 private fun Personality(data: WrappedData, p: PosterPalette, morph: State<Float>) {
     val info = personalityInfo(data.personality)
-    Type(stringResource(R.string.wrapped_label_personality), 22, color = p.accent, serif = true)
+    Type(stringResource(R.string.wrapped_label_personality), 22, color = p.accent)
     Spacer(Modifier.height(26.dp))
     Box(Modifier.size(260.dp).silhouette(info.shape, MaterialShapes.Cookie9Sided, morph)
         .meshGradient(p.button), contentAlignment = Alignment.Center) {
@@ -620,7 +600,7 @@ private fun Recap(data: WrappedData, p: PosterPalette) {
         @Composable fun ListColumn(title: Int, names: List<String>) {
             if (names.isEmpty()) return
             Column(Modifier.weight(1f)) {
-                Type(stringResource(title), 20, color = p.accent, serif = true)
+                Type(stringResource(title), 20, color = p.accent)
                 Spacer(Modifier.height(6.dp))
                 names.take(5).forEachIndexed { i, name ->
                     Row(Modifier.height(30.dp), verticalAlignment = Alignment.CenterVertically) {
