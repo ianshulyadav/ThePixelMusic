@@ -2494,9 +2494,7 @@ private fun ImportPlaylistProgressOverlay(
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f)
             ),
             elevation = CardDefaults.cardElevation(
-                defaultElevation = com.unshoo.pixelmusic.ui.theme.rememberMinimalShadow(
-                    com.unshoo.pixelmusic.ui.theme.MinimalShadows.Overlay
-                )
+                defaultElevation = 0.dp
             )
         ) {
             Column(
@@ -3065,9 +3063,7 @@ fun LibraryNavigationPill(
                     bottomEnd = innerRadius
                 ),
                 tonalElevation = 8.dp,
-                shadowElevation = com.unshoo.pixelmusic.ui.theme.rememberMinimalShadow(
-                    com.unshoo.pixelmusic.ui.theme.MinimalShadows.Card
-                ),
+                shadowElevation = 0.dp,
                 color = MaterialTheme.colorScheme.primaryContainer,
                 modifier = Modifier
                     .width(animatedTitleWidth)
@@ -3163,9 +3159,7 @@ fun LibraryNavigationPill(
                     bottomEnd = pillRadius
                 ),
                 tonalElevation = 8.dp,
-                shadowElevation = com.unshoo.pixelmusic.ui.theme.rememberMinimalShadow(
-                    com.unshoo.pixelmusic.ui.theme.MinimalShadows.Card
-                ),
+                shadowElevation = 0.dp,
                 color = MaterialTheme.colorScheme.primaryContainer,
                 modifier = Modifier
                     .height(pillHeight)
@@ -3342,9 +3336,7 @@ private fun LibraryTabGridItem(
         shape = shape,
         color = containerColor,
         tonalElevation = if (isSelected) 6.dp else 2.dp,
-        shadowElevation = com.unshoo.pixelmusic.ui.theme.rememberMinimalShadow(
-            com.unshoo.pixelmusic.ui.theme.MinimalShadows.Subtle
-        )
+        shadowElevation = 0.dp
     ) {
         Column(
             modifier = Modifier
@@ -3773,9 +3765,7 @@ fun FolderPlaylistItem(folder: MusicFolder, onClick: () -> Unit) {
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         ),
         elevation = CardDefaults.cardElevation(
-            defaultElevation = com.unshoo.pixelmusic.ui.theme.rememberMinimalShadow(
-                com.unshoo.pixelmusic.ui.theme.MinimalShadows.Subtle
-            )
+            defaultElevation = 0.dp
         )
     ) {
         Row(
@@ -3830,9 +3820,7 @@ fun FolderListItem(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         ),
         elevation = CardDefaults.cardElevation(
-            defaultElevation = com.unshoo.pixelmusic.ui.theme.rememberMinimalShadow(
-                com.unshoo.pixelmusic.ui.theme.MinimalShadows.Subtle
-            )
+            defaultElevation = 0.dp
         )
     ) {
         Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -4048,9 +4036,7 @@ fun AlbumGridItemRedesigned(
             shape = cardShape,
             colors = CardDefaults.cardColors(containerColor = gradientBaseColor),
             elevation = CardDefaults.cardElevation(
-                defaultElevation = com.unshoo.pixelmusic.ui.theme.rememberMinimalShadow(
-                    com.unshoo.pixelmusic.ui.theme.MinimalShadows.Subtle
-                )
+                defaultElevation = 0.dp
             )
         ) {
             Box {
@@ -4153,9 +4139,7 @@ fun ArtistListItem(artist: Artist, onClick: () -> Unit, isLoading: Boolean = fal
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         ),
         elevation = CardDefaults.cardElevation(
-            defaultElevation = com.unshoo.pixelmusic.ui.theme.rememberMinimalShadow(
-                com.unshoo.pixelmusic.ui.theme.MinimalShadows.Subtle
-            )
+            defaultElevation = 0.dp
         )
     ) {
         Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -4324,9 +4308,7 @@ fun AlbumListItem(
             shape = cardShape,
             colors = CardDefaults.cardColors(containerColor = gradientBaseColor),
             elevation = CardDefaults.cardElevation(
-                defaultElevation = com.unshoo.pixelmusic.ui.theme.rememberMinimalShadow(
-                    com.unshoo.pixelmusic.ui.theme.MinimalShadows.Subtle
-                )
+                defaultElevation = 0.dp
             )
         ) {
             Box(modifier = Modifier.fillMaxSize()) {

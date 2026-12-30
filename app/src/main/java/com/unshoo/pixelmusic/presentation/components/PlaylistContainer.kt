@@ -540,9 +540,7 @@ fun PlaylistItem(
             ),
         colors = CardDefaults.cardColors(containerColor = containerColor),
         elevation = CardDefaults.cardElevation(
-            defaultElevation = com.unshoo.pixelmusic.ui.theme.rememberMinimalShadow(
-                com.unshoo.pixelmusic.ui.theme.MinimalShadows.Subtle
-            )
+            defaultElevation = 0.dp
         )
     ) {
         Row(
