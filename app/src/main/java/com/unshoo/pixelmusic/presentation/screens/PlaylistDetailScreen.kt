@@ -804,9 +804,8 @@ fun PlaylistDetailScreen(
                             contentPadding = PaddingValues(
                                 top = 8.dp,
                                 bottom = MiniPlayerHeight + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp,
-                                // QueuePlaylistSongItem already applies 12.dp horizontal padding; match Album/Artist detail edges (16.dp / 24.dp with scrollbar).
-                                start = 4.dp,
-                                end = if (showScrollBar) 12.dp else 4.dp
+                                start = 16.dp,
+                                end = if (showScrollBar) 24.dp else 16.dp
                             )
                         ) {
                             itemsIndexed(

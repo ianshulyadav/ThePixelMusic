@@ -808,33 +808,45 @@ fun LibraryScreen(
                 LaunchedEffect(dragging) {
                     if (dragging) tapTargetIndex = null
                 }
-                val tabLabels = tabTitles.map { rawId ->
-                    val tabId = rawId.toLibraryTabIdOrNull() ?: LibraryTabId.SONGS
-                    stringResource(tabId.titleRes)
-                }
-                LibraryTabRow(
-                    labels = tabLabels,
-                    pagerState = pagerState,
+                val highlighted = libraryHighlightIndex(
+                    current = currentTabIndex,
+                    target = resolveTabIndex(pagerState.targetPage, tabCount, isCompactNavigation),
                     dragging = dragging,
-                    tapTargetIndex = tapTargetIndex,
-                    reducedMotion = reducedMotion,
-                    onTabSelected = selectLibraryTab,
+                    tapTarget = tapTargetIndex,
+                ).coerceIn(0, tabCount - 1)
+                PrimaryScrollableTabRow(
                     modifier = tabRowModifier,
-                    trailingContent = {
-                        TabAnimation(
-                            index = -1,
-                            title = stringResource(R.string.presentation_batch_d_edit_library_tabs_cd),
-                            selectedIndex = currentTabIndex,
-                            onClick = { showReorderTabsSheet = true }
-                        ) {
-                            Icon(
-                                Icons.Default.Edit,
-                                contentDescription = stringResource(R.string.presentation_batch_d_reorder_tabs_cd),
-                                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f)
-                            )
+                    selectedTabIndex = highlighted,
+                    containerColor = Color.Transparent,
+                    edgePadding = 12.dp,
+                    indicator = {},
+                    divider = {}
+                ) {
+                    tabTitles.forEachIndexed { index, rawId ->
+                        val tabId = rawId.toLibraryTabIdOrNull() ?: LibraryTabId.SONGS
+                        val onTabSelected = remember(index, selectLibraryTab) {
+                            { selectLibraryTab(index) }
                         }
-                    },
-                )
+                        LibraryTabPill(
+                            selected = index == highlighted,
+                            label = stringResource(tabId.titleRes),
+                            reducedMotion = reducedMotion,
+                            onClick = onTabSelected,
+                        )
+                    }
+                    TabAnimation(
+                        index = -1,
+                        title = stringResource(R.string.presentation_batch_d_edit_library_tabs_cd),
+                        selectedIndex = currentTabIndex,
+                        onClick = { showReorderTabsSheet = true }
+                    ) {
+                        Icon(
+                            Icons.Default.Edit,
+                            contentDescription = stringResource(R.string.presentation_batch_d_reorder_tabs_cd),
+                            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f)
+                        )
+                    }
+                }
     }
 
 
@@ -948,7 +960,7 @@ fun LibraryScreen(
                     )
                 )
                 if (!isCompactNavigation) {
-                    if (!isLandscapeHeader) libraryTabRow(Modifier.fillMaxWidth())
+                    if (!isLandscapeHeader) libraryTabRow(Modifier)
                 } else {
                     CompactLibraryPagerIndicator(
                         currentIndex = currentTabIndex,

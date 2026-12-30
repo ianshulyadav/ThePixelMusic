@@ -1357,7 +1357,7 @@ private fun BoxScope.GenresSlide(data: WrappedData, palette: SlidePalette) {
 }
 
 /** The time of day a listener belongs to, from the busiest stretch of their day. */
-internal enum class ListeningTime(val title: Int, val type: Int) {
+private enum class ListeningTime(val title: Int, val type: Int) {
     SUNRISE(R.string.wrapped_clock_sunrise, R.string.wrapped_clock_sunrise_type),
     MORNING(R.string.wrapped_clock_morning, R.string.wrapped_clock_morning_type),
     AFTERNOON(R.string.wrapped_clock_afternoon, R.string.wrapped_clock_afternoon_type),
@@ -1370,7 +1370,7 @@ internal enum class ListeningTime(val title: Int, val type: Int) {
  * The listener type, from the part of the day with the most listening (the same split the
  * slide shows), narrowed by which half of that part was busier.
  */
-internal fun listeningTimeOf(hourly: List<Long>): ListeningTime {
+private fun listeningTimeOf(hourly: List<Long>): ListeningTime {
     fun sum(hours: IntRange) = hours.sumOf { hourly.getOrElse(it % 24) { 0L } }
     val morning = sum(5..11)
     val afternoon = sum(12..16)
@@ -1385,7 +1385,7 @@ internal fun listeningTimeOf(hourly: List<Long>): ListeningTime {
 }
 
 /** Share of listening per part of the day: morning 5–12, afternoon 12–17, evening 17–21, night 21–5. */
-internal fun dayParts(hourly: List<Long>): List<Pair<Int, Float>> {
+private fun dayParts(hourly: List<Long>): List<Pair<Int, Float>> {
     val total = hourly.sum().coerceAtLeast(1L).toFloat()
     fun share(hours: IntRange) = hours.sumOf { hourly.getOrElse(it % 24) { 0L } } * 100f / total
     return listOf(
