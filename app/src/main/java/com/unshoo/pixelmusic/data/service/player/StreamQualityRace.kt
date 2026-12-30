@@ -72,8 +72,9 @@ private suspend fun Deferred<String?>.awaitOrNull(): String? = try {
 
 internal const val SEAMLESS_SWAP_DURATION_TOLERANCE_MS = 2_000L
 internal const val SEAMLESS_SWAP_ALIGNED_DRIFT_MS = 40L
-internal const val SEAMLESS_SWAP_ALIGNED_FADE_MS = 120L
-internal const val SEAMLESS_SWAP_UNALIGNED_FADE_MS = 48L
+internal const val SEAMLESS_SWAP_AUTO_MAX_DRIFT_MS = 20L
+internal const val SEAMLESS_SWAP_ALIGNED_FADE_MS = 320L
+internal const val SEAMLESS_SWAP_UNALIGNED_FADE_MS = 96L
 
 /**
  * Complementary crossfade gains for two renditions of the same song.

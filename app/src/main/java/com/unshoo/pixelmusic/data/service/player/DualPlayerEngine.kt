@@ -119,7 +119,7 @@ class DualPlayerEngine @Inject constructor(
     private companion object {
         private const val LOSSLESS_STALL_FALLBACK_TIMEOUT_MS = 8_000L
         private const val SEAMLESS_SWAP_READY_TIMEOUT_MS = 10_000L
-        private const val SEAMLESS_SWAP_FADE_STEP_MS = 8L
+        private const val SEAMLESS_SWAP_FADE_STEP_MS = 6L
         /** Retain the existing mid-track policy for other providers. */
         private const val MID_SONG_THRESHOLD_MS = 3_000L
         private const val DUCK_FACTOR = 0.2f
@@ -2178,7 +2178,7 @@ class DualPlayerEngine @Inject constructor(
                 // Stage 2: silent continuous micro-slew while muted (volume == 0f) so both AudioTracks
                 // phase-lock seamlessly without extra HTTP seeks or decoder flushes.
                 var lastSign = 0
-                val slewPasses = listOf(3_600L, 900L)
+                val slewPasses = listOf(4_000L, 1_400L, 700L)
                 val slewStartedAt = SystemClock.elapsedRealtime()
                 var slewStalled = false
                 for (maxSlewMs in slewPasses) {
@@ -2187,7 +2187,7 @@ class DualPlayerEngine @Inject constructor(
                         return@withContext false
                     }
                     finalDriftMs = drift()
-                    if (kotlin.math.abs(finalDriftMs) <= 6L) break
+                    if (kotlin.math.abs(finalDriftMs) <= 4L) break
                     if (kotlin.math.abs(finalDriftMs) > SEAMLESS_SWAP_MAX_SLEW_START_MS) {
                         Timber.tag("DualPlayerEngine").i(
                             "Seamless %s aborted: drift %dms too wide after rendezvous (rendezvous=%dms, start=%dms) on %s",
@@ -2242,10 +2242,15 @@ class DualPlayerEngine @Inject constructor(
                     reason, videoId, rendezvousPosMs, startDriftMs, finalDriftMs,
                     SystemClock.elapsedRealtime() - slewStartedAt, slewStalled,
                 )
-                if (kotlin.math.abs(finalDriftMs) > SEAMLESS_SWAP_ALIGNED_DRIFT_MS) {
+                val maxAllowedDrift = if (abortOnDurationMismatch) {
+                    SEAMLESS_SWAP_AUTO_MAX_DRIFT_MS
+                } else {
+                    SEAMLESS_SWAP_ALIGNED_DRIFT_MS
+                }
+                if (kotlin.math.abs(finalDriftMs) > maxAllowedDrift) {
                     Timber.tag("DualPlayerEngine").i(
-                        "Seamless %s aborted: residual drift %dms after micro-slew for %s",
-                        reason, finalDriftMs, videoId,
+                        "Seamless %s aborted: residual drift %dms > %dms after micro-slew for %s",
+                        reason, finalDriftMs, maxAllowedDrift, videoId,
                     )
                     return@withContext false
                 }
@@ -2254,7 +2259,7 @@ class DualPlayerEngine @Inject constructor(
                     return@withContext false
                 }
                 fadeMs = sourceSwapFadeDurationMs(finalDriftMs)
-                val maxFadeDrift = SEAMLESS_SWAP_ALIGNED_DRIFT_MS
+                val maxFadeDrift = maxAllowedDrift
                 val start = SystemClock.elapsedRealtime()
                 while (true) {
                     val currentDrift = drift()
@@ -2321,6 +2326,7 @@ class DualPlayerEngine @Inject constructor(
             outgoingPlayer.removeAnalyticsListener(masterPlayerListener)
             noteInPlaceSourceSwap(mediaId)
             playerA = incomingPlayer
+            applyAudioOffload(playerA)
             swapped = true
             cancelLosslessStallFallback()
             monoStalls.reset()
