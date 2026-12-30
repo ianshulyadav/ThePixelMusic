@@ -60,11 +60,12 @@ internal enum class MusicWidget(
     val hasArtist: Boolean = false,
     val hasBranding: Boolean = false,
     val hasDeviceBadge: Boolean = false,
+    val hasEmptyLogo: Boolean = false,
 ) {
     Bloom(
         BloomProvider::class.java, R.string.pm_bloom, R.layout.pm_bloom, 2, 2,
         setOf(R.id.pm_play, R.id.pm_heart, R.id.pm_next),
-        hasArt = true,
+        hasArt = true, hasEmptyLogo = true,
     ),
     Petal(
         PetalProvider::class.java, R.string.pm_petal, R.layout.pm_petal, 1, 1,
@@ -77,7 +78,7 @@ internal enum class MusicWidget(
     Ribbon(
         RibbonProvider::class.java, R.string.pm_ribbon, R.layout.pm_ribbon, 4, 1,
         setOf(R.id.pm_play, R.id.pm_heart, R.id.pm_next),
-        hasArt = true, hasArtist = true,
+        hasArt = true, hasArtist = true, hasEmptyLogo = true,
     ),
     Deck(
         DeckProvider::class.java, R.string.pm_deck, R.layout.pm_deck, 4, 2,
@@ -96,17 +97,17 @@ internal enum class MusicWidget(
     Frame(
         FrameProvider::class.java, R.string.pm_frame, R.layout.pm_frame, 3, 2,
         transport,
-        hasArt = true, hasArtist = true,
+        hasArt = true, hasArtist = true, hasEmptyLogo = true,
     ),
     Tile(
         TileProvider::class.java, R.string.pm_tile, R.layout.pm_tile, 2, 2,
         transport,
-        hasArt = true,
+        hasArt = true, hasEmptyLogo = true,
     ),
     Carousel(
         CarouselProvider::class.java, R.string.pm_carousel, R.layout.pm_carousel, 4, 2,
         setOf(R.id.pm_play, R.id.pm_prev, R.id.pm_next),
-        hasArt = true, hasArtist = true,
+        hasArt = true, hasArtist = true, hasEmptyLogo = true,
     ),
     Vinyl(
         VinylProvider::class.java, R.string.pm_vinyl, R.layout.pm_vinyl, 2, 2,
@@ -116,7 +117,7 @@ internal enum class MusicWidget(
     Disc(
         DiscProvider::class.java, R.string.pm_disc, R.layout.pm_disc, 4, 1,
         setOf(R.id.pm_play, R.id.pm_prev, R.id.pm_next),
-        hasArt = true, hasArtist = true, hasDeviceBadge = true,
+        hasArt = true, hasArtist = true, hasDeviceBadge = true, hasEmptyLogo = true,
     );
 
     fun component(context: Context) = ComponentName(context, provider)
@@ -569,6 +570,9 @@ internal object MusicWidgets {
         } else {
             val barW = (seekerDp * 2f).roundToInt().coerceIn(48, 560)
             setImageViewBitmap(R.id.pm_progress_img, drawDeckSeekerBitmap(barW, 48, progress, palette))
+            setInt(R.id.pm_progress_img, "setImageAlpha", 255)
+            setInt(R.id.pm_progress_img, "setColorFilter", 0)
+            setViewVisibility(R.id.pm_progress_fill, View.GONE)
             setViewVisibility(R.id.pm_knob_wrap, View.GONE)
         }
     }
@@ -693,6 +697,9 @@ internal object MusicWidgets {
                         val iconPadPx = (circleDp * 0.18f * density).roundToInt()
                         setViewPadding(R.id.pm_heart, iconPadPx, iconPadPx, iconPadPx, iconPadPx)
                         setViewPadding(R.id.pm_next, iconPadPx, iconPadPx, iconPadPx, iconPadPx)
+                        val emptyLogoDp = (sideDp * 0.40f).coerceIn(40f, 96f)
+                        setViewLayoutWidth(R.id.pm_empty_logo, emptyLogoDp, android.util.TypedValue.COMPLEX_UNIT_DIP)
+                        setViewLayoutHeight(R.id.pm_empty_logo, emptyLogoDp, android.util.TypedValue.COMPLEX_UNIT_DIP)
                     }
 
                     tintMask(R.id.pm_badge_bg, palette.badgeBg, palette.badgeAlpha)
@@ -724,6 +731,7 @@ internal object MusicWidgets {
                         prevArt = crossfadePrevArt,
                         fallbackRes = R.drawable.pm_m_flower,
                         fallbackTint = palette.prevBg,
+                        emptyLogoTint = palette.onPrev,
                     )
                 }
 
@@ -808,6 +816,7 @@ internal object MusicWidgets {
                         prevArt = crossfadePrevArt,
                         fallbackRes = btnDrawable(shape),
                         fallbackTint = palette.prevBg,
+                        emptyLogoTint = palette.onPrev,
                     )
 
                     val titleText = info.songTitle.ifBlank { context.getString(R.string.app_name) }
@@ -931,6 +940,7 @@ internal object MusicWidgets {
                         prevArt = crossfadePrevArt,
                         fallbackRes = btnDrawable(shape),
                         fallbackTint = palette.prevBg,
+                        emptyLogoTint = palette.onPrev,
                     )
 
                     val titleText = info.songTitle.ifBlank { context.getString(R.string.app_name) }
@@ -982,6 +992,7 @@ internal object MusicWidgets {
                         prevArt = crossfadePrevArt,
                         fallbackRes = btnDrawable(shape),
                         fallbackTint = palette.prevBg,
+                        emptyLogoTint = palette.onPrev,
                     )
 
                     setImageViewResource(R.id.pm_play_bg, playBgDrawable(design, shape, info.isPlaying))
@@ -1019,6 +1030,7 @@ internal object MusicWidgets {
                         prevArt = crossfadePrevArt,
                         fallbackRes = R.drawable.pm_m_circle,
                         fallbackTint = palette.prevBg,
+                        emptyLogoTint = palette.onPrev,
                     )
 
                     tintMask(R.id.pm_prev_bg, palette.prevBg)
@@ -1087,6 +1099,7 @@ internal object MusicWidgets {
                         prevArt = crossfadePrevArt,
                         fallbackRes = R.drawable.pm_m_circle,
                         fallbackTint = palette.prevBg,
+                        emptyLogoTint = palette.onPrev,
                     )
                     setViewVisibility(
                         R.id.pm_vinyl_spin,
@@ -1121,10 +1134,14 @@ internal object MusicWidgets {
         prevArt: Bitmap?,
         fallbackRes: Int,
         fallbackTint: Int,
+        emptyLogoTint: Int? = null,
     ) {
         val canCrossfade = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
             newArt != null && prevArt != null && !prevArt.isRecycled && newArt !== prevArt
         if (newArt != null) {
+            if (emptyLogoTint != null) {
+                setViewVisibility(R.id.pm_empty_logo, View.GONE)
+            }
             setImageViewBitmap(R.id.pm_art, newArt)
             setInt(R.id.pm_art, "setColorFilter", 0)
             if (appWidgetId >= 0) synchronized(lastVisualKeys) { lastArtBitmaps[appWidgetId] = newArt }
@@ -1142,6 +1159,10 @@ internal object MusicWidgets {
             setFloat(R.id.pm_art, "setAlpha", 1f)
             setImageViewResource(R.id.pm_art, fallbackRes)
             tintMask(R.id.pm_art, fallbackTint)
+            if (emptyLogoTint != null) {
+                setViewVisibility(R.id.pm_empty_logo, View.VISIBLE)
+                tintIcon(R.id.pm_empty_logo, emptyLogoTint)
+            }
         }
     }
 

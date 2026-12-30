@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dynamic Material You light widget colors (API 31+) for previews & initial layout. -->
+    <color name="pm_widget_card_bg">@android:color/system_neutral1_50</color>
+    <color name="pm_widget_capsule_bg">@android:color/system_neutral1_10</color>
+    <color name="pm_widget_badge_bg">@android:color/system_neutral1_10</color>
+    <color name="pm_widget_glass_bg">@android:color/system_neutral1_50</color>
+    <color name="pm_widget_shade_bg">@android:color/system_neutral1_50</color>
+    <color name="pm_widget_art_bg">@android:color/system_neutral2_100</color>
+    <color name="pm_widget_on_art_bg">@android:color/system_accent1_700</color>
+    <color name="pm_widget_title">@android:color/system_neutral1_900</color>
+    <color name="pm_widget_artist">@android:color/system_neutral2_700</color>
+    <color name="pm_widget_play_bg">@android:color/system_accent3_200</color>
+    <color name="pm_widget_on_play">@android:color/system_accent3_900</color>
+    <color name="pm_widget_prev_bg">@android:color/system_accent2_100</color>
+    <color name="pm_widget_on_prev">@android:color/system_accent2_900</color>
+    <color name="pm_widget_next_bg">@android:color/system_accent2_200</color>
+    <color name="pm_widget_on_next">@android:color/system_accent2_900</color>
+    <color name="pm_widget_heart_bg">@android:color/system_accent1_100</color>
+    <color name="pm_widget_on_heart">@android:color/system_accent1_900</color>
+    <color name="pm_widget_circle_bg">@android:color/system_accent1_200</color>
+    <color name="pm_widget_on_circle">@android:color/system_accent1_900</color>
+    <color name="pm_widget_device_tint">@android:color/system_accent1_600</color>
+    <color name="pm_widget_progress_track">@android:color/system_neutral2_200</color>
+    <color name="pm_widget_progress_fill">@android:color/system_accent1_600</color>
+</resources>

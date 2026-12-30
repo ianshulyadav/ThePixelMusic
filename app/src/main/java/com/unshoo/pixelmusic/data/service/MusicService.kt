@@ -233,6 +233,8 @@ class MusicService : MediaLibraryService() {
     private var telemetryWatchdogJob: Job? = null
     private var streamContinuityWatchdogJob: Job? = null
     private var isRestoringPlaybackSnapshot = false
+    private var restoreQueueJob: Job? = null
+    @Volatile private var pendingWidgetPlayWhenRestored = false
     private var isPlaybackUnloadInProgress = false
     private val audioManager by lazy {
         getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -1208,7 +1210,7 @@ class MusicService : MediaLibraryService() {
             it.setSmallIcon(R.drawable.monochrome_player)
         }
         setMediaNotificationProvider(playbackProvider)
-        serviceScope.launch {
+        restoreQueueJob = serviceScope.launch {
             restorePlaybackQueueSnapshotIfNeeded()
             mediaSession?.let { refreshMediaSessionUi(it) }
             requestWidgetFullUpdate()
@@ -1423,11 +1425,22 @@ class MusicService : MediaLibraryService() {
             val player = mediaSession?.player ?: engine.masterPlayer
             when (action) {
                 PlayerActions.PLAY_PAUSE -> {
-                    if (player.playbackState == Player.STATE_IDLE) {
-                        player.prepare()
+                    if (player.mediaItemCount > 0) {
+                        pendingWidgetPlayWhenRestored = false
+                        if (player.playbackState == Player.STATE_ENDED) {
+                            player.seekTo(0)
+                            player.prepare()
+                            player.playWhenReady = true
+                        } else {
+                            if (player.playbackState == Player.STATE_IDLE) {
+                                player.prepare()
+                            }
+                            player.playWhenReady = !player.playWhenReady
+                        }
+                        requestWidgetFullUpdate()
+                    } else {
+                        handleWidgetPlayWhenQueueEmpty()
                     }
-                    player.playWhenReady = !player.playWhenReady
-                    requestWidgetFullUpdate()
                 }
                 PlayerActions.NEXT -> {
                     player.seekToNext()
@@ -1506,7 +1519,7 @@ class MusicService : MediaLibraryService() {
                     it.playbackState != Player.STATE_IDLE &&
                     it.playbackState != Player.STATE_ENDED
             } == true
-            if (!isActivelyPlaying && !hasValidMediaItem) {
+            if (!isActivelyPlaying && !hasValidMediaItem && !pendingWidgetPlayWhenRestored) {
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelfResult(startId)
             } else if (!isActivelyPlaying && hasValidMediaItem) {
@@ -3127,6 +3140,38 @@ class MusicService : MediaLibraryService() {
         return System.currentTimeMillis() - markedAt in 0L..RESUME_AFTER_KILL_WINDOW_MS
     }
 
+    private fun handleWidgetPlayWhenQueueEmpty() {
+        if (pendingWidgetPlayWhenRestored && restoreQueueJob?.isActive == true) {
+            pendingWidgetPlayWhenRestored = false
+            return
+        }
+        pendingWidgetPlayWhenRestored = true
+        val priorRestore = restoreQueueJob
+        restoreQueueJob = serviceScope.launch {
+            priorRestore?.join()
+            if (engine.masterPlayer.mediaItemCount == 0) {
+                restorePlaybackQueueSnapshotIfNeeded()
+            }
+            withContext(Dispatchers.Main.immediate) {
+                val currentPlayer = mediaSession?.player ?: engine.masterPlayer
+                val shouldPlay = pendingWidgetPlayWhenRestored
+                pendingWidgetPlayWhenRestored = false
+                if (shouldPlay && currentPlayer.mediaItemCount > 0) {
+                    if (currentPlayer.playbackState == Player.STATE_IDLE) {
+                        currentPlayer.prepare()
+                    } else if (currentPlayer.playbackState == Player.STATE_ENDED) {
+                        currentPlayer.seekTo(0)
+                    }
+                    currentPlayer.playWhenReady = true
+                    mediaSession?.let { refreshMediaSessionUi(it) }
+                } else if (!currentPlayer.playWhenReady && currentPlayer.mediaItemCount == 0) {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                }
+                requestWidgetFullUpdate()
+            }
+        }
+    }
+
     private suspend fun restorePlaybackQueueSnapshotIfNeeded() {
         val alreadyHasQueue = withContext(Dispatchers.Main.immediate) {
             engine.masterPlayer.mediaItemCount > 0
@@ -3197,11 +3242,16 @@ class MusicService : MediaLibraryService() {
         // SharedPreferences read + commit() hit the disk: keep it off the main thread
         // (StrictMode DiskRead at this call site). The result drives the Main-side resume below.
         val resumeAfterKill = withContext(Dispatchers.IO) { consumeResumeAfterKill() }
-        if (resumeAfterKill) {
+        if (resumeAfterKill || pendingWidgetPlayWhenRestored) {
             withContext(Dispatchers.Main.immediate) {
                 val player = engine.masterPlayer
-                if (player.mediaItemCount > 0) {
-                    Timber.tag(TAG).i("Resuming playback after the process was killed from Recents")
+                val shouldPlay = resumeAfterKill || pendingWidgetPlayWhenRestored
+                pendingWidgetPlayWhenRestored = false
+                if (shouldPlay && player.mediaItemCount > 0) {
+                    Timber.tag(TAG).i(
+                        "Starting playback after queue restore (resumeAfterKill=%s)",
+                        resumeAfterKill
+                    )
                     player.prepare()
                     player.playWhenReady = true
                 }

@@ -10,7 +10,7 @@
         android:layout_height="match_parent"
         android:src="@drawable/pm_m_card_rounded"
         android:scaleType="fitXY"
-        android:tint="#051E16"
+        android:tint="@color/pm_widget_card_bg"
         android:contentDescription="@null" />
     <LinearLayout
         android:layout_width="match_parent"
@@ -27,7 +27,7 @@
                 android:layout_height="match_parent"
                 android:src="@drawable/pm_m_top_rounded"
                 android:scaleType="fitXY"
-                android:tint="#A1DBAB"
+                android:tint="@color/pm_widget_play_bg"
                 android:contentDescription="@null" />
             <ImageView
                 android:id="@+id/pm_play"
@@ -35,7 +35,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:src="@drawable/pm_pause"
-                android:tint="#07331F"
+                android:tint="@color/pm_widget_on_play"
                 android:scaleType="centerInside"
                 android:padding="4dp"
                 android:contentDescription="@string/cd_pause" />
@@ -56,7 +56,7 @@
                     android:layout_height="match_parent"
                     android:src="@drawable/pm_m_bl_rounded"
                     android:scaleType="fitXY"
-                    android:tint="#1D542E"
+                    android:tint="@color/pm_widget_prev_bg"
                     android:contentDescription="@null" />
                 <ImageView
                     android:id="@+id/pm_prev"
@@ -64,7 +64,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
                     android:src="@drawable/pm_prev"
-                    android:tint="#B7EABF"
+                    android:tint="@color/pm_widget_on_prev"
                     android:scaleType="centerInside"
                     android:padding="5dp"
                     android:contentDescription="@string/pm_previous" />
@@ -80,7 +80,7 @@
                     android:layout_height="match_parent"
                     android:src="@drawable/pm_m_btn_rounded"
                     android:scaleType="fitXY"
-                    android:tint="#F6BAB7"
+                    android:tint="@color/pm_widget_heart_bg"
                     android:contentDescription="@null" />
                 <ImageView
                     android:id="@+id/pm_heart"
@@ -88,7 +88,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
                     android:src="@drawable/pm_heart"
-                    android:tint="#591914"
+                    android:tint="@color/pm_widget_on_heart"
                     android:scaleType="centerInside"
                     android:padding="6dp"
                     android:contentDescription="@string/cd_favorite" />
@@ -104,7 +104,7 @@
                     android:layout_height="match_parent"
                     android:src="@drawable/pm_m_br_rounded"
                     android:scaleType="fitXY"
-                    android:tint="#204E58"
+                    android:tint="@color/pm_widget_next_bg"
                     android:contentDescription="@null" />
                 <ImageView
                     android:id="@+id/pm_next"
@@ -112,7 +112,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
                     android:src="@drawable/pm_next"
-                    android:tint="#B5E8F3"
+                    android:tint="@color/pm_widget_on_next"
                     android:scaleType="centerInside"
                     android:padding="5dp"
                     android:contentDescription="@string/pm_next" />

@@ -15,7 +15,7 @@
         android:indeterminateBehavior="repeat"
         android:indeterminateDuration="14000"
         android:indeterminateDrawable="@drawable/pm_spin_halo9"
-        android:indeterminateTint="#80A1DBAB"
+        android:indeterminateTint="@color/pm_widget_play_bg"
         android:visibility="gone" />
     <ProgressBar
         android:id="@+id/pm_art_halo_b"
@@ -27,7 +27,7 @@
         android:indeterminateBehavior="repeat"
         android:indeterminateDuration="19000"
         android:indeterminateDrawable="@drawable/pm_spin_halo7"
-        android:indeterminateTint="#6E9CD6E2"
+        android:indeterminateTint="@color/pm_widget_circle_bg"
         android:visibility="gone" />
     <ImageView
         android:id="@+id/pm_art_prev"
@@ -40,9 +40,19 @@
         android:id="@+id/pm_art"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:src="@drawable/pm_bloom"
+        android:src="@drawable/pm_m_flower"
+        android:tint="@color/pm_widget_art_bg"
         android:scaleType="fitCenter"
         android:contentDescription="@string/widget_album_art" />
+    <ImageView
+        android:id="@+id/pm_empty_logo"
+        android:layout_width="64dp"
+        android:layout_height="64dp"
+        android:layout_gravity="center"
+        android:src="@drawable/pm_logo"
+        android:tint="@color/pm_widget_on_art_bg"
+        android:scaleType="fitCenter"
+        android:contentDescription="@null" />
     <FrameLayout
         android:id="@+id/pm_badge_wrap"
         android:layout_width="84dp"
@@ -56,7 +66,7 @@
             android:layout_height="match_parent"
             android:src="@drawable/pm_m_card_pill"
             android:scaleType="fitXY"
-            android:tint="#031D1B"
+            android:tint="@color/pm_widget_badge_bg"
             android:contentDescription="@null" />
         <LinearLayout
             android:id="@+id/pm_badge_row"
@@ -75,7 +85,7 @@
                     android:layout_height="match_parent"
                     android:src="@drawable/pm_m_circle"
                     android:scaleType="fitCenter"
-                    android:tint="#9CD6E2"
+                    android:tint="@color/pm_widget_circle_bg"
                     android:contentDescription="@null" />
                 <ImageView
                     android:id="@+id/pm_heart"
@@ -83,7 +93,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
                     android:src="@drawable/pm_heart"
-                    android:tint="#092D31"
+                    android:tint="@color/pm_widget_on_circle"
                     android:scaleType="centerInside"
                     android:padding="6dp"
                     android:contentDescription="@string/cd_favorite" />
@@ -99,7 +109,7 @@
                     android:layout_height="match_parent"
                     android:src="@drawable/pm_m_circle"
                     android:scaleType="fitCenter"
-                    android:tint="#9CD6E2"
+                    android:tint="@color/pm_widget_circle_bg"
                     android:contentDescription="@null" />
                 <ImageView
                     android:id="@+id/pm_next"
@@ -107,7 +117,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
                     android:src="@drawable/pm_next"
-                    android:tint="#092D31"
+                    android:tint="@color/pm_widget_on_circle"
                     android:scaleType="centerInside"
                     android:padding="6dp"
                     android:contentDescription="@string/pm_next" />
@@ -127,7 +137,7 @@
             android:layout_height="match_parent"
             android:src="@drawable/pm_m_flower"
             android:scaleType="fitCenter"
-            android:tint="#A1DBAB"
+            android:tint="@color/pm_widget_play_bg"
             android:contentDescription="@null" />
         <ProgressBar
             android:id="@+id/pm_play_spin"
@@ -139,7 +149,7 @@
             android:indeterminateBehavior="repeat"
             android:indeterminateDuration="12000"
             android:indeterminateDrawable="@drawable/pm_spin_flower"
-            android:indeterminateTint="#A1DBAB"
+            android:indeterminateTint="@color/pm_widget_play_bg"
             android:visibility="gone" />
         <ImageView
             android:id="@+id/pm_play"
@@ -147,7 +157,7 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:src="@drawable/pm_pause"
-            android:tint="#07331F"
+            android:tint="@color/pm_widget_on_play"
             android:scaleType="centerInside"
             android:padding="7dp"
             android:contentDescription="@string/cd_pause" />

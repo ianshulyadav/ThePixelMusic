@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Fallback dark Material 3 widget colors (API < 31). Matches app violet/neutral dark palette. -->
+    <color name="pm_widget_card_bg">#1D1B20</color>
+    <color name="pm_widget_capsule_bg">#141218</color>
+    <color name="pm_widget_badge_bg">#141218</color>
+    <color name="pm_widget_glass_bg">#1D1B20</color>
+    <color name="pm_widget_shade_bg">#141218</color>
+    <color name="pm_widget_art_bg">#36343B</color>
+    <color name="pm_widget_on_art_bg">#D0BCFF</color>
+    <color name="pm_widget_title">#E6E0E9</color>
+    <color name="pm_widget_artist">#CAC4D0</color>
+    <color name="pm_widget_play_bg">#EFB8C8</color>
+    <color name="pm_widget_on_play">#492532</color>
+    <color name="pm_widget_prev_bg">#4A4458</color>
+    <color name="pm_widget_on_prev">#E8DEF8</color>
+    <color name="pm_widget_next_bg">#CCC2DC</color>
+    <color name="pm_widget_on_next">#332D41</color>
+    <color name="pm_widget_heart_bg">#4F378B</color>
+    <color name="pm_widget_on_heart">#EADDFF</color>
+    <color name="pm_widget_circle_bg">#D0BCFF</color>
+    <color name="pm_widget_on_circle">#381E72</color>
+    <color name="pm_widget_device_tint">#D0BCFF</color>
+    <color name="pm_widget_progress_track">#49454F</color>
+    <color name="pm_widget_progress_fill">#EFB8C8</color>
+</resources>

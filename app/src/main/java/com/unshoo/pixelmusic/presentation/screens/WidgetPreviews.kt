@@ -344,7 +344,12 @@ internal fun WidgetDesignPreview(
                             )
                         }
                     } else {
-                        Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = onPrev, modifier = Modifier.size(42.dp))
+                        Icon(
+                            painter = painterResource(R.drawable.pm_logo),
+                            contentDescription = null,
+                            tint = onPrev,
+                            modifier = Modifier.fillMaxSize(0.45f),
+                        )
                     }
                 }
                 Row(

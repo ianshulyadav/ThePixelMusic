@@ -10,7 +10,7 @@
         android:layout_height="match_parent"
         android:src="@drawable/pm_m_card_rounded"
         android:scaleType="fitXY"
-        android:tint="#051E16"
+        android:tint="@color/pm_widget_card_bg"
         android:contentDescription="@null" />
     <LinearLayout
         android:layout_width="match_parent"
@@ -35,6 +35,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:src="@drawable/pm_m_circle"
+                android:tint="@color/pm_widget_art_bg"
                 android:scaleType="fitCenter"
                 android:contentDescription="@string/widget_album_art" />
             <ProgressBar
@@ -54,7 +55,7 @@
                 android:layout_height="20dp"
                 android:layout_gravity="center"
                 android:src="@drawable/pm_m_circle"
-                android:tint="#051E16"
+                android:tint="@color/pm_widget_card_bg"
                 android:alpha="0.88"
                 android:contentDescription="@null" />
             <ImageView
@@ -63,86 +64,91 @@
                 android:layout_height="8dp"
                 android:layout_gravity="center"
                 android:src="@drawable/pm_m_circle"
-                android:tint="#A1DBAB"
+                android:tint="@color/pm_widget_play_bg"
                 android:contentDescription="@null" />
         </FrameLayout>
-        <TextView
-            android:id="@+id/pm_artist"
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="@string/widget_preview_artist"
-            android:textColor="#CDE6D4"
-            style="@style/PixelWidgetText400"
-            android:textSize="11sp"
-            android:gravity="center"
-            android:maxLines="1"
-            android:ellipsize="end"
-            android:includeFontPadding="false"
-            android:layout_marginTop="6dp" />
-        <TextView
-            android:id="@+id/pm_title"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/widget_preview_song_title"
-            android:textColor="#ECFFEF"
-            style="@style/PixelWidgetText700"
-            android:textSize="13sp"
-            android:gravity="center"
-            android:maxLines="1"
-            android:ellipsize="end"
-            android:includeFontPadding="false"
-            android:layout_marginTop="2dp"
-            android:paddingEnd="32dp"
-            android:paddingStart="32dp" />
-        <TextView
-            android:id="@+id/pm_time"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="0:00 / 0:00"
-            android:textColor="#CDE6D4"
-            style="@style/PixelWidgetText500"
-            android:textSize="10sp"
-            android:gravity="center"
-            android:maxLines="1"
-            android:includeFontPadding="false"
-            android:layout_marginTop="3dp" />
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_marginTop="6dp">
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical"
+                android:layout_marginEnd="8dp">
+                <TextView
+                    android:id="@+id/pm_artist"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/widget_preview_artist"
+                    android:textColor="@color/pm_widget_artist"
+                    style="@style/PixelWidgetText400"
+                    android:textSize="11sp"
+                    android:maxLines="1"
+                    android:ellipsize="end"
+                    android:includeFontPadding="false" />
+                <TextView
+                    android:id="@+id/pm_title"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/widget_preview_song_title"
+                    android:textColor="@color/pm_widget_title"
+                    style="@style/PixelWidgetText700"
+                    android:textSize="13sp"
+                    android:maxLines="1"
+                    android:ellipsize="end"
+                    android:includeFontPadding="false"
+                    android:layout_marginTop="2dp" />
+                <TextView
+                    android:id="@+id/pm_time"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="0:00 / 0:00"
+                    android:textColor="@color/pm_widget_artist"
+                    style="@style/PixelWidgetText500"
+                    android:textSize="10sp"
+                    android:maxLines="1"
+                    android:includeFontPadding="false"
+                    android:layout_marginTop="2dp" />
+            </LinearLayout>
+            <!-- Scalloped spinning flower Play/Pause button -->
+            <FrameLayout
+                android:layout_width="44dp"
+                android:layout_height="44dp">
+                <ImageView
+                    android:id="@+id/pm_play_bg"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:src="@drawable/pm_m_flower"
+                    android:scaleType="fitCenter"
+                    android:tint="@color/pm_widget_play_bg"
+                    android:contentDescription="@null" />
+                <ProgressBar
+                    android:id="@+id/pm_play_spin"
+                    style="?android:attr/progressBarStyle"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:indeterminate="true"
+                    android:indeterminateOnly="true"
+                    android:indeterminateBehavior="repeat"
+                    android:indeterminateDuration="12000"
+                    android:indeterminateDrawable="@drawable/pm_spin_flower"
+                    android:indeterminateTint="@color/pm_widget_play_bg"
+                    android:visibility="gone" />
+                <ImageView
+                    android:id="@+id/pm_play"
+                    android:background="@drawable/pm_ripple_flower"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:src="@drawable/pm_pause"
+                    android:tint="@color/pm_widget_on_play"
+                    android:scaleType="centerInside"
+                    android:padding="7dp"
+                    android:contentDescription="@string/cd_pause" />
+            </FrameLayout>
+        </LinearLayout>
     </LinearLayout>
-    <!-- Scalloped spinning flower Play/Pause button on bottom-right corner -->
-    <FrameLayout
-        android:layout_width="46dp"
-        android:layout_height="46dp"
-        android:layout_gravity="bottom|end"
-        android:layout_marginEnd="6dp"
-        android:layout_marginBottom="6dp">
-        <ImageView
-            android:id="@+id/pm_play_bg"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:src="@drawable/pm_m_flower"
-            android:scaleType="fitCenter"
-            android:tint="#A1DBAB"
-            android:contentDescription="@null" />
-        <ProgressBar
-            android:id="@+id/pm_play_spin"
-            style="?android:attr/progressBarStyle"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:indeterminate="true"
-            android:indeterminateOnly="true"
-            android:indeterminateBehavior="repeat"
-            android:indeterminateDuration="12000"
-            android:indeterminateDrawable="@drawable/pm_spin_flower"
-            android:indeterminateTint="#A1DBAB"
-            android:visibility="gone" />
-        <ImageView
-            android:id="@+id/pm_play"
-            android:background="@drawable/pm_ripple_flower"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:src="@drawable/pm_pause"
-            android:tint="#07331F"
-            android:scaleType="centerInside"
-            android:padding="7dp"
-            android:contentDescription="@string/cd_pause" />
-    </FrameLayout>
 </FrameLayout>

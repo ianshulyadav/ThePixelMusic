@@ -16,6 +16,7 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:src="@drawable/pm_m_card_rounded"
+        android:tint="@color/pm_widget_card_bg"
         android:scaleType="fitXY"
         android:contentDescription="@null" />
     <ImageView
@@ -24,7 +25,7 @@
         android:layout_height="match_parent"
         android:src="@drawable/pm_m_card_rounded"
         android:scaleType="fitXY"
-        android:tint="#032318"
+        android:tint="@color/pm_widget_glass_bg"
         android:contentDescription="@null" />
     <LinearLayout
         android:layout_width="match_parent"
@@ -47,9 +48,19 @@
                 android:id="@+id/pm_art"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:src="@drawable/pm_garden"
-                android:scaleType="fitCenter"
+                android:src="@drawable/pm_m_btn_rounded"
+                android:tint="@color/pm_widget_art_bg"
+                android:scaleType="fitXY"
                 android:contentDescription="@string/widget_album_art" />
+            <ImageView
+                android:id="@+id/pm_empty_logo"
+                android:layout_width="26dp"
+                android:layout_height="26dp"
+                android:layout_gravity="center"
+                android:src="@drawable/pm_logo"
+                android:tint="@color/pm_widget_on_art_bg"
+                android:scaleType="fitCenter"
+                android:contentDescription="@null" />
         </FrameLayout>
         <LinearLayout
             android:layout_width="0dp"
@@ -63,7 +74,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/widget_preview_song_title"
-                android:textColor="#ECFFEF"
+                android:textColor="@color/pm_widget_title"
                 style="@style/PixelWidgetText700"
                 android:textSize="15sp"
                 android:maxLines="1"
@@ -74,7 +85,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/widget_preview_artist"
-                android:textColor="#CDE6D4"
+                android:textColor="@color/pm_widget_artist"
                 style="@style/PixelWidgetText400"
                 android:textSize="12sp"
                 android:maxLines="1"
@@ -96,7 +107,7 @@
                     android:layout_height="match_parent"
                     android:src="@drawable/pm_m_btn_rounded"
                     android:scaleType="fitXY"
-                    android:tint="#F6BAB7"
+                    android:tint="@color/pm_widget_heart_bg"
                     android:contentDescription="@null" />
                 <ImageView
                     android:id="@+id/pm_heart"
@@ -104,7 +115,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
                     android:src="@drawable/pm_heart"
-                    android:tint="#591914"
+                    android:tint="@color/pm_widget_on_heart"
                     android:scaleType="centerInside"
                     android:padding="5dp"
                     android:contentDescription="@string/cd_favorite" />
@@ -120,7 +131,7 @@
                     android:layout_height="match_parent"
                     android:src="@drawable/pm_m_btn_rounded"
                     android:scaleType="fitXY"
-                    android:tint="#204E58"
+                    android:tint="@color/pm_widget_next_bg"
                     android:contentDescription="@null" />
                 <ImageView
                     android:id="@+id/pm_next"
@@ -128,7 +139,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
                     android:src="@drawable/pm_next"
-                    android:tint="#B5E8F3"
+                    android:tint="@color/pm_widget_on_next"
                     android:scaleType="centerInside"
                     android:padding="5dp"
                     android:contentDescription="@string/pm_next" />
@@ -144,7 +155,7 @@
                 android:layout_height="match_parent"
                 android:src="@drawable/pm_m_cap_r_rounded"
                 android:scaleType="fitXY"
-                android:tint="#A1DBAB"
+                android:tint="@color/pm_widget_play_bg"
                 android:contentDescription="@null" />
             <ImageView
                 android:id="@+id/pm_play"
@@ -152,7 +163,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:src="@drawable/pm_pause"
-                android:tint="#07331F"
+                android:tint="@color/pm_widget_on_play"
                 android:scaleType="centerInside"
                 android:padding="10dp"
                 android:contentDescription="@string/cd_pause" />
