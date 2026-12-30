@@ -286,7 +286,7 @@ private fun Stat(value: String, label: String, fill: Color, modifier: Modifier, 
 
 @Composable
 private fun Cover(data: WrappedData, p: PosterPalette, period: String, morph: State<Float>) {
-    Type(stringResource(R.string.wrapped_my_year), 38, color = white)
+    Type(stringResource(if (data.period.monthly) R.string.wrapped_my_month else R.string.wrapped_my_year), 38, color = white)
     Spacer(Modifier.height(24.dp))
     Box(Modifier.size(308.dp).silhouette(MaterialShapes.Cookie12Sided, MaterialShapes.Sunny, morph)
         .meshGradient(p.button), contentAlignment = Alignment.Center) {
@@ -583,7 +583,7 @@ private fun Personality(data: WrappedData, p: PosterPalette, morph: State<Float>
 @Composable
 private fun Recap(data: WrappedData, p: PosterPalette) {
     val song = data.topSongs.firstOrNull()
-    Type(stringResource(R.string.wrapped_my_year), 46, Modifier.fillMaxWidth(), display = true)
+    Type(stringResource(if (data.period.monthly) R.string.wrapped_my_month else R.string.wrapped_my_year), 46, Modifier.fillMaxWidth(), display = true)
     Spacer(Modifier.height(14.dp))
     Row(
         Modifier.fillMaxWidth().height(118.dp).background(p.accent, RoundedCornerShape(30.dp)).padding(horizontal = 16.dp),
