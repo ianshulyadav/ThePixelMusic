@@ -821,16 +821,19 @@ fun LibraryScreen(
                     onTabSelected = selectLibraryTab,
                     modifier = tabRowModifier,
                     trailingContent = {
-                        TabAnimation(
-                            index = -1,
-                            title = stringResource(R.string.presentation_batch_d_edit_library_tabs_cd),
-                            selectedIndex = currentTabIndex,
-                            onClick = { showReorderTabsSheet = true }
+                        FilledIconButton(
+                            onClick = { showReorderTabsSheet = true },
+                            shapes = IconButtonDefaults.shapes(),
+                            modifier = Modifier.size(ButtonDefaults.MinHeight),
+                            colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f),
+                            ),
                         ) {
                             Icon(
                                 Icons.Default.Edit,
                                 contentDescription = stringResource(R.string.presentation_batch_d_reorder_tabs_cd),
-                                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f)
+                                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f),
                             )
                         }
                     },
@@ -899,6 +902,7 @@ fun LibraryScreen(
                     actions = {
 
                         FilledIconButton(
+                            shapes = IconButtonDefaults.shapes(),
                             colors = IconButtonDefaults.filledIconButtonColors(
                                 containerColor = MaterialTheme.colorScheme.tertiaryContainer,
                                 contentColor = MaterialTheme.colorScheme.onTertiaryContainer
@@ -913,6 +917,7 @@ fun LibraryScreen(
                             )
                         }
                         FilledIconButton(
+                            shapes = IconButtonDefaults.shapes(),
                             colors = IconButtonDefaults.filledIconButtonColors(
                                 containerColor = MaterialTheme.colorScheme.secondaryContainer,
                                 contentColor = MaterialTheme.colorScheme.onSecondaryContainer
@@ -928,6 +933,7 @@ fun LibraryScreen(
                         }
                         FilledIconButton(
                             modifier = Modifier.padding(end = 14.dp),
+                            shapes = IconButtonDefaults.shapes(),
                             colors = IconButtonDefaults.filledIconButtonColors(
                                 containerColor = MaterialTheme.colorScheme.primaryContainer,
                                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer
