@@ -366,8 +366,8 @@ fun QuickPicksSection(
                 contentPadding = PaddingValues(
                     start = 16.dp,
                     end = 60.dp,
-                    top = if (shadowsEnabled) 2.dp else 0.dp,
-                    bottom = if (shadowsEnabled) 4.dp else 0.dp,
+                    top = if (shadowsEnabled) 1.dp else 0.dp,
+                    bottom = if (shadowsEnabled) 2.dp else 0.dp,
                 ),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -491,8 +491,8 @@ fun QuickPicksSection(
                 contentPadding = PaddingValues(
                     start = 16.dp,
                     end = 76.dp,
-                    top = if (shadowsEnabled) 2.dp else 0.dp,
-                    bottom = if (shadowsEnabled) 4.dp else 0.dp,
+                    top = if (shadowsEnabled) 1.dp else 0.dp,
+                    bottom = if (shadowsEnabled) 2.dp else 0.dp,
                 ), // Leaves next item cut off for standard uncontained look
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -520,6 +520,10 @@ fun QuickPicksSection(
                                     shape = uncontainedCardShape
                                     clip = true
                                     shadowElevation = uncontainedShadowPx
+                                    if (uncontainedShadowPx > 0f) {
+                                        ambientShadowColor = com.unshoo.pixelmusic.ui.theme.SoftAmbientColor
+                                        spotShadowColor = com.unshoo.pixelmusic.ui.theme.SoftSpotColor
+                                    }
                                 }
                                 .background(MaterialTheme.colorScheme.surfaceContainerLow)
                         ) {

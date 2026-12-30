@@ -28,21 +28,28 @@ internal fun resolveShadowsEnabled(
 ): Boolean = !performanceMode && !isLowEndDevice && !isConstrainedDevice
 
 /**
- * Very minimal elevation tokens so Home, Library, Explore, and floating chrome gain subtle
- * visual separation without heavy GPU blur/overdraw.
+ * Softened shadow colors so minimal elevation reads as a barely-there hairline edge
+ * instead of a heavy, lifted drop shadow.
+ */
+val SoftAmbientColor: Color = DefaultShadowColor.copy(alpha = 0.25f)
+val SoftSpotColor: Color = DefaultShadowColor.copy(alpha = 0.30f)
+
+/**
+ * Whisper-minimal elevation tokens so Home, Library, Explore, and floating chrome get a
+ * barely perceptible sense of separation without looking lifted or hurting performance.
  */
 object MinimalShadows {
-    /** Compact cards, song pills, and grouped list rows. */
-    val Subtle: Dp = 1.dp
+    /** Compact cards, song pills, and grouped tiles (hairline lift). */
+    val Subtle: Dp = 0.3.dp
 
     /** Featured cards, album/playlist cards, and showcase tiles. */
-    val Card: Dp = 2.dp
+    val Card: Dp = 0.6.dp
 
     /** Floating buttons, navigation bars, rails, and transient chrome. */
-    val Floating: Dp = 3.dp
+    val Floating: Dp = 1.2.dp
 
-    /** Modal overlays and full-player focal artwork. */
-    val Overlay: Dp = 4.dp
+    /** Modal overlays and focal floating dialogs. */
+    val Overlay: Dp = 2.dp
 }
 
 /**
@@ -73,15 +80,15 @@ fun rememberMinimalShadow(
 )
 
 /**
- * Applies a hardware-accelerated shadow only when [elevation] is positive, avoiding any
+ * Applies a soft, hardware-accelerated shadow only when [elevation] is positive, avoiding any
  * extra graphicsLayer node allocation on low-end devices or in Performance Mode.
  */
 fun Modifier.optionalShadow(
     elevation: Dp,
     shape: Shape,
     clip: Boolean = false,
-    ambientColor: Color = DefaultShadowColor,
-    spotColor: Color = DefaultShadowColor,
+    ambientColor: Color = SoftAmbientColor,
+    spotColor: Color = SoftSpotColor,
 ): Modifier = if (elevation > 0.dp) {
     this.shadow(
         elevation = elevation,

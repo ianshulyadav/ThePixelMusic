@@ -43,7 +43,7 @@ internal fun SongPillRail(
     if (count == 0) return
     val rows = minOf(count, HomeRecentlyPlayedPillsPerColumn)
     val shadowsEnabled = com.unshoo.pixelmusic.ui.theme.LocalShadowsEnabled.current
-    val verticalInset = if (shadowsEnabled) 3.dp else 0.dp
+    val verticalInset = if (shadowsEnabled) 1.5.dp else 0.dp
     val height = HomeRecentlyPlayedPillHeight * rows + HomeRecentlyPlayedPillSpacing * (rows - 1) + verticalInset * 2
     val effectivePadding = if (shadowsEnabled) {
         val layoutDirection = androidx.compose.ui.platform.LocalLayoutDirection.current

@@ -105,8 +105,8 @@ internal fun QueueHistorySection(
                 contentPadding = PaddingValues(
                     start = 16.dp,
                     end = 16.dp,
-                    top = if (shadowsEnabled) 2.dp else 0.dp,
-                    bottom = if (shadowsEnabled) 4.dp else 0.dp,
+                    top = if (shadowsEnabled) 1.dp else 0.dp,
+                    bottom = if (shadowsEnabled) 2.dp else 0.dp,
                 ),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {

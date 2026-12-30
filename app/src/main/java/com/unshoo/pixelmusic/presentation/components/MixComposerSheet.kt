@@ -623,7 +623,7 @@ private fun MixPreviewActionBar(
     val barShadow = com.unshoo.pixelmusic.ui.theme.rememberMinimalShadow(
         com.unshoo.pixelmusic.ui.theme.MinimalShadows.Floating
     )
-    val fabGlow = com.unshoo.pixelmusic.ui.theme.rememberMinimalShadow(6.dp)
+    val fabGlow = com.unshoo.pixelmusic.ui.theme.rememberMinimalShadow(3.dp)
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Surface(
             modifier = Modifier.weight(1f).height(PreviewBarHeight),

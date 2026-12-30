@@ -62,10 +62,10 @@ class ShadowsTest {
 
     @Test
     fun resolveShadowElevation_returnsMinimalElevationWhenEnabled() {
-        assertEquals(1.dp, resolveShadowElevation(MinimalShadows.Subtle, shadowsEnabled = true))
-        assertEquals(2.dp, resolveShadowElevation(MinimalShadows.Card, shadowsEnabled = true))
-        assertEquals(3.dp, resolveShadowElevation(MinimalShadows.Floating, shadowsEnabled = true))
-        assertEquals(4.dp, resolveShadowElevation(MinimalShadows.Overlay, shadowsEnabled = true))
+        assertEquals(0.3.dp, resolveShadowElevation(MinimalShadows.Subtle, shadowsEnabled = true))
+        assertEquals(0.6.dp, resolveShadowElevation(MinimalShadows.Card, shadowsEnabled = true))
+        assertEquals(1.2.dp, resolveShadowElevation(MinimalShadows.Floating, shadowsEnabled = true))
+        assertEquals(2.dp, resolveShadowElevation(MinimalShadows.Overlay, shadowsEnabled = true))
     }
 
     @Test
@@ -92,11 +92,14 @@ class ShadowsTest {
     }
 
     @Test
-    fun minimalShadows_stayMinimalAndOrdered() {
+    fun minimalShadows_stayWhisperMinimalAndSoft() {
         assertTrue(MinimalShadows.Subtle > 0.dp)
         assertTrue(MinimalShadows.Subtle < MinimalShadows.Card)
         assertTrue(MinimalShadows.Card < MinimalShadows.Floating)
         assertTrue(MinimalShadows.Floating < MinimalShadows.Overlay)
-        assertTrue(MinimalShadows.Overlay <= 4.dp)
+        assertTrue(MinimalShadows.Card <= 1.dp)
+        assertTrue(MinimalShadows.Overlay <= 2.dp)
+        assertTrue(SoftAmbientColor.alpha in 0f..0.3f)
+        assertTrue(SoftSpotColor.alpha in 0f..0.35f)
     }
 }
