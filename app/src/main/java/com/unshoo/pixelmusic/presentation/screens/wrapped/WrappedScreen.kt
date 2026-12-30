@@ -324,6 +324,7 @@ private fun WrappedStory(
     val slides = remember(data, preferences.hidden) { data.slides.filter { it.name !in preferences.hidden } }
     var index by rememberSaveable { mutableIntStateOf(0) }
     var holding by remember { mutableStateOf(false) }
+    var shareStyles by rememberSaveable(data.period) { mutableStateOf(IntArray(WrappedCardType.entries.size)) }
     var shareOpen by rememberSaveable { mutableStateOf(false) }
     var soundOn by rememberSaveable(preferences.music) { mutableStateOf(preferences.music) }
     var replayToken by remember { mutableIntStateOf(0) }
@@ -535,6 +536,8 @@ private fun WrappedStory(
             WrappedShareOverlay(
                 data = data,
                 initialCard = cardForSlide(slide),
+                styles = shareStyles,
+                onStylesChange = { shareStyles = it },
                 onDismiss = { shareOpen = false },
             )
         }

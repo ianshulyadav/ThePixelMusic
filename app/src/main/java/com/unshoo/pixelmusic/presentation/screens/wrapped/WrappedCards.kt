@@ -73,7 +73,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -178,7 +177,7 @@ internal fun personalityInfo(p: WrappedPersonality): PersonalityInfo = when (p) 
 internal enum class WrappedCardType(val slide: WrappedSlide, @StringRes val label: Int) {
     INTRO(WrappedSlide.INTRO, R.string.wrapped_label_intro),
     MINUTES(WrappedSlide.MINUTES, R.string.wrapped_label_minutes),
-    TOP_SONG(WrappedSlide.TOP_SONGS, R.string.wrapped_card_my_top_song),
+    TOP_SONG(WrappedSlide.TOP_SONG, R.string.wrapped_card_my_top_song),
     TOP_SONGS(WrappedSlide.TOP_SONGS, R.string.wrapped_label_top_songs),
     TOP_ARTIST(WrappedSlide.TOP_ARTIST, R.string.wrapped_card_my_top_artist),
     TOP_ARTISTS(WrappedSlide.TOP_ARTIST, R.string.wrapped_summary_top_artists),
@@ -246,6 +245,8 @@ private fun rememberArtworkPalettes(
 internal fun WrappedShareOverlay(
     data: WrappedData,
     initialCard: WrappedCardType,
+    styles: IntArray,
+    onStylesChange: (IntArray) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -255,7 +256,6 @@ internal fun WrappedShareOverlay(
     val page = carousel.currentPage.coerceIn(types.indices)
     val reduced = LocalPerformanceModeEnabled.current
     val current = types[page]
-    var styles by rememberSaveable { mutableStateOf(IntArray(WrappedCardType.entries.size)) }
     fun styleOf(type: WrappedCardType) = ShareStyle.entries[styles[type.ordinal]]
     val layers = remember { mutableMapOf<Int, GraphicsLayer>() }
     var busy by remember { mutableStateOf(false) }
@@ -290,7 +290,7 @@ internal fun WrappedShareOverlay(
 
     fun select(style: ShareStyle) {
         if (style == styleOf(current) || busy) return
-        styles = styles.copyOf().apply { this[current.ordinal] = style.ordinal }
+        onStylesChange(styles.copyOf().apply { this[current.ordinal] = style.ordinal })
         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     }
 
@@ -358,7 +358,10 @@ internal fun WrappedShareOverlay(
                 EditorControls(
                     type = current, style = styleOf(current), page = page, count = types.size,
                     automatic = automatic(current), transition = transition,
-                    busy = busy, onStyle = ::select, onExport = ::export,
+                    busy = busy,
+                    // Local function references can compare equal after paging and retain the first card.
+                    onStyle = { select(it) },
+                    onExport = { export(it) },
                 )
             }
             val gallery: @Composable (Modifier) -> Unit = { modifier ->
