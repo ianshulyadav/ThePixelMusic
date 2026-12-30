@@ -319,13 +319,13 @@ private fun PreviewFace(variant: PlayerVariant, c: ColorScheme, track: PreviewTr
             BlurredArtworkImage(
                 image = blur,
                 modifier = Modifier.fillMaxSize(),
-                alphaProvider = { if (isDark) 0.65f else 0.45f },
+                alphaProvider = { if (isDark) 0.65f else 0.22f },
             )
         }
         Box(
             Modifier.fillMaxSize().drawBehind {
                 if (!isDark) {
-                    drawRect(color = c.primaryContainer.copy(alpha = 0.20f))
+                    drawRect(color = c.primaryContainer.copy(alpha = 0.36f))
                     if (blur == null) {
                         drawRect(
                             brush = Brush.verticalGradient(

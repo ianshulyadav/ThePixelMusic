@@ -110,7 +110,7 @@ fun FullPlayerAtmosphereBackground(
         val artworkOpacity = {
             val expansion = expansionFractionProvider?.invoke() ?: 1f
             if (isDarkTheme) lerpFloat(0.45f, 0.65f, expansion)
-            else lerpFloat(0.18f, 0.45f, expansion)
+            else lerpFloat(0.12f, 0.22f, expansion)
         }
         val artworkLayer = if (compositeGroup) {
             Modifier.graphicsLayer { alpha = artworkOpacity() }
@@ -156,12 +156,11 @@ fun FullPlayerAtmosphereBackground(
                     val scrimAlpha = ((expansionFraction - 0.30f) / 0.70f).coerceIn(0f, 1f)
 
                     if (!isDarkTheme) {
-                        // Light theme: gentle harmonization wash of the player sheet solid color (primaryContainer)
-                        // over the blur so dark artwork details are harmonized without muting the blur.
-                        // In mini player (fullPlayerAlpha == 0), this is completely inactive.
+                        // Light theme: softer blur harmonized closer to the solid sheet color
+                        // (primaryContainer), leaving a subtle Gaussian blur without mismatched top/bottom hues.
                         if (fullPlayerAlpha > 0f) {
                             drawRect(
-                                color = albumColorScheme.primaryContainer.copy(alpha = 0.20f * fullPlayerAlpha)
+                                color = albumColorScheme.primaryContainer.copy(alpha = 0.36f * fullPlayerAlpha)
                             )
                         }
                     } else {
