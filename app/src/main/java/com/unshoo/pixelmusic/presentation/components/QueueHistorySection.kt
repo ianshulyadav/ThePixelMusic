@@ -53,6 +53,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.unshoo.pixelmusic.R
 import com.unshoo.pixelmusic.data.model.PlaybackQueueHistoryEntry
+import com.unshoo.pixelmusic.ui.theme.LocalShadowsEnabled
+import com.unshoo.pixelmusic.ui.theme.MinimalShadows
+import com.unshoo.pixelmusic.ui.theme.optionalShadow
+import com.unshoo.pixelmusic.ui.theme.rememberMinimalShadow
 
 @Composable
 internal fun QueueHistorySection(
@@ -100,13 +104,14 @@ internal fun QueueHistorySection(
 
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val cardWidth = (maxWidth - 32.dp).coerceIn(1.dp, 312.dp)
-            val shadowsEnabled = com.unshoo.pixelmusic.ui.theme.LocalShadowsEnabled.current
+            val shadowsEnabled = LocalShadowsEnabled.current
+            val verticalInset = if (shadowsEnabled) 1.5.dp else 0.dp
             LazyRow(
                 contentPadding = PaddingValues(
                     start = 16.dp,
                     end = 16.dp,
-                    top = if (shadowsEnabled) 1.dp else 0.dp,
-                    bottom = if (shadowsEnabled) 2.dp else 0.dp,
+                    top = verticalInset,
+                    bottom = verticalInset,
                 ),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -148,16 +153,16 @@ private fun QueueHistoryCard(
     val relativeTime = DateUtils.getRelativeTimeSpanString(
         entry.savedAtEpochMs, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS,
     ).toString()
+    val cardShape = remember { RoundedCornerShape(28.dp) }
+    val cardShadow = rememberMinimalShadow(MinimalShadows.Subtle)
 
     Card(
-        modifier = Modifier.width(width),
-        shape = RoundedCornerShape(28.dp),
+        modifier = Modifier
+            .width(width)
+            .optionalShadow(cardShadow, cardShape),
+        shape = cardShape,
         colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer),
-        elevation = CardDefaults.cardElevation(
-            defaultElevation = com.unshoo.pixelmusic.ui.theme.rememberMinimalShadow(
-                com.unshoo.pixelmusic.ui.theme.MinimalShadows.Card
-            )
-        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
     ) {
         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             val tile = RoundedCornerShape(14.dp)
