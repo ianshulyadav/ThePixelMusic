@@ -8,6 +8,7 @@ import com.unshoo.pixelmusic.presentation.screens.computeLibraryCapsuleGoal
 import com.unshoo.pixelmusic.presentation.screens.computeLibraryCapsuleTransform
 import com.unshoo.pixelmusic.presentation.screens.computeLibraryTabScrollOffset
 import com.unshoo.pixelmusic.presentation.screens.libraryHighlightIndex
+import com.unshoo.pixelmusic.presentation.screens.libraryPillBaseAlpha
 import com.unshoo.pixelmusic.utils.YouTubeIdUtils
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -15,6 +16,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PlayerNavigationMotionTest {
+    @Test fun morphHidesTheFixedPillBeforeTheSpringSettles() {
+        val slot = CapsuleBounds(20f, 120f)
+        assertEquals(0f, libraryPillBaseAlpha(slot, 24f, 115f), .001f)
+        assertEquals(0f, libraryPillBaseAlpha(slot, 125f, 16f), .001f)
+        assertEquals(1f, libraryPillBaseAlpha(slot, 120f, 220f), .001f)
+        assertTrue(libraryPillBaseAlpha(slot, 50f, 150f) in 0.1f..0.9f)
+    }
+
     @Test fun earlyShareAndPlaylistWaitForEntryThenSmoothlyMorphHeight() {
         val earlyShare = OptionPage.Share.visibleDuringEntry(entryComplete = false)
         val earlyPlaylist = OptionPage.Playlist.visibleDuringEntry(entryComplete = false)

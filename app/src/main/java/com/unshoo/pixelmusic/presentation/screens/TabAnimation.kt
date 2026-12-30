@@ -5,7 +5,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -99,6 +98,12 @@ private val TabRowScrollAnimSpec = spring<Float>(
     dampingRatio = 0.86f,
     stiffness = 380f,
 )
+
+internal fun libraryPillBaseAlpha(slot: CapsuleBounds, left: Float, right: Float): Float {
+    val overlap = (min(slot.right, max(left, right)) - max(slot.left, min(left, right))).coerceAtLeast(0f)
+    val coverage = overlap / slot.width.coerceAtLeast(1f)
+    return ((0.85f - coverage) / 0.35f).coerceIn(0f, 1f)
+}
 
 internal data class CapsuleBounds(
     val left: Float,
@@ -387,7 +392,14 @@ internal fun LibraryTabRow(
                         }
                         .padding(LibraryTabOuterPadding)
                         .clip(CircleShape)
-                        .background(scheme.surface)
+                        .drawBehind {
+                            // Fade out the fixed base before the moving pill squashes or overshoots.
+                            val slot = registry.boundsAt(index)
+                            val alpha = if (hasInitialized && slot != null) {
+                                libraryPillBaseAlpha(slot, leftAnim.value, rightAnim.value)
+                            } else if (index == highlighted) 0f else 1f
+                            if (alpha > 0f) drawRect(scheme.surface, alpha = alpha)
+                        }
                         .selectable(
                             selected = index == highlighted,
                             interactionSource = interactionSource,
