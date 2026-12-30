@@ -1558,9 +1558,47 @@ fun setBeta05CleanInstallDisclaimerDismissed(dismissed: Boolean) {
         }
     }
 
+    val navBarCollapseOnScroll: StateFlow<Boolean> =
+        userPreferencesRepository.navBarCollapseOnScrollFlow
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+
+    val navBarAlwaysCollapsed: StateFlow<Boolean> =
+        userPreferencesRepository.navBarAlwaysCollapsedFlow
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
     fun setNavBarCompactMode(enabled: Boolean) {
         viewModelScope.launch {
             userPreferencesRepository.setNavBarCompactMode(enabled)
+        }
+    }
+
+    fun setNavBarCollapseOnScroll(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setNavBarCollapseOnScroll(enabled)
+        }
+    }
+
+    fun setNavBarAlwaysCollapsed(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setNavBarAlwaysCollapsed(enabled)
+        }
+    }
+
+    fun applyNavBarSettings(
+        style: String,
+        compactMode: Boolean,
+        cornerRadius: Int,
+        collapseOnScroll: Boolean,
+        alwaysCollapsed: Boolean,
+    ) {
+        viewModelScope.launch {
+            userPreferencesRepository.applyNavBarSettings(
+                style = style,
+                compactMode = compactMode,
+                cornerRadius = cornerRadius,
+                collapseOnScroll = collapseOnScroll,
+                alwaysCollapsed = alwaysCollapsed,
+            )
         }
     }
 

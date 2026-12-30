@@ -40,6 +40,12 @@ enum class SettingsCategory(
         subtitleRes = R.string.settings_category_appearance_subtitle,
         icon = Icons.Rounded.Palette
     ),
+    NOW_PLAYING(
+        id = "now_playing",
+        titleRes = R.string.setcat_now_playing,
+        subtitleRes = R.string.player_settings_summary,
+        icon = Icons.Rounded.GraphicEq
+    ),
     PLAYBACK(
         id = "playback",
         titleRes = R.string.settings_category_playback_title,

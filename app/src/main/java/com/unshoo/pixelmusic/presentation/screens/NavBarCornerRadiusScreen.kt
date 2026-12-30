@@ -81,14 +81,16 @@ fun NavBarCornerRadiusScreen(
 ) {
     val uiState by settingsViewModel.uiState.collectAsStateWithLifecycle()
     val isFullWidth = uiState.navBarStyle == NavBarStyle.FULL_WIDTH
-    
+
     NavBarCornerRadiusContent(
         initialRadius = uiState.navBarCornerRadius.toFloat(),
         onRadiusChange = { settingsViewModel.setNavBarCornerRadius(it) },
         onDone = { navController.popBackStack() },
         onBack = { navController.popBackStack() },
         isFullWidth = isFullWidth,
-        isCompactMode = uiState.navBarCompactMode
+        isCompactMode = uiState.navBarCompactMode,
+        navBarStyle = uiState.navBarStyle,
+        showExplore = !uiState.localModeEnabled,
     )
 }
 
@@ -100,7 +102,9 @@ fun NavBarCornerRadiusContent(
     onDone: () -> Unit,
     onBack: () -> Unit,
     isFullWidth: Boolean,
-    isCompactMode: Boolean = false
+    isCompactMode: Boolean = false,
+    navBarStyle: String = if (isFullWidth) NavBarStyle.FULL_WIDTH else NavBarStyle.DEFAULT,
+    showExplore: Boolean = true,
 ) {
     fun Float.safeRadius(): Float =
         coerceIn(MIN_NAV_BAR_CORNER_RADIUS.toFloat(), MAX_NAV_BAR_CORNER_RADIUS.toFloat())
@@ -315,44 +319,23 @@ fun NavBarCornerRadiusContent(
                     }
                 }
 
-                // Placeholder
+                // Live navigation bar preview showing the exact style, icons, and corner radius.
                 val bottomPadding = paddingValues.calculateBottomPadding()
-                val previewHeight = resolveNavBarSurfaceHeight(
-                    navBarStyle = if (isFullWidth) NavBarStyle.FULL_WIDTH else NavBarStyle.DEFAULT,
-                    systemNavBarInset = bottomPadding,
-                    compactMode = isCompactMode
-                )
-                Surface(
+                val previewStyle = if (navBarStyle == NavBarStyle.FLOATING_PILL) NavBarStyle.FLOATING_PILL
+                    else if (isFullWidth) NavBarStyle.FULL_WIDTH else NavBarStyle.DEFAULT
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(previewHeight)
-                        .padding(horizontal = if (isFullWidth) 0.dp else bottomPadding), // Full Width: No horizontal padding
-                    color = MaterialTheme.colorScheme.onBackground,
-                    shape = if (isFullWidth) {
-                        AbsoluteSmoothCornerShape(
-                            cornerRadiusTL = sliderValue.dp, // Customize TOP
-                            smoothnessAsPercentTL = 60,
-                            cornerRadiusTR = sliderValue.dp, // Customize TOP
-                            smoothnessAsPercentTR = 60,
-                            cornerRadiusBL = 0.dp, // Fixed BOTTOM
-                            smoothnessAsPercentBL = 60,
-                            cornerRadiusBR = 0.dp, // Fixed BOTTOM
-                            smoothnessAsPercentBR = 60
-                        )
-                    } else {
-                        AbsoluteSmoothCornerShape(
-                            cornerRadiusTL = 10.dp,
-                            smoothnessAsPercentTL = 60,
-                            cornerRadiusTR = 10.dp,
-                            smoothnessAsPercentTR = 60,
-                            cornerRadiusBL = sliderValue.dp,
-                            smoothnessAsPercentBL = 60,
-                            cornerRadiusBR = sliderValue.dp,
-                            smoothnessAsPercentBR = 60
-                        )
-                    }
+                        .padding(bottom = if (isFullWidth) 0.dp else 4.dp),
                 ) {
-
+                    NavBarPreviewBar(
+                        style = previewStyle,
+                        compactMode = isCompactMode,
+                        cornerRadiusDp = sliderValue.toInt(),
+                        showExplore = showExplore,
+                        scheme = MaterialTheme.colorScheme,
+                        bottomInset = if (isFullWidth) bottomPadding else 0.dp,
+                    )
                 }
             }
         }

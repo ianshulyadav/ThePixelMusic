@@ -412,6 +412,34 @@ fun AppNavigation(
                 }
             }
             composable(
+                Screen.PlayerLayoutStyle.route,
+                enterTransition = { enterTransition() },
+                exitTransition = { exitTransition() },
+                popEnterTransition = { popEnterTransition() },
+                popExitTransition = { popExitTransition() },
+            ) {
+                ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
+                    com.unshoo.pixelmusic.presentation.screens.PlayerLayoutStyleScreen(
+                        playerViewModel = playerViewModel,
+                        onBackClick = { navController.popBackStackSafely() }
+                    )
+                }
+            }
+            composable(
+                Screen.NavBarStyle.route,
+                enterTransition = { enterTransition() },
+                exitTransition = { exitTransition() },
+                popEnterTransition = { popEnterTransition() },
+                popExitTransition = { popExitTransition() },
+            ) {
+                ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
+                    com.unshoo.pixelmusic.presentation.screens.NavBarStyleScreen(
+                        playerViewModel = playerViewModel,
+                        onBackClick = { navController.popBackStackSafely() }
+                    )
+                }
+            }
+            composable(
                 Screen.PaletteStyle.route,
                 enterTransition = { enterTransition() },
                 exitTransition = { exitTransition() },

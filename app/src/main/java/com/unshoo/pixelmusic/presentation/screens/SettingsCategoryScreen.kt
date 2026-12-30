@@ -847,16 +847,157 @@ fun SettingsCategoryScreen(
                                 )
                             }
                         }
-                        SettingsCategory.APPEARANCE -> {
-                            val useSmoothCorners by settingsViewModel.useSmoothCorners.collectAsStateWithLifecycle()
-                            val highRefreshRate by settingsViewModel.highRefreshRate.collectAsStateWithLifecycle()
-                            val showScrollbar by settingsViewModel.showScrollbar.collectAsStateWithLifecycle()
+                        SettingsCategory.NOW_PLAYING -> {
                             val seekerAnimationEnabled by settingsViewModel.seekerAnimationEnabled.collectAsStateWithLifecycle()
                             val seekerAnimationDurationMs by settingsViewModel.seekerAnimationDurationMs.collectAsStateWithLifecycle()
                             var seekerDurationDraft by remember(categoryId, seekerAnimationDurationMs) {
                                 mutableStateOf(seekerAnimationDurationMs.toFloat())
                             }
 
+                            SettingsSubsection(title = stringResource(R.string.player_style_group)) {
+                                ThemeSelectorItem(
+                                    label = stringResource(R.string.setcat_player_theme_label),
+                                    description = stringResource(R.string.setcat_player_theme_desc),
+                                    options = mapOf(
+                                        ThemePreference.ALBUM_ART to stringResource(R.string.setcat_player_theme_album_art),
+                                        ThemePreference.GLOBAL to stringResource(R.string.setcat_player_theme_global),
+                                        ThemePreference.DYNAMIC to stringResource(R.string.setcat_player_theme_dynamic)
+                                    ),
+                                    selectedKey = uiState.playerThemePreference,
+                                    onSelectionChanged = { settingsViewModel.setPlayerThemePreference(it) },
+                                    leadingIcon = { Icon(Icons.Outlined.PlayCircle, null, tint = MaterialTheme.colorScheme.secondary) }
+                                )
+                                SettingsItem(
+                                    title = stringResource(R.string.setcat_album_art_palette_title),
+                                    subtitle = stringResource(R.string.setcat_album_art_palette_subtitle, uiState.albumArtPaletteStyle.label),
+                                    leadingIcon = { Icon(Icons.Outlined.Style, null, tint = MaterialTheme.colorScheme.secondary) },
+                                    trailingIcon = { Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                                    onClick = { navController.navigateSafely(Screen.PaletteStyle.route) }
+                                )
+                                PlayerLayoutItem {
+                                    navController.navigateSafely(Screen.PlayerLayoutStyle.route)
+                                }
+                            }
+                            SettingsSubsection(title = stringResource(R.string.player_art_group)) {
+                                ThemeSelectorItem(
+                                    label = stringResource(R.string.setcat_carousel_style_label),
+                                    description = stringResource(R.string.setcat_carousel_style_desc),
+                                    options = mapOf(
+                                        CarouselStyle.NO_PEEK to stringResource(R.string.setcat_carousel_no_peek),
+                                        CarouselStyle.ONE_PEEK to stringResource(R.string.setcat_carousel_one_peek)
+                                    ),
+                                    selectedKey = uiState.carouselStyle,
+                                    onSelectionChanged = { settingsViewModel.setCarouselStyle(it) },
+                                    leadingIcon = { Icon(painterResource(R.drawable.rounded_view_carousel_24), null, tint = MaterialTheme.colorScheme.secondary) }
+                                )
+                                SwitchSettingItem(
+                                    title = stringResource(R.string.setcat_show_player_file_info_title),
+                                    subtitle = stringResource(R.string.setcat_show_player_file_info_subtitle),
+                                    checked = uiState.showPlayerFileInfo,
+                                    onCheckedChange = { settingsViewModel.setShowPlayerFileInfo(it) },
+                                    leadingIcon = { Icon(painterResource(R.drawable.rounded_attach_file_24), null, tint = MaterialTheme.colorScheme.secondary) }
+                                )
+                                SwitchSettingItem(
+                                    title = stringResource(R.string.setcat_telegram_artwork_title),
+                                    subtitle = stringResource(R.string.setcat_telegram_artwork_desc),
+                                    checked = uiState.telegramUseOnlineAlbumArt,
+                                    onCheckedChange = settingsViewModel::setTelegramUseOnlineAlbumArt,
+                                    leadingIcon = { Icon(Icons.Outlined.Album, null, tint = MaterialTheme.colorScheme.secondary) }
+                                )
+                            }
+                            SettingsSubsection(title = stringResource(R.string.player_controls_group)) {
+                                run {
+                                    val ctx = LocalContext.current
+                                    val prefScope = rememberCoroutineScope()
+                                    val morphControls by com.unshoo.pixelmusic.presentation.components.rememberBooleanPreference(
+                                        ctx, com.unshoo.pixelmusic.presentation.components.UiEffectPreferenceKeys.FULL_PLAYER_MORPH_CONTROLS, true
+                                    )
+                                    SwitchSettingItem(
+                                        title = stringResource(R.string.ui_label_animate_controls_on_open),
+                                        subtitle = stringResource(R.string.ui_label_smoothly_morph_album_art_title_and_playback_controls_from_the_min),
+                                        checked = morphControls,
+                                        onCheckedChange = { enabled ->
+                                            prefScope.launch {
+                                                ctx.applicationContext.setBooleanPreference(
+                                                    com.unshoo.pixelmusic.presentation.components.UiEffectPreferenceKeys.FULL_PLAYER_MORPH_CONTROLS,
+                                                    enabled
+                                                )
+                                            }
+                                        },
+                                        leadingIcon = { Icon(Icons.Rounded.GraphicEq, null, tint = MaterialTheme.colorScheme.secondary) }
+                                    )
+                                }
+                                run {
+                                    val ctx = LocalContext.current
+                                    val prefScope = rememberCoroutineScope()
+                                    val fullscreen by com.unshoo.pixelmusic.presentation.components.rememberBooleanPreference(
+                                        ctx, com.unshoo.pixelmusic.presentation.components.UiEffectPreferenceKeys.FULL_PLAYER_FULLSCREEN, true
+                                    )
+                                    SwitchSettingItem(
+                                        title = stringResource(R.string.setcat_fullscreen_player_title),
+                                        subtitle = stringResource(R.string.setcat_fullscreen_player_subtitle),
+                                        checked = fullscreen,
+                                        onCheckedChange = { enabled ->
+                                            prefScope.launch {
+                                                ctx.applicationContext.setBooleanPreference(
+                                                    com.unshoo.pixelmusic.presentation.components.UiEffectPreferenceKeys.FULL_PLAYER_FULLSCREEN,
+                                                    enabled
+                                                )
+                                            }
+                                        },
+                                        leadingIcon = { Icon(Icons.Rounded.Fullscreen, null, tint = MaterialTheme.colorScheme.secondary) }
+                                    )
+                                }
+                                SwitchSettingItem(
+                                    title = stringResource(R.string.settings_seeker_animation_title),
+                                    subtitle = stringResource(R.string.settings_seeker_animation_desc),
+                                    checked = seekerAnimationEnabled,
+                                    onCheckedChange = settingsViewModel::setSeekerAnimationEnabled,
+                                    leadingIcon = { Icon(Icons.Rounded.LinearScale, null, tint = MaterialTheme.colorScheme.secondary) }
+                                )
+                                AnimatedVisibility(
+                                    visible = seekerAnimationEnabled,
+                                    enter = expandVertically(animationSpec = spring(dampingRatio = 0.8f, stiffness = 400f)) +
+                                        fadeIn(animationSpec = spring(stiffness = 400f)),
+                                    exit = shrinkVertically(animationSpec = spring(stiffness = 500f)) +
+                                        fadeOut(animationSpec = spring(stiffness = 500f))
+                                ) {
+                                    SliderSettingsItem(
+                                        label = stringResource(R.string.settings_seeker_animation_duration_label),
+                                        value = seekerDurationDraft,
+                                        valueRange = com.unshoo.pixelmusic.data.preferences.MIN_SEEKER_ANIMATION_DURATION_MS.toFloat()..
+                                            com.unshoo.pixelmusic.data.preferences.MAX_SEEKER_ANIMATION_DURATION_MS.toFloat(),
+                                        steps = 20,
+                                        onValueChange = { raw ->
+                                            seekerDurationDraft = (((raw / 50f).roundToInt()) * 50)
+                                                .coerceIn(
+                                                    com.unshoo.pixelmusic.data.preferences.MIN_SEEKER_ANIMATION_DURATION_MS,
+                                                    com.unshoo.pixelmusic.data.preferences.MAX_SEEKER_ANIMATION_DURATION_MS
+                                                )
+                                                .toFloat()
+                                        },
+                                        onValueChangeFinished = {
+                                            val selected = seekerDurationDraft.toInt()
+                                            if (selected != seekerAnimationDurationMs) {
+                                                settingsViewModel.setSeekerAnimationDurationMs(selected)
+                                            }
+                                        },
+                                        valueText = { value ->
+                                            val ms = value.toInt()
+                                            if (ms == com.unshoo.pixelmusic.data.preferences.DEFAULT_SEEKER_ANIMATION_DURATION_MS) {
+                                                "${ms}ms (${context.getString(R.string.settings_seeker_animation_duration_default)})"
+                                            } else {
+                                                "${ms}ms"
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                        SettingsCategory.APPEARANCE -> {
+                            val useSmoothCorners by settingsViewModel.useSmoothCorners.collectAsStateWithLifecycle()
+                            val highRefreshRate by settingsViewModel.highRefreshRate.collectAsStateWithLifecycle()
+                            val showScrollbar by settingsViewModel.showScrollbar.collectAsStateWithLifecycle()
                             SettingsSubsection(title = stringResource(R.string.tab_home)) {
                                 SettingsItem(
                                     title = stringResource(R.string.customize_home_title),
@@ -965,205 +1106,122 @@ fun SettingsCategoryScreen(
                                 )
                             }
 
-                            SettingsSubsection(title = stringResource(R.string.setcat_now_playing)) {
-                                run {
-                                    val ctx = LocalContext.current
-                                    val prefScope = rememberCoroutineScope()
-                                    val expressiveLayout by com.unshoo.pixelmusic.presentation.components.rememberBooleanPreference(
-                                        ctx, com.unshoo.pixelmusic.presentation.components.UiEffectPreferenceKeys.NOW_PLAYING_EXPRESSIVE_LAYOUT, false
-                                    )
-                                    val kineticLayout by com.unshoo.pixelmusic.presentation.components.rememberBooleanPreference(
-                                        ctx, com.unshoo.pixelmusic.presentation.components.UiEffectPreferenceKeys.NOW_PLAYING_KINETIC_LAYOUT, false
-                                    )
-                                    ThemeSelectorItem(
-                                        label = stringResource(R.string.setcat_now_playing_layout_label),
-                                        description = stringResource(R.string.setcat_now_playing_layout_desc),
-                                        options = mapOf(
-                                            "classic" to stringResource(R.string.setcat_now_playing_layout_classic),
-                                            "expressive" to stringResource(R.string.setcat_now_playing_layout_expressive),
-                                            "kinetic" to stringResource(R.string.setcat_now_playing_layout_kinetic)
-                                        ),
-                                        selectedKey = when {
-                                            kineticLayout -> "kinetic"
-                                            expressiveLayout -> "expressive"
-                                            else -> "classic"
-                                        },
-                                        onSelectionChanged = { key ->
-                                            prefScope.launch {
-                                                ctx.applicationContext.setBooleanPreference(
-                                                    com.unshoo.pixelmusic.presentation.components.UiEffectPreferenceKeys.NOW_PLAYING_EXPRESSIVE_LAYOUT,
-                                                    key == "expressive"
-                                                )
-                                                ctx.applicationContext.setBooleanPreference(
-                                                    com.unshoo.pixelmusic.presentation.components.UiEffectPreferenceKeys.NOW_PLAYING_KINETIC_LAYOUT,
-                                                    key == "kinetic"
-                                                )
-                                            }
-                                        },
-                                        leadingIcon = { Icon(Icons.Outlined.Layers, null, tint = MaterialTheme.colorScheme.secondary) }
-                                    )
-                                    val morphControls by com.unshoo.pixelmusic.presentation.components.rememberBooleanPreference(
-                                        ctx, com.unshoo.pixelmusic.presentation.components.UiEffectPreferenceKeys.FULL_PLAYER_MORPH_CONTROLS, true
-                                    )
-                                    SwitchSettingItem(
-                                        title = stringResource(R.string.ui_label_animate_controls_on_open),
-                                        subtitle = stringResource(R.string.ui_label_smoothly_morph_album_art_title_and_playback_controls_from_the_min),
-                                        checked = morphControls,
-                                        onCheckedChange = { enabled ->
-                                            prefScope.launch {
-                                                ctx.applicationContext.setBooleanPreference(
-                                                    com.unshoo.pixelmusic.presentation.components.UiEffectPreferenceKeys.FULL_PLAYER_MORPH_CONTROLS,
-                                                    enabled
-                                                )
-                                            }
-                                        },
-                                        leadingIcon = { Icon(Icons.Rounded.GraphicEq, null, tint = MaterialTheme.colorScheme.secondary) }
-                                    )
-                                }
-                                ThemeSelectorItem(
-                                    label = stringResource(R.string.setcat_player_theme_label),
-                                    description = stringResource(R.string.setcat_player_theme_desc),
-                                    options = mapOf(
-                                        ThemePreference.ALBUM_ART to stringResource(R.string.setcat_player_theme_album_art),
-                                        ThemePreference.GLOBAL to stringResource(R.string.setcat_player_theme_global),
-                                        ThemePreference.DYNAMIC to stringResource(R.string.setcat_player_theme_dynamic)
-                                    ),
-                                    selectedKey = uiState.playerThemePreference,
-                                    onSelectionChanged = { settingsViewModel.setPlayerThemePreference(it) },
-                                    leadingIcon = { Icon(Icons.Outlined.PlayCircle, null, tint = MaterialTheme.colorScheme.secondary) }
-                                )
-                                SwitchSettingItem(
-                                    title = stringResource(R.string.setcat_show_player_file_info_title),
-                                    subtitle = stringResource(R.string.setcat_show_player_file_info_subtitle),
-                                    checked = uiState.showPlayerFileInfo,
-                                    onCheckedChange = { settingsViewModel.setShowPlayerFileInfo(it) },
-                                    leadingIcon = { Icon(painterResource(R.drawable.rounded_attach_file_24), null, tint = MaterialTheme.colorScheme.secondary) }
-                                )
-                                run {
-                                    val ctx = LocalContext.current
-                                    val prefScope = rememberCoroutineScope()
-                                    val fullscreen by com.unshoo.pixelmusic.presentation.components.rememberBooleanPreference(
-                                        ctx, com.unshoo.pixelmusic.presentation.components.UiEffectPreferenceKeys.FULL_PLAYER_FULLSCREEN, true
-                                    )
-                                    SwitchSettingItem(
-                                        title = stringResource(R.string.setcat_fullscreen_player_title),
-                                        subtitle = stringResource(R.string.setcat_fullscreen_player_subtitle),
-                                        checked = fullscreen,
-                                        onCheckedChange = { enabled ->
-                                            prefScope.launch {
-                                                ctx.applicationContext.setBooleanPreference(
-                                                    com.unshoo.pixelmusic.presentation.components.UiEffectPreferenceKeys.FULL_PLAYER_FULLSCREEN,
-                                                    enabled
-                                                )
-                                            }
-                                        },
-                                        leadingIcon = { Icon(Icons.Rounded.Fullscreen, null, tint = MaterialTheme.colorScheme.secondary) }
-                                    )
-                                }
-                                SwitchSettingItem(
-                                    title = stringResource(R.string.setcat_telegram_artwork_title),
-                                    subtitle = stringResource(R.string.setcat_telegram_artwork_desc),
-                                    checked = uiState.telegramUseOnlineAlbumArt,
-                                    onCheckedChange = settingsViewModel::setTelegramUseOnlineAlbumArt,
-                                    leadingIcon = { Icon(Icons.Outlined.Album, null, tint = MaterialTheme.colorScheme.secondary) }
-                                )
-                                SettingsItem(
-                                    title = stringResource(R.string.setcat_album_art_palette_title),
-                                    subtitle = stringResource(R.string.setcat_album_art_palette_subtitle, uiState.albumArtPaletteStyle.label),
-                                    leadingIcon = { Icon(Icons.Outlined.Style, null, tint = MaterialTheme.colorScheme.secondary) },
-                                    trailingIcon = { Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
-                                    onClick = { navController.navigateSafely(Screen.PaletteStyle.route) }
-                                )
-                                ThemeSelectorItem(
-                                    label = stringResource(R.string.setcat_carousel_style_label),
-                                    description = stringResource(R.string.setcat_carousel_style_desc),
-                                    options = mapOf(
-                                        CarouselStyle.NO_PEEK to stringResource(R.string.setcat_carousel_no_peek),
-                                        CarouselStyle.ONE_PEEK to stringResource(R.string.setcat_carousel_one_peek)
-                                    ),
-                                    selectedKey = uiState.carouselStyle,
-                                    onSelectionChanged = { settingsViewModel.setCarouselStyle(it) },
-                                    leadingIcon = { Icon(painterResource(R.drawable.rounded_view_carousel_24), null, tint = MaterialTheme.colorScheme.secondary) }
-                                )
-                                SwitchSettingItem(
-                                    title = stringResource(R.string.settings_seeker_animation_title),
-                                    subtitle = stringResource(R.string.settings_seeker_animation_desc),
-                                    checked = seekerAnimationEnabled,
-                                    onCheckedChange = settingsViewModel::setSeekerAnimationEnabled,
-                                    leadingIcon = { Icon(Icons.Rounded.LinearScale, null, tint = MaterialTheme.colorScheme.secondary) }
-                                )
-                                AnimatedVisibility(
-                                    visible = seekerAnimationEnabled,
-                                    enter = expandVertically(animationSpec = spring(dampingRatio = 0.8f, stiffness = 400f)) +
-                                        fadeIn(animationSpec = spring(stiffness = 400f)),
-                                    exit = shrinkVertically(animationSpec = spring(stiffness = 500f)) +
-                                        fadeOut(animationSpec = spring(stiffness = 500f))
-                                ) {
-                                    SliderSettingsItem(
-                                        label = stringResource(R.string.settings_seeker_animation_duration_label),
-                                        value = seekerDurationDraft,
-                                        valueRange = com.unshoo.pixelmusic.data.preferences.MIN_SEEKER_ANIMATION_DURATION_MS.toFloat()..
-                                            com.unshoo.pixelmusic.data.preferences.MAX_SEEKER_ANIMATION_DURATION_MS.toFloat(),
-                                        steps = 20,
-                                        onValueChange = { raw ->
-                                            seekerDurationDraft = (((raw / 50f).roundToInt()) * 50)
-                                                .coerceIn(
-                                                    com.unshoo.pixelmusic.data.preferences.MIN_SEEKER_ANIMATION_DURATION_MS,
-                                                    com.unshoo.pixelmusic.data.preferences.MAX_SEEKER_ANIMATION_DURATION_MS
-                                                )
-                                                .toFloat()
-                                        },
-                                        onValueChangeFinished = {
-                                            val selected = seekerDurationDraft.toInt()
-                                            if (selected != seekerAnimationDurationMs) {
-                                                settingsViewModel.setSeekerAnimationDurationMs(selected)
-                                            }
-                                        },
-                                        valueText = { value ->
-                                            val ms = value.toInt()
-                                            if (ms == com.unshoo.pixelmusic.data.preferences.DEFAULT_SEEKER_ANIMATION_DURATION_MS) {
-                                                "${ms}ms (${context.getString(R.string.settings_seeker_animation_duration_default)})"
-                                            } else {
-                                                "${ms}ms"
-                                            }
-                                        }
-                                    )
-                                }
-                            }
-
+                            SettingsItem(
+                                title = stringResource(R.string.setcat_now_playing),
+                                subtitle = stringResource(R.string.player_settings_summary),
+                                leadingIcon = { Icon(Icons.Outlined.PlayCircle, null, tint = MaterialTheme.colorScheme.secondary) },
+                                trailingIcon = { Icon(Icons.Rounded.ChevronRight, null) },
+                                shape = RoundedCornerShape(24.dp),
+                                onClick = { navController.navigateSafely(Screen.SettingsCategory.createRoute(SettingsCategory.NOW_PLAYING.id)) }
+                            )
+                            Spacer(Modifier.height(14.dp))
                             SettingsSubsection(title = stringResource(R.string.setcat_navigation_bar)) {
-                                ThemeSelectorItem(
-                                    label = stringResource(R.string.setcat_navbar_style_label),
-                                    description = stringResource(R.string.setcat_navbar_style_desc),
-                                    options = mapOf(
-                                        NavBarStyle.DEFAULT to stringResource(R.string.setcat_navbar_style_default),
-                                        NavBarStyle.FULL_WIDTH to stringResource(R.string.setcat_navbar_style_full_width),
-                                        NavBarStyle.FLOATING_PILL to stringResource(R.string.setcat_navbar_style_floating_pill)
-                                    ),
-                                    selectedKey = uiState.navBarStyle,
-                                    onSelectionChanged = { settingsViewModel.setNavBarStyle(it) },
-                                    leadingIcon = { Icon(Icons.Outlined.Style, null, tint = MaterialTheme.colorScheme.secondary) }
+                                val isExpressiveNav = uiState.navBarStyle == NavBarStyle.FLOATING_PILL
+                                val collapseOnScroll by settingsViewModel.navBarCollapseOnScroll.collectAsStateWithLifecycle()
+                                val alwaysCollapsed by settingsViewModel.navBarAlwaysCollapsed.collectAsStateWithLifecycle()
+
+                                NavBarStyleItem(
+                                    style = uiState.navBarStyle,
+                                    onClick = { navController.navigateSafely(Screen.NavBarStyle.route) },
                                 )
                                 SwitchSettingItem(
                                     title = stringResource(R.string.setcat_compact_mode_title),
                                     subtitle = stringResource(R.string.setcat_compact_mode_subtitle),
                                     checked = uiState.navBarCompactMode,
+                                    enabled = true,
                                     onCheckedChange = { settingsViewModel.setNavBarCompactMode(it) },
                                     leadingIcon = {
                                         Icon(
                                             painterResource(R.drawable.rounded_view_week_24),
                                             null,
-                                            tint = MaterialTheme.colorScheme.secondary
+                                            tint = MaterialTheme.colorScheme.secondary,
                                         )
+                                    },
+                                )
+                                Surface(
+                                    onClick = { if (!isExpressiveNav) navController.navigateSafely("nav_bar_corner_radius") },
+                                    enabled = !isExpressiveNav,
+                                    color = MaterialTheme.colorScheme.surfaceContainer,
+                                    shape = RoundedCornerShape(4.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .settingsHighlight(stringResource(R.string.setcat_navbar_corner_title)),
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(16.dp).fillMaxWidth(),
+                                    ) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .size(48.dp)
+                                                .clip(androidx.compose.foundation.shape.CircleShape)
+                                                .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)),
+                                        ) {
+                                            Icon(
+                                                painterResource(R.drawable.rounded_rounded_corner_24),
+                                                null,
+                                                tint = MaterialTheme.colorScheme.secondary,
+                                            )
+                                        }
+                                        Spacer(Modifier.width(16.dp))
+                                        Column(
+                                            modifier = Modifier.weight(1f).padding(end = 8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.setcat_navbar_corner_title),
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (!isExpressiveNav) MaterialTheme.colorScheme.onSurface
+                                                    else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                                            )
+                                            Text(
+                                                text = stringResource(R.string.setcat_navbar_corner_subtitle),
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = if (!isExpressiveNav) MaterialTheme.colorScheme.onSurfaceVariant
+                                                    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                            )
+                                        }
+                                        Box(modifier = Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                Icons.Rounded.ChevronRight,
+                                                null,
+                                                tint = if (!isExpressiveNav) MaterialTheme.colorScheme.onSurfaceVariant
+                                                    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                                            )
+                                        }
                                     }
-                                )
-                                SettingsItem(
-                                    title = stringResource(R.string.setcat_navbar_corner_title),
-                                    subtitle = stringResource(R.string.setcat_navbar_corner_subtitle),
-                                    leadingIcon = { Icon(painterResource(R.drawable.rounded_rounded_corner_24), null, tint = MaterialTheme.colorScheme.secondary) },
-                                    trailingIcon = { Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
-                                    onClick = { navController.navigateSafely("nav_bar_corner_radius") }
-                                )
+                                }
+                                if (isExpressiveNav) {
+                                    SwitchSettingItem(
+                                        title = stringResource(R.string.navbar_collapse_on_scroll_title),
+                                        subtitle = stringResource(R.string.navbar_collapse_on_scroll_desc),
+                                        checked = collapseOnScroll,
+                                        enabled = !alwaysCollapsed,
+                                        onCheckedChange = { settingsViewModel.setNavBarCollapseOnScroll(it) },
+                                        leadingIcon = {
+                                            Icon(
+                                                painterResource(R.drawable.rounded_view_week_24),
+                                                null,
+                                                tint = MaterialTheme.colorScheme.secondary,
+                                            )
+                                        },
+                                    )
+                                    SwitchSettingItem(
+                                        title = stringResource(R.string.navbar_always_collapsed_title),
+                                        subtitle = stringResource(R.string.navbar_always_collapsed_desc),
+                                        checked = alwaysCollapsed,
+                                        onCheckedChange = { settingsViewModel.setNavBarAlwaysCollapsed(it) },
+                                        leadingIcon = {
+                                            Icon(
+                                                painterResource(R.drawable.rounded_view_week_24),
+                                                null,
+                                                tint = MaterialTheme.colorScheme.secondary,
+                                            )
+                                        },
+                                    )
+                                }
                             }
 
                             SettingsSubsection(title = stringResource(R.string.setcat_animated_canvas_section)) {

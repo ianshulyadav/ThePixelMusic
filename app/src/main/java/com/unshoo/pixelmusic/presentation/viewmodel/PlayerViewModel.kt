@@ -777,6 +777,20 @@ class PlayerViewModel @Inject constructor(
             initialValue = false
         )
 
+    val navBarCollapseOnScroll: StateFlow<Boolean> = userPreferencesRepository.navBarCollapseOnScrollFlow
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = true
+        )
+
+    val navBarAlwaysCollapsed: StateFlow<Boolean> = userPreferencesRepository.navBarAlwaysCollapsedFlow
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = false
+        )
+
     val libraryNavigationMode: StateFlow<String> = userPreferencesRepository.libraryNavigationModeFlow
         .stateIn(
             scope = viewModelScope,

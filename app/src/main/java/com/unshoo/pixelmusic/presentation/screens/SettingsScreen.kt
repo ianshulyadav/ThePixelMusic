@@ -270,7 +270,8 @@ fun SettingsScreen(
                         it != SettingsCategory.ABOUT && 
                         it != SettingsCategory.DEVICE_CAPABILITIES &&
                         it != SettingsCategory.LISTENBRAINZ &&
-                        it != SettingsCategory.LOSSLESS_SOURCES
+                        it != SettingsCategory.LOSSLESS_SOURCES &&
+                        it != SettingsCategory.NOW_PLAYING
                     }
 
                     // Local Mode: online-only rows (accounts, cloud downloads) are hidden.
@@ -772,7 +773,7 @@ private fun getCategoryColors(category: SettingsCategory, isDark: Boolean): Pair
             SettingsCategory.LIBRARY -> Color(0xFF004A77) to Color(0xFFC2E7FF) 
             SettingsCategory.CONTENT -> Color(0xFF005049) to Color(0xFF88FFD9)
             SettingsCategory.APPEARANCE -> Color(0xFF7D5260) to Color(0xFFFFD8E4) 
-            SettingsCategory.PLAYBACK -> Color(0xFF633B48) to Color(0xFFFFD8EC) 
+            SettingsCategory.NOW_PLAYING, SettingsCategory.PLAYBACK -> Color(0xFF633B48) to Color(0xFFFFD8EC)
             SettingsCategory.BEHAVIOR -> Color(0xFF3E4C63) to Color(0xFFD7E3FF)
             SettingsCategory.AI_INTEGRATION -> Color(0xFF004F58) to Color(0xFF88FAFF) 
             SettingsCategory.BACKUP_RESTORE -> Color(0xFF3B4869) to Color(0xFFD9E2FF)
@@ -789,7 +790,7 @@ private fun getCategoryColors(category: SettingsCategory, isDark: Boolean): Pair
             SettingsCategory.LIBRARY -> Color(0xFFD7E3FF) to Color(0xFF005AC1)
             SettingsCategory.CONTENT -> Color(0xFF88FFD9) to Color(0xFF005049)
             SettingsCategory.APPEARANCE -> Color(0xFFFFD8E4) to Color(0xFF631835)
-            SettingsCategory.PLAYBACK -> Color(0xFFFFD8EC) to Color(0xFF631B4B)
+            SettingsCategory.NOW_PLAYING, SettingsCategory.PLAYBACK -> Color(0xFFFFD8EC) to Color(0xFF631B4B)
             SettingsCategory.BEHAVIOR -> Color(0xFFD7E3FF) to Color(0xFF253347)
             SettingsCategory.AI_INTEGRATION -> Color(0xFFCCE8EA) to Color(0xFF004F58)
             SettingsCategory.BACKUP_RESTORE -> Color(0xFFD9E2FF) to Color(0xFF27304E)

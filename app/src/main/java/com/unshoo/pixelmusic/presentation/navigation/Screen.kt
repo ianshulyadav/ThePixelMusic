@@ -16,6 +16,8 @@ sealed class Screen(val route: String) {
             if (highlight.isNullOrBlank()) "settings_category/$categoryId"
             else "settings_category/$categoryId?highlight=${android.net.Uri.encode(highlight)}"
     }
+    object PlayerLayoutStyle : Screen("player_layout_settings")
+    object NavBarStyle : Screen("nav_bar_style_settings")
     object PaletteStyle : Screen("palette_style_settings")
     object Experimental : Screen("experimental_settings")
     object NavBarCrRad : Screen("nav_bar_corner_radius")

@@ -283,6 +283,8 @@ constructor(
         val NAV_BAR_CORNER_RADIUS = intPreferencesKey("nav_bar_corner_radius")
         val NAV_BAR_STYLE = stringPreferencesKey("nav_bar_style")
         val NAV_BAR_COMPACT_MODE = booleanPreferencesKey("nav_bar_compact_mode")
+        val NAV_BAR_COLLAPSE_ON_SCROLL = booleanPreferencesKey("nav_bar_collapse_on_scroll")
+        val NAV_BAR_ALWAYS_COLLAPSED = booleanPreferencesKey("nav_bar_always_collapsed")
         val NAV_BAR_HEIGHT_OFFSET = intPreferencesKey("nav_bar_height_offset")
         val CAROUSEL_STYLE = stringPreferencesKey("carousel_style")
         val LIBRARY_NAVIGATION_MODE = stringPreferencesKey("library_navigation_mode")
@@ -2101,6 +2103,44 @@ constructor(
     suspend fun setNavBarCompactMode(enabled: Boolean) {
         dataStore.edit { preferences ->
             preferences[PreferencesKeys.NAV_BAR_COMPACT_MODE] = enabled
+        }
+    }
+
+    val navBarCollapseOnScrollFlow: Flow<Boolean> =
+        dataStore.data.map { preferences ->
+            preferences[PreferencesKeys.NAV_BAR_COLLAPSE_ON_SCROLL] ?: true
+        }
+
+    suspend fun setNavBarCollapseOnScroll(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.NAV_BAR_COLLAPSE_ON_SCROLL] = enabled
+        }
+    }
+
+    val navBarAlwaysCollapsedFlow: Flow<Boolean> =
+        dataStore.data.map { preferences ->
+            preferences[PreferencesKeys.NAV_BAR_ALWAYS_COLLAPSED] ?: false
+        }
+
+    suspend fun setNavBarAlwaysCollapsed(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.NAV_BAR_ALWAYS_COLLAPSED] = enabled
+        }
+    }
+
+    suspend fun applyNavBarSettings(
+        style: String,
+        compactMode: Boolean,
+        cornerRadius: Int,
+        collapseOnScroll: Boolean,
+        alwaysCollapsed: Boolean,
+    ) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.NAV_BAR_STYLE] = style
+            preferences[PreferencesKeys.NAV_BAR_COMPACT_MODE] = compactMode
+            preferences[PreferencesKeys.NAV_BAR_CORNER_RADIUS] = sanitizeNavBarCornerRadius(cornerRadius)
+            preferences[PreferencesKeys.NAV_BAR_COLLAPSE_ON_SCROLL] = collapseOnScroll
+            preferences[PreferencesKeys.NAV_BAR_ALWAYS_COLLAPSED] = alwaysCollapsed
         }
     }
 
