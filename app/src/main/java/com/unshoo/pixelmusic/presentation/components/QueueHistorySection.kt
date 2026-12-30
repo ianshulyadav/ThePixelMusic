@@ -100,8 +100,14 @@ internal fun QueueHistorySection(
 
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val cardWidth = (maxWidth - 32.dp).coerceIn(1.dp, 312.dp)
+            val shadowsEnabled = com.unshoo.pixelmusic.ui.theme.LocalShadowsEnabled.current
             LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = if (shadowsEnabled) 2.dp else 0.dp,
+                    bottom = if (shadowsEnabled) 4.dp else 0.dp,
+                ),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 items(entries, key = { it.id }, contentType = { "queue_history" }) { entry ->
@@ -147,6 +153,11 @@ private fun QueueHistoryCard(
         modifier = Modifier.width(width),
         shape = RoundedCornerShape(28.dp),
         colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer),
+        elevation = CardDefaults.cardElevation(
+            defaultElevation = com.unshoo.pixelmusic.ui.theme.rememberMinimalShadow(
+                com.unshoo.pixelmusic.ui.theme.MinimalShadows.Card
+            )
+        ),
     ) {
         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             val tile = RoundedCornerShape(14.dp)

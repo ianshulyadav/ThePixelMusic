@@ -686,7 +686,9 @@ private fun InboxTabEditorRow(
         shape = CircleShape,
         color = if (visible) colors.surfaceVariant else colors.surfaceContainerLowest,
         contentColor = colors.onSurface,
-        shadowElevation = if (isDragging) 6.dp else 0.dp,
+        shadowElevation = if (isDragging) com.unshoo.pixelmusic.ui.theme.rememberMinimalShadow(
+            com.unshoo.pixelmusic.ui.theme.MinimalShadows.Floating
+        ) else 0.dp,
     ) {
         Row(
             modifier = Modifier.heightIn(min = 66.dp).padding(horizontal = 12.dp, vertical = 8.dp),

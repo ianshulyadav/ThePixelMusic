@@ -47,6 +47,10 @@ import androidx.compose.ui.unit.sp
 import com.unshoo.pixelmusic.R
 import com.unshoo.pixelmusic.data.model.Song
 import com.unshoo.pixelmusic.ui.theme.LocalPixelMusicDarkTheme
+import com.unshoo.pixelmusic.ui.theme.LocalShadowsEnabled
+import com.unshoo.pixelmusic.ui.theme.MinimalShadows
+import com.unshoo.pixelmusic.ui.theme.optionalShadow
+import com.unshoo.pixelmusic.ui.theme.rememberMinimalShadow
 import kotlinx.collections.immutable.ImmutableList
 
 internal val RecentlyAddedCardWidth = 168.dp
@@ -142,9 +146,15 @@ internal fun SongRowPages(
         val artworkSize = remember(density) { smartImageTargetSizeFor(RowArtSize, density) }
         val cacheWindow = remember { LazyLayoutCacheWindow(ahead = 180.dp, behind = 180.dp) }
         val listState = rememberLazyListState(cacheWindow = cacheWindow)
+        val shadowsEnabled = LocalShadowsEnabled.current
         LazyRow(
             state = listState,
-            contentPadding = PaddingValues(horizontal = 16.dp),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = if (shadowsEnabled) 2.dp else 0.dp,
+                bottom = if (shadowsEnabled) 3.dp else 0.dp,
+            ),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             flingBehavior = rememberSnapFlingBehavior(listState, SnapPosition.Start)
         ) {
@@ -186,6 +196,7 @@ private fun LatestAdditionCard(
     val accent = lerp(container, if (lightContainer) Color.Black else Color.White, 0.72f)
     val pillBg = lerp(container, if (lightContainer) Color.Black else Color.White, 0.12f)
     val shape = RoundedCornerShape(28.dp)
+    val cardShadow = rememberMinimalShadow(MinimalShadows.Card)
     val density = LocalDensity.current.density
     val artworkSize = remember(density) { smartImageTargetSizeFor(LatestArtSize, density) }
     val addedLabel = remember(addedMs, now) { relativeAddedLabel(addedMs, now) }
@@ -193,6 +204,7 @@ private fun LatestAdditionCard(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .optionalShadow(cardShadow, shape)
             .clip(shape)
             .background(container)
             .then(if (isCurrent) Modifier.border(2.dp, content.copy(alpha = 0.8f), shape) else Modifier)
@@ -290,10 +302,13 @@ private fun SongRowCard(
     trailing: @Composable () -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
+    val rowShape = remember { RoundedCornerShape(20.dp) }
+    val rowShadow = rememberMinimalShadow(MinimalShadows.Subtle)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
+            .optionalShadow(rowShadow, rowShape)
+            .clip(rowShape)
             .background(scheme.surfaceContainer)
             .clickable(onClick = onClick)
             .padding(8.dp),

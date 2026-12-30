@@ -286,7 +286,7 @@
     <string name="settings_kanji_dict_default_desc">Built-in 0-MB Kana transliteration active. Download full Kanji dictionary on-demand (~13 MB)</string>
     <string name="settings_perf_battery_section">Performance &amp; Battery</string>
     <string name="settings_perf_mode_title">Performance Mode</string>
-    <string name="settings_perf_mode_desc">Disables blurs, heavy animations, and high-res art</string>
+    <string name="settings_perf_mode_desc">Disables blurs, shadows, heavy animations, and high-res art</string>
     <string name="settings_hardware_audio_offload_title">Audio Offload</string>
     <string name="settings_hardware_audio_offload_desc">Save battery on supported audio.</string>
     <string name="blur_settings_paused_perf_mode">Blur effects are paused while Performance Mode is enabled.</string>

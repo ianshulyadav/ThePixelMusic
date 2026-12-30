@@ -109,6 +109,9 @@ import com.unshoo.pixelmusic.data.preferences.AlbumArtPaletteStyle
 import com.unshoo.pixelmusic.ui.theme.ExpressiveSprings
 import com.unshoo.pixelmusic.ui.theme.GoogleSansRounded
 import com.unshoo.pixelmusic.ui.theme.LocalPixelMusicDarkTheme
+import com.unshoo.pixelmusic.ui.theme.MinimalShadows
+import com.unshoo.pixelmusic.ui.theme.optionalShadow
+import com.unshoo.pixelmusic.ui.theme.rememberMinimalShadow
 
 /**
  * One entry on an Explore card: what the card shows and whether it is the track now loaded
@@ -721,7 +724,8 @@ fun ExploreTintedTileRail(
 
 /**
  * Full-bleed curved rounded tile card used in [ExploreTintedTileRail] (distinct from
- * inset-art `ExploreSquareCard`). Zero shadows, uniform 26dp corners with spring morph.
+ * inset-art `ExploreSquareCard`). Minimal shadow on standalone tiles (disabled on low-end
+ * devices and in Performance Mode); masked carousel tiles stay shadow-free.
  */
 @Composable
 fun ExploreTintedTile(
@@ -738,10 +742,14 @@ fun ExploreTintedTile(
     val palette = rememberSharedCardPaletteState(item.artworkUrl, LocalExplorePaletteStyle.current)
     val surfaceModifier = if (applyOwnClip) {
         val progress = rememberCurrentProgressState(item.isCurrent)
+        val density = LocalDensity.current
+        val cardShadow = rememberMinimalShadow(MinimalShadows.Card)
+        val cardShadowPx = remember(cardShadow, density) { with(density) { cardShadow.toPx() } }
         modifier.graphicsLayer {
             shape = if (progress.value == 0f) ExploreCardShapes.Card26
                 else RoundedCornerShape(lerp(26.dp, 30.dp, progress.value))
             clip = true
+            shadowElevation = cardShadowPx
         }
     } else modifier
 
@@ -1009,9 +1017,14 @@ fun ExploreMixedRail(
     val cardWidth = (screenWidth() * 0.43f).coerceIn(156.dp, 198.dp)
     val cardHeight = 224.dp
 
+    val shadowsEnabled = com.unshoo.pixelmusic.ui.theme.LocalShadowsEnabled.current
     LazyRow(
         modifier = modifier.padding(top = 12.dp),
-        contentPadding = RailPadding,
+        contentPadding = if (shadowsEnabled) {
+            PaddingValues(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 4.dp)
+        } else {
+            RailPadding
+        },
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         itemsIndexed(
@@ -1063,6 +1076,8 @@ private fun ExploreSimilarArtistCard(
         label = "similarArtistScale",
     )
     val corner = rememberExpressiveCorner(interaction, rest = 26.dp, pressed = 18.dp, active = 30.dp, isCurrent = item.isCurrent)
+    val artistShape = RoundedCornerShape(corner)
+    val cardShadow = rememberMinimalShadow(MinimalShadows.Card)
 
     Column(
         modifier = modifier
@@ -1070,7 +1085,8 @@ private fun ExploreSimilarArtistCard(
                 scaleX = scale
                 scaleY = scale
             }
-            .clip(RoundedCornerShape(corner))
+            .optionalShadow(cardShadow, artistShape)
+            .clip(artistShape)
             .background(colors.container)
             .clickable(
                 interactionSource = interaction,
@@ -1188,9 +1204,11 @@ private fun ExploreSimilarMediaCard(
     val colors = rememberExploreCardColors(item.artworkUrl)
     val t = rememberCurrentProgress(item.isCurrent)
     val shape = if (item.isCurrent) RoundedCornerShape(lerp(26.dp, 30.dp, t)) else ExploreCardShapes.Card26
+    val cardShadow = rememberMinimalShadow(MinimalShadows.Card)
 
     Column(
         modifier = modifier
+            .optionalShadow(cardShadow, shape)
             .clip(shape)
             .background(colors.container)
             .bounceClick(
@@ -1525,9 +1543,14 @@ fun ExploreArtistFeatureRail(
     val cardWidth = minOf(screenWidth() * 0.87f, 368.dp)
     val soloWidth = (cardWidth * 0.42f).coerceIn(146.dp, 168.dp)
 
+    val shadowsEnabled = com.unshoo.pixelmusic.ui.theme.LocalShadowsEnabled.current
     LazyRow(
         modifier = modifier.padding(top = 12.dp),
-        contentPadding = RailPadding,
+        contentPadding = if (shadowsEnabled) {
+            PaddingValues(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 4.dp)
+        } else {
+            RailPadding
+        },
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         itemsIndexed(
@@ -1592,8 +1615,11 @@ private fun ExploreShowcaseSoloCard(
         else -> RoundedCornerShape(lerp(18.dp, 68.dp, progress))
     }
 
+    val cardShadow = rememberMinimalShadow(MinimalShadows.Card)
+
     Column(
         modifier = modifier
+            .optionalShadow(cardShadow, cardShape)
             .background(colors.container, cardShape)
             .bounceClick(
                 scaleDown = 0.97f,

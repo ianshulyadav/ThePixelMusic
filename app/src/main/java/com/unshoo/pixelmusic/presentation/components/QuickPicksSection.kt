@@ -100,6 +100,11 @@ import com.unshoo.pixelmusic.presentation.components.SmartImage
 import com.unshoo.pixelmusic.data.preferences.QuickPicksDisplayMode
 import com.unshoo.pixelmusic.presentation.utils.itemsUnique
 import com.unshoo.pixelmusic.ui.theme.GoogleSansRounded
+import com.unshoo.pixelmusic.ui.theme.LocalShadowsEnabled
+import com.unshoo.pixelmusic.ui.theme.MinimalShadows
+import com.unshoo.pixelmusic.ui.theme.optionalShadow
+import com.unshoo.pixelmusic.ui.theme.rememberMinimalShadow
+import androidx.compose.ui.platform.LocalDensity
 import kotlin.math.absoluteValue
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -354,9 +359,16 @@ fun QuickPicksSection(
             }
 
             val cardShape = remember { RoundedCornerShape(20.dp) }
+            val shadowsEnabled = LocalShadowsEnabled.current
+            val cardElevation = rememberMinimalShadow(MinimalShadows.Card)
             LazyRow(
                 state = lazyListState,
-                contentPadding = PaddingValues(start = 16.dp, end = 60.dp),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 60.dp,
+                    top = if (shadowsEnabled) 2.dp else 0.dp,
+                    bottom = if (shadowsEnabled) 4.dp else 0.dp,
+                ),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -402,7 +414,7 @@ fun QuickPicksSection(
                                     }
                                 },
                             shape = cardShape,
-                            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                            elevation = CardDefaults.cardElevation(defaultElevation = cardElevation),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
                         ) {
                             Box(modifier = Modifier.fillMaxSize()) {
@@ -467,10 +479,21 @@ fun QuickPicksSection(
             val limitSongs = remember(songs) { songs.take(20) }
             val lazyListState = rememberLazyListState()
             val uncontainedCardShape = remember { RoundedCornerShape(24.dp) }
+            val shadowsEnabled = LocalShadowsEnabled.current
+            val uncontainedShadow = rememberMinimalShadow(MinimalShadows.Card)
+            val density = LocalDensity.current
+            val uncontainedShadowPx = remember(uncontainedShadow, density) {
+                with(density) { uncontainedShadow.toPx() }
+            }
             
             LazyRow(
                 state = lazyListState,
-                contentPadding = PaddingValues(start = 16.dp, end = 76.dp), // Leaves next item cut off for standard uncontained look
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 76.dp,
+                    top = if (shadowsEnabled) 2.dp else 0.dp,
+                    bottom = if (shadowsEnabled) 4.dp else 0.dp,
+                ), // Leaves next item cut off for standard uncontained look
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -485,7 +508,7 @@ fun QuickPicksSection(
                             .width(UncontainedCardSize)
                             .clickable { onSongClick(song) }
                     ) {
-                        // One round-rect layer handles both clipping and the edge zoom.
+                        // One round-rect layer handles clipping, edge zoom, and optional minimal shadow.
                         // Group opacity on the whole card required an intermediate texture.
                         Box(
                             modifier = Modifier
@@ -496,6 +519,7 @@ fun QuickPicksSection(
                                     scaleY = scale
                                     shape = uncontainedCardShape
                                     clip = true
+                                    shadowElevation = uncontainedShadowPx
                                 }
                                 .background(MaterialTheme.colorScheme.surfaceContainerLow)
                         ) {
@@ -587,10 +611,12 @@ private fun SquareQuickPickCard(
 ) {
     // Single cached palette extraction instead of calling rememberArtworkCardColor twice.
     val palette = rememberSharedCardPalette(song.albumArtUriString)
+    val cardShadow = rememberMinimalShadow(MinimalShadows.Card)
 
     Column(
         modifier = modifier
             .width(artSize + 16.dp)
+            .optionalShadow(cardShadow, SharedShapeTokens.SquareCard)
             .background(palette.container, SharedShapeTokens.SquareCard)
             .clickable(onClick = onClick)
             .padding(8.dp)

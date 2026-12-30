@@ -620,13 +620,17 @@ private fun MixPreviewActionBar(
     val fabCorner = animateDpAsState(if (fabPressed) PreviewFabSize / 2 else 20.dp, motion.fastSpatialSpec(), label = "mix_fab_shape")
     val fabShape = remember(fabCorner) { DeferredShape { RoundedCornerShape(fabCorner.value.coerceAtLeast(0.dp)) } }
     val primaryLabel = stringResource(R.string.mix_play)
+    val barShadow = com.unshoo.pixelmusic.ui.theme.rememberMinimalShadow(
+        com.unshoo.pixelmusic.ui.theme.MinimalShadows.Floating
+    )
+    val fabGlow = com.unshoo.pixelmusic.ui.theme.rememberMinimalShadow(6.dp)
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Surface(
             modifier = Modifier.weight(1f).height(PreviewBarHeight),
             shape = CircleShape,
             color = colors.secondaryContainer,
             contentColor = colors.onSecondaryContainer,
-            shadowElevation = 6.dp,
+            shadowElevation = barShadow,
         ) {
             Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilledIconButton(onEdit, enabled = !saving, modifier = Modifier.size(48.dp),
@@ -675,7 +679,13 @@ private fun MixPreviewActionBar(
         // The mesh casts a glow in its own hue instead of a grey drop shadow.
         NeuralMixButton(onPrimary, enabled = !saving, interactionSource = fabInteraction,
             modifier = Modifier.size(PreviewFabSize)
-                .shadow(10.dp, fabShape, ambientColor = palette.lights[0], spotColor = palette.lights[1])
+                .then(
+                    if (fabGlow > 0.dp) {
+                        Modifier.shadow(fabGlow, fabShape, ambientColor = palette.lights[0], spotColor = palette.lights[1])
+                    } else {
+                        Modifier
+                    }
+                )
                 .semantics { contentDescription = primaryLabel },
             shape = fabShape, contentPadding = PaddingValues(0.dp)) {
             Icon(Icons.Rounded.PlayArrow, null, Modifier.size(32.dp))

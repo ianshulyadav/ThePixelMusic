@@ -50,6 +50,9 @@ import com.unshoo.pixelmusic.R
 import com.unshoo.pixelmusic.data.stats.PlaybackStatsRepository
 import com.unshoo.pixelmusic.presentation.components.cards.SectionHeaderAction
 import com.unshoo.pixelmusic.presentation.components.cards.SharedSectionHeader
+import com.unshoo.pixelmusic.ui.theme.MinimalShadows
+import com.unshoo.pixelmusic.ui.theme.optionalShadow
+import com.unshoo.pixelmusic.ui.theme.rememberMinimalShadow
 
 private data class RankedItem(
     val key: String,
@@ -172,8 +175,14 @@ fun MostPlayedSection(
                 1 -> albums
                 else -> artists
             }
+            val shadowsEnabled = com.unshoo.pixelmusic.ui.theme.LocalShadowsEnabled.current
             LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = if (shadowsEnabled) 2.dp else 0.dp,
+                    bottom = if (shadowsEnabled) 4.dp else 0.dp,
+                ),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 itemsIndexed(items, key = { _, item -> item.key }) { index, item ->
@@ -376,9 +385,11 @@ private fun MostPlayedCard(rank: Int, item: RankedItem, onClick: () -> Unit) {
         )
     } else {
         // Artists: round photo on a card coloured from the photo itself.
+        val cardShadow = rememberMinimalShadow(MinimalShadows.Card)
         Column(
             modifier = Modifier
                 .width(186.dp)
+                .optionalShadow(cardShadow, cardShape)
                 .clip(cardShape)
                 .background(container)
                 .clickable(onClick = onClick)
@@ -426,11 +437,14 @@ internal fun ArtworkFadeCard(
     val container = rememberArtworkCardColor(imageModel as? String, scheme.surfaceContainerHigh, isDark)
     val lightContainer = container.luminance() > 0.45f
     val content = if (lightContainer) Color(0xFF1B1B1F) else Color(0xFFF6F2FA)
+    val cardShape = RoundedCornerShape(30.dp)
+    val cardShadow = rememberMinimalShadow(MinimalShadows.Card)
     Box(
         modifier = modifier
             .width(186.dp)
             .height(226.dp)
-            .clip(RoundedCornerShape(30.dp))
+            .optionalShadow(cardShadow, cardShape)
+            .clip(cardShape)
             .background(container)
             .clickable(onClick = onClick)
     ) {

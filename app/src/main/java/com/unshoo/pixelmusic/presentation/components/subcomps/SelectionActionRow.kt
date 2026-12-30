@@ -214,7 +214,9 @@ fun SelectionCountPill(
         Surface(
             shape = pillShape,
             color = MaterialTheme.colorScheme.primaryContainer,
-            shadowElevation = 6.dp,
+            shadowElevation = com.unshoo.pixelmusic.ui.theme.rememberMinimalShadow(
+                com.unshoo.pixelmusic.ui.theme.MinimalShadows.Floating
+            ),
             tonalElevation = 2.dp,
             modifier = Modifier.padding(8.dp)
         ) {

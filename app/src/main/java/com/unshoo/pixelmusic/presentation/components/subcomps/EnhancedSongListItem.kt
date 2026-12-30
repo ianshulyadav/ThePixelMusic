@@ -323,6 +323,9 @@ fun EnhancedSongListItem(
                 ),
             shape = surfaceShape,
             color = containerColor,
+            shadowElevation = com.unshoo.pixelmusic.ui.theme.rememberMinimalShadow(
+                com.unshoo.pixelmusic.ui.theme.MinimalShadows.Subtle
+            ),
         ) {
             Row(
                 modifier = Modifier

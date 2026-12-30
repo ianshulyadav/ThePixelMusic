@@ -1173,7 +1173,13 @@ class MainActivity : ComponentActivity() {
                                 .distinctUntilChanged()
                         }.collectAsStateWithLifecycle(initialValue = false)
                         val showPlayerContentArea = (currentSongId != null || isPreparing) && !isUndoBarVisibleForNavBar
-                        val navBarElevation = if (com.unshoo.pixelmusic.ui.theme.LocalPixelMusicDarkTheme.current) 0.dp else 3.dp
+                        val navBarElevation = if (com.unshoo.pixelmusic.ui.theme.LocalPixelMusicDarkTheme.current) {
+                            0.dp
+                        } else {
+                            com.unshoo.pixelmusic.ui.theme.rememberMinimalShadow(
+                                com.unshoo.pixelmusic.ui.theme.MinimalShadows.Floating
+                            )
+                        }
 
                         val animatedNavBarCornerRadius by animateDpAsState(
                             targetValue = navBarCornerRadius.dp,

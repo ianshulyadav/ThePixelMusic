@@ -91,6 +91,9 @@ import com.unshoo.pixelmusic.presentation.navigation.navigateSafely
 import com.unshoo.pixelmusic.presentation.viewmodel.WrappedUiState
 import com.unshoo.pixelmusic.presentation.viewmodel.WrappedViewModel
 import com.unshoo.pixelmusic.ui.theme.GoogleSansRounded
+import com.unshoo.pixelmusic.ui.theme.MinimalShadows
+import com.unshoo.pixelmusic.ui.theme.optionalShadow
+import com.unshoo.pixelmusic.ui.theme.rememberMinimalShadow
 import java.time.LocalDate
 
 @Composable
@@ -98,7 +101,11 @@ internal fun WrappedEntryCard(preview: WrappedPreview?, onClick: () -> Unit, mod
     val bg = MaterialTheme.colorScheme.primaryContainer
     val ink = MaterialTheme.colorScheme.onPrimaryContainer
     val ready = preview?.takeIf { it.minutes > 0 }
-    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(40.dp)).background(bg)
+    val cardShape = RoundedCornerShape(40.dp)
+    val cardShadow = rememberMinimalShadow(MinimalShadows.Card)
+    Column(modifier.fillMaxWidth()
+        .optionalShadow(cardShadow, cardShape)
+        .clip(cardShape).background(bg)
         .clickable(onClick = onClick).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             WrappedMonogramBadge(54.dp, ink, bg, 26.sp)
@@ -314,10 +321,13 @@ private fun WrappedBanner(
         label = "bannerBreathe",
     )
 
+    val bannerShape = RoundedCornerShape(22.dp)
+    val bannerShadow = rememberMinimalShadow(MinimalShadows.Card)
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
+            .optionalShadow(bannerShadow, bannerShape)
+            .clip(bannerShape)
             .background(container)
             .clickable(onClick = onPlay),
     ) {

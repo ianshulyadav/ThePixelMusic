@@ -115,7 +115,9 @@ fun AppNavigationRail(
                 modifier = Modifier.width(RailPillWidth),
                 color = pillColor,
                 shape = RoundedCornerShape(RailPillWidth / 2),
-                shadowElevation = 6.dp
+                shadowElevation = com.unshoo.pixelmusic.ui.theme.rememberMinimalShadow(
+                    com.unshoo.pixelmusic.ui.theme.MinimalShadows.Floating
+                )
             ) {
                 Column(
                     modifier = Modifier.padding(vertical = if (compact) 2.dp else 6.dp),
@@ -195,7 +197,9 @@ fun AppNavigationRail(
                     shape = RailSearchShape,
                     color = container,
                     contentColor = content,
-                    shadowElevation = 6.dp,
+                    shadowElevation = com.unshoo.pixelmusic.ui.theme.rememberMinimalShadow(
+                        com.unshoo.pixelmusic.ui.theme.MinimalShadows.Floating
+                    ),
                     interactionSource = interaction
                 ) {
                     Box(contentAlignment = Alignment.Center) {

@@ -724,7 +724,9 @@ fun ExpressiveScrollBar(
                     color = MaterialTheme.colorScheme.secondaryContainer,
                     contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                     tonalElevation = 6.dp,
-                    shadowElevation = 2.dp
+                    shadowElevation = com.unshoo.pixelmusic.ui.theme.rememberMinimalShadow(
+                        com.unshoo.pixelmusic.ui.theme.MinimalShadows.Card
+                    )
                 ) {
                     Box(
                         modifier = Modifier.fillMaxSize(),

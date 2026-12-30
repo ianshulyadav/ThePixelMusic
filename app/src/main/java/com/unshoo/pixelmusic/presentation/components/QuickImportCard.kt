@@ -135,7 +135,11 @@ fun QuickImportCard(
         shape = cardShape,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
         modifier = modifier.fillMaxWidth(),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+        elevation = CardDefaults.cardElevation(
+            defaultElevation = com.unshoo.pixelmusic.ui.theme.rememberMinimalShadow(
+                com.unshoo.pixelmusic.ui.theme.MinimalShadows.Card
+            )
+        )
     ) {
         Column(
             modifier = Modifier

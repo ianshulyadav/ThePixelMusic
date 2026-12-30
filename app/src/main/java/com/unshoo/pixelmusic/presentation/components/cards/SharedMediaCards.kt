@@ -71,7 +71,10 @@ import com.unshoo.pixelmusic.presentation.utils.CardColorExtractor
 import com.unshoo.pixelmusic.presentation.viewmodel.ColorSchemePair
 import com.unshoo.pixelmusic.ui.theme.GoogleSansRounded
 import com.unshoo.pixelmusic.ui.theme.LocalPixelMusicDarkTheme
+import com.unshoo.pixelmusic.ui.theme.MinimalShadows
 import com.unshoo.pixelmusic.ui.theme.generateColorSchemeFromSeed
+import com.unshoo.pixelmusic.ui.theme.optionalShadow
+import com.unshoo.pixelmusic.ui.theme.rememberMinimalShadow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -442,11 +445,13 @@ fun MediaPillCard(
     val containerColor = if (playback.isCurrent) palette.accent else palette.container
     val contentColor = if (playback.isCurrent) palette.onAccent else palette.content
     val artStartPadding = (SongPillMetrics.Height - SongPillMetrics.ArtSize) / 2
+    val pillShadow = rememberMinimalShadow(MinimalShadows.Subtle)
 
     Row(
         modifier = modifier
             .width(width)
             .height(SongPillMetrics.Height)
+            .optionalShadow(pillShadow, shape)
             .background(containerColor, shape)
             .bounceClick(scaleDown = 0.96f, onClick = onClick)
             .padding(start = artStartPadding, end = 12.dp),
@@ -509,11 +514,13 @@ fun MediaTrackRow(
     val container = if (playback.isCurrent) scheme.primaryContainer else scheme.surfaceContainerHigh
     val titleColor = if (playback.isCurrent) scheme.onPrimaryContainer else scheme.onSurface
     val subColor = if (playback.isCurrent) scheme.onPrimaryContainer.copy(alpha = 0.78f) else scheme.onSurfaceVariant
+    val rowShadow = rememberMinimalShadow(MinimalShadows.Subtle)
 
     Row(
         modifier = modifier
             .fillMaxWidth()
             .height(62.dp)
+            .optionalShadow(rowShadow, shape)
             .background(container, shape)
             .bounceClick(onLongClick = onMoreClick, onClick = onClick)
             .padding(start = 8.dp, end = if (onMoreClick != null) 4.dp else 12.dp),

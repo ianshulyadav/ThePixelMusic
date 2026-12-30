@@ -1076,10 +1076,18 @@ fun YourMixHeader(
             containerColor = if (isShuffleEnabled) colors.primary else colors.tertiaryContainer,
             contentColor = if (isShuffleEnabled) colors.onPrimary else colors.onTertiaryContainer,
             elevation = androidx.compose.material3.FloatingActionButtonDefaults.elevation(
-                defaultElevation = 0.dp,
-                pressedElevation = 0.dp,
-                hoveredElevation = 0.dp,
-                focusedElevation = 0.dp
+                defaultElevation = com.unshoo.pixelmusic.ui.theme.rememberMinimalShadow(
+                    com.unshoo.pixelmusic.ui.theme.MinimalShadows.Floating
+                ),
+                pressedElevation = com.unshoo.pixelmusic.ui.theme.rememberMinimalShadow(
+                    com.unshoo.pixelmusic.ui.theme.MinimalShadows.Card
+                ),
+                hoveredElevation = com.unshoo.pixelmusic.ui.theme.rememberMinimalShadow(
+                    com.unshoo.pixelmusic.ui.theme.MinimalShadows.Floating
+                ),
+                focusedElevation = com.unshoo.pixelmusic.ui.theme.rememberMinimalShadow(
+                    com.unshoo.pixelmusic.ui.theme.MinimalShadows.Floating
+                )
             ),
             shape = androidx.compose.foundation.shape.CircleShape
         ) {

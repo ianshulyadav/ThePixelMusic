@@ -87,7 +87,9 @@ fun SmartMixFloatingButton(
         color = colors.secondaryContainer,
         contentColor = colors.onSecondaryContainer,
         tonalElevation = 0.dp,
-        shadowElevation = 2.dp,
+        shadowElevation = com.unshoo.pixelmusic.ui.theme.rememberMinimalShadow(
+            com.unshoo.pixelmusic.ui.theme.MinimalShadows.Card
+        ),
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(

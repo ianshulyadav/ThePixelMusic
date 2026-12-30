@@ -176,7 +176,9 @@ private fun BottomNavigationSmokePreviewContent(isDark: Boolean) {
                             .height(60.dp),
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
-                        shadowElevation = 6.dp
+                        shadowElevation = com.unshoo.pixelmusic.ui.theme.rememberMinimalShadow(
+                            com.unshoo.pixelmusic.ui.theme.MinimalShadows.Floating
+                        )
                     ) {
                         Row(
                             modifier = Modifier
@@ -218,7 +220,9 @@ private fun BottomNavigationSmokePreviewContent(isDark: Boolean) {
                         modifier = Modifier.size(60.dp),
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
-                        shadowElevation = 6.dp
+                        shadowElevation = com.unshoo.pixelmusic.ui.theme.rememberMinimalShadow(
+                            com.unshoo.pixelmusic.ui.theme.MinimalShadows.Floating
+                        )
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Text(

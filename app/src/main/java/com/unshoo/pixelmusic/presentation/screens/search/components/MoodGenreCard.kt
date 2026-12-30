@@ -18,7 +18,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.draw.shadow
+import com.unshoo.pixelmusic.ui.theme.MinimalShadows
+import com.unshoo.pixelmusic.ui.theme.optionalShadow
+import com.unshoo.pixelmusic.ui.theme.rememberMinimalShadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -97,6 +99,9 @@ fun MoodGenreCard(
                 .clip(cardShape),
             contentAlignment = Alignment.BottomEnd
         ) {
+            val backCoverShadow = rememberMinimalShadow(MinimalShadows.Card)
+            val frontCoverShadow = rememberMinimalShadow(MinimalShadows.Floating)
+            val coverShape = RoundedCornerShape(12.dp)
             // 1. Back Image (Rotated -12 deg, sits slightly behind and to the left)
             if (!cover1.isNullOrBlank()) {
                 SmartImage(
@@ -108,8 +113,8 @@ fun MoodGenreCard(
                         .size(54.dp)
                         .offset(x = (-16).dp, y = 6.dp)
                         .rotate(-12f)
-                        .shadow(elevation = 6.dp, shape = RoundedCornerShape(12.dp))
-                        .clip(RoundedCornerShape(12.dp))
+                        .optionalShadow(backCoverShadow, coverShape)
+                        .clip(coverShape)
                 )
             }
 
@@ -124,8 +129,8 @@ fun MoodGenreCard(
                         .size(58.dp)
                         .offset(x = 8.dp, y = 12.dp)
                         .rotate(12f)
-                        .shadow(elevation = 8.dp, shape = RoundedCornerShape(12.dp))
-                        .clip(RoundedCornerShape(12.dp))
+                        .optionalShadow(frontCoverShadow, coverShape)
+                        .clip(coverShape)
                 )
             }
         }

@@ -149,7 +149,9 @@ fun ExternalPlayerOverlay(
         ) {
             Surface(
                 tonalElevation = 12.dp,
-                shadowElevation = 20.dp,
+                shadowElevation = com.unshoo.pixelmusic.ui.theme.rememberMinimalShadow(
+                    com.unshoo.pixelmusic.ui.theme.MinimalShadows.Overlay
+                ),
                 shape = sheetShape,
                 modifier = Modifier
                     .fillMaxWidth()

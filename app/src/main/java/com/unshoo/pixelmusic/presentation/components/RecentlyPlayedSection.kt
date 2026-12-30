@@ -42,13 +42,26 @@ internal fun SongPillRail(
 ) {
     if (count == 0) return
     val rows = minOf(count, HomeRecentlyPlayedPillsPerColumn)
-    val height = HomeRecentlyPlayedPillHeight * rows + HomeRecentlyPlayedPillSpacing * (rows - 1)
+    val shadowsEnabled = com.unshoo.pixelmusic.ui.theme.LocalShadowsEnabled.current
+    val verticalInset = if (shadowsEnabled) 3.dp else 0.dp
+    val height = HomeRecentlyPlayedPillHeight * rows + HomeRecentlyPlayedPillSpacing * (rows - 1) + verticalInset * 2
+    val effectivePadding = if (shadowsEnabled) {
+        val layoutDirection = androidx.compose.ui.platform.LocalLayoutDirection.current
+        PaddingValues(
+            start = contentPadding.calculateLeftPadding(layoutDirection),
+            end = contentPadding.calculateRightPadding(layoutDirection),
+            top = verticalInset,
+            bottom = verticalInset,
+        )
+    } else {
+        contentPadding
+    }
     LazyHorizontalStaggeredGrid(
         rows = StaggeredGridCells.Fixed(rows),
         modifier = Modifier.fillMaxWidth().height(height),
         horizontalItemSpacing = HomeRecentlyPlayedPillSpacing,
         verticalArrangement = Arrangement.spacedBy(HomeRecentlyPlayedPillSpacing),
-        contentPadding = contentPadding,
+        contentPadding = effectivePadding,
     ) {
         items(count = count) { index -> pill(index) }
     }

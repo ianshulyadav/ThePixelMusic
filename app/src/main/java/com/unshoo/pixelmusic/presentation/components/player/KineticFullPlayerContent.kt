@@ -482,6 +482,8 @@ private fun KineticArtwork(
                 )
             }
             val outgoing = settledArt
+            val shadowsEnabled = com.unshoo.pixelmusic.ui.theme.LocalShadowsEnabled.current
+            val artShadowElevation = if (shadowsEnabled) 8.dp else 0.dp
             if (outgoing != null && outgoing != currentArt) {
                 // Previous cover, held fully opaque underneath (it is already in the memory cache).
                 SmartImage(
@@ -498,7 +500,7 @@ private fun KineticArtwork(
                         .graphicsLayer {
                             scaleX = playScale
                             scaleY = playScale
-                            shadowElevation = 18.dp.toPx()
+                            shadowElevation = artShadowElevation.toPx()
                             shape = artShape
                             clip = true
                         }
@@ -525,7 +527,7 @@ private fun KineticArtwork(
                         scaleX = s
                         scaleY = s
                         alpha = reveal
-                        shadowElevation = if (outgoing != null && outgoing != currentArt) 0f else 18.dp.toPx() * reveal
+                        shadowElevation = if (outgoing != null && outgoing != currentArt) 0f else artShadowElevation.toPx() * reveal
                         shape = artShape
                         clip = true
                     }

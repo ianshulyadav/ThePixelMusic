@@ -447,7 +447,11 @@ private fun CastPermissionStep(
         Card(
             shape = RoundedCornerShape(26.dp),
             colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerHigh),
-            elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
+            elevation = CardDefaults.cardElevation(
+                defaultElevation = com.unshoo.pixelmusic.ui.theme.rememberMinimalShadow(
+                    com.unshoo.pixelmusic.ui.theme.MinimalShadows.Card
+                )
+            )
         ) {
             Column(
                 modifier = Modifier
@@ -913,7 +917,11 @@ private fun ActiveDeviceHero(
         colors = CardDefaults.cardColors(
             containerColor = if (device.isRemote) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.tertiaryContainer
         ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 6.dp)
+        elevation = CardDefaults.cardElevation(
+            defaultElevation = com.unshoo.pixelmusic.ui.theme.rememberMinimalShadow(
+                com.unshoo.pixelmusic.ui.theme.MinimalShadows.Floating
+            )
+        )
     ) {
         Column(
             modifier = Modifier

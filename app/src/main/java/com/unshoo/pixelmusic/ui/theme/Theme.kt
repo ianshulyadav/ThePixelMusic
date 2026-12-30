@@ -734,9 +734,22 @@ fun PixelMusicTheme(
         navigationColor = finalColorScheme.background
     )
 
+    val isLowEndDevice = androidx.compose.runtime.remember(context) {
+        com.unshoo.pixelmusic.utils.DevicePerformanceUtils.isLowEndDevice(context)
+    }
+    val isConstrainedDevice = androidx.compose.runtime.remember(context) {
+        com.unshoo.pixelmusic.utils.DevicePerformanceUtils.isConstrainedDevice(context)
+    }
+    val shadowsEnabled = resolveShadowsEnabled(
+        performanceMode = performanceMode,
+        isLowEndDevice = isLowEndDevice,
+        isConstrainedDevice = isConstrainedDevice,
+    )
+
     CompositionLocalProvider(
         LocalPixelMusicDarkTheme provides darkTheme,
-        LocalPerformanceModeEnabled provides performanceMode
+        LocalPerformanceModeEnabled provides performanceMode,
+        LocalShadowsEnabled provides shadowsEnabled,
     ) {
         androidx.compose.material3.MaterialExpressiveTheme(
             colorScheme = finalColorScheme,

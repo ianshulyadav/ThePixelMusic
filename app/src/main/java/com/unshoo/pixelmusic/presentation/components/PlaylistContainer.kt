@@ -538,7 +538,12 @@ fun PlaylistItem(
                     onLongPress()
                 }
             ),
-        colors = CardDefaults.cardColors(containerColor = containerColor)
+        colors = CardDefaults.cardColors(containerColor = containerColor),
+        elevation = CardDefaults.cardElevation(
+            defaultElevation = com.unshoo.pixelmusic.ui.theme.rememberMinimalShadow(
+                com.unshoo.pixelmusic.ui.theme.MinimalShadows.Subtle
+            )
+        )
     ) {
         Row(
             modifier = Modifier.padding(12.dp),

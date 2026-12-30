@@ -72,7 +72,11 @@ fun StatsOverviewCard(
             .padding(horizontal = 16.dp),
         shape = shape,
         colors = CardDefaults.cardColors(containerColor = containerColor),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        elevation = CardDefaults.cardElevation(
+            defaultElevation = com.unshoo.pixelmusic.ui.theme.rememberMinimalShadow(
+                com.unshoo.pixelmusic.ui.theme.MinimalShadows.Card
+            )
+        ),
         onClick = onClick
     ) {
         Box(

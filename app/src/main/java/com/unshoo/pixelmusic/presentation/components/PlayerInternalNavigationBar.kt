@@ -355,7 +355,9 @@ private fun ExpressiveFloatingPillNavigationBar(
                 color = searchColor,
                 contentColor = searchContentColor,
                 tonalElevation = 0.dp,
-                shadowElevation = 0.dp,
+                shadowElevation = if (frostedBlur) 0.dp else com.unshoo.pixelmusic.ui.theme.rememberMinimalShadow(
+                    com.unshoo.pixelmusic.ui.theme.MinimalShadows.Floating
+                ),
                 interactionSource = searchInteractionSource
             ) {
                 Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {

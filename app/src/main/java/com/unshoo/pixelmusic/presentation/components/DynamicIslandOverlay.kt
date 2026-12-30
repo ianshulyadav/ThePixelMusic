@@ -172,7 +172,9 @@ fun DynamicIslandOverlay(
             color = Color(0xFF0A0A0A),
             contentColor = Color.White,
             shape = RoundedCornerShape(50),
-            shadowElevation = 10.dp,
+            shadowElevation = com.unshoo.pixelmusic.ui.theme.rememberMinimalShadow(
+                com.unshoo.pixelmusic.ui.theme.MinimalShadows.Overlay
+            ),
             border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.16f))
         ) {
             Column(

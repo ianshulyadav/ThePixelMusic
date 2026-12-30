@@ -59,7 +59,9 @@ fun DismissUndoBar(
         modifier = modifier,
         shape = CircleShape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shadowElevation = 4.dp
+        shadowElevation = com.unshoo.pixelmusic.ui.theme.rememberMinimalShadow(
+            com.unshoo.pixelmusic.ui.theme.MinimalShadows.Floating
+        )
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             Row(
