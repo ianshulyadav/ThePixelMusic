@@ -55,6 +55,8 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
@@ -68,11 +70,9 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -88,7 +88,6 @@ import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.rememberGraphicsLayer
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.layout
@@ -107,12 +106,8 @@ import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import androidx.graphics.shapes.RoundedPolygon
-import com.google.android.material.color.utilities.Hct
 import com.unshoo.pixelmusic.R
 import com.unshoo.pixelmusic.presentation.components.SmartImage
-import com.unshoo.pixelmusic.presentation.components.meshGradient
-import com.unshoo.pixelmusic.presentation.components.optionPress
-import com.unshoo.pixelmusic.presentation.utils.CardColorExtractor
 import com.unshoo.pixelmusic.presentation.viewmodel.WrappedData
 import com.unshoo.pixelmusic.presentation.viewmodel.WrappedPersonality
 import com.unshoo.pixelmusic.presentation.viewmodel.WrappedSlide
@@ -121,16 +116,11 @@ import com.unshoo.pixelmusic.ui.theme.LocalPerformanceModeEnabled
 import java.io.File
 import java.io.FileOutputStream
 import kotlin.math.abs
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 
 // ------------------------------------------------------------------ personality
 
@@ -209,38 +199,6 @@ internal fun cardTitle(type: WrappedCardType): String = stringResource(type.labe
 private const val PRINT_WIDTH = 1080
 private const val PRINT_HEIGHT = 1920
 
-/** Only the selected card requests artwork. A shared cover is sampled once per editor session. */
-@Composable
-private fun rememberArtworkPalettes(
-    data: WrappedData, requested: String?, reduced: Boolean,
-): Map<String, PosterPalette?> {
-    val context = LocalContext.current
-    val palettes = remember(data, reduced) { mutableStateMapOf<String, PosterPalette?>() }
-    LaunchedEffect(palettes, requested) {
-        if (reduced || requested == null || requested in palettes) return@LaunchedEffect
-        val cached = CardColorExtractor.peekColorArgb(requested)
-        if (cached == null) delay(120) // Skip cold loads while flinging past a page.
-        val result = try {
-            withTimeoutOrNull(1500L) {
-                val argb = cached ?: CardColorExtractor.extractColorArgb(context, requested)
-                argb?.let {
-                    withContext(Dispatchers.Default) {
-                        val seed = Hct.fromInt(it)
-                        if (seed.chroma >= 8.0) posterPalette(seed) else null
-                    }
-                }
-            }
-        } catch (cancelled: CancellationException) {
-            // A cache invalidation can cancel just the shared producer.
-            currentCoroutineContext().ensureActive()
-            null
-        }
-        // A completed lookup with no colour uses the theme and must not block Save.
-        palettes[requested] = result
-    }
-    return palettes
-}
-
 @Composable
 internal fun WrappedShareOverlay(
     data: WrappedData,
@@ -264,29 +222,12 @@ internal fun WrappedShareOverlay(
     val shareText = stringResource(R.string.wrapped_period_share, data.period.label, stringResource(R.string.wrapped_site_url))
     val colors = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
-    val primary = remember(colors.primary) { posterPalette(Hct.fromInt(colors.primary.toArgb())) }
-    val secondary = remember(colors.secondary) { posterPalette(Hct.fromInt(colors.secondary.toArgb())) }
-    val tertiary = remember(colors.tertiary) { posterPalette(Hct.fromInt(colors.tertiary.toArgb())) }
-    val requested = if (!reduced && styleOf(current) == ShareStyle.AUTO) current.artwork(data) else null
-    val artwork = rememberArtworkPalettes(data, requested, reduced)
-
-    fun automatic(type: WrappedCardType): PosterPalette {
-        type.artwork(data)?.let { artwork[it] }?.let { return it }
-        return when (type) {
-            WrappedCardType.MINUTES, WrappedCardType.HABITS, WrappedCardType.TOP_ALBUMS -> tertiary
-            WrappedCardType.GENRE, WrappedCardType.CLOCK, WrappedCardType.TOP_ARTISTS -> secondary
-            else -> primary
-        }
-    }
     fun look(type: WrappedCardType): PosterLook {
         val style = styleOf(type)
-        return PosterLook(style, type.palette(style, automatic(type)))
+        return PosterLook(style, type.palette(style))
     }
     val target = look(current)
     val transition = key(current) { updateTransition(target, label = "Poster format") }
-    val exportTarget by rememberUpdatedState(
-        if (requested == null || requested in artwork) target else null,
-    )
 
     fun select(style: ShareStyle) {
         if (style == styleOf(current) || busy) return
@@ -299,12 +240,8 @@ internal fun WrappedShareOverlay(
         busy = true
         scope.launch {
             try {
-                // Wait for the artwork lookup and its colour transition, including a rapid Auto → Save.
-                snapshotFlow {
-                    val expected = exportTarget
-                    expected != null && expected.style == styleOf(current) &&
-                        transition.currentState == expected && !transition.isRunning
-                }.first { it }
+                // Capture only the settled colours of the selected page.
+                snapshotFlow { transition.currentState == target && !transition.isRunning }.first { it }
                 withFrameNanos { }
                 val bitmap = runCatching {
                     layers[page]?.toImageBitmap()?.asAndroidBitmap()
@@ -357,7 +294,7 @@ internal fun WrappedShareOverlay(
             val controls: @Composable () -> Unit = {
                 EditorControls(
                     type = current, style = styleOf(current), page = page, count = types.size,
-                    automatic = automatic(current), transition = transition,
+                    transition = transition,
                     busy = busy,
                     // Local function references can compare equal after paging and retain the first card.
                     onStyle = { select(it) },
@@ -404,7 +341,7 @@ internal fun WrappedShareOverlay(
                     Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { controls() }
                 }
             } else {
-                val minHeight = 240.dp + 168.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+                val minHeight = 240.dp + 216.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
                 Column(
                     Modifier.widthIn(max = 580.dp).fillMaxSize()
                         .verticalScroll(rememberScrollState()).height(maxOf(minHeight, maxHeight)),
@@ -436,7 +373,7 @@ private fun Modifier.printLayer(layer: GraphicsLayer) =
 @Composable
 private fun EditorControls(
     type: WrappedCardType, style: ShareStyle, page: Int, count: Int, busy: Boolean,
-    automatic: PosterPalette, transition: Transition<PosterLook>,
+    transition: Transition<PosterLook>,
     onStyle: (ShareStyle) -> Unit, onExport: (Boolean) -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -466,35 +403,26 @@ private fun EditorControls(
         }
         FlowRow(
             Modifier.selectableGroup(),
+            maxItemsInEachRow = 4,
             horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
         ) {
             ShareStyle.entries.forEach { option ->
                 val selected = option == style
-                val swatch = if (selected) palette else type.palette(option, automatic)
-                val auto = option == ShareStyle.AUTO
+                val swatch = type.palette(option)
                 val corner by animateDpAsState(
                     if (selected) 12.dp else 24.dp,
                     if (reduced) snap() else MaterialTheme.motionScheme.fastSpatialSpec(), label = "Swatch",
                 )
                 val label = stringResource(option.label)
                 Box(
-                    Modifier.widthIn(min = if (auto) 80.dp else 48.dp).heightIn(min = 48.dp)
+                    Modifier.size(48.dp)
                         .clip(RoundedCornerShape(corner))
                         .selectable(selected, enabled = !busy, role = Role.RadioButton) { onStyle(option) }
                         .semantics { contentDescription = label }
-                        .padding(4.dp).clip(RoundedCornerShape(corner)).meshGradient(swatch.button),
+                        .padding(4.dp).clip(RoundedCornerShape(corner)).background(swatch.accent),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (auto) {
-                        Row(
-                            Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            if (selected) Icon(Icons.Rounded.Check, null, Modifier.size(16.dp), swatch.ink)
-                            Text(label, color = swatch.ink, style = MaterialTheme.typography.labelLarge)
-                        }
-                    } else if (selected) {
+                    if (selected) {
                         Icon(Icons.Rounded.Check, null, Modifier.size(24.dp), swatch.ink)
                     }
                 }
@@ -502,19 +430,22 @@ private fun EditorControls(
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(false, true).forEach { share ->
-                val ink = if (share) palette.ink else scheme.onSurface
-                val fill = if (share) Modifier.meshGradient(palette.button) else Modifier.background(scheme.surfaceContainerHighest)
-                Row(
-                    Modifier.weight(if (share) 1.35f else 1f)
-                        .optionPress(ink, enabled = !busy) { onExport(share) }.then(fill)
-                        .heightIn(min = 56.dp).padding(horizontal = 10.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                    verticalAlignment = Alignment.CenterVertically,
+                val ink = if (share) palette.ink else scheme.onSecondaryContainer
+                Button(
+                    onClick = { onExport(share) },
+                    enabled = !busy,
+                    modifier = Modifier.weight(if (share) 1.35f else 1f).heightIn(min = 56.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (share) palette.accent else scheme.secondaryContainer,
+                        contentColor = ink,
+                    ),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                 ) {
-                    Icon(if (share) Icons.Rounded.Share else Icons.Rounded.Download, null, Modifier.size(22.dp), ink)
+                    Icon(if (share) Icons.Rounded.Share else Icons.Rounded.Download, null, Modifier.size(22.dp))
+                    Spacer(Modifier.width(8.dp))
                     Text(
                         stringResource(if (share) R.string.wrapped_share else R.string.wrapped_save),
-                        color = ink, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
                         textAlign = TextAlign.Center,
                     )
                 }

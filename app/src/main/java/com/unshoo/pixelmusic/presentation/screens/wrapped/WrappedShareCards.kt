@@ -18,6 +18,7 @@ import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material3.Badge
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
@@ -44,9 +45,7 @@ import androidx.graphics.shapes.MutableCubic
 import androidx.graphics.shapes.RoundedPolygon
 import com.google.android.material.color.utilities.Hct
 import com.unshoo.pixelmusic.R
-import com.unshoo.pixelmusic.presentation.components.MeshColors
 import com.unshoo.pixelmusic.presentation.components.SmartImage
-import com.unshoo.pixelmusic.presentation.components.meshGradient
 import com.unshoo.pixelmusic.presentation.viewmodel.WrappedData
 import com.unshoo.pixelmusic.presentation.viewmodel.WrappedViewModel
 import com.unshoo.pixelmusic.ui.theme.GoogleSansRounded
@@ -57,11 +56,14 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 internal enum class ShareStyle(@StringRes val label: Int) {
-    AUTO(R.string.wrapped_auto),
     ORIGINAL(R.string.wrapped_original),
     WARM(R.string.wrapped_warm),
     COOL(R.string.wrapped_cool),
     FRESH(R.string.wrapped_fresh),
+    VIOLET(R.string.wrapped_violet),
+    PINK(R.string.wrapped_pink),
+    GOLD(R.string.wrapped_gold),
+    TEAL(R.string.wrapped_teal),
 }
 
 @Immutable
@@ -69,7 +71,6 @@ internal data class PosterPalette(
     val base: Color, val glow: Color, val accent: Color, val second: Color, val third: Color,
 ) {
     val ink get() = darkInk
-    val button get() = MeshColors(second, third, accent, lerp(accent, Color.White, .24f), ink)
 }
 
 private val grape = PosterPalette(Color(0xff100e27), Color(0xff5032b2), Color(0xffc5afff), Color(0xff97baff), Color(0xfff1b6e8))
@@ -96,18 +97,10 @@ internal fun posterPalette(seed: Hct): PosterPalette {
     )
 }
 
-internal fun WrappedCardType.artwork(data: WrappedData): String? = when (this) {
-    WrappedCardType.TOP_ARTIST, WrappedCardType.TOP_ARTISTS -> data.topArtists.firstOrNull()?.imageUrl
-    WrappedCardType.TOP_ALBUMS -> data.topAlbums.firstOrNull()?.artUri
-    WrappedCardType.INTRO, WrappedCardType.TOP_SONG, WrappedCardType.TOP_SONGS,
-    WrappedCardType.SUMMARY -> data.topSongs.firstOrNull()?.artUri
-    else -> null
-}?.takeIf { it.isNotBlank() }
-
 @Immutable
 internal data class PosterLook(val style: ShareStyle, val palette: PosterPalette)
 
-internal fun WrappedCardType.palette(style: ShareStyle, automatic: PosterPalette): PosterPalette {
+internal fun WrappedCardType.palette(style: ShareStyle): PosterPalette {
     val original = when (this) {
         WrappedCardType.INTRO, WrappedCardType.SUMMARY -> honey
         WrappedCardType.MINUTES, WrappedCardType.HABITS -> ember
@@ -118,7 +111,10 @@ internal fun WrappedCardType.palette(style: ShareStyle, automatic: PosterPalette
         WrappedCardType.CLOCK, WrappedCardType.PERSONALITY -> marine
     }
     return when (style) {
-        ShareStyle.AUTO -> automatic
+        ShareStyle.VIOLET -> grape
+        ShareStyle.PINK -> rose
+        ShareStyle.GOLD -> honey
+        ShareStyle.TEAL -> jade
         ShareStyle.ORIGINAL -> original
         ShareStyle.WARM -> if (original == ember || original == honey) rose else ember
         ShareStyle.COOL -> if (original == marine) grape else marine
@@ -169,17 +165,17 @@ internal fun ShareCanvas(
         transitionSpec = { if (reduced) snap() else motion.defaultSpatialSpec() }, label = "Silhouette",
     ) {
         when (it.style) {
-            ShareStyle.AUTO, ShareStyle.ORIGINAL -> 0f
-            ShareStyle.WARM -> 1f / 3
-            ShareStyle.COOL -> 2f / 3
-            ShareStyle.FRESH -> 1f
+            ShareStyle.ORIGINAL, ShareStyle.VIOLET -> 0f
+            ShareStyle.WARM, ShareStyle.PINK -> 1f / 3
+            ShareStyle.COOL, ShareStyle.GOLD -> 2f / 3
+            ShareStyle.FRESH, ShareStyle.TEAL -> 1f
         }
     }
     val period = data.period.label
     val light = type == WrappedCardType.CLOCK
     val ink = if (light) p.ink else white
     CompositionLocalProvider(LocalDensity provides Density(3f, 1f)) {
-        Box(modifier.clipToBounds().storyField(p, light)) {
+        Box(modifier.clipToBounds().background(if (light) lerp(p.accent, Color.White, .78f) else p.base)) {
             val leading = type.ordinal % 2 == 0
             Box(
                 Modifier.align(if (leading) Alignment.BottomStart else Alignment.BottomEnd)
@@ -216,22 +212,6 @@ internal fun ShareCanvas(
                     align = TextAlign.Center, weight = FontWeight.Medium)
             }
         }
-    }
-}
-
-private fun Modifier.storyField(p: PosterPalette, light: Boolean) = drawWithCache {
-    val base = if (light) Color(0xfffff3e3) else p.base
-    fun field(color: Color, x: Float, y: Float, radius: Float) = Brush.radialGradient(
-        listOf(color, color.copy(alpha = 0f)), Offset(size.width * x, size.height * y), size.width * radius,
-    )
-    val top = field(if (light) p.second.copy(.64f) else p.glow, 1.02f, .04f, 1.04f)
-    val corner = field(if (light) p.accent.copy(.68f) else p.glow.copy(.8f), -.1f, 1f, .96f)
-    val sheen = field(p.third.copy(if (light) .4f else .13f), .17f, -.14f, .9f)
-    onDrawBehind {
-        drawRect(base)
-        drawRect(top)
-        drawRect(corner)
-        drawRect(sheen)
     }
 }
 
@@ -292,7 +272,7 @@ private fun Cover(data: WrappedData, p: PosterPalette, period: String, morph: St
     Type(stringResource(if (data.period.monthly) R.string.wrapped_my_month else R.string.wrapped_my_year), 38, color = white)
     Spacer(Modifier.height(24.dp))
     Box(Modifier.size(308.dp).silhouette(MaterialShapes.Cookie12Sided, MaterialShapes.Sunny, morph)
-        .meshGradient(p.button), contentAlignment = Alignment.Center) {
+        .background(p.accent), contentAlignment = Alignment.Center) {
         Canvas(Modifier.size(244.dp)) {
             drawCircle(p.ink)
             repeat(12) {
@@ -336,10 +316,12 @@ private fun Song(data: WrappedData, p: PosterPalette, morph: State<Float>) {
         lines = if (s.title.length > 22) 2 else 1)
     Type(s.artist, 21, color = p.accent, align = TextAlign.Center)
     Spacer(Modifier.height(16.dp))
-    Row(Modifier.background(p.accent, CircleShape).padding(horizontal = 18.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Icon(Icons.Rounded.Repeat, null, Modifier.size(20.dp), p.ink)
-        Type(stringResource(R.string.wrapped_plays_short, s.plays), 18, color = p.ink)
+    Badge(containerColor = p.accent, contentColor = p.ink, modifier = Modifier.height(38.dp)) {
+        Spacer(Modifier.width(14.dp))
+        Icon(Icons.Rounded.Repeat, null, Modifier.size(20.dp))
+        Spacer(Modifier.width(6.dp))
+        Type(stringResource(R.string.wrapped_plays_short, s.plays), 18, Modifier.widthIn(max = 244.dp), p.ink)
+        Spacer(Modifier.width(14.dp))
     }
 }
 
@@ -573,7 +555,7 @@ private fun Personality(data: WrappedData, p: PosterPalette, morph: State<Float>
     Type(stringResource(R.string.wrapped_label_personality), 22, color = p.accent)
     Spacer(Modifier.height(26.dp))
     Box(Modifier.size(260.dp).silhouette(info.shape, MaterialShapes.Cookie9Sided, morph)
-        .meshGradient(p.button), contentAlignment = Alignment.Center) {
+        .background(p.accent), contentAlignment = Alignment.Center) {
         Icon(info.icon, null, Modifier.size(142.dp), p.base)
     }
     Spacer(Modifier.height(22.dp))

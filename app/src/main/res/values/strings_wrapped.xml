@@ -158,7 +158,10 @@
     <string name="wrapped_sticker_top_songs">My top songs</string>
     <string name="wrapped_minutes_value">%1$s minutes</string>
     <string name="wrapped_shuffle_style">Try another style</string>
-    <string name="wrapped_auto">Auto</string>
+    <string name="wrapped_violet">Violet</string>
+    <string name="wrapped_pink">Pink</string>
+    <string name="wrapped_gold">Gold</string>
+    <string name="wrapped_teal">Teal</string>
     <string name="wrapped_original">Original colours</string>
     <string name="wrapped_warm">Sunset</string>
     <string name="wrapped_cool">Blue hour</string>
