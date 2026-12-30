@@ -239,6 +239,7 @@ class MusicService : MediaLibraryService() {
     private val audioManager by lazy {
         getSystemService(Context.AUDIO_SERVICE) as AudioManager
     }
+    private var briefBluetooth: BriefBluetoothConnection? = null
     private var headsetReconnectCallback: AudioDeviceCallback? = null
     private var shouldResumeAfterHeadsetReconnect = false
     private var lastNoisyPauseRealtimeMs = 0L
@@ -350,6 +351,7 @@ class MusicService : MediaLibraryService() {
         val previous = observedMusicPlayer
         if (previous === target) return
         missingAudioCheck.cancel()
+        briefBluetooth = null
         previous?.removeListener(playerListener)
         observedMusicPlayer = target
         target.addListener(playerListener)
@@ -465,17 +467,12 @@ class MusicService : MediaLibraryService() {
         // main thread unwinds Looper.loop() and permanently freezes the app).
         setListener(object : androidx.media3.session.MediaSessionService.Listener {
             override fun onForegroundServiceStartNotAllowedException() {
-                Timber.tag(TAG).w("Foreground promotion rejected by Android runtime; detaching foreground state")
-                try {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                        stopForeground(STOP_FOREGROUND_DETACH)
-                    } else {
-                        @Suppress("DEPRECATION")
-                        stopForeground(false)
-                    }
-                } catch (detachErr: Exception) {
-                    Timber.tag(TAG).w(detachErr, "Failed to detach foreground state after startForeground restriction")
-                }
+                // The foreground attempt failed before Media3 posted the new track.
+                // Publish a regular media notification instead of leaving the old one detached.
+                val session = mediaSession ?: return
+                if (isServiceDestroyed || isPlaybackUnloadInProgress || session.player.currentMediaItem == null) return
+                Timber.tag(TAG).w("Foreground promotion rejected; refreshing the media notification")
+                publishPlaybackNotification(session, false)
             }
         })
 
@@ -1943,6 +1940,12 @@ class MusicService : MediaLibraryService() {
                     runCatching { resumeAfterKillPrefs.edit().remove("marked_at").apply() }
                 }
             }
+            if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY) {
+                briefBluetooth?.noisyPause(SystemClock.elapsedRealtime())
+                maybeResumeBriefBluetooth()
+            } else {
+                briefBluetooth = null
+            }
             when {
                 playWhenReady -> clearHeadsetReconnectResume()
                 !resumeOnHeadsetReconnectEnabled -> clearHeadsetReconnectResume()
@@ -1967,6 +1970,7 @@ class MusicService : MediaLibraryService() {
         override fun onPlaybackStateChanged(playbackState: Int) {
             Timber.tag(TAG).d("Playback state changed: $playbackState")
             val player = mediaSession?.player ?: engine.masterPlayer
+            if (playbackState == Player.STATE_IDLE || playbackState == Player.STATE_ENDED) briefBluetooth = null
             if (playbackState == Player.STATE_ENDED) {
                 listeningStatsTracker.finalizeCurrentSession()
                 telemetryManager.stopTelemetry()
@@ -2035,6 +2039,7 @@ class MusicService : MediaLibraryService() {
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            briefBluetooth = null
             mediaSession?.let { refreshMediaSessionUi(it, force = true) }
             this@MusicService.handleMediaItemTransition(mediaItem, reason)
         }
@@ -2075,6 +2080,7 @@ class MusicService : MediaLibraryService() {
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            briefBluetooth = null
             Timber.tag(TAG).e(error, "Player error code=%s message=%s", error.errorCode, error.message)
 
             val player = mediaSession?.player ?: engine.masterPlayer
@@ -2820,11 +2826,22 @@ class MusicService : MediaLibraryService() {
                     verifyEqualizerOnRouteChange()
                     requestWidgetFullUpdate(immediate = true)
                 }
-                if (!addedDevices.any(::isReconnectableHeadsetOutput)) return
+                val output = addedDevices.firstOrNull { it.isSink && isReconnectableHeadsetOutput(it) } ?: return
+                val player = observedMusicPlayer
+                val mediaId = player?.currentMediaItem?.mediaId
+                briefBluetooth = if (player != null && player.isPlaying && !mediaId.isNullOrEmpty() &&
+                    player.deviceInfo.playbackType == androidx.media3.common.DeviceInfo.PLAYBACK_TYPE_LOCAL &&
+                    output.type in listOf(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLE_HEADSET,
+                        AudioDeviceInfo.TYPE_BLE_SPEAKER)
+                ) BriefBluetoothConnection(output.id, mediaId, SystemClock.elapsedRealtime()) else null
                 maybeResumeAfterHeadsetReconnect()
             }
 
             override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
+                removedDevices.filter { it.isSink && isReconnectableHeadsetOutput(it) }.forEach {
+                    briefBluetooth?.removed(it.id, SystemClock.elapsedRealtime())
+                    maybeResumeBriefBluetooth()
+                }
                 if (removedDevices.any { it.isSink }) {
                     verifyEqualizerOnRouteChange()
                     requestWidgetFullUpdate(immediate = true)
@@ -2855,7 +2872,29 @@ class MusicService : MediaLibraryService() {
         }
     }
 
+    private fun maybeResumeBriefBluetooth() {
+        val connection = briefBluetooth ?: return
+        if (!connection.canResume(SystemClock.elapsedRealtime())) return
+        serviceScope.launch {
+            // Let audio policy settle before checking for other playback or a call.
+            delay(200)
+            if (briefBluetooth !== connection) return@launch
+            briefBluetooth = null
+            val player = observedMusicPlayer ?: return@launch
+            if (player.currentMediaItem?.mediaId != connection.mediaId || player.playWhenReady ||
+                player.playbackState != Player.STATE_READY || player.playerError != null ||
+                player.playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE ||
+                audioManager.mode != AudioManager.MODE_NORMAL || audioManager.isMusicActive ||
+                hasReconnectableHeadsetOutput()
+            ) return@launch
+            Timber.tag(TAG).d("Resuming after Bluetooth disconnected within one second")
+            clearHeadsetReconnectResume()
+            player.play()
+        }
+    }
+
     private fun unregisterHeadsetReconnectMonitor() {
+        briefBluetooth = null
         headsetReconnectCallback?.let { callback ->
             runCatching { audioManager.unregisterAudioDeviceCallback(callback) }
         }
@@ -3867,7 +3906,38 @@ class MusicService : MediaLibraryService() {
         return isSongFavoriteWithSet(songId, favoriteSongIds)
     }
 
+    private val recoveryWindow = PlaybackRecoveryWindow()
+    private var errorNotificationJob: Job? = null
+
     override fun onUpdateNotification(session: MediaSession, startInForegroundRequired: Boolean) {
+        errorNotificationJob?.cancel()
+        errorNotificationJob = null
+        // ExoPlayer briefly enters IDLE between a source error and an automatic skip.
+        // Dropping an existing foreground service here can prevent background re-entry.
+        val player = session.player
+        val waitMs = recoveryWindow.remainingMs(
+            now = SystemClock.elapsedRealtime(),
+            idle = player.playbackState == Player.STATE_IDLE,
+            wantsPlayback = player.playWhenReady && !isPlaybackUnloadInProgress && !isServiceDestroyed,
+            foreground = isPlaybackOngoing(),
+            failed = player.playerError != null,
+            hasNext = player.hasNextMediaItem(),
+        )
+        if (waitMs > 0L) {
+            errorNotificationJob = serviceScope.launch {
+                delay(waitMs)
+                if (mediaSession === session && !isServiceDestroyed && !isPlaybackUnloadInProgress &&
+                    session.player.playbackState == Player.STATE_IDLE
+                ) {
+                    publishPlaybackNotification(session, false)
+                }
+            }
+            return
+        }
+        publishPlaybackNotification(session, startInForegroundRequired)
+    }
+
+    private fun publishPlaybackNotification(session: MediaSession, startInForegroundRequired: Boolean) {
         val playWhenReady = session.player.playWhenReady
         val playbackState = session.player.playbackState
         val isFocusPaused = engine.isFocusLossPaused
@@ -3979,6 +4049,7 @@ class MusicService : MediaLibraryService() {
         val sessionToRelease = mediaSession
         val player = sessionToRelease?.player ?: engine.masterPlayer
 
+        briefBluetooth = null
         clearHeadsetReconnectResume()
         cancelDurationSleepTimerInternal()
         endOfTrackTimerSongId = null

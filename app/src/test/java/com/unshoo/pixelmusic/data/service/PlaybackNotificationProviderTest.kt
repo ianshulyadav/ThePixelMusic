@@ -5,6 +5,23 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class PlaybackNotificationProviderTest {
+    @Test fun automaticSkipKeepsOneBoundedWindowUntilPrepared() {
+        val window = PlaybackRecoveryWindow()
+        assertEquals(500L, window.remainingMs(100, true, true, true, true, true))
+        assertEquals(410L, window.remainingMs(190, true, true, true, false, false))
+        assertEquals(0L, window.remainingMs(600, true, true, true, true, true))
+        assertEquals(0L, window.remainingMs(610, false, true, true, false, true))
+        assertEquals(500L, window.remainingMs(800, true, true, true, true, true))
+        assertEquals(0L, window.remainingMs(820, true, false, true, true, true))
+    }
+
+    @Test fun terminalErrorsAndBackgroundStartsHaveNoGracePeriod() {
+        val window = PlaybackRecoveryWindow()
+        assertEquals(0L, window.remainingMs(100, true, true, true, true, false))
+        assertEquals(0L, window.remainingMs(110, true, true, false, true, true))
+        assertEquals(0L, window.remainingMs(120, true, true, true, false, true))
+    }
+
     @Test fun initialNotificationIsShareableAndOngoingWhilePlaying() {
         val flags = Notification.FLAG_LOCAL_ONLY or Notification.FLAG_ONLY_ALERT_ONCE
         assertEquals(

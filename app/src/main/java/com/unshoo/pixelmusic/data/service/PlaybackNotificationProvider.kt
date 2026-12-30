@@ -11,6 +11,22 @@ import androidx.media3.session.MediaNotification
 import androidx.media3.session.MediaSession
 import com.google.common.collect.ImmutableList
 
+/** Keep a single bounded grace period across the error and seek callbacks of an automatic skip. */
+internal class PlaybackRecoveryWindow {
+    private var deadline = 0L
+
+    fun remainingMs(now: Long, idle: Boolean, wantsPlayback: Boolean, foreground: Boolean,
+                    failed: Boolean, hasNext: Boolean): Long {
+        if (!idle || !wantsPlayback || !foreground) {
+            deadline = 0L
+            return 0L
+        }
+        // Seeking can clear the error and move to the last item before prepare() runs.
+        if (deadline == 0L && failed && hasNext) deadline = now + 500L
+        return (deadline - now).coerceAtLeast(0L)
+    }
+}
+
 internal fun playbackNotificationFlags(flags: Int, playing: Boolean): Int {
     val shareable = flags and Notification.FLAG_LOCAL_ONLY.inv()
     return if (playing) shareable or Notification.FLAG_ONGOING_EVENT else shareable
