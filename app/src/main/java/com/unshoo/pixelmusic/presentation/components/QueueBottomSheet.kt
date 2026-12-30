@@ -1922,12 +1922,13 @@ fun QueuePlaylistSongItem(
 
     val cornerRadius = if (isCurrentSong) 60.dp else 22.dp
     val albumCornerRadius = if (isCurrentSong) 60.dp else 8.dp
-    val elevation = if (isDragging) 4.dp else 1.dp
+    val elevation = if (isDragging) 4.dp else if (isFromPlaylist) 0.dp else 1.dp
 
     val itemShape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
     val albumShape = remember(albumCornerRadius) { RoundedCornerShape(albumCornerRadius) }
 
-    val backgroundColor = colors.surfaceContainerLowest
+    // PlaylistDetailScreen sits on pure black in AMOLED dark mode where surfaceContainerLowest is invisible.
+    val backgroundColor = if (isFromPlaylist) colors.surfaceContainerLow else colors.surfaceContainerLowest
     val mvContainerColor = if (isCurrentSong) colors.tertiaryContainer else colors.surfaceContainerHigh
     val mvContentColor = if (isCurrentSong) colors.onTertiaryContainer else colors.onSurface
     val hapticView = LocalView.current
@@ -2122,8 +2123,8 @@ fun QueuePlaylistSongItem(
                                 contentColor = mvContentColor
                             ),
                             modifier = Modifier
+                                .padding(end = 8.dp)
                                 .size(36.dp)
-                                .padding(end = 14.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.MoreVert,

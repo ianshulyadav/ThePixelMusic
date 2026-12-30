@@ -808,45 +808,33 @@ fun LibraryScreen(
                 LaunchedEffect(dragging) {
                     if (dragging) tapTargetIndex = null
                 }
-                val highlighted = libraryHighlightIndex(
-                    current = currentTabIndex,
-                    target = resolveTabIndex(pagerState.targetPage, tabCount, isCompactNavigation),
-                    dragging = dragging,
-                    tapTarget = tapTargetIndex,
-                ).coerceIn(0, tabCount - 1)
-                PrimaryScrollableTabRow(
-                    modifier = tabRowModifier,
-                    selectedTabIndex = highlighted,
-                    containerColor = Color.Transparent,
-                    edgePadding = 12.dp,
-                    indicator = {},
-                    divider = {}
-                ) {
-                    tabTitles.forEachIndexed { index, rawId ->
-                        val tabId = rawId.toLibraryTabIdOrNull() ?: LibraryTabId.SONGS
-                        val onTabSelected = remember(index, selectLibraryTab) {
-                            { selectLibraryTab(index) }
-                        }
-                        LibraryTabPill(
-                            selected = index == highlighted,
-                            label = stringResource(tabId.titleRes),
-                            reducedMotion = reducedMotion,
-                            onClick = onTabSelected,
-                        )
-                    }
-                    TabAnimation(
-                        index = -1,
-                        title = stringResource(R.string.presentation_batch_d_edit_library_tabs_cd),
-                        selectedIndex = currentTabIndex,
-                        onClick = { showReorderTabsSheet = true }
-                    ) {
-                        Icon(
-                            Icons.Default.Edit,
-                            contentDescription = stringResource(R.string.presentation_batch_d_reorder_tabs_cd),
-                            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f)
-                        )
-                    }
+                val tabLabels = tabTitles.map { rawId ->
+                    val tabId = rawId.toLibraryTabIdOrNull() ?: LibraryTabId.SONGS
+                    stringResource(tabId.titleRes)
                 }
+                LibraryTabRow(
+                    labels = tabLabels,
+                    pagerState = pagerState,
+                    dragging = dragging,
+                    tapTargetIndex = tapTargetIndex,
+                    reducedMotion = reducedMotion,
+                    onTabSelected = selectLibraryTab,
+                    modifier = tabRowModifier,
+                    trailingContent = {
+                        TabAnimation(
+                            index = -1,
+                            title = stringResource(R.string.presentation_batch_d_edit_library_tabs_cd),
+                            selectedIndex = currentTabIndex,
+                            onClick = { showReorderTabsSheet = true }
+                        ) {
+                            Icon(
+                                Icons.Default.Edit,
+                                contentDescription = stringResource(R.string.presentation_batch_d_reorder_tabs_cd),
+                                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f)
+                            )
+                        }
+                    },
+                )
     }
 
 
@@ -960,7 +948,7 @@ fun LibraryScreen(
                     )
                 )
                 if (!isCompactNavigation) {
-                    if (!isLandscapeHeader) libraryTabRow(Modifier)
+                    if (!isLandscapeHeader) libraryTabRow(Modifier.fillMaxWidth())
                 } else {
                     CompactLibraryPagerIndicator(
                         currentIndex = currentTabIndex,
@@ -1022,7 +1010,24 @@ fun LibraryScreen(
                         val playlistUiState by playlistViewModel.uiState.collectAsStateWithLifecycle()
                         var playlistSource by rememberSaveable { mutableStateOf("ALL") }
                         var likedSource by rememberSaveable { mutableStateOf("ALL") }
-                        val spotifyLikes = if (currentTab == LibraryTabId.LIKED &&
+                        val likedTabIndex = remember(tabTitles) {
+                            tabTitles.indexOfFirst { it.toLibraryTabIdOrNull() == LibraryTabId.LIKED }
+                        }
+                        val keepLikedSongsWarm by remember(pagerState, tabCount, isCompactNavigation, likedTabIndex) {
+                            derivedStateOf {
+                                if (likedTabIndex < 0) return@derivedStateOf false
+                                val current = currentTabIndex
+                                val target = resolveTabIndex(pagerState.targetPage, tabCount, isCompactNavigation)
+                                val tapped = tapTargetIndex
+                                val currentDist = abs(current - likedTabIndex)
+                                val targetDist = abs(target - likedTabIndex)
+                                currentDist <= 1 ||
+                                    targetDist <= 1 ||
+                                    tapped == likedTabIndex ||
+                                    (isCompactNavigation && (currentDist == tabCount - 1 || targetDist == tabCount - 1))
+                            }
+                        }
+                        val spotifyLikes = if (keepLikedSongsWarm &&
                             (likedSource == "ALL" || likedSource == "SPOTIFY")
                         ) {
                             playlistUiState.playlists.firstOrNull { it.id == "spotify_liked_songs" }?.songIds.orEmpty()
@@ -1035,7 +1040,7 @@ fun LibraryScreen(
                             "TELEGRAM" -> "Telegram Liked Songs"
                             else -> "Liked Songs"
                         }
-                        val likedSongs = if (currentTab == LibraryTabId.LIKED) {
+                        val likedSongs = if (keepLikedSongsWarm) {
                             androidx.compose.runtime.key(likedSource) {
                                 val sourceFlow = remember(likedSource, likedSort, spotifyLikes) {
                                     libraryViewModel.sourceFavorites(likedSource, likedSort, spotifyLikes)
