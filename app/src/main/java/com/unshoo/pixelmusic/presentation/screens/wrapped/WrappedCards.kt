@@ -14,6 +14,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -107,6 +108,9 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import androidx.graphics.shapes.RoundedPolygon
 import com.unshoo.pixelmusic.R
+import com.unshoo.pixelmusic.presentation.components.rememberShareAppIcons
+import com.unshoo.pixelmusic.presentation.components.shareToSnapchat
+import com.unshoo.pixelmusic.presentation.components.shareToInstagramStory
 import com.unshoo.pixelmusic.presentation.components.SmartImage
 import com.unshoo.pixelmusic.presentation.viewmodel.WrappedData
 import com.unshoo.pixelmusic.presentation.viewmodel.WrappedPersonality
@@ -240,7 +244,7 @@ internal fun WrappedShareOverlay(
         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     }
 
-    fun export(share: Boolean) {
+    fun export(destination: CardDestination) {
         if (busy || carousel.isScrollInProgress) return
         busy = true
         scope.launch {
@@ -254,10 +258,11 @@ internal fun WrappedShareOverlay(
                 val name = "pixel_wrapped_${data.period.start}_${current.name.lowercase()}"
                 val ok = bitmap != null && withContext(Dispatchers.IO) {
                     val pixels = bitmap.copy(Bitmap.Config.ARGB_8888, false) ?: return@withContext false
-                    if (share) shareBitmap(context, pixels, name, shareText) else saveBitmap(context, pixels, name)
+                    if (destination == CardDestination.SAVE) saveBitmap(context, pixels, name)
+                    else shareBitmap(context, pixels, name, shareText, destination)
                 }
                 haptics.performHapticFeedback(if (ok) HapticFeedbackType.LongPress else HapticFeedbackType.TextHandleMove)
-                if (!share || !ok) {
+                if (destination == CardDestination.SAVE || !ok) {
                     Toast.makeText(context, if (ok) savedMsg else saveFailedMsg, Toast.LENGTH_SHORT).show()
                 }
             } finally {
@@ -375,11 +380,13 @@ private fun Modifier.printLayer(layer: GraphicsLayer) =
         drawLayer(layer)
     }
 
+private enum class CardDestination { SAVE, SNAPCHAT, INSTAGRAM, SHARE }
+
 @Composable
 private fun EditorControls(
     type: WrappedCardType, style: ShareStyle, page: Int, count: Int, busy: Boolean,
     transition: Transition<PosterLook>, palettes: Map<ShareStyle, PosterPalette>,
-    onStyle: (ShareStyle) -> Unit, onExport: (Boolean) -> Unit,
+    onStyle: (ShareStyle) -> Unit, onExport: (CardDestination) -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     val reduced = LocalPerformanceModeEnabled.current
@@ -433,26 +440,45 @@ private fun EditorControls(
                 }
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(false, true).forEach { share ->
-                val ink = if (share) palette.ink else scheme.onSecondaryContainer
-                Button(
-                    onClick = { onExport(share) },
-                    enabled = !busy,
-                    modifier = Modifier.weight(if (share) 1.35f else 1f).heightIn(min = 56.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (share) palette.accent else scheme.secondaryContainer,
-                        contentColor = ink,
-                    ),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                ) {
-                    Icon(if (share) Icons.Rounded.Share else Icons.Rounded.Download, null, Modifier.size(22.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        stringResource(if (share) R.string.wrapped_share else R.string.wrapped_save),
-                        style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center,
-                    )
+        val (snap, instagram) = rememberShareAppIcons()
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val socialCount = listOfNotNull(snap, instagram).size
+            val labels = maxWidth >= (224 + socialCount * 56).dp && LocalDensity.current.fontScale <= 1.15f
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                CardDestination.entries.forEach { destination ->
+                    if (destination == CardDestination.SNAPCHAT || destination == CardDestination.INSTAGRAM) {
+                        val isSnap = destination == CardDestination.SNAPCHAT
+                        val icon = (if (isSnap) snap else instagram) ?: return@forEach
+                        FilledTonalIconButton(
+                            onClick = { onExport(destination) }, enabled = !busy, modifier = Modifier.size(48.dp),
+                        ) {
+                            Image(icon, stringResource(if (isSnap) R.string.share_action_snapchat else R.string.share_action_instagram),
+                                Modifier.size(30.dp).clip(RoundedCornerShape(9.dp)))
+                        }
+                        return@forEach
+                    }
+                    val share = destination == CardDestination.SHARE
+                    val label = stringResource(if (share) R.string.wrapped_share else R.string.wrapped_save)
+                    val ink = if (share) palette.ink else scheme.onSecondaryContainer
+                    Button(
+                        onClick = { onExport(destination) },
+                        enabled = !busy,
+                        modifier = Modifier.weight(if (share && labels) 1.15f else 1f).heightIn(min = 56.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (share) palette.accent else scheme.secondaryContainer,
+                            contentColor = ink,
+                        ),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                    ) {
+                        Icon(if (share) Icons.Rounded.Share else Icons.Rounded.Download,
+                            if (labels) null else label, Modifier.size(22.dp))
+                        if (labels) {
+                            Spacer(Modifier.width(6.dp))
+                            Text(label, style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
+                    }
                 }
             }
         }
@@ -480,7 +506,7 @@ private fun saveBitmap(context: Context, bitmap: Bitmap, name: String): Boolean 
     true
 }.getOrDefault(false)
 
-private suspend fun shareBitmap(context: Context, bitmap: Bitmap, name: String, text: String): Boolean = runCatching {
+private suspend fun shareBitmap(context: Context, bitmap: Bitmap, name: String, text: String, destination: CardDestination): Boolean = runCatching {
     val dir = File(context.cacheDir, "images").apply { mkdirs() }
     val file = File(dir, "$name.png")
     FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
@@ -492,7 +518,12 @@ private suspend fun shareBitmap(context: Context, bitmap: Bitmap, name: String, 
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
     withContext(Dispatchers.Main) {
-        context.startActivity(Intent.createChooser(intent, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        when (destination) {
+            CardDestination.SNAPCHAT -> shareToSnapchat(context, file, context.getString(R.string.wrapped_site_url))
+            CardDestination.INSTAGRAM -> shareToInstagramStory(context, uri)
+            CardDestination.SHARE -> context.startActivity(Intent.createChooser(intent, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            CardDestination.SAVE -> error("Save uses MediaStore")
+        }
     }
     true
 }.getOrDefault(false)

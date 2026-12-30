@@ -168,14 +168,7 @@ internal fun ShareCardContent(
     val musicUrl = remember(song.youtubeId, song.id, song.contentUriString) {
         ShareLinks.musicUrl(song.youtubeId, song.id, song.contentUriString)
     }
-    val installedApps by produceState(cachedShareAppIcons ?: (null to null), appContext) {
-        val loaded = withContext(Dispatchers.IO) {
-            installedIcon(appContext, SNAPCHAT_PACKAGE) to installedIcon(appContext, INSTAGRAM_PACKAGE)
-        }
-        cachedShareAppIcons = loaded
-        value = loaded
-    }
-    val (snap, instagram) = installedApps
+    val (snap, instagram) = rememberShareAppIcons()
     val darkScheme = resolvedAlbumColorScheme?.dark ?: fallbackDarkScheme
     var isCapturing by remember { mutableStateOf(false) }
     val captureController = rememberCaptureController()
@@ -965,7 +958,20 @@ private fun rememberShareBlur(uri: String?): ImageBitmap? {
     }
 }
 
-private fun shareToSnapchat(context: Context, imageFile: File, attachmentUrl: String = GITHUB_LINK) {
+@Composable
+internal fun rememberShareAppIcons(): Pair<ImageBitmap?, ImageBitmap?> {
+    val appContext = LocalContext.current.applicationContext
+    val installedApps by produceState(cachedShareAppIcons ?: (null to null), appContext) {
+        val loaded = withContext(Dispatchers.IO) {
+            installedIcon(appContext, SNAPCHAT_PACKAGE) to installedIcon(appContext, INSTAGRAM_PACKAGE)
+        }
+        cachedShareAppIcons = loaded
+        value = loaded
+    }
+    return installedApps
+}
+
+internal fun shareToSnapchat(context: Context, imageFile: File, attachmentUrl: String = GITHUB_LINK) {
     try {
         val snapCreative = SnapCreative.getApi(context)
         val mediaFactory = SnapCreative.getMediaFactory(context)
@@ -983,7 +989,7 @@ private fun Color.toInstagramHex(): String {
     return String.format("#%06X", 0xFFFFFF and this.toArgb())
 }
 
-private fun shareToInstagramStory(
+internal fun shareToInstagramStory(
     context: Context,
     imageUri: android.net.Uri,
     topColorHex: String? = null,

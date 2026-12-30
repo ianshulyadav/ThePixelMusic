@@ -60,6 +60,30 @@ class WrappedEditorTest {
         assertTrue(backgroundLuminance() > .7f)
     }
 
+    @Test fun installedSocialAppsHaveDirectShareButtons() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val apps = mapOf(
+            "com.snapchat.android" to R.string.share_action_snapchat,
+            "com.instagram.android" to R.string.share_action_instagram,
+        )
+        val installed = apps.filterKeys { pkg ->
+            runCatching { context.packageManager.getApplicationIcon(pkg) }.isSuccess
+        }
+        compose.setContent {
+            MaterialTheme {
+                WrappedShareOverlay(recap, WrappedCardType.INTRO, IntArray(WrappedCardType.entries.size), {}, {})
+            }
+        }
+        installed.values.forEach { id ->
+            val matcher = hasContentDescription(context.getString(id)) and hasClickAction()
+            compose.waitUntil(5_000) { compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNode(matcher).assertIsDisplayed().assertIsEnabled()
+        }
+        (apps - installed.keys).values.forEach { id ->
+            compose.onNodeWithContentDescription(context.getString(id)).assertDoesNotExist()
+        }
+    }
+
     @Test fun swatchesFollowTheVisibleCard() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val styles = mutableStateOf(IntArray(WrappedCardType.entries.size))
