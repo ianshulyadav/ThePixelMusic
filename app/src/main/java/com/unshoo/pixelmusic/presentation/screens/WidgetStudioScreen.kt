@@ -148,7 +148,7 @@ fun WidgetStudioScreen(
                     MusicWidget.Deck -> 1.95f
                     MusicWidget.Carousel -> 2.2f
                     MusicWidget.Controls -> 4.0f
-                    MusicWidget.Disc -> 3.9f
+                    MusicWidget.Disc -> 3.25f
                     MusicWidget.Poster -> 1.0f
                     MusicWidget.Frame -> 1.52f
                 }

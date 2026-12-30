@@ -1266,33 +1266,40 @@ internal fun WidgetDesignPreview(
         }
 
         MusicWidget.Disc -> {
-            Box(
+            androidx.compose.foundation.layout.BoxWithConstraints(
                 modifier = modifier.padding(vertical = 4.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
+                val discSize = maxHeight.coerceIn(64.dp, 84.dp)
+                val cardStartPad = discSize * 0.48f
+                val contentStartPad = discSize * 0.52f + 12.dp
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(start = 34.dp)
+                        .padding(start = cardStartPad)
                         .clip(RoundedCornerShape(cardR))
                         .background(cardBg)
-                        .padding(start = 46.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
+                        .padding(start = contentStartPad, end = 12.dp, top = 6.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.Center,
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
                     ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth().weight(1f),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.Center,
+                            ) {
                                 Text(
                                     text = titleText,
                                     fontFamily = GoogleSansRounded,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.sp,
+                                    lineHeight = 16.sp,
                                     color = titleColor,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -1302,6 +1309,7 @@ internal fun WidgetDesignPreview(
                                         text = artistText,
                                         fontFamily = GoogleSansRounded,
                                         fontSize = 11.sp,
+                                        lineHeight = 14.sp,
                                         color = artistColor,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -1316,12 +1324,11 @@ internal fun WidgetDesignPreview(
                                     OUTPUT_DEVICE_HEADPHONES -> Icons.Rounded.Headphones
                                     else -> Icons.Rounded.Smartphone
                                 }
-                                Icon(discDevIcon, null, tint = deviceTint, modifier = Modifier.size(16.dp))
+                                Icon(discDevIcon, null, tint = deviceTint, modifier = Modifier.padding(start = 6.dp).size(16.dp))
                             }
                         }
-                        Spacer(Modifier.height(4.dp))
                         Row(
-                            modifier = Modifier.fillMaxWidth().height(26.dp),
+                            modifier = Modifier.fillMaxWidth().height(28.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
@@ -1348,7 +1355,7 @@ internal fun WidgetDesignPreview(
                 }
                 Box(
                     modifier = Modifier
-                        .size(70.dp)
+                        .size(discSize)
                         .clip(CircleShape)
                         .background(playBg)
                         .padding(2.dp)
