@@ -86,6 +86,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.unshoo.pixelmusic.R
@@ -152,47 +153,86 @@ fun AnnouncementsInboxSheet(
                     .statusBarsPadding(),
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     FilledTonalIconButton(onClick = onDismiss) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.birthday_back))
                     }
-                    Text(stringResource(R.string.announcements_title), Modifier.weight(1f),
-                        fontFamily = GoogleSansRounded, style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.Bold)
+                    Text(
+                        stringResource(R.string.announcements_title),
+                        Modifier.weight(1f),
+                        fontFamily = GoogleSansRounded,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                     FilledTonalIconButton(onClick = { editingTabs = true }) {
                         Icon(Icons.Rounded.Tune, stringResource(R.string.reorder_tabs_sheet_title))
                     }
                 }
                 if (showTabBar) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).selectableGroup(),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                            .selectableGroup(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
                         activeTabs.forEachIndexed { index, tabKey ->
                             val isTeam = tabKey == AnnouncementsRepository.TAB_TEAM
                             val active = isTeam == showingTeam
                             val isFirst = index == 0
                             val dot = !active && if (isTeam) !visitedTeam && newest > readAt else music.unread.isNotEmpty()
+                            val tabShape = if (active) {
+                                RoundedCornerShape(22.dp)
+                            } else {
+                                RoundedCornerShape(
+                                    topStart = if (isFirst) 22.dp else 6.dp,
+                                    bottomStart = if (isFirst) 22.dp else 6.dp,
+                                    topEnd = if (isFirst) 6.dp else 22.dp,
+                                    bottomEnd = if (isFirst) 6.dp else 22.dp,
+                                )
+                            }
                             Surface(
                                 modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(
-                                    topStart = if (isFirst) 28.dp else 6.dp,
-                                    bottomStart = if (isFirst) 28.dp else 6.dp,
-                                    topEnd = if (isFirst) 6.dp else 28.dp,
-                                    bottomEnd = if (isFirst) 6.dp else 28.dp),
-                                color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                shape = tabShape,
+                                color = if (active) MaterialTheme.colorScheme.secondaryContainer
+                                    else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                contentColor = if (active) MaterialTheme.colorScheme.onSecondaryContainer
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
                             ) {
-                                Row(Modifier.selectable(active, role = Role.Tab) { team = isTeam }
-                                    .height(56.dp).padding(horizontal = 8.dp, vertical = 6.dp),
+                                Row(
+                                    Modifier
+                                        .selectable(active, role = Role.Tab) { team = isTeam }
+                                        .height(42.dp)
+                                        .padding(horizontal = 12.dp),
                                     horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                                    verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(if (isTeam) Icons.Rounded.Campaign else Icons.Rounded.MusicNote, null, Modifier.size(18.dp))
-                                    if (dot) Surface(Modifier.size(8.dp), shape = CircleShape, color = MaterialTheme.colorScheme.primary) {}
-                                    Text(stringResource(if (isTeam) R.string.inbox_team else R.string.inbox_songs),
-                                        fontFamily = GoogleSansRounded, style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
-                                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        if (isTeam) Icons.Rounded.Campaign else Icons.Rounded.MusicNote,
+                                        null,
+                                        Modifier.size(16.dp),
+                                    )
+                                    Text(
+                                        stringResource(if (isTeam) R.string.inbox_tab_team else R.string.inbox_songs),
+                                        fontFamily = GoogleSansRounded,
+                                        fontSize = 14.sp,
+                                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (dot) {
+                                        Surface(
+                                            Modifier.size(6.dp),
+                                            shape = CircleShape,
+                                            color = MaterialTheme.colorScheme.primary,
+                                        ) {}
+                                    }
                                 }
                             }
                         }
@@ -208,13 +248,16 @@ fun AnnouncementsInboxSheet(
                         modifier = Modifier
                             .fillMaxSize()
                             .navigationBarsPadding(),
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 32.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         if (showingTeam) {
                             if (newOnes.isNotEmpty()) {
                                 item(key = "h-new") { SectionHeader(stringResource(R.string.app_announcement_label)) }
-                                items(newOnes, key = { "team:" + it.id }) { a -> FeedItem(a, unread = true) { opened = a } }
+                                items(newOnes.size, key = { "team:" + newOnes[it].id }) { idx ->
+                                    val a = newOnes[idx]
+                                    FeedItem(a, unread = true, index = idx, count = newOnes.size) { opened = a }
+                                }
                             }
                             if (earlier.isNotEmpty()) {
                                 item(key = "h-earlier") {
@@ -225,20 +268,35 @@ fun AnnouncementsInboxSheet(
                                         ),
                                     )
                                 }
-                                items(earlier, key = { "team:" + it.id }) { a -> FeedItem(a, unread = false) { opened = a } }
+                                items(earlier.size, key = { "team:" + earlier[it].id }) { idx ->
+                                    val a = earlier[idx]
+                                    FeedItem(a, unread = false, index = idx, count = earlier.size) { opened = a }
+                                }
                             }
                         } else {
                             val (personal, other) = music.items.partition { it.personal }
                             if (personal.isNotEmpty()) {
                                 item(key = "h-personal") { SectionHeader(stringResource(R.string.inbox_top_artists)) }
-                                items(personal, key = { it.key }, contentType = { "release" }) { release ->
-                                    ReleaseRow(release, release.key in highlighted || release.key in music.unread) { selectedKey = release.key }
+                                items(personal.size, key = { personal[it].key }, contentType = { "release" }) { idx ->
+                                    val release = personal[idx]
+                                    ReleaseRow(
+                                        release = release,
+                                        unread = release.key in highlighted || release.key in music.unread,
+                                        index = idx,
+                                        count = personal.size,
+                                    ) { selectedKey = release.key }
                                 }
                             }
                             if (other.isNotEmpty()) {
                                 item(key = "h-releases") { SectionHeader(stringResource(R.string.ui_label_new_releases)) }
-                                items(other, key = { it.key }, contentType = { "release" }) { release ->
-                                    ReleaseRow(release, release.key in highlighted || release.key in music.unread) { selectedKey = release.key }
+                                items(other.size, key = { other[it].key }, contentType = { "release" }) { idx ->
+                                    val release = other[idx]
+                                    ReleaseRow(
+                                        release = release,
+                                        unread = release.key in highlighted || release.key in music.unread,
+                                        index = idx,
+                                        count = other.size,
+                                    ) { selectedKey = release.key }
                                 }
                             }
                         }
@@ -355,125 +413,161 @@ fun AnnouncementsInboxSheet(
     }
 }
 
+private fun groupedRowShape(index: Int, count: Int): RoundedCornerShape {
+    val outer = 20.dp
+    val inner = 6.dp
+    return when {
+        count <= 1 -> RoundedCornerShape(outer)
+        index == 0 -> RoundedCornerShape(topStart = outer, topEnd = outer, bottomStart = inner, bottomEnd = inner)
+        index == count - 1 -> RoundedCornerShape(topStart = inner, topEnd = inner, bottomStart = outer, bottomEnd = outer)
+        else -> RoundedCornerShape(inner)
+    }
+}
+
 @Composable
 private fun SectionHeader(text: String) {
     Text(
         text = text,
-        style = MaterialTheme.typography.titleSmall,
-        fontWeight = FontWeight.Bold,
+        fontFamily = GoogleSansRounded,
+        fontSize = 13.sp,
+        fontWeight = FontWeight.SemiBold,
         color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 8.dp, top = 16.dp, bottom = 4.dp),
+        modifier = Modifier.padding(start = 6.dp, top = 14.dp, bottom = 6.dp),
     )
 }
 
 @Composable
-private fun ReleaseRow(release: MusicUpdate, unread: Boolean, onClick: () -> Unit) {
+private fun ReleaseRow(
+    release: MusicUpdate,
+    unread: Boolean,
+    index: Int,
+    count: Int,
+    onClick: () -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
     Surface(
         onClick = onClick,
-        shape = AbsoluteSmoothCornerShape(24.dp, 60),
-        color = if (unread) colors.secondaryContainer else colors.surfaceContainer,
+        shape = groupedRowShape(index, count),
+        color = if (unread) colors.secondaryContainer.copy(alpha = 0.72f) else colors.surfaceContainer,
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             SmartImage(
                 model = release.artwork.takeIf { it.isNotBlank() },
                 contentDescription = null,
-                modifier = Modifier.size(58.dp),
-                shape = AbsoluteSmoothCornerShape(14.dp, 60),
+                modifier = Modifier.size(46.dp),
+                shape = RoundedCornerShape(10.dp),
                 isThumbnail = true,
             )
-            Column(Modifier.weight(1f)) {
-                Text(release.title, style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(release.artists.joinToString(), style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(
+                    text = release.title,
+                    fontFamily = GoogleSansRounded,
+                    fontSize = 15.sp,
+                    lineHeight = 19.sp,
+                    fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (unread) colors.onSecondaryContainer else colors.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = release.artists.joinToString(),
+                    fontFamily = GoogleSansRounded,
+                    fontSize = 12.5.sp,
+                    lineHeight = 16.sp,
+                    color = if (unread) colors.onSecondaryContainer.copy(alpha = 0.75f) else colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
-            if (unread) Surface(shape = CircleShape, color = colors.primary, modifier = Modifier.size(8.dp)) {}
-            Icon(if (release.song) Icons.Rounded.PlayArrow else Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                contentDescription = null)
+            if (unread) Surface(shape = CircleShape, color = colors.primary, modifier = Modifier.size(6.dp)) {}
+            Icon(
+                if (release.song) Icons.Rounded.PlayArrow else Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = colors.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+            )
         }
     }
 }
 
 @Composable
-private fun FeedItem(announcement: AppAnnouncement, unread: Boolean, onClick: () -> Unit) {
+private fun FeedItem(
+    announcement: AppAnnouncement,
+    unread: Boolean,
+    index: Int,
+    count: Int,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick),
-        shape = AbsoluteSmoothCornerShape(24.dp, 60),
-        color = if (unread) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+        shape = groupedRowShape(index, count),
+        color = if (unread) colors.secondaryContainer.copy(alpha = 0.72f) else colors.surfaceContainer,
     ) {
-        val content = if (unread) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface
+        val content = if (unread) colors.onSecondaryContainer else colors.onSurface
         Row(
-            modifier = Modifier.padding(16.dp),
-            verticalAlignment = Alignment.Top,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Surface(
-                shape = AbsoluteSmoothCornerShape(16.dp, 60),
-                color = if (unread) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest,
-                modifier = Modifier.size(48.dp),
+                shape = RoundedCornerShape(12.dp),
+                color = if (unread) colors.primary else colors.surfaceContainerHighest,
+                modifier = Modifier.size(42.dp),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         Icons.Rounded.Campaign,
                         contentDescription = null,
-                        tint = if (unread) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(24.dp),
+                        tint = if (unread) colors.onPrimary else colors.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
                     )
                 }
             }
-            Spacer(Modifier.width(14.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = announcement.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = if (unread) FontWeight.Bold else FontWeight.SemiBold,
-                        color = content,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = announcement.title,
+                    fontFamily = GoogleSansRounded,
+                    fontSize = 15.sp,
+                    lineHeight = 19.sp,
+                    fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Medium,
+                    color = content,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 if (announcement.message.isNotBlank()) {
-                    Spacer(Modifier.height(2.dp))
                     Text(
                         text = announcement.message,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = content.copy(alpha = 0.8f),
+                        fontFamily = GoogleSansRounded,
+                        fontSize = 13.sp,
+                        lineHeight = 17.sp,
+                        color = content.copy(alpha = 0.75f),
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
                 if (announcement.publishedAt > 0) {
-                    Spacer(Modifier.height(6.dp))
                     Text(
                         text = DateUtils.getRelativeTimeSpanString(
                             announcement.publishedAt,
                             System.currentTimeMillis(),
                             DateUtils.MINUTE_IN_MILLIS,
                         ).toString(),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = content.copy(alpha = 0.6f),
+                        fontFamily = GoogleSansRounded,
+                        fontSize = 11.5.sp,
+                        color = content.copy(alpha = 0.58f),
                     )
                 }
             }
             if (unread) {
-                Spacer(Modifier.width(10.dp))
-                Box(
-                    modifier = Modifier
-                        .padding(top = 6.dp)
-                        .size(10.dp)
-                        .clickable(enabled = false) {}
-                        .then(Modifier),
-                ) {
-                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.error, modifier = Modifier.fillMaxSize()) {}
-                }
+                Spacer(Modifier.width(8.dp))
+                Surface(shape = CircleShape, color = colors.primary, modifier = Modifier.size(6.dp)) {}
             }
         }
     }

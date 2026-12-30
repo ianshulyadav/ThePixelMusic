@@ -361,6 +361,7 @@
     <string name="inbox_no_music" translatable="false">New releases from your favorite artists will appear here.</string>
     <string name="inbox_no_team" translatable="false">News from the PixelMusic team will appear here.</string>
     <string name="inbox_team" translatable="false">Team announcements</string>
+    <string name="inbox_tab_team" translatable="false">Team</string>
     <string name="announcements_section_new">New</string>
     <string name="announcements_section_earlier">Earlier</string>
     <string name="announcements_section_all">All updates</string>
