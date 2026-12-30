@@ -1507,7 +1507,7 @@ fun ExploreArtistShowcaseRail(
     ) {
         itemsIndexed(
             items,
-            key = { _, it -> "artist_showcase_${it.artist.key}" },
+            key = { index, it -> "artist_showcase_${it.artist.key}_$index" },
             contentType = { _, _ -> "artist_showcase" },
         ) { artistIndex, entry ->
             ExploreGroupedShowcaseCard(

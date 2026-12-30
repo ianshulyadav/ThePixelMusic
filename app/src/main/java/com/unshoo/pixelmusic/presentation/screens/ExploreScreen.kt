@@ -1056,7 +1056,11 @@ fun ExploreScreen(
                         fun artistShowcaseShelf(key: String, title: String, artists: List<FeedArtist>) {
                             if (artists.isEmpty()) return
                             item(key = key, contentType = "artist_showcase_shelf") {
-                                val displayedArtists = remember(artists) { artists.take(10) }
+                                val displayedArtists = remember(artists) {
+                                    artists
+                                        .distinctBy { it.browseId?.takeIf(String::isNotBlank) ?: it.name.trim().lowercase() }
+                                        .take(10)
+                                }
                                 val artistCards = remember(displayedArtists) {
                                     displayedArtists.map { ExploreCardItem(it.browseId ?: it.name, it.name, "Artist", it.artworkUrl, isArtist = true) }
                                 }
