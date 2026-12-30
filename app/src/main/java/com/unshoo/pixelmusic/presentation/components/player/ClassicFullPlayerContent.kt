@@ -351,6 +351,8 @@ internal fun ClassicFullPlayerContent(
     val morphEnabled = !isLandscape && animateControlsOnOpen
     val rootCoordsHolder = remember { LayoutCoordsHolder() }
     val artworkMorphTracker = remember { ArtworkMorphTracker() }
+    artworkMorphTracker.inlineDockSource = LocalInlineDockMorphSource.current
+    artworkMorphTracker.rootCoordsHolder = rootCoordsHolder
     val activeMorphTracker = if (morphEnabled) artworkMorphTracker else null
     val activeRootCoordsHolder = if (morphEnabled) rootCoordsHolder else null
 
@@ -1282,20 +1284,21 @@ private fun FullPlayerAlbumCoverSection(
                         }
                         val destX = artBounds.offset.x
                         val destY = artBounds.offset.y
+                        val miniArtRect = morphTracker.resolveMiniArtRect(miniArtLeftPx, miniArtTopPx, miniArtSizePx)
                         val targetW = size.width * albumArtScale
                         val targetH = size.height * albumArtScale
                         val targetLeft = destX + (size.width - targetW) * 0.5f
                         val targetTop = destY + (size.height - targetH) * 0.5f
-                        val curW = androidx.compose.ui.util.lerp(miniArtSizePx, targetW, s.sizeT)
-                        val curH = androidx.compose.ui.util.lerp(miniArtSizePx, targetH, s.sizeT)
+                        val curW = androidx.compose.ui.util.lerp(miniArtRect.width, targetW, s.sizeT)
+                        val curH = androidx.compose.ui.util.lerp(miniArtRect.height, targetH, s.sizeT)
                         val sx = (curW / size.width).coerceAtLeast(0.01f)
                         val sy = (curH / size.height).coerceAtLeast(0.01f)
                         transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0f)
                         scaleX = sx
                         scaleY = sy
-                        translationX = androidx.compose.ui.util.lerp(miniArtLeftPx, targetLeft, s.posT) - destX
-                        translationY = androidx.compose.ui.util.lerp(miniArtTopPx, targetTop, s.posT) - destY
-                        val miniCornerPx = miniArtSizePx * 0.5f
+                        translationX = androidx.compose.ui.util.lerp(miniArtRect.left, targetLeft, s.posT) - destX
+                        translationY = androidx.compose.ui.util.lerp(miniArtRect.top, targetTop, s.posT) - destY
+                        val miniCornerPx = minOf(miniArtRect.width, miniArtRect.height) * 0.5f
                         val fullCornerPx = 18.dp.toPx().coerceAtMost(minOf(size.width, size.height) * 0.5f)
                         val targetVisualR = androidx.compose.ui.util.lerp(miniCornerPx, fullCornerPx, s.sizeT)
                         val rx = (targetVisualR / sx).coerceIn(0f, size.width * 0.5f)

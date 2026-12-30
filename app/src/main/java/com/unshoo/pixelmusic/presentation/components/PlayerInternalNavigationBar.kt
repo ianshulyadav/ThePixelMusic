@@ -17,12 +17,19 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -79,6 +86,7 @@ import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 /** Rounded-square search button (reference design). */
 private val SearchButtonShape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp)
@@ -118,7 +126,7 @@ internal fun resolveNavBarContentHeight(compactMode: Boolean, heightOffset: Dp =
 internal fun resolveNavBarContentHeight(navBarStyle: String, compactMode: Boolean, heightOffset: Dp = 0.dp): Dp =
     when (navBarStyle) {
         NavBarStyle.FLOATING_PILL ->
-            FloatingPillContentHeight + heightOffset
+            (if (compactMode) FloatingPillCompactContentHeight else FloatingPillContentHeight) + heightOffset
         else -> resolveNavBarContentHeight(compactMode, heightOffset)
     }
 
@@ -161,6 +169,10 @@ internal fun resolveNavBarOccupiedHeight(
     }
 }
 
+private class PillLayoutMetrics {
+    var fullWidthPx: Int = 0
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ExpressiveFloatingPillNavigationBar(
@@ -168,15 +180,48 @@ private fun ExpressiveFloatingPillNavigationBar(
     navItems: ImmutableList<BottomNavItem>,
     currentRoute: String?,
     modifier: Modifier = Modifier,
+    compactMode: Boolean = false,
     frostedBlur: Boolean = false,
+    collapseProgressProvider: () -> Float = { 0f },
+    expansionFractionProvider: () -> Float = { 0f },
+    onCollapsedPillTap: () -> Unit = {},
+    inlineMiniPlayer: (@Composable () -> Unit)? = null,
     onSearchIconDoubleTap: () -> Unit = {}
 ) {
-    // The expressive pill maintains its full intended proportions and is never shrunken by compact mode.
-    val pillItemHeight = 52.dp
-    val searchButtonSize = 64.dp
-    val pillIconSize = 24.dp
-    val selectionContainerWidth = 64.dp
-    val selectionContainerHeight = 36.dp
+    // Smooth 120 fps morph driven purely inside layout & draw phases — zero recomposition per frame.
+    val latestCollapseProvider by rememberUpdatedState(collapseProgressProvider)
+    val latestExpansionProvider by rememberUpdatedState(expansionFractionProvider)
+    val latestOnCollapsedPillTap by rememberUpdatedState(onCollapsedPillTap)
+    val barSize by animateDpAsState(
+        targetValue = if (compactMode) 50.dp else 64.dp,
+        animationSpec = tween(durationMillis = 220),
+        label = "pill_bar_size"
+    )
+    val pillIconSize by animateDpAsState(
+        targetValue = if (compactMode) 22.dp else 24.dp,
+        animationSpec = tween(durationMillis = 220),
+        label = "pill_icon_size"
+    )
+    val selectionContainerWidth by animateDpAsState(
+        targetValue = if (compactMode) 54.dp else 64.dp,
+        animationSpec = tween(durationMillis = 220),
+        label = "pill_selection_w"
+    )
+    val selectionContainerHeight by animateDpAsState(
+        targetValue = if (compactMode) 32.dp else 36.dp,
+        animationSpec = tween(durationMillis = 220),
+        label = "pill_selection_h"
+    )
+    val searchIconSize by animateDpAsState(
+        targetValue = if (compactMode) 22.dp else 26.dp,
+        animationSpec = tween(durationMillis = 220),
+        label = "pill_search_icon_size"
+    )
+    val searchShapeRadius by animateDpAsState(
+        targetValue = if (compactMode) 16.dp else 20.dp,
+        animationSpec = tween(durationMillis = 220),
+        label = "pill_search_radius"
+    )
     val selectionContainerShape = CircleShape
     val latestCurrentRoute by rememberUpdatedState(currentRoute)
     val latestNavigationEnabled by rememberUpdatedState(currentRoute != null)
@@ -185,11 +230,17 @@ private fun ExpressiveFloatingPillNavigationBar(
     var lastSearchTapTimestamp by remember { mutableStateOf(0L) }
 
     val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val pillMetrics = remember { PillLayoutMetrics() }
+    val gapPx = remember(density) { with(density) { 10.dp.roundToPx() } }
+    val innerPadPx = remember(density) { with(density) { 6.dp.toPx() } }
+    val dropPx = remember(density) { with(density) { 26.dp.toPx() } }
 
     val searchItem = remember(navItems) { navItems.find { it.screen.route == Screen.Search.route } }
     val mainItems = remember(navItems) { navItems.filter { it.screen.route != Screen.Search.route } }
 
     val selectedIndex = mainItems.indexOfFirst { it.screen.route == latestCurrentRoute }
+    val activeMainIndex = if (selectedIndex >= 0) selectedIndex else 0
 
     val colorAnimSpec = remember { tween<Color>(durationMillis = 180) }
 
@@ -207,96 +258,214 @@ private fun ExpressiveFloatingPillNavigationBar(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .padding(horizontal = 0.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Tomato-style Material You Expressive Floating Pill Navigation Bar
-        HorizontalFloatingToolbar(
-            expanded = true,
+        // Custom Layout avoids BoxWithConstraints subcomposition and measures the active icon
+        // cleanly at its exact interpolated width so it is dead-center when collapsed (p = 1f).
+        Layout(
             modifier = Modifier
                 .weight(1f)
-                .height(64.dp)
-                .then(
-                    if (frostedBlur) {
-                        Modifier
-                            .clip(CircleShape)
-                            .frostedBackdrop(source = backdropSource, tint = glassTint)
-                    } else {
-                        // Flat tonal surface (zero per-frame shadow outline pass during scroll/nav).
-                        Modifier
-                    }
-                ),
-            colors = FloatingToolbarDefaults.standardFloatingToolbarColors(
-                toolbarContainerColor = if (frostedBlur) Color.Transparent else solidTintedColor
-            ),
-            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
-        ) {
-            mainItems.forEachIndexed { index, item ->
-                val isSelected = selectedIndex == index
-                val itemInteractionSource = remember { MutableInteractionSource() }
-
-                // Container colour matching the default/full navbar (vibrant solid container)
-                val containerColor = MaterialTheme.colorScheme.secondaryContainer
-
-                val animContentColor by animateColorAsState(
-                    targetValue = if (isSelected) {
-                        MaterialTheme.colorScheme.onSecondaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    animationSpec = colorAnimSpec,
-                    label = "pill_content_$index"
-                )
-
-                // Same icon bounce as the default / full navigation bar.
-                val iconBounceScale = com.unshoo.pixelmusic.presentation.components.scoped.rememberNavIconBounceScale(isSelected)
-
+                .height(barSize),
+            content = {
+                // Child 0: single continuous morphing pill container.
                 Box(
                     modifier = Modifier
-                        .weight(1.0f)
-                        .height(64.dp)
                         .clip(CircleShape)
+                        .then(
+                            if (frostedBlur) {
+                                Modifier.frostedBackdrop(source = backdropSource, tint = glassTint)
+                            } else {
+                                Modifier.background(solidTintedColor)
+                            }
+                        )
                         .clickable(
-                            interactionSource = itemInteractionSource,
+                            interactionSource = remember { MutableInteractionSource() },
                             indication = null,
-                            enabled = latestNavigationEnabled
                         ) {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            if (latestCurrentRoute != item.screen.route) {
-                                navController.navigateToTopLevelSafely(item.screen.route)
+                            if (latestCollapseProvider() > 0.55f) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                latestOnCollapsedPillTap()
                             }
                         },
-                    contentAlignment = Alignment.Center
                 ) {
-                    // Exactly the default / full navigation bar capsule animation (shared composable).
-                    com.unshoo.pixelmusic.presentation.components.scoped.NavSelectionCapsule(
-                        selected = isSelected,
-                        color = containerColor,
-                        shape = selectionContainerShape,
-                        modifier = Modifier
-                            .width(selectionContainerWidth)
-                            .height(selectionContainerHeight)
-                    )
+                    Layout(
+                        modifier = Modifier.fillMaxSize(),
+                        content = {
+                            mainItems.forEachIndexed { index, item ->
+                                val isSelected = selectedIndex == index
+                                val isActiveForCircle = index == activeMainIndex
+                                val itemInteractionSource = remember { MutableInteractionSource() }
+                                val containerColor = MaterialTheme.colorScheme.secondaryContainer
+                                val animContentColor by animateColorAsState(
+                                    targetValue = if (isSelected) {
+                                        MaterialTheme.colorScheme.onSecondaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    animationSpec = colorAnimSpec,
+                                    label = "pill_content_$index"
+                                )
+                                val iconBounceScale = com.unshoo.pixelmusic.presentation.components.scoped.rememberNavIconBounceScale(isSelected)
+                                val collapsedTint = MaterialTheme.colorScheme.onSurface
+                                val activeHasAltSelected = isActiveForCircle && !isSelected &&
+                                    item.selectedIconResId != null && item.selectedIconResId != 0
+                                val primaryIconRes = if (isSelected && item.selectedIconResId != null && item.selectedIconResId != 0) {
+                                    item.selectedIconResId
+                                } else {
+                                    item.iconResId
+                                }
 
-                    val iconRes = if (isSelected && item.selectedIconResId != null && item.selectedIconResId != 0) {
-                        item.selectedIconResId
-                    } else {
-                        item.iconResId
-                    }
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .clip(CircleShape)
+                                        .clickable(
+                                            interactionSource = itemInteractionSource,
+                                            indication = null,
+                                            enabled = latestNavigationEnabled,
+                                        ) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            if (latestCollapseProvider() > 0.55f) {
+                                                latestOnCollapsedPillTap()
+                                            } else if (latestCurrentRoute != item.screen.route) {
+                                                navController.navigateToTopLevelSafely(item.screen.route)
+                                            }
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Box(
+                                        Modifier.graphicsLayer {
+                                            alpha = (1f - latestCollapseProvider() * 2.0f).coerceIn(0f, 1f)
+                                        }
+                                    ) {
+                                        com.unshoo.pixelmusic.presentation.components.scoped.NavSelectionCapsule(
+                                            selected = isSelected,
+                                            color = containerColor,
+                                            shape = selectionContainerShape,
+                                            modifier = Modifier
+                                                .width(selectionContainerWidth)
+                                                .height(selectionContainerHeight)
+                                        )
+                                    }
 
-                    Icon(
-                        painter = painterResource(id = iconRes),
-                        contentDescription = item.label,
-                        tint = animContentColor,
-                        modifier = Modifier
-                            .size(pillIconSize)
-                            .graphicsLayer {
-                                scaleX = iconBounceScale
-                                scaleY = iconBounceScale
+                                    Icon(
+                                        painter = painterResource(id = primaryIconRes),
+                                        contentDescription = item.label,
+                                        tint = animContentColor,
+                                        modifier = Modifier
+                                            .size(pillIconSize)
+                                            .graphicsLayer {
+                                                val p = latestCollapseProvider().coerceIn(0f, 1f)
+                                                alpha = if (activeHasAltSelected) (1f - p * 2f).coerceIn(0f, 1f) else 1f
+                                                scaleX = iconBounceScale
+                                                scaleY = iconBounceScale
+                                            }
+                                    )
+                                    if (activeHasAltSelected) {
+                                        Icon(
+                                            painter = painterResource(id = item.selectedIconResId),
+                                            contentDescription = null,
+                                            tint = collapsedTint,
+                                            modifier = Modifier
+                                                .size(pillIconSize)
+                                                .graphicsLayer {
+                                                    val p = latestCollapseProvider().coerceIn(0f, 1f)
+                                                    alpha = ((p - 0.35f) / 0.35f).coerceIn(0f, 1f)
+                                                }
+                                        )
+                                    }
+                                }
                             }
-                    )
+                        }
+                    ) { itemMeasurables, pillConstraints ->
+                        val p = latestCollapseProvider().coerceIn(0f, 1f)
+                        val pillW = pillConstraints.maxWidth
+                        val pillH = pillConstraints.maxHeight
+                        val fullW = pillMetrics.fullWidthPx.coerceAtLeast(pillW).toFloat()
+                        val itemCount = itemMeasurables.size.coerceAtLeast(1)
+                        val expandedSlotW = ((fullW - 2f * innerPadPx) / itemCount).coerceAtLeast(1f)
+                        val collapsedCenter = pillW * 0.5f
+
+                        val placed = itemMeasurables.mapIndexed { index, measurable ->
+                            val isActiveForCircle = index == activeMainIndex
+                            // Shrink the active slot strictly with pillW so it is exact pillH x pillH
+                            // at p = 1f — guarantees the Home icon sits dead-center with zero clipping.
+                            val slotW = if (isActiveForCircle) {
+                                (expandedSlotW + (pillH - expandedSlotW) * p).roundToInt().coerceIn(1, pillW.coerceAtLeast(1))
+                            } else {
+                                expandedSlotW.roundToInt().coerceAtLeast(1)
+                            }
+                            val placeable = measurable.measure(Constraints.fixed(slotW, pillH))
+                            val expandedCenter = innerPadPx + expandedSlotW * (index + 0.5f)
+                            val targetCenter = if (isActiveForCircle) {
+                                expandedCenter + (collapsedCenter - expandedCenter) * p
+                            } else {
+                                expandedCenter + (collapsedCenter - expandedCenter) * (p * 0.35f)
+                            }
+                            Triple(index, placeable, (targetCenter - slotW * 0.5f).roundToInt())
+                        }
+
+                        layout(pillW, pillH) {
+                            placed.forEach { (index, placeable, targetX) ->
+                                val isActiveForCircle = index == activeMainIndex
+                                if (!isActiveForCircle && p > 0.55f) {
+                                    // Keep faded inactive slots off-screen so they never swallow taps.
+                                    placeable.placeRelative(-10000, 0)
+                                } else {
+                                    placeable.placeRelativeWithLayer(targetX, 0) {
+                                        alpha = if (isActiveForCircle) 1f else (1f - p * 2.4f).coerceIn(0f, 1f)
+                                        val shrink = if (isActiveForCircle) 1f else (1f - 0.25f * p)
+                                        scaleX = shrink
+                                        scaleY = shrink
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
+
+                // Child 1: always-mounted inline mini player so scrolling never causes composition churn.
+                if (inlineMiniPlayer != null) {
+                    Box(contentAlignment = Alignment.Center) {
+                        inlineMiniPlayer()
+                    }
+                }
+            }
+        ) { measurables, constraints ->
+            val p = latestCollapseProvider().coerceIn(0f, 1f)
+            val fullW = constraints.maxWidth
+            val h = constraints.maxHeight
+            pillMetrics.fullWidthPx = fullW
+
+            val pillW = (fullW - (fullW - h) * p).roundToInt().coerceIn(h.coerceAtMost(fullW), fullW)
+            val pillPlaceable = measurables[0].measure(Constraints.fixed(pillW, h))
+
+            val miniPlaceable = measurables.getOrNull(1)?.let { measurable ->
+                val miniW = (fullW - h - gapPx).coerceAtLeast(0)
+                measurable.measure(Constraints.fixed(miniW, h))
+            }
+
+            layout(fullW, h) {
+                if (miniPlaceable != null) {
+                    if (p <= 0.01f) {
+                        miniPlaceable.placeRelative(fullW + 10000, 0)
+                    } else {
+                        val miniX = h + gapPx
+                        miniPlaceable.placeRelativeWithLayer(miniX, 0) {
+                            // Hide real inline dock once shared-element morph takes over (zero double-render).
+                            val expF = latestExpansionProvider()
+                            alpha = if (expF > 0.004f) 0f else ((p - 0.14f) / 0.72f).coerceIn(0f, 1f)
+                            translationY = (1f - p) * -dropPx
+                            val s = 0.92f + 0.08f * p
+                            scaleX = s
+                            scaleY = s
+                            transformOrigin = TransformOrigin(0.5f, 0.5f)
+                        }
+                    }
+                }
+                pillPlaceable.placeRelative(0, 0)
             }
         }
 
@@ -350,8 +519,8 @@ private fun ExpressiveFloatingPillNavigationBar(
                         onSearchIconDoubleTap()
                     }
                 },
-                modifier = Modifier.size(searchButtonSize),
-                shape = SearchButtonShape,
+                modifier = Modifier.size(barSize),
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(searchShapeRadius),
                 color = searchColor,
                 contentColor = searchContentColor,
                 tonalElevation = 0.dp,
@@ -365,7 +534,7 @@ private fun ExpressiveFloatingPillNavigationBar(
                         painter = painterResource(id = searchIconRes),
                         contentDescription = searchItem.label,
                         modifier = Modifier
-                            .size(26.dp)
+                            .size(searchIconSize)
                             .graphicsLayer {
                                 scaleX = searchIconScale
                                 scaleY = searchIconScale
@@ -540,6 +709,10 @@ fun PlayerInternalNavigationBar(
     compactMode: Boolean,
     bottomBarPadding: Dp = 0.dp,
     frostedBlur: Boolean = false,
+    collapseProgressProvider: () -> Float = { 0f },
+    expansionFractionProvider: () -> Float = { 0f },
+    onCollapsedPillTap: () -> Unit = {},
+    inlineMiniPlayer: (@Composable () -> Unit)? = null,
     onSearchIconDoubleTap: () -> Unit = {}
 ) {
     if (navBarStyle == NavBarStyle.FLOATING_PILL) {
@@ -548,7 +721,12 @@ fun PlayerInternalNavigationBar(
             navItems = navItems,
             currentRoute = currentRoute,
             modifier = modifier,
+            compactMode = compactMode,
             frostedBlur = frostedBlur,
+            collapseProgressProvider = collapseProgressProvider,
+            expansionFractionProvider = expansionFractionProvider,
+            onCollapsedPillTap = onCollapsedPillTap,
+            inlineMiniPlayer = inlineMiniPlayer,
             onSearchIconDoubleTap = onSearchIconDoubleTap
         )
     } else {
@@ -562,6 +740,281 @@ fun PlayerInternalNavigationBar(
             onSearchIconDoubleTap = onSearchIconDoubleTap,
             modifier = modifier
         )
+    }
+}
+
+/**
+ * Pill mini player docked inline between the collapsed Expressive nav icon and the Search button.
+ * - Standard mode: clean frosted art + prev / play-pause / next (matching 46006.mp4).
+ * - Compact mode: also displays song title and artist in the extra horizontal space.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun InlineDockMiniPlayer(
+    song: com.unshoo.pixelmusic.data.model.Song,
+    isPlaying: Boolean,
+    containerColor: Color,
+    onPrimaryContainerColor: Color,
+    primaryColor: Color,
+    onPrimaryColor: Color,
+    onExpand: () -> Unit,
+    onPrevious: () -> Unit,
+    onPlayPause: () -> Unit,
+    onNext: () -> Unit,
+    isBuffering: Boolean = false,
+    isPreparingPlayback: Boolean = false,
+    isCastConnecting: Boolean = false,
+    frostedBlur: Boolean = false,
+    compactMode: Boolean = false,
+    morphSource: com.unshoo.pixelmusic.presentation.components.player.InlineDockMorphSource? = null,
+    shouldCaptureMorphBounds: () -> Boolean = { true },
+    modifier: Modifier = Modifier,
+) {
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val backdropSource = LocalBackdropSource.current
+    val latestShouldCapture by rememberUpdatedState(shouldCaptureMorphBounds)
+    val controlsEnabled = !isCastConnecting && !isPreparingPlayback && !isBuffering
+    val artModel = remember(song.id, song.albumArtUriString, song.youtubeId) {
+        com.unshoo.pixelmusic.utils.MediaItemBuilder.resolveArtworkUri(
+            song.albumArtUriString, song.id, song.youtubeId
+        )
+    }
+    val dockHeight by animateDpAsState(if (compactMode) 50.dp else 64.dp, tween(220), label = "dock_h")
+    val artSize by animateDpAsState(if (compactMode) 36.dp else 40.dp, tween(220), label = "dock_art")
+    val playBtnSize by animateDpAsState(if (compactMode) 32.dp else 40.dp, tween(220), label = "dock_play")
+    val skipBtnSize by animateDpAsState(if (compactMode) 24.dp else 32.dp, tween(220), label = "dock_skip")
+    val skipIconSize by animateDpAsState(if (compactMode) 17.dp else 19.dp, tween(220), label = "dock_skip_icon")
+    val playIconSize by animateDpAsState(if (compactMode) 18.dp else 21.dp, tween(220), label = "dock_play_icon")
+    val glassTint = remember(containerColor) {
+        containerColor.copy(alpha = 0.72f)
+    }
+    val skipCircleColor = remember(primaryColor, frostedBlur, compactMode) {
+        if (compactMode) Color.Transparent else primaryColor.copy(alpha = if (frostedBlur) 0.22f else 0.16f)
+    }
+    val playIconPx = with(density) { playIconSize.toPx() }
+    val skipIconPx = with(density) { skipIconSize.toPx() }
+    if (morphSource != null) {
+        morphSource.compactMode = compactMode
+        if (!compactMode) morphSource.hasSongInfo = false
+        morphSource.playIconSizePx = playIconPx
+        morphSource.skipIconSizePx = skipIconPx
+        morphSource.playContainerColor = primaryColor
+        morphSource.playContentColor = onPrimaryColor
+        morphSource.skipContainerColor = skipCircleColor
+        morphSource.skipContentColor = primaryColor
+        morphSource.pillContainerColor = containerColor
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(dockHeight)
+            .onGloballyPositioned { coords ->
+                if (morphSource != null && latestShouldCapture() && coords.isAttached) {
+                    val r = coords.boundsInRoot()
+                    if (r.width > 0f && r.height > 0f) {
+                        morphSource.pillRect = r
+                        morphSource.hasPill = true
+                    }
+                }
+            }
+            .clip(CircleShape)
+            .then(
+                if (frostedBlur) {
+                    Modifier.frostedBackdrop(source = backdropSource, tint = glassTint)
+                } else {
+                    Modifier.background(containerColor)
+                }
+            )
+            .clickable { onExpand() },
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = if (compactMode) 7.dp else 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(artSize)
+                    .onGloballyPositioned { coords ->
+                        if (morphSource != null && latestShouldCapture() && coords.isAttached) {
+                            val r = coords.boundsInRoot()
+                            if (r.width > 0f && r.height > 0f) {
+                                morphSource.artRect = r
+                                morphSource.hasArt = true
+                            }
+                        }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                SmartImage(
+                    model = artModel,
+                    contentDescription = song.title,
+                    shape = CircleShape,
+                    targetSize = PlayerCoverTargetSize,
+                    placeholderResId = R.drawable.ic_music_placeholder,
+                    errorResId = R.drawable.ic_music_placeholder,
+                    modifier = Modifier.fillMaxSize().clip(CircleShape),
+                )
+                if (isCastConnecting) {
+                    androidx.compose.material3.CircularProgressIndicator(
+                        modifier = Modifier.size(if (compactMode) 20.dp else 24.dp),
+                        strokeWidth = 2.dp,
+                        color = onPrimaryContainerColor,
+                    )
+                } else if (isPreparingPlayback) {
+                    androidx.compose.material3.CircularWavyProgressIndicator(
+                        modifier = Modifier.size(if (compactMode) 20.dp else 24.dp),
+                        color = primaryColor,
+                    )
+                }
+            }
+
+            if (compactMode) {
+                Spacer(Modifier.width(6.dp))
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 4.dp)
+                        .onGloballyPositioned { coords ->
+                            if (morphSource != null && latestShouldCapture() && coords.isAttached) {
+                                val r = coords.boundsInRoot()
+                                if (r.width > 0f && r.height > 0f) {
+                                    morphSource.songInfoRect = r
+                                    morphSource.hasSongInfo = true
+                                }
+                            }
+                        },
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    val titleStyle = MaterialTheme.typography.titleSmall.copy(
+                        fontSize = 13.sp,
+                        lineHeight = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.2).sp,
+                        fontFamily = com.unshoo.pixelmusic.ui.theme.GoogleSansRounded,
+                        color = onPrimaryContainerColor,
+                    )
+                    val artistStyle = MaterialTheme.typography.bodySmall.copy(
+                        fontSize = 11.sp,
+                        lineHeight = 13.sp,
+                        fontWeight = FontWeight.Normal,
+                        letterSpacing = 0.sp,
+                        fontFamily = com.unshoo.pixelmusic.ui.theme.GoogleSansRounded,
+                        color = onPrimaryContainerColor.copy(alpha = 0.74f),
+                    )
+                    AutoScrollingText(
+                        text = if (isCastConnecting) "Connecting to device…" else song.title,
+                        style = titleStyle,
+                        gradientEdgeColor = Color.Black,
+                        gradientWidth = 14.dp,
+                    )
+                    AutoScrollingText(
+                        text = song.displayArtist,
+                        style = artistStyle,
+                        gradientEdgeColor = Color.Black,
+                        gradientWidth = 14.dp,
+                    )
+                }
+            } else {
+                Spacer(Modifier.weight(1f))
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(if (compactMode) 2.dp else 5.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(skipBtnSize)
+                        .onGloballyPositioned { coords ->
+                            if (morphSource != null && latestShouldCapture() && coords.isAttached) {
+                                val r = coords.boundsInRoot()
+                                if (r.width > 0f && r.height > 0f) {
+                                    morphSource.prevRect = r
+                                    morphSource.hasPrev = true
+                                }
+                            }
+                        }
+                        .clip(CircleShape)
+                        .background(skipCircleColor)
+                        .clickable(enabled = controlsEnabled) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onPrevious()
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.rounded_skip_previous_filled_24),
+                        contentDescription = null,
+                        tint = primaryColor,
+                        modifier = Modifier.size(skipIconSize),
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(playBtnSize)
+                        .onGloballyPositioned { coords ->
+                            if (morphSource != null && latestShouldCapture() && coords.isAttached) {
+                                val r = coords.boundsInRoot()
+                                if (r.width > 0f && r.height > 0f) {
+                                    morphSource.playRect = r
+                                    morphSource.hasPlay = true
+                                }
+                            }
+                        }
+                        .clip(CircleShape)
+                        .background(primaryColor)
+                        .clickable(enabled = controlsEnabled) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onPlayPause()
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if ((isPreparingPlayback || isBuffering) && !isPlaying) {
+                        androidx.compose.material3.CircularWavyProgressIndicator(
+                            modifier = Modifier.size(if (compactMode) 18.dp else 22.dp),
+                            color = onPrimaryColor,
+                        )
+                    } else {
+                        com.unshoo.pixelmusic.presentation.components.player.MorphingPlayPauseIcon(
+                            isPlaying = isPlaying,
+                            tint = onPrimaryColor,
+                            size = playIconSize,
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .size(skipBtnSize)
+                        .onGloballyPositioned { coords ->
+                            if (morphSource != null && latestShouldCapture() && coords.isAttached) {
+                                val r = coords.boundsInRoot()
+                                if (r.width > 0f && r.height > 0f) {
+                                    morphSource.nextRect = r
+                                    morphSource.hasNext = true
+                                }
+                            }
+                        }
+                        .clip(CircleShape)
+                        .background(skipCircleColor)
+                        .clickable(enabled = controlsEnabled) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onNext()
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.rounded_skip_next_filled_24),
+                        contentDescription = null,
+                        tint = primaryColor,
+                        modifier = Modifier.size(skipIconSize),
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -609,6 +1062,7 @@ private fun ExpressiveFloatingPillPreviewWrapper(
             navController = navController,
             navItems = navItems,
             currentRoute = Screen.Home.route,
+            compactMode = compact,
             frostedBlur = frosted
         )
     }
@@ -634,6 +1088,6 @@ fun ExpressiveFloatingPillDarkFrostedPreview() {
 @Composable
 fun ExpressiveFloatingPillCompactPreview() {
     PixelMusicTheme(darkTheme = false) {
-        ExpressiveFloatingPillPreviewWrapper(frosted = false)
+        ExpressiveFloatingPillPreviewWrapper(frosted = false, compact = true)
     }
 }

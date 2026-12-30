@@ -39,6 +39,8 @@ import com.unshoo.pixelmusic.presentation.viewmodel.PlayerSheetState
 import com.unshoo.pixelmusic.presentation.viewmodel.PlayerViewModel
 import com.unshoo.pixelmusic.presentation.viewmodel.StablePlayerState
 
+internal val LocalInlineDockTransition = androidx.compose.runtime.compositionLocalOf { false }
+
 @OptIn(UnstableApi::class)
 @Composable
 internal fun BoxScope.UnifiedPlayerMiniAndFullLayers(
@@ -78,15 +80,29 @@ internal fun BoxScope.UnifiedPlayerMiniAndFullLayers(
         key = UiEffectPreferenceKeys.FULL_PLAYER_MORPH_CONTROLS,
         default = true
     )
+    val inlineDockTransition = LocalInlineDockTransition.current
+    val inlineDockMorphSource = com.unshoo.pixelmusic.presentation.components.player.LocalInlineDockMorphSource.current
     currentSong?.let { currentSongNonNull ->
-        val miniMorphColors = remember(miniPlayerScheme) {
-            miniPlayerScheme?.let { scheme ->
+        val miniMorphColors = remember(miniPlayerScheme, inlineDockTransition, inlineDockMorphSource) {
+            if (inlineDockTransition && inlineDockMorphSource != null && inlineDockMorphSource.isActive) {
                 com.unshoo.pixelmusic.presentation.components.player.MiniPlayerMorphColors(
-                    playContainer = scheme.primary,
-                    playContent = scheme.onPrimary,
-                    skipContainer = scheme.onPrimary,
-                    skipContent = scheme.primary
+                    playContainer = inlineDockMorphSource.playContainerColor.takeIf { it != androidx.compose.ui.graphics.Color.Unspecified }
+                        ?: miniPlayerScheme?.primary ?: androidx.compose.ui.graphics.Color.Unspecified,
+                    playContent = inlineDockMorphSource.playContentColor.takeIf { it != androidx.compose.ui.graphics.Color.Unspecified }
+                        ?: miniPlayerScheme?.onPrimary ?: androidx.compose.ui.graphics.Color.Unspecified,
+                    skipContainer = inlineDockMorphSource.skipContainerColor,
+                    skipContent = inlineDockMorphSource.skipContentColor.takeIf { it != androidx.compose.ui.graphics.Color.Unspecified }
+                        ?: miniPlayerScheme?.primary ?: androidx.compose.ui.graphics.Color.Unspecified,
                 )
+            } else {
+                miniPlayerScheme?.let { scheme ->
+                    com.unshoo.pixelmusic.presentation.components.player.MiniPlayerMorphColors(
+                        playContainer = scheme.primary,
+                        playContent = scheme.onPrimary,
+                        skipContainer = scheme.onPrimary,
+                        skipContent = scheme.primary
+                    )
+                }
             }
         }
         miniPlayerScheme?.let { readyScheme ->
@@ -100,7 +116,13 @@ internal fun BoxScope.UnifiedPlayerMiniAndFullLayers(
                         .height(MiniPlayerHeight)
                         .graphicsLayer {
                             val f = playerContentExpansionFraction.value
-                            if (morphControlsEnabled) {
+                            if (inlineDockTransition) {
+                                // Never flash the stacked mini player when expanding/collapsing from inline dock.
+                                translationY = 10000f
+                                alpha = 0f
+                                scaleX = 1f
+                                scaleY = 1f
+                            } else if (morphControlsEnabled) {
                                 // Keep MiniPlayer off-screen during morph so its controls/art never
                                 // double-render behind the flying shared elements in FullPlayer.
                                 val hidden = f > 0.004f
@@ -159,7 +181,20 @@ internal fun BoxScope.UnifiedPlayerMiniAndFullLayers(
                         .height(containerHeight)
                         .graphicsLayer {
                             val f = playerContentExpansionFraction.value
-                            if (morphControlsEnabled) {
+                            if (inlineDockTransition) {
+                                // Keep FullPlayer at 1:1 window scale/position so shared morph elements
+                                // fly directly from/to the inline dock's exact measured coordinates.
+                                if (f <= 0.004f) {
+                                    translationY = 10000f
+                                    alpha = 0f
+                                } else {
+                                    alpha = 1f
+                                    translationY = 0f
+                                    val cs = lerp(1f, 0.972f, bottomSheetOpenFraction.value)
+                                    scaleX = cs
+                                    scaleY = cs
+                                }
+                            } else if (morphControlsEnabled) {
                                 if (f <= 0.004f) {
                                     translationY = 10000f
                                     alpha = 0f

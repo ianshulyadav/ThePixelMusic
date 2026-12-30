@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -110,7 +111,9 @@ fun UnifiedPlayerSheetV2(
     collapsedEndPaddingOverride: Dp? = null,
     navController: NavHostController,
     hideMiniPlayer: Boolean = false,
-    isNavBarHidden: Boolean = false
+    isNavBarHidden: Boolean = false,
+    inlineDockProgressProvider: () -> Float = { 0f },
+    isInlineDockActive: Boolean = false,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -258,6 +261,7 @@ fun UnifiedPlayerSheetV2(
         key = UiEffectPreferenceKeys.FULL_PLAYER_MORPH_CONTROLS,
         default = true
     )
+    val inlineDockMorphSource = com.unshoo.pixelmusic.presentation.components.player.LocalInlineDockMorphSource.current
     val playerContentExpansionFraction = playerViewModel.playerContentExpansionFraction
     val playerSheetDockBounceFraction = remember { Animatable(0f) }
     val visualOvershootScaleY = remember { Animatable(1f) }
@@ -371,12 +375,14 @@ fun UnifiedPlayerSheetV2(
         sheetMotionController.syncToExpansion(sheetCollapsedTargetY)
     }
 
-    var previousSheetState by remember { mutableStateOf<PlayerSheetState?>(null) }
-    LaunchedEffect(showPlayerContentArea, currentSheetContentState) {
-        if (currentSheetContentState == previousSheetState && previousSheetState != null) return@LaunchedEffect
-        val wasExpanded = previousSheetState == PlayerSheetState.EXPANDED
-        previousSheetState = currentSheetContentState
-        val targetExpanded = showPlayerContentArea && currentSheetContentState == PlayerSheetState.EXPANDED
+    // A restored sheet can retain its previous expansion after losing its song.
+    // Reconcile visibility even when the requested sheet state hasn't changed.
+    LaunchedEffect(showPlayerContentArea, currentSheetContentState, sheetMotionController) {
+        if (!showPlayerContentArea) {
+            sheetMotionController.snapCollapsed(sheetCollapsedTargetY)
+            return@LaunchedEffect
+        }
+        val targetExpanded = currentSheetContentState == PlayerSheetState.EXPANDED
         if (targetExpanded) {
             // When expanding, no spring bounce/oscillation and no scale distortion
             visualOvershootScaleY.snapTo(1f)
@@ -594,7 +600,10 @@ fun UnifiedPlayerSheetV2(
     val dynamicPlayerShape = remember(
         overallSheetTopCornerRadiusProvider,
         playerContentActualBottomRadiusProvider,
-        playerContentExpansionFraction
+        playerContentExpansionFraction,
+        isInlineDockActive,
+        inlineDockMorphSource,
+        predictiveBackCollapseProgress,
     ) {
         object : androidx.compose.ui.graphics.Shape {
             override fun createOutline(
@@ -603,6 +612,27 @@ fun UnifiedPlayerSheetV2(
                 density: androidx.compose.ui.unit.Density
             ): androidx.compose.ui.graphics.Outline {
                 val fraction = playerContentExpansionFraction.value.coerceIn(0f, 1f)
+                if (isInlineDockActive && inlineDockMorphSource != null && inlineDockMorphSource.hasPill && fraction > 0.004f) {
+                    val eff = (fraction * (1f - predictiveBackCollapseProgress.value)).coerceIn(0f, 1f)
+                    val smooth = eff * eff * (3f - 2f * eff)
+                    val posT = androidx.compose.ui.util.lerp(eff, smooth, 0.25f).coerceIn(0f, 1f)
+                    val pill = inlineDockMorphSource.pillRect
+                    val left = androidx.compose.ui.util.lerp(pill.left, 0f, posT).coerceIn(0f, size.width)
+                    val top = androidx.compose.ui.util.lerp(pill.top, 0f, posT).coerceIn(0f, size.height)
+                    val right = androidx.compose.ui.util.lerp(pill.right, size.width, posT).coerceIn(left, size.width)
+                    val bottom = androidx.compose.ui.util.lerp(pill.bottom, size.height, posT).coerceIn(top, size.height)
+                    val maxR = (minOf(right - left, bottom - top) * 0.5f).coerceAtLeast(0f)
+                    val r = androidx.compose.ui.util.lerp(pill.height * 0.5f, 0f, posT).coerceIn(0f, maxR)
+                    return androidx.compose.ui.graphics.Outline.Rounded(
+                        androidx.compose.ui.geometry.RoundRect(
+                            rect = androidx.compose.ui.geometry.Rect(left, top, right, bottom),
+                            topLeft = androidx.compose.ui.geometry.CornerRadius(r, r),
+                            topRight = androidx.compose.ui.geometry.CornerRadius(r, r),
+                            bottomRight = androidx.compose.ui.geometry.CornerRadius(r, r),
+                            bottomLeft = androidx.compose.ui.geometry.CornerRadius(r, r)
+                        )
+                    )
+                }
                 val maxR = (minOf(size.width, size.height) * 0.5f).coerceAtLeast(0f)
                 val topRadiusPx = with(density) { overallSheetTopCornerRadiusProvider().toPx() }.coerceIn(0f, maxR)
                 val targetBottomPx = with(density) { playerContentActualBottomRadiusProvider().toPx() }.coerceIn(0f, maxR)
@@ -621,6 +651,16 @@ fun UnifiedPlayerSheetV2(
     }
 
     if (hideMiniPlayer || !showPlayerContentArea) return
+    val latestInlineDockProvider by rememberUpdatedState(inlineDockProgressProvider)
+    val dockDropPx = remember(density) { with(density) { 54.dp.toPx() } }
+    if (inlineDockMorphSource != null) {
+        inlineDockMorphSource.isActive = isInlineDockActive &&
+            inlineDockMorphSource.hasPill &&
+            inlineDockMorphSource.hasArt &&
+            inlineDockMorphSource.hasPrev &&
+            inlineDockMorphSource.hasPlay &&
+            inlineDockMorphSource.hasNext
+    }
 
     PlayerWindow(currentSheetContentState, playerContentExpansionFraction, sheetBackAndDragState.isDraggingPlayerArea) {
 
@@ -639,7 +679,23 @@ fun UnifiedPlayerSheetV2(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .offset { IntOffset(0, visualSheetTranslationYProvider().roundToInt()) }
+                .offset {
+                    val f = playerContentExpansionFraction.value
+                    val isCollapsed = currentSheetContentState == PlayerSheetState.COLLAPSED && f <= 0.01f
+                    val useInlineCard = isInlineDockActive && (currentSheetContentState == PlayerSheetState.EXPANDED || f > 0.004f)
+                    val dockP = latestInlineDockProvider().coerceIn(0f, 1f)
+                    when {
+                        // Never pop the stacked mini player above the inline dock (even on the first frame of expand).
+                        useInlineCard && f <= 0.004f ->
+                            IntOffset(0, screenHeightPx.roundToInt() + 2000)
+                        useInlineCard ->
+                            IntOffset(0, 0)
+                        isCollapsed && dockP >= 0.99f ->
+                            IntOffset(0, screenHeightPx.roundToInt() + 2000)
+                        else ->
+                            IntOffset(0, visualSheetTranslationYProvider().roundToInt())
+                    }
+                }
                 .height(containerHeight)
                 .then(
                     if (sheetBlocksTouchesOutsideCard) {
@@ -663,12 +719,18 @@ fun UnifiedPlayerSheetV2(
                                 // this avoids recomposition per drag frame (unlike derivedStateOf).
                                 // Layout still runs per-frame, but composition is skipped entirely.
                                 .layout { measurable, constraints ->
-                                    val targetHeightPx = playerContentAreaHeightPxProvider()
-                                        .toInt().coerceAtLeast(0)
-                                    val startPaddingPx = currentHorizontalPaddingStartPxProvider()
-                                        .toInt().coerceAtLeast(0)
-                                    val endPaddingPx = currentHorizontalPaddingEndPxProvider()
-                                        .toInt().coerceAtLeast(0)
+                                    val useFullCard = isInlineDockActive && playerContentExpansionFraction.value > 0.004f
+                                    val targetHeightPx = if (useFullCard) {
+                                        screenHeightPx.toInt().coerceAtLeast(0)
+                                    } else {
+                                        playerContentAreaHeightPxProvider().toInt().coerceAtLeast(0)
+                                    }
+                                    val startPaddingPx = if (useFullCard) 0 else {
+                                        currentHorizontalPaddingStartPxProvider().toInt().coerceAtLeast(0)
+                                    }
+                                    val endPaddingPx = if (useFullCard) 0 else {
+                                        currentHorizontalPaddingEndPxProvider().toInt().coerceAtLeast(0)
+                                    }
                                     val innerWidth = (constraints.maxWidth - startPaddingPx - endPaddingPx)
                                         .coerceAtLeast(0)
                                     val placeable = measurable.measure(
@@ -684,16 +746,33 @@ fun UnifiedPlayerSheetV2(
                                     }
                                 }
                                 .miniPlayerDismissHorizontalGesture(
-                                    enabled = currentSheetContentState == PlayerSheetState.COLLAPSED,
+                                    enabled = currentSheetContentState == PlayerSheetState.COLLAPSED && !isInlineDockActive,
                                     handler = miniDismissGestureHandler
                                 )
                                 .graphicsLayer {
-                                    translationX = offsetAnimatable.value
-                                    alpha = miniReadyAlpha.value
-                                    scaleX = miniAppearScale.value
-                                    scaleY = visualOvershootScaleY.value * miniAppearScale.value
-                                    // Pivot at bottom-center: card tilts as if held at its base.
-                                    transformOrigin = TransformOrigin(0.5f, 1f)
+                                    val f = playerContentExpansionFraction.value
+                                    val useInlineCard = isInlineDockActive && (currentSheetContentState == PlayerSheetState.EXPANDED || f > 0.004f)
+                                    if (useInlineCard) {
+                                        // Keep outer card untransformed at 1:1 window coordinates so every
+                                        // shared element flies straight out of/into the inline dock pill.
+                                        alpha = if (f <= 0.004f) 0f else 1f
+                                        scaleX = 1f
+                                        scaleY = 1f
+                                        translationX = 0f
+                                        translationY = 0f
+                                        transformOrigin = TransformOrigin.Center
+                                    } else {
+                                        val isCollapsedForDock = currentSheetContentState == PlayerSheetState.COLLAPSED && f <= 0.01f
+                                        val dockP = if (isCollapsedForDock) latestInlineDockProvider().coerceIn(0f, 1f) else 0f
+                                        translationX = offsetAnimatable.value
+                                        translationY = dockP * dockDropPx
+                                        val dockAlpha = (1f - dockP * 1.6f).coerceIn(0f, 1f)
+                                        alpha = miniReadyAlpha.value * dockAlpha
+                                        scaleX = miniAppearScale.value * (1f - 0.22f * dockP)
+                                        scaleY = visualOvershootScaleY.value * miniAppearScale.value * (1f - 0.08f * dockP)
+                                        // Pivot at bottom-center: card tilts as if held at its base.
+                                        transformOrigin = TransformOrigin(0.5f, 1f)
+                                    }
                                 }
                                 .background(
                                     color = playerAreaBackground,
@@ -725,33 +804,35 @@ fun UnifiedPlayerSheetV2(
                                 )
                             }
 
-                            UnifiedPlayerMiniAndFullLayers(
-                                currentSong = infrequentPlayerState.currentSong,
-                                miniPlayerScheme = miniPlayerScheme,
-                                overallSheetTopCornerRadiusProvider = overallSheetTopCornerRadiusProvider,
-                                infrequentPlayerState = infrequentPlayerState,
-                                isCastConnecting = isCastConnecting,
-                                isPreparingPlayback = isPreparingPlayback,
-                                playerContentExpansionFraction = playerContentExpansionFraction,
-                                albumColorScheme = albumColorScheme,
-                                bottomSheetOpenFraction = bottomSheetOpenFraction,
-                                fullPlayerVisualState = fullPlayerVisualState,
-                                containerHeight = containerHeight,
-                                currentQueueSourceName = currentQueueSourceName,
-                                currentSheetContentState = currentSheetContentState,
-                                carouselStyle = carouselStyle,
-                                fullPlayerLoadingTweaks = fullPlayerLoadingTweaks,
-                                isSheetDragGestureActive = sheetBackAndDragState.isDraggingPlayerArea,
-                                playerViewModel = playerViewModel,
-                                currentPositionProvider = positionToDisplayProvider,
-                                isFavorite = isFavorite,
-                                shouldRenderFullPlayer = shouldRenderFullPlayer,
-                                onShowQueueClicked = sheetActionHandlers.openQueueSheet,
-                                onQueueDragStart = sheetActionHandlers.beginQueueDrag,
-                                onQueueDrag = sheetActionHandlers.dragQueueBy,
-                                onQueueRelease = sheetActionHandlers.endQueueDrag,
-                                onShowCastClicked = castSheetState.openCastSheet
-                            )
+                            CompositionLocalProvider(LocalInlineDockTransition provides isInlineDockActive) {
+                                UnifiedPlayerMiniAndFullLayers(
+                                    currentSong = infrequentPlayerState.currentSong,
+                                    miniPlayerScheme = miniPlayerScheme,
+                                    overallSheetTopCornerRadiusProvider = overallSheetTopCornerRadiusProvider,
+                                    infrequentPlayerState = infrequentPlayerState,
+                                    isCastConnecting = isCastConnecting,
+                                    isPreparingPlayback = isPreparingPlayback,
+                                    playerContentExpansionFraction = playerContentExpansionFraction,
+                                    albumColorScheme = albumColorScheme,
+                                    bottomSheetOpenFraction = bottomSheetOpenFraction,
+                                    fullPlayerVisualState = fullPlayerVisualState,
+                                    containerHeight = containerHeight,
+                                    currentQueueSourceName = currentQueueSourceName,
+                                    currentSheetContentState = currentSheetContentState,
+                                    carouselStyle = carouselStyle,
+                                    fullPlayerLoadingTweaks = fullPlayerLoadingTweaks,
+                                    isSheetDragGestureActive = sheetBackAndDragState.isDraggingPlayerArea,
+                                    playerViewModel = playerViewModel,
+                                    currentPositionProvider = positionToDisplayProvider,
+                                    isFavorite = isFavorite,
+                                    shouldRenderFullPlayer = shouldRenderFullPlayer,
+                                    onShowQueueClicked = sheetActionHandlers.openQueueSheet,
+                                    onQueueDragStart = sheetActionHandlers.beginQueueDrag,
+                                    onQueueDrag = sheetActionHandlers.dragQueueBy,
+                                    onQueueRelease = sheetActionHandlers.endQueueDrag,
+                                    onShowCastClicked = castSheetState.openCastSheet
+                                )
+                            }
                         }
                     }
                 }

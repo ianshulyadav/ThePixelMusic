@@ -294,7 +294,8 @@ internal fun AnimatedPlaybackControls(
                         miniBtnSizePx = miniBtnSizePx,
                         miniIconSizePx = miniIconSizePx,
                         fullIconSize = iconSize,
-                        exactWidthProvider = { exactSlotWidth(prevWeightAnim.value, it) }
+                        exactWidthProvider = { exactSlotWidth(prevWeightAnim.value, it) },
+                        slot = MiniTransportSlot.PREVIOUS
                     )
                 ) {
                     MorphCrossfadeIcon(
@@ -374,7 +375,8 @@ internal fun AnimatedPlaybackControls(
                         miniBtnSizePx = miniBtnSizePx,
                         miniIconSizePx = miniIconSizePx,
                         fullIconSize = playPauseIconSize,
-                        exactWidthProvider = { exactSlotWidth(playWeightAnim.value, it) }
+                        exactWidthProvider = { exactSlotWidth(playWeightAnim.value, it) },
+                        slot = MiniTransportSlot.PLAY_PAUSE
                     )
                 ) {
                     if (isBufferingProvider() && !isPlaying) {
@@ -451,7 +453,8 @@ internal fun AnimatedPlaybackControls(
                         miniBtnSizePx = miniBtnSizePx,
                         miniIconSizePx = miniIconSizePx,
                         fullIconSize = iconSize,
-                        exactWidthProvider = { exactSlotWidth(nextWeightAnim.value, it) }
+                        exactWidthProvider = { exactSlotWidth(nextWeightAnim.value, it) },
+                        slot = MiniTransportSlot.NEXT
                     )
                 ) {
                     MorphCrossfadeIcon(

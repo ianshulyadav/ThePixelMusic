@@ -248,7 +248,8 @@ internal fun ExpressivePlayerControls(
                         miniBtnSizePx = miniBtnSizePx,
                         miniIconSizePx = miniIconSizePx,
                         fullIconSize = 46.dp,
-                        exactWidthProvider = { exactSlotWidth(playWeightAnim.value, it) }
+                        exactWidthProvider = { exactSlotWidth(playWeightAnim.value, it) },
+                        slot = MiniTransportSlot.PLAY_PAUSE
                     )
                 ) {
                     if (isBuffering) {
@@ -324,7 +325,8 @@ internal fun ExpressivePlayerControls(
                         miniBtnSizePx = miniBtnSizePx,
                         miniIconSizePx = miniIconSizePx,
                         fullIconSize = 38.dp,
-                        exactWidthProvider = { exactSlotWidth(prevWeightAnim.value, it) }
+                        exactWidthProvider = { exactSlotWidth(prevWeightAnim.value, it) },
+                        slot = MiniTransportSlot.PREVIOUS
                     )
                 ) {
                     MorphCrossfadeIcon(
@@ -393,7 +395,8 @@ internal fun ExpressivePlayerControls(
                         miniBtnSizePx = miniBtnSizePx,
                         miniIconSizePx = miniIconSizePx,
                         fullIconSize = 38.dp,
-                        exactWidthProvider = { exactSlotWidth(nextWeightAnim.value, it) }
+                        exactWidthProvider = { exactSlotWidth(nextWeightAnim.value, it) },
+                        slot = MiniTransportSlot.NEXT
                     )
                 ) {
                     MorphCrossfadeIcon(

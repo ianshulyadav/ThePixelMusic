@@ -1,7 +1,10 @@
 package com.unshoo.pixelmusic.presentation.components.player
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
@@ -53,6 +56,38 @@ internal data class MiniPlayerMorphColors(
 
 internal val LocalMiniPlayerMorphColors = staticCompositionLocalOf<MiniPlayerMorphColors?> { null }
 
+/**
+ * Live window/root bounds of the collapsed Expressive inline mini player so the full player's
+ * shared-element morph flies art, title/artist, and buttons directly to/from the inline dock.
+ * Plain mutable holder (zero Snapshot writes during layout/draw) for 120 fps motion.
+ */
+@Stable
+internal class InlineDockMorphSource {
+    var isActive: Boolean = false
+    var compactMode: Boolean = false
+    var pillRect: Rect = Rect.Zero
+    var artRect: Rect = Rect.Zero
+    var songInfoRect: Rect = Rect.Zero
+    var prevRect: Rect = Rect.Zero
+    var playRect: Rect = Rect.Zero
+    var nextRect: Rect = Rect.Zero
+    var playIconSizePx: Float = 0f
+    var skipIconSizePx: Float = 0f
+    var hasPill: Boolean = false
+    var hasArt: Boolean = false
+    var hasSongInfo: Boolean = false
+    var hasPrev: Boolean = false
+    var hasPlay: Boolean = false
+    var hasNext: Boolean = false
+    var playContainerColor: Color = Color.Unspecified
+    var playContentColor: Color = Color.Unspecified
+    var skipContainerColor: Color = Color.Unspecified
+    var skipContentColor: Color = Color.Unspecified
+    var pillContainerColor: Color = Color.Unspecified
+}
+
+internal val LocalInlineDockMorphSource = staticCompositionLocalOf<InlineDockMorphSource?> { null }
+
 internal enum class MiniTransportSlot { PREVIOUS, PLAY_PAUSE, NEXT }
 
 /**
@@ -63,6 +98,7 @@ internal class LayoutCoordsHolder {
     var coords: LayoutCoordinates? = null
     var widthPx: Float = 0f
     var heightPx: Float = 0f
+    var originInRoot: Offset = Offset.Zero
 }
 
 internal class MorphElementBounds(
@@ -78,6 +114,9 @@ internal fun Modifier.captureRootCoords(holder: LayoutCoordsHolder): Modifier =
             holder.coords = coordinates
             holder.widthPx = placeable.width.toFloat()
             holder.heightPx = placeable.height.toFloat()
+            coordinates?.let {
+                if (it.isAttached) holder.originInRoot = it.positionInRoot()
+            }
             placeable.place(0, 0)
         }
     }
@@ -115,6 +154,19 @@ internal data class ArtworkMorphSample(
 internal class ArtworkMorphTracker {
     /** Shared untransformed bounds of the full-player artwork so title morphing always clears it. */
     val artBounds = MorphElementBounds()
+    var inlineDockSource: InlineDockMorphSource? = null
+    var rootCoordsHolder: LayoutCoordsHolder? = null
+
+    private fun activeInlineSource(): InlineDockMorphSource? = inlineDockSource?.takeIf { it.isActive }
+
+    fun resolveMiniArtRect(defaultLeftPx: Float, defaultTopPx: Float, defaultSizePx: Float): Rect {
+        val inlineSrc = activeInlineSource()
+        if (inlineSrc != null && inlineSrc.hasArt) {
+            val origin = rootCoordsHolder?.originInRoot ?: Offset.Zero
+            return inlineSrc.artRect.translate(-origin.x, -origin.y)
+        }
+        return Rect(defaultLeftPx, defaultTopPx, defaultLeftPx + defaultSizePx, defaultTopPx + defaultSizePx)
+    }
 
     fun evaluate(rawFraction: Float): ArtworkMorphSample {
         val f = rawFraction.coerceIn(0f, 1f)
@@ -176,14 +228,38 @@ internal class ArtworkMorphTracker {
             scope.alpha = 1f
             return
         }
+        val inlineSrc = activeInlineSource()
+        val origin = rootCoordsHolder?.originInRoot ?: Offset.Zero
+        val hasMiniTitle = inlineSrc == null || inlineSrc.hasSongInfo
+        val startInfoLeft = if (inlineSrc != null && inlineSrc.hasSongInfo) inlineSrc.songInfoRect.left - origin.x else miniSongInfoLeftPx
+        val startInfoTop = if (inlineSrc != null && inlineSrc.hasSongInfo) inlineSrc.songInfoRect.top - origin.y else miniSongInfoTopPx
+        val startArtTop = if (inlineSrc != null && inlineSrc.hasArt) inlineSrc.artRect.top - origin.y else miniArtTopPx
+        val startArtSize = if (inlineSrc != null && inlineSrc.hasArt) inlineSrc.artRect.height else miniArtSizePx
+        val startScale = if (inlineSrc != null && inlineSrc.compactMode) 0.50f else miniScale
         val destX = titleBounds.offset.x
         val destY = titleBounds.offset.y
+        if (!hasMiniTitle) {
+            // Non-compact inline dock has no title/artist text: emerge cleanly below the rising art.
+            val emerge = ((s.rawFraction - 0.24f) / 0.28f).coerceIn(0f, 1f)
+            val smoothEmerge = emerge * emerge * (3f - 2f * emerge)
+            val scale = lerp(0.86f, 1f, smoothEmerge)
+            val rawY = lerp(startArtTop, destY, s.posT)
+            val artBottom = currentArtBottomPx(s, startArtTop, startArtSize)
+            val targetY = if (artBottom != null && s.rawFraction < 0.95f) maxOf(rawY, artBottom + artGapPx) else rawY
+            scope.transformOrigin = TransformOrigin(0f, 0f)
+            scope.scaleX = scale
+            scope.scaleY = scale
+            scope.translationX = 0f
+            scope.translationY = targetY - destY
+            scope.alpha = smoothEmerge
+            return
+        }
         if (s.rawFraction <= 0.04f) {
             scope.transformOrigin = TransformOrigin(0f, 0f)
-            scope.scaleX = miniScale
-            scope.scaleY = miniScale
-            scope.translationX = miniSongInfoLeftPx - destX
-            scope.translationY = miniSongInfoTopPx - destY
+            scope.scaleX = startScale
+            scope.scaleY = startScale
+            scope.translationX = startInfoLeft - destX
+            scope.translationY = startInfoTop - destY
             scope.alpha = 1f - (s.rawFraction / 0.04f)
             return
         }
@@ -199,8 +275,8 @@ internal class ArtworkMorphTracker {
         val emerge = ((s.rawFraction - 0.16f) / 0.24f).coerceIn(0f, 1f)
         val smoothEmerge = emerge * emerge * (3f - 2f * emerge)
         val scale = lerp(0.86f, 1f, smoothEmerge)
-        val rawY = lerp(miniSongInfoTopPx, destY, s.posT)
-        val artBottom = currentArtBottomPx(s, miniArtTopPx, miniArtSizePx)
+        val rawY = lerp(startInfoTop, destY, s.posT)
+        val artBottom = currentArtBottomPx(s, startArtTop, startArtSize)
         val targetY = if (artBottom != null && s.rawFraction < 0.95f) maxOf(rawY, artBottom + artGapPx) else rawY
         scope.transformOrigin = TransformOrigin(0f, 0f)
         scope.scaleX = scale
@@ -279,29 +355,46 @@ internal fun Modifier.morphTransportButton(
         }
 
         val cw = rootCoordsHolder?.widthPx?.takeIf { it > 0f } ?: (size.width * 3f)
+        val inlineSrc = morphTracker.inlineDockSource?.takeIf { it.isActive }
+        val inlineRect = when (slot) {
+            MiniTransportSlot.PREVIOUS -> inlineSrc?.takeIf { it.hasPrev }?.prevRect
+            MiniTransportSlot.PLAY_PAUSE -> inlineSrc?.takeIf { it.hasPlay }?.playRect
+            MiniTransportSlot.NEXT -> inlineSrc?.takeIf { it.hasNext }?.nextRect
+        }?.let { r ->
+            val origin = rootCoordsHolder?.originInRoot ?: Offset.Zero
+            r.translate(-origin.x, -origin.y)
+        }
         val miniNextLeftPx = (cw - miniEndPadPx - miniBtnSizePx).coerceAtLeast(0f)
         val miniPlayLeftPx = (miniNextLeftPx - miniGapPx - miniBtnSizePx).coerceAtLeast(0f)
         val miniPrevLeftPx = (miniPlayLeftPx - miniGapPx - miniBtnSizePx).coerceAtLeast(0f)
-        val miniLeftPx = when (slot) {
+        val defaultMiniLeftPx = when (slot) {
             MiniTransportSlot.PREVIOUS -> miniPrevLeftPx
             MiniTransportSlot.PLAY_PAUSE -> miniPlayLeftPx
             MiniTransportSlot.NEXT -> miniNextLeftPx
         }
+        val startW = inlineRect?.width ?: miniBtnSizePx
+        val startH = inlineRect?.height ?: miniBtnSizePx
+        val startLeft = inlineRect?.left ?: defaultMiniLeftPx
+        val startTop = inlineRect?.top ?: miniBtnTopPx
         val destX = bounds.offset.x
         val destY = bounds.offset.y
         val targetW = exactWidthProvider?.invoke(size.width) ?: size.width
         val targetX = exactLeftProvider?.invoke(destX) ?: destX
-        val curW = lerp(miniBtnSizePx, targetW, s.sizeT)
-        val curH = lerp(miniBtnSizePx, size.height, s.sizeT)
+        val curW = lerp(startW, targetW, s.sizeT)
+        val curH = lerp(startH, size.height, s.sizeT)
         val sx = (curW / size.width).coerceAtLeast(0.01f)
         val sy = (curH / size.height).coerceAtLeast(0.01f)
         transformOrigin = TransformOrigin(0f, 0f)
         scaleX = sx
         scaleY = sy
-        val clampedLeft = lerp(miniLeftPx, targetX, s.posT).coerceIn(0f, (cw - curW).coerceAtLeast(0f))
+        val clampedLeft = lerp(startLeft, targetX, s.posT).coerceIn(0f, (cw - curW).coerceAtLeast(0f))
         translationX = clampedLeft - destX
-        translationY = lerp(miniBtnTopPx, destY, s.posT) - destY
-        val miniCornerPx = miniCornerDpProvider().toPx().coerceAtMost(miniBtnSizePx * 0.5f)
+        translationY = lerp(startTop, destY, s.posT) - destY
+        val miniCornerPx = if (inlineRect != null) {
+            minOf(startW, startH) * 0.5f
+        } else {
+            miniCornerDpProvider().toPx().coerceAtMost(miniBtnSizePx * 0.5f)
+        }
         val targetVisualR = lerp(miniCornerPx, fullCornerPx, s.sizeT)
         val rx = (targetVisualR / sx).coerceIn(0f, size.width * 0.5f)
         val ry = (targetVisualR / sy).coerceIn(0f, size.height * 0.5f)
@@ -309,14 +402,22 @@ internal fun Modifier.morphTransportButton(
         shape = DynamicMorphRoundedShape(rx, ry)
     }
     .drawBehind {
+        val inlineSrc = morphTracker?.inlineDockSource?.takeIf { it.isActive }
+        val resolvedSourceColor = when {
+            inlineSrc != null && slot == MiniTransportSlot.PLAY_PAUSE && inlineSrc.playContainerColor != Color.Unspecified ->
+                inlineSrc.playContainerColor
+            inlineSrc != null && slot != MiniTransportSlot.PLAY_PAUSE && inlineSrc.skipContainerColor != Color.Unspecified ->
+                inlineSrc.skipContainerColor
+            else -> sourceColor
+        }
         val color = if (
             morphTracker != null &&
             expansionFractionProvider != null &&
-            sourceColor != null &&
-            sourceColor != Color.Unspecified
+            resolvedSourceColor != null &&
+            resolvedSourceColor != Color.Unspecified
         ) {
             val t = morphTracker.evaluate(expansionFractionProvider()).sizeT
-            lerpColor(sourceColor, targetColor, t)
+            lerpColor(resolvedSourceColor, targetColor, t)
         } else {
             targetColor
         }
@@ -330,7 +431,8 @@ internal fun Modifier.morphTransportIcon(
     miniBtnSizePx: Float,
     miniIconSizePx: Float,
     fullIconSize: Dp,
-    exactWidthProvider: ((Float) -> Float)? = null
+    exactWidthProvider: ((Float) -> Float)? = null,
+    slot: MiniTransportSlot? = null,
 ): Modifier = this.graphicsLayer {
     val bw = bounds.size.width.toFloat()
     val bh = bounds.size.height.toFloat()
@@ -345,11 +447,31 @@ internal fun Modifier.morphTransportIcon(
         scaleY = 1f
         return@graphicsLayer
     }
+    val inlineSrc = morphTracker.inlineDockSource?.takeIf { it.isActive }
+    val resolvedStartW = when {
+        inlineSrc != null && slot == MiniTransportSlot.PLAY_PAUSE && inlineSrc.hasPlay -> inlineSrc.playRect.width
+        inlineSrc != null && slot == MiniTransportSlot.PREVIOUS && inlineSrc.hasPrev -> inlineSrc.prevRect.width
+        inlineSrc != null && slot == MiniTransportSlot.NEXT && inlineSrc.hasNext -> inlineSrc.nextRect.width
+        inlineSrc != null && inlineSrc.hasPlay -> inlineSrc.playRect.width
+        else -> miniBtnSizePx
+    }
+    val resolvedStartH = when {
+        inlineSrc != null && slot == MiniTransportSlot.PLAY_PAUSE && inlineSrc.hasPlay -> inlineSrc.playRect.height
+        inlineSrc != null && slot == MiniTransportSlot.PREVIOUS && inlineSrc.hasPrev -> inlineSrc.prevRect.height
+        inlineSrc != null && slot == MiniTransportSlot.NEXT && inlineSrc.hasNext -> inlineSrc.nextRect.height
+        inlineSrc != null && inlineSrc.hasPlay -> inlineSrc.playRect.height
+        else -> miniBtnSizePx
+    }
+    val resolvedStartIconPx = when {
+        inlineSrc != null && slot == MiniTransportSlot.PLAY_PAUSE && inlineSrc.playIconSizePx > 0f -> inlineSrc.playIconSizePx
+        inlineSrc != null && slot != MiniTransportSlot.PLAY_PAUSE && inlineSrc.skipIconSizePx > 0f -> inlineSrc.skipIconSizePx
+        else -> miniIconSizePx
+    }
     val targetW = exactWidthProvider?.invoke(bw) ?: bw
-    val parentScaleX = lerp(miniBtnSizePx, targetW, s.sizeT) / bw
-    val parentScaleY = lerp(miniBtnSizePx, bh, s.sizeT) / bh
+    val parentScaleX = lerp(resolvedStartW, targetW, s.sizeT) / bw
+    val parentScaleY = lerp(resolvedStartH, bh, s.sizeT) / bh
     val fullIconPx = fullIconSize.toPx().coerceAtLeast(1f)
-    val desiredScale = lerp(miniIconSizePx / fullIconPx, 1f, s.sizeT)
+    val desiredScale = lerp(resolvedStartIconPx / fullIconPx, 1f, s.sizeT)
     scaleX = if (parentScaleX > 0.001f) desiredScale / parentScaleX else 1f
     scaleY = if (parentScaleY > 0.001f) desiredScale / parentScaleY else 1f
 }

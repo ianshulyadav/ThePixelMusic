@@ -93,6 +93,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -931,6 +932,8 @@ class MainActivity : ComponentActivity() {
 
         val navBarStyle by playerViewModel.navBarStyle.collectAsStateWithLifecycle()
         val navBarCompactMode by playerViewModel.navBarCompactMode.collectAsStateWithLifecycle()
+        val navBarCollapseOnScroll by playerViewModel.navBarCollapseOnScroll.collectAsStateWithLifecycle()
+        val navBarAlwaysCollapsed by playerViewModel.navBarAlwaysCollapsed.collectAsStateWithLifecycle()
         val navBarHeightOffsetRaw by playerViewModel.navBarHeightOffset.collectAsStateWithLifecycle()
         val navBarHeightOffset = navBarHeightOffsetRaw.dp
         val navBarCornerRadiusRaw by playerViewModel.navBarCornerRadius.collectAsStateWithLifecycle()
@@ -974,7 +977,7 @@ class MainActivity : ComponentActivity() {
 
         val horizontalPadding = when (navBarStyle) {
             NavBarStyle.DEFAULT -> if (systemNavBarInset > 0.dp) 12.dp else 2.dp
-            NavBarStyle.FLOATING_PILL -> 16.dp
+            NavBarStyle.FLOATING_PILL -> 12.dp
             else -> 0.dp
         }
         val targetBottomBarPadding = if (navBarStyle == NavBarStyle.FULL_WIDTH) {
@@ -1037,6 +1040,95 @@ class MainActivity : ComponentActivity() {
             derivedStateOf {
                 shouldHideNavigationBar && navBarVisibilityProgressState.value <= 0.01f
             }
+        }
+        val routesWithHiddenMiniPlayer = remember {
+            setOf(
+                Screen.NavBarCrRad.route,
+                Screen.NavBarStyle.route,
+                Screen.PlayerLayoutStyle.route,
+                Screen.Wrapped.route,
+                Screen.YoutubeAuth.route,
+            )
+        }
+        val shouldHideMiniPlayer by remember(currentRoute) {
+            derivedStateOf { currentRoute in routesWithHiddenMiniPlayer }
+        }
+        val inlinePlayerState by playerViewModel.stablePlayerState.collectAsStateWithLifecycle()
+        val inlineSchemePair by playerViewModel.activePlayerColorSchemePair.collectAsStateWithLifecycle()
+        val isDarkUi = com.unshoo.pixelmusic.ui.theme.LocalPixelMusicDarkTheme.current
+        val inlineScheme = (if (isDarkUi) inlineSchemePair?.dark else inlineSchemePair?.light) ?: MaterialTheme.colorScheme
+        var isExpressiveNavScrolledDown by remember { mutableStateOf(false) }
+        val expressiveScrollAccumulator = remember { FloatArray(1) }
+        LaunchedEffect(currentRoute) {
+            isExpressiveNavScrolledDown = false
+            expressiveScrollAccumulator[0] = 0f
+        }
+        val expressiveNavScrollConnection = remember(navBarStyle, navBarCollapseOnScroll, navBarAlwaysCollapsed) {
+            object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+                override fun onPreScroll(
+                    available: androidx.compose.ui.geometry.Offset,
+                    source: androidx.compose.ui.input.nestedscroll.NestedScrollSource,
+                ): androidx.compose.ui.geometry.Offset {
+                    if (navBarStyle != NavBarStyle.FLOATING_PILL || !navBarCollapseOnScroll || navBarAlwaysCollapsed) {
+                        return androidx.compose.ui.geometry.Offset.Zero
+                    }
+                    if (kotlin.math.abs(available.y) <= kotlin.math.abs(available.x)) {
+                        return androidx.compose.ui.geometry.Offset.Zero
+                    }
+                    val dy = available.y
+                    val acc = expressiveScrollAccumulator[0]
+                    if ((dy < 0f && acc > 0f) || (dy > 0f && acc < 0f)) {
+                        expressiveScrollAccumulator[0] = 0f
+                    }
+                    expressiveScrollAccumulator[0] += dy
+                    if (expressiveScrollAccumulator[0] < -48f && !isExpressiveNavScrolledDown) {
+                        isExpressiveNavScrolledDown = true
+                    } else if (expressiveScrollAccumulator[0] > 48f && isExpressiveNavScrolledDown) {
+                        isExpressiveNavScrolledDown = false
+                    }
+                    return androidx.compose.ui.geometry.Offset.Zero
+                }
+            }
+        }
+        val shouldCollapseExpressiveNav =
+            navBarStyle == NavBarStyle.FLOATING_PILL &&
+                !useNavigationRail &&
+                !isNavBarEffectivelyHidden &&
+                (navBarAlwaysCollapsed || (navBarCollapseOnScroll && isExpressiveNavScrolledDown))
+        // Keep as State<Float> (no `by`) so scrolling collapse ticks never recompose MainActivity.
+        val expressiveCollapseProgressState = animateFloatAsState(
+            targetValue = if (shouldCollapseExpressiveNav) 1f else 0f,
+            animationSpec = if (performanceModeEnabled) {
+                tween(140)
+            } else {
+                spring(dampingRatio = 0.86f, stiffness = 420f, visibilityThreshold = 0.001f)
+            },
+            label = "ExpressiveNavCollapseProgress",
+        )
+        val isUndoBarVisibleForNavBar by remember {
+            playerViewModel.playerUiState
+                .map { it.showDismissUndoBar }
+                .distinctUntilChanged()
+        }.collectAsStateWithLifecycle(initialValue = false)
+        val inlinePreparingSongId by remember {
+            playerViewModel.playerUiState
+                .map { it.preparingSongId }
+                .distinctUntilChanged()
+        }.collectAsStateWithLifecycle(initialValue = null)
+        val inlineIsCastConnecting by playerViewModel.isCastConnecting.collectAsStateWithLifecycle()
+        val isInlineMiniPlayerActive =
+            navBarStyle == NavBarStyle.FLOATING_PILL &&
+                !useNavigationRail &&
+                !isNavBarEffectivelyHidden &&
+                inlinePlayerState.currentSong != null &&
+                !isUndoBarVisibleForNavBar &&
+                !shouldHideMiniPlayer &&
+                !isMiniPlayerDismissing
+        val inlineDockProgressProvider: () -> Float = remember(isInlineMiniPlayerActive, expressiveCollapseProgressState) {
+            { if (isInlineMiniPlayerActive) expressiveCollapseProgressState.value else 0f }
+        }
+        val expressiveCollapseProvider: () -> Float = remember(expressiveCollapseProgressState) {
+            { expressiveCollapseProgressState.value }
         }
 
         val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
@@ -1107,6 +1199,7 @@ class MainActivity : ComponentActivity() {
         )
         val navBarFrostedBlur = !performanceModeEnabled && useBlurEffects && navBarFrostedBlurPreference
         val feedColors by userPreferencesRepository.feedColors.collectAsStateWithLifecycle(initialValue = null)
+        val inlineDockMorphSource = remember { com.unshoo.pixelmusic.presentation.components.player.InlineDockMorphSource() }
         val mainBackdropSource = com.unshoo.pixelmusic.presentation.components.rememberBackdropSource()
 
         CompositionLocalProvider(
@@ -1114,6 +1207,7 @@ class MainActivity : ComponentActivity() {
             LocalAppHapticsConfig provides appHapticsConfig,
             LocalHapticFeedback provides scopedHapticFeedback,
             com.unshoo.pixelmusic.presentation.components.LocalBackdropSource provides mainBackdropSource,
+            com.unshoo.pixelmusic.presentation.components.player.LocalInlineDockMorphSource provides inlineDockMorphSource,
             com.unshoo.pixelmusic.presentation.components.LocalAppWindowLayout provides windowLayout,
             com.unshoo.pixelmusic.presentation.components.LocalShowScrollbar provides showScrollbar,
             com.unshoo.pixelmusic.presentation.components.LocalSeekerAnimationConfig provides
@@ -1167,11 +1261,6 @@ class MainActivity : ComponentActivity() {
                                 .map { it.currentSong?.id }
                                 .distinctUntilChanged()
                         }.collectAsStateWithLifecycle(initialValue = null)
-                        val isUndoBarVisibleForNavBar by remember {
-                            playerViewModel.playerUiState
-                                .map { it.showDismissUndoBar }
-                                .distinctUntilChanged()
-                        }.collectAsStateWithLifecycle(initialValue = false)
                         val showPlayerContentArea = (currentSongId != null || isPreparing) && !isUndoBarVisibleForNavBar
                         val navBarElevation = if (com.unshoo.pixelmusic.ui.theme.LocalPixelMusicDarkTheme.current) {
                             0.dp
@@ -1272,6 +1361,36 @@ class MainActivity : ComponentActivity() {
                                 .padding(horizontal = horizontalPadding)
 
                             val navBarContent: @Composable () -> Unit = {
+                                val dockedSong = inlinePlayerState.currentSong
+                                val dockedMiniContent: (@Composable () -> Unit)? =
+                                    if (isInlineMiniPlayerActive && dockedSong != null) {
+                                        {
+                                            val isPreparingInline = inlinePreparingSongId != null &&
+                                                inlinePreparingSongId == dockedSong.id
+                                            com.unshoo.pixelmusic.presentation.components.InlineDockMiniPlayer(
+                                                song = dockedSong,
+                                                isPlaying = inlinePlayerState.isPlaying,
+                                                containerColor = inlineScheme.primaryContainer,
+                                                onPrimaryContainerColor = inlineScheme.onPrimaryContainer,
+                                                primaryColor = inlineScheme.primary,
+                                                onPrimaryColor = inlineScheme.onPrimary,
+                                                onExpand = { playerViewModel.expandPlayerSheet() },
+                                                onPrevious = { playerViewModel.previousSong() },
+                                                onPlayPause = { playerViewModel.playPause() },
+                                                onNext = { playerViewModel.nextSong() },
+                                                isBuffering = inlinePlayerState.isBuffering,
+                                                isPreparingPlayback = isPreparingInline,
+                                                isCastConnecting = inlineIsCastConnecting,
+                                                frostedBlur = navBarFrostedBlur,
+                                                compactMode = navBarCompactMode,
+                                                morphSource = inlineDockMorphSource,
+                                                shouldCaptureMorphBounds = {
+                                                    expressiveCollapseProgressState.value >= 0.95f &&
+                                                        playerViewModel.playerContentExpansionFraction.value <= 0.004f
+                                                },
+                                            )
+                                        }
+                                    } else null
                                 PlayerInternalNavigationBar(
                                     navController = navController,
                                     navItems = commonNavItems,
@@ -1280,6 +1399,13 @@ class MainActivity : ComponentActivity() {
                                     compactMode = navBarCompactMode,
                                     bottomBarPadding = bottomBarPadding,
                                     frostedBlur = navBarFrostedBlur,
+                                    collapseProgressProvider = expressiveCollapseProvider,
+                                    expansionFractionProvider = { playerViewModel.playerContentExpansionFraction.value },
+                                    onCollapsedPillTap = {
+                                        isExpressiveNavScrolledDown = false
+                                        expressiveScrollAccumulator[0] = 0f
+                                    },
+                                    inlineMiniPlayer = dockedMiniContent,
                                     onSearchIconDoubleTap = onSearchIconDoubleTap,
                                     modifier = Modifier.fillMaxSize()
                                 )
@@ -1329,12 +1455,6 @@ class MainActivity : ComponentActivity() {
                                 (hasSong || isPreparing) && !isUndoBarVisible
                             }.distinctUntilChanged()
                         }.collectAsStateWithLifecycle(initialValue = false)
-                        val routesWithHiddenMiniPlayer = remember {
-                            setOf(Screen.NavBarCrRad.route, Screen.Wrapped.route, Screen.YoutubeAuth.route)
-                        }
-                        val shouldHideMiniPlayer by remember(currentRoute) {
-                            derivedStateOf { currentRoute in routesWithHiddenMiniPlayer }
-                        }
 
                         // BUGFIX (was: with(density) { … toPx() } on every
                         // recomposition): the previous code called toPx()
@@ -1382,10 +1502,12 @@ class MainActivity : ComponentActivity() {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
+                                .nestedScroll(expressiveNavScrollConnection)
                                 .graphicsLayer {
                                     renderEffect = if (
                                         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                                        isPlayerExpansionBlurActive
+                                        isPlayerExpansionBlurActive && showPlayerContentInitially &&
+                                        !shouldHideMiniPlayer && !isMiniPlayerDismissing
                                     ) {
                                         val frac = playerViewModel.playerContentExpansionFraction.value
                                         if (frac <= 0.28f) {
@@ -1404,12 +1526,6 @@ class MainActivity : ComponentActivity() {
                                         null
                                     }
                                 }
-                                // Feed the frosted nav bar with the screen content behind it.
-                                .then(
-                                    with(com.unshoo.pixelmusic.presentation.components.PixelGlass) {
-                                        Modifier.navGlassSource(mainBackdropSource, navBarFrostedBlur)
-                                    }
-                                )
                                 .then(
                                     // Landscape: keep screens clear of the camera cutout and a
                                     // side-mounted 3-button bar. Portrait has no horizontal insets.
@@ -1422,14 +1538,26 @@ class MainActivity : ComponentActivity() {
                                     }
                                 )
                         ) {
-                            AppNavigation(
-                                playerViewModel = playerViewModel,
-                                navController = navController,
-                                paddingValues = innerPadding,
-                                userPreferencesRepository = userPreferencesRepository,
-                                onSearchBarActiveChange = { isSearchBarActive = it },
-                                onOpenSidebar = { scope.launch { drawerState.open() } }
-                            )
+                            // Capture ONLY the crisp scrolling content (before the bottom smoke overlay)
+                            // so frosted glass controls blur real album art instead of solid black smoke.
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .then(
+                                        with(com.unshoo.pixelmusic.presentation.components.PixelGlass) {
+                                            Modifier.navGlassSource(mainBackdropSource, navBarFrostedBlur)
+                                        }
+                                    )
+                            ) {
+                                AppNavigation(
+                                    playerViewModel = playerViewModel,
+                                    navController = navController,
+                                    paddingValues = innerPadding,
+                                    userPreferencesRepository = userPreferencesRepository,
+                                    onSearchBarActiveChange = { isSearchBarActive = it },
+                                    onOpenSidebar = { scope.launch { drawerState.open() } }
+                                )
+                            }
 
                             if (useNavigationRail && shouldRenderNavigationBar) {
                                 val onRailSearchDoubleTap = remember(playerViewModel) {
@@ -1498,9 +1626,9 @@ class MainActivity : ComponentActivity() {
                                 }
                                 .distinctUntilChanged()
                         }.collectAsStateWithLifecycle(initialValue = DismissUndoBarSlice())
-                        val isExpandedOrExpanding by remember {
+                        val isExpandedOrExpanding by remember(shouldHideMiniPlayer) {
                             derivedStateOf {
-                                !dismissUndoBarSlice.isVisible &&
+                                !shouldHideMiniPlayer && !dismissUndoBarSlice.isVisible &&
                                     !isMiniPlayerDismissingForOverlay &&
                                     showPlayerContentInitially &&
                                     playerViewModel.playerContentExpansionFraction.value > 0.01f
@@ -1552,16 +1680,20 @@ class MainActivity : ComponentActivity() {
                             !showBirthdaySurprise && !showPlayStoreAnnouncement && !announcementsInboxOpen &&
                             pendingAnnouncement == null && shouldRenderNavigationBar
                         val isMiniPlayerVisibleOnHome = showPlayerContentInitially && !shouldHideMiniPlayer
-                        // Undo replaces the mini player in the same slot, even after the song is cleared.
-                        val fabLift = animateDpAsState(
-                            targetValue = if (isMiniPlayerVisibleOnHome || dismissUndoBarSlice.isVisible)
-                                MiniPlayerHeight + MiniPlayerBottomSpacer else 0.dp,
-                            animationSpec = tween(if (performanceModeEnabled) 0 else 200),
-                            label = "Smart Mix clearance"
-                        )
+                        val fabLiftBasePx = remember(density) {
+                            with(density) { (MiniPlayerHeight + MiniPlayerBottomSpacer).toPx() }
+                        }
                         val fabBaseBottom = (if (useNavigationRail) miniPlayerBottomMargin
                             else innerPadding.calculateBottomPadding()) + 12.dp
-                        val fabEndPadding = if (useNavigationRail) safeEnd + 16.dp else horizontalPadding + 16.dp
+                        val fabEndPadding = when {
+                            useNavigationRail -> safeEnd + 16.dp
+                            navBarStyle == NavBarStyle.FLOATING_PILL -> {
+                                // Align SmartMix (56.dp) center X with the Search button (64.dp / 50.dp).
+                                val searchButtonSize = if (navBarCompactMode) 50.dp else 64.dp
+                                (horizontalPadding + (searchButtonSize - 56.dp) / 2).coerceAtLeast(0.dp)
+                            }
+                            else -> horizontalPadding + 16.dp
+                        }
                         val offlineSmartMixViewModel: com.unshoo.pixelmusic.presentation.viewmodel.OfflineSmartMixViewModel =
                             androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()
                         AnimatedVisibility(
@@ -1571,7 +1703,14 @@ class MainActivity : ComponentActivity() {
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)
                                 .padding(end = fabEndPadding, bottom = fabBaseBottom)
-                                .offset { androidx.compose.ui.unit.IntOffset(0, -fabLift.value.roundToPx()) }
+                                .offset {
+                                    val liftPx = when {
+                                        dismissUndoBarSlice.isVisible -> fabLiftBasePx
+                                        isMiniPlayerVisibleOnHome -> fabLiftBasePx * (1f - inlineDockProgressProvider())
+                                        else -> 0f
+                                    }
+                                    androidx.compose.ui.unit.IntOffset(0, -kotlin.math.round(liftPx).toInt())
+                                }
                                 .graphicsLayer {
                                     val expansion = if (isMiniPlayerVisibleOnHome) {
                                         playerViewModel.playerContentExpansionFraction.value.coerceIn(0f, 1f)
@@ -1603,7 +1742,9 @@ class MainActivity : ComponentActivity() {
                             hideMiniPlayer = shouldHideMiniPlayer,
                             containerHeight = containerHeight,
                             navController = navController,
-                            isNavBarHidden = isNavBarEffectivelyHidden || useNavigationRail
+                            isNavBarHidden = isNavBarEffectivelyHidden || useNavigationRail,
+                            inlineDockProgressProvider = inlineDockProgressProvider,
+                            isInlineDockActive = isInlineMiniPlayerActive && shouldCollapseExpressiveNav,
                         )
 
                         val onUndoDismissPlaylist = remember(playerViewModel) {
