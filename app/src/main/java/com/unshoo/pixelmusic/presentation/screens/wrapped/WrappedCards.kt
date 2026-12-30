@@ -113,6 +113,7 @@ import com.unshoo.pixelmusic.presentation.viewmodel.WrappedPersonality
 import com.unshoo.pixelmusic.presentation.viewmodel.WrappedSlide
 import com.unshoo.pixelmusic.ui.theme.GoogleSansRounded
 import com.unshoo.pixelmusic.ui.theme.LocalPerformanceModeEnabled
+import com.unshoo.pixelmusic.ui.theme.LocalPixelMusicDarkTheme
 import java.io.File
 import java.io.FileOutputStream
 import kotlin.math.abs
@@ -222,12 +223,16 @@ internal fun WrappedShareOverlay(
     val shareText = stringResource(R.string.wrapped_period_share, data.period.label, stringResource(R.string.wrapped_site_url))
     val colors = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
+    val dark = LocalPixelMusicDarkTheme.current
+    val palettes = remember(dark, colors.primary, colors.secondary, colors.tertiary) {
+        posterPalettes(dark, colors.primary, colors.secondary, colors.tertiary)
+    }
     fun look(type: WrappedCardType): PosterLook {
         val style = styleOf(type)
-        return PosterLook(style, type.palette(style))
+        return PosterLook(style, palettes.getValue(style))
     }
     val target = look(current)
-    val transition = key(current) { updateTransition(target, label = "Poster format") }
+    val transition = key(current, dark) { updateTransition(target, label = "Poster format") }
 
     fun select(style: ShareStyle) {
         if (style == styleOf(current) || busy) return
@@ -294,7 +299,7 @@ internal fun WrappedShareOverlay(
             val controls: @Composable () -> Unit = {
                 EditorControls(
                     type = current, style = styleOf(current), page = page, count = types.size,
-                    transition = transition,
+                    transition = transition, palettes = palettes,
                     busy = busy,
                     // Local function references can compare equal after paging and retain the first card.
                     onStyle = { select(it) },
@@ -373,7 +378,7 @@ private fun Modifier.printLayer(layer: GraphicsLayer) =
 @Composable
 private fun EditorControls(
     type: WrappedCardType, style: ShareStyle, page: Int, count: Int, busy: Boolean,
-    transition: Transition<PosterLook>,
+    transition: Transition<PosterLook>, palettes: Map<ShareStyle, PosterPalette>,
     onStyle: (ShareStyle) -> Unit, onExport: (Boolean) -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -408,7 +413,7 @@ private fun EditorControls(
         ) {
             ShareStyle.entries.forEach { option ->
                 val selected = option == style
-                val swatch = type.palette(option)
+                val swatch = palettes.getValue(option)
                 val corner by animateDpAsState(
                     if (selected) 12.dp else 24.dp,
                     if (reduced) snap() else MaterialTheme.motionScheme.fastSpatialSpec(), label = "Swatch",

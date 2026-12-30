@@ -30,6 +30,26 @@ class WrappedShareCardsTest {
         assertEquals(custom, wrappedArtistImageUrl(custom))
     }
 
+    @Test fun pastelSwatchesAreDistinctAndReadableInBothThemes() {
+        fun checkContrast(a: Color, b: Color) {
+            val ratio = (maxOf(a.luminance(), b.luminance()) + .05f) /
+                (minOf(a.luminance(), b.luminance()) + .05f)
+            assertTrue("Contrast $ratio for $a and $b", ratio >= 4.5f)
+        }
+        for (dark in listOf(false, true)) {
+            val palettes = posterPalettes(dark, Color.Blue, Color.Green, Color.Red)
+            assertEquals(ShareStyle.entries.size, palettes.values.distinctBy { it.accent }.size)
+            for (p in palettes.values) {
+                assertEquals(dark, p.base.luminance() < .5f)
+                for (surface in listOf(p.base, p.motif)) {
+                    checkContrast(surface, p.onBase)
+                    checkContrast(surface, p.emphasis)
+                }
+                for (fill in listOf(p.accent, p.second, p.third)) checkContrast(fill, p.ink)
+            }
+        }
+    }
+
     @Test fun completeCarouselHasSeparateSpotlightsAndRankings() {
         val cards = recap.cardTypes()
         assertEquals(12, cards.size)

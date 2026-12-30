@@ -20,6 +20,7 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.toShape
@@ -68,63 +69,56 @@ internal enum class ShareStyle(@StringRes val label: Int) {
 
 @Immutable
 internal data class PosterPalette(
-    val base: Color, val glow: Color, val accent: Color, val second: Color, val third: Color,
+    val base: Color, val onBase: Color, val emphasis: Color, val motif: Color,
+    val accent: Color, val second: Color, val third: Color,
 ) {
     val ink get() = darkInk
 }
 
-private val grape = PosterPalette(Color(0xff100e27), Color(0xff5032b2), Color(0xffc5afff), Color(0xff97baff), Color(0xfff1b6e8))
-private val forest = PosterPalette(Color(0xff081e19), Color(0xff1c744c), Color(0xffbcf781), Color(0xff73e2bd), Color(0xfff9e595))
-private val ember = PosterPalette(Color(0xff280f12), Color(0xffa13727), Color(0xffffa38e), Color(0xffffd294), Color(0xffff98b2))
-private val marine = PosterPalette(Color(0xff09142b), Color(0xff204fa1), Color(0xff9ed9ff), Color(0xffa7a6ff), Color(0xff93efdc))
-private val rose = PosterPalette(Color(0xff29102a), Color(0xff9c315e), Color(0xffffadd4), Color(0xffffb298), Color(0xffddaaff))
-private val honey = PosterPalette(Color(0xff251808), Color(0xff995214), Color(0xffffdd76), Color(0xffffac81), Color(0xffdfef88))
-private val jade = PosterPalette(Color(0xff072128), Color(0xff046d79), Color(0xff75ebd4), Color(0xff9cceff), Color(0xffddfb9b))
-private val darkInk = Color(0xff171321)
-private val white = Color(0xfffffaf4)
-
-/** Keep print contrast stable across artwork, light/dark themes and Android wallpaper colours. */
-internal fun posterPalette(seed: Hct): PosterPalette {
-    val chroma = if (seed.chroma < 8.0) seed.chroma else seed.chroma.coerceIn(38.0, 64.0)
-    fun tone(hueShift: Double, saturation: Double, lightness: Double) =
-        Color(Hct.from(seed.hue + hueShift, chroma * saturation, lightness).toInt())
-    return PosterPalette(
-        base = tone(0.0, .35, 9.0),
-        glow = tone(-10.0, 1.0, 35.0),
-        accent = tone(0.0, 1.0, 84.0),
-        second = tone(44.0, .84, 80.0),
-        third = tone(-56.0, .76, 86.0),
-    )
-}
+private val darkInk = Color(0xff201e28)
 
 @Immutable
 internal data class PosterLook(val style: ShareStyle, val palette: PosterPalette)
 
-internal fun WrappedCardType.palette(style: ShareStyle): PosterPalette {
-    val original = when (this) {
-        WrappedCardType.INTRO, WrappedCardType.SUMMARY -> honey
-        WrappedCardType.MINUTES, WrappedCardType.HABITS -> ember
-        WrappedCardType.TOP_SONG, WrappedCardType.TOP_SONGS -> forest
-        WrappedCardType.TOP_ARTIST, WrappedCardType.TOP_ARTISTS -> grape
-        WrappedCardType.TOP_ALBUMS -> jade
-        WrappedCardType.GENRE -> rose
-        WrappedCardType.CLOCK, WrappedCardType.PERSONALITY -> marine
-    }
-    return when (style) {
-        ShareStyle.VIOLET -> grape
-        ShareStyle.PINK -> rose
-        ShareStyle.GOLD -> honey
-        ShareStyle.TEAL -> jade
-        ShareStyle.ORIGINAL -> original
-        ShareStyle.WARM -> if (original == ember || original == honey) rose else ember
-        ShareStyle.COOL -> if (original == marine) grape else marine
-        ShareStyle.FRESH -> if (original == forest) jade else forest
+// Generate once per editor theme. Pastel fills keep dark text in either mode,
+// while text directly on the card uses the corresponding surface tones.
+internal fun posterPalettes(
+    dark: Boolean, primary: Color, secondary: Color, tertiary: Color,
+): Map<ShareStyle, PosterPalette> {
+    fun hue(color: Color, fallback: Double): Double =
+        Hct.fromInt(color.toArgb()).takeIf { it.chroma >= 5.0 }?.hue ?: fallback
+    val themeHue = hue(primary, 265.0)
+    val secondaryHue = hue(secondary, themeHue + 35.0)
+    val tertiaryHue = hue(tertiary, themeHue - 50.0)
+    return ShareStyle.entries.associateWith { style ->
+        val themed = style == ShareStyle.ORIGINAL
+        val h = when (style) {
+            ShareStyle.ORIGINAL -> themeHue
+            ShareStyle.WARM -> 38.0
+            ShareStyle.COOL -> 242.0
+            ShareStyle.FRESH -> 136.0
+            ShareStyle.VIOLET -> 301.0
+            ShareStyle.PINK -> 355.0
+            ShareStyle.GOLD -> 88.0
+            ShareStyle.TEAL -> 185.0
+        }
+        fun tone(hue: Double, chroma: Double, day: Double, night: Double) =
+            Color(Hct.from(hue, chroma, if (dark) night else day).toInt())
+        PosterPalette(
+            base = tone(h, 10.0, 96.0, 16.0),
+            onBase = tone(h, 14.0, 15.0, 95.0),
+            emphasis = tone(h, 34.0, 32.0, 83.0),
+            motif = tone(h, 16.0, 90.0, 23.0),
+            accent = tone(h, if (themed) 22.0 else 31.0, if (themed) 86.0 else 82.0, if (themed) 80.0 else 76.0),
+            second = tone(if (themed) secondaryHue else h + 42.0, 23.0, 87.0, 82.0),
+            third = tone(if (themed) tertiaryHue else h - 48.0, 26.0, 84.0, 79.0),
+        )
     }
 }
 
 @Composable
 private fun Type(
-    text: String, size: Int, modifier: Modifier = Modifier, color: Color = white,
+    text: String, size: Int, modifier: Modifier = Modifier, color: Color = LocalContentColor.current,
     display: Boolean = false, lines: Int = 1, align: TextAlign = TextAlign.Start,
     weight: FontWeight = FontWeight.Bold,
 ) {
@@ -150,7 +144,10 @@ internal fun Transition<PosterLook>.colors(): PosterPalette {
     @Composable fun channel(get: (PosterPalette) -> Color) = animateColor(
         transitionSpec = { if (reduced) snap() else motion.defaultEffectsSpec() },
     ) { get(it.palette) }.value
-    return PosterPalette(channel { it.base }, channel { it.glow }, channel { it.accent }, channel { it.second }, channel { it.third })
+    return PosterPalette(
+        channel { it.base }, channel { it.onBase }, channel { it.emphasis }, channel { it.motif },
+        channel { it.accent }, channel { it.second }, channel { it.third },
+    )
 }
 
 /** The carousel measures this at 1080 × 1920 pixels. Screen and font settings only scale the editor. */
@@ -172,20 +169,19 @@ internal fun ShareCanvas(
         }
     }
     val period = data.period.label
-    val light = type == WrappedCardType.CLOCK
-    val ink = if (light) p.ink else white
-    CompositionLocalProvider(LocalDensity provides Density(3f, 1f)) {
-        Box(modifier.clipToBounds().background(if (light) lerp(p.accent, Color.White, .78f) else p.base)) {
+    val ink = p.onBase
+    CompositionLocalProvider(LocalDensity provides Density(3f, 1f), LocalContentColor provides ink) {
+        Box(modifier.clipToBounds().background(p.base)) {
             val leading = type.ordinal % 2 == 0
             Box(
                 Modifier.align(if (leading) Alignment.BottomStart else Alignment.BottomEnd)
                     .offset(if (leading) (-146).dp else 146.dp, 98.dp).size(320.dp)
                     .silhouette(MaterialShapes.Cookie12Sided, MaterialShapes.Flower, morph)
-                    .background(if (light) p.glow.copy(.08f) else p.glow.copy(.39f)),
+                    .background(p.motif),
             )
             Column(Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 20.dp)) {
                 Row(Modifier.fillMaxWidth().height(32.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(painterResource(R.drawable.ic_pixelmusic_logo_monochrome), null, Modifier.size(32.dp), if (light) p.glow else p.accent)
+                    Icon(painterResource(R.drawable.ic_pixelmusic_logo_monochrome), null, Modifier.size(32.dp), p.emphasis)
                     Type(stringResource(R.string.wrapped_brand), 17, Modifier.weight(1f), ink)
                     if (type != WrappedCardType.INTRO) Type(period, 16, Modifier.widthIn(max = 104.dp), ink)
                 }
@@ -245,7 +241,7 @@ private fun Art(uri: String?, name: String, p: PosterPalette, modifier: Modifier
     var failed by remember(uri) { mutableStateOf(false) }
     if (!uri.isNullOrBlank() && !failed) {
         SmartImage(model = uri, contentDescription = null, modifier = modifier, shape = shape,
-            allowHardware = false, placeHolderBackgroundColor = p.glow,
+            allowHardware = false, placeHolderBackgroundColor = p.motif,
             onState = { if (it is AsyncImagePainter.State.Error) failed = true })
     } else {
         Box(modifier.background(p.accent, shape), contentAlignment = Alignment.Center) {
@@ -269,7 +265,7 @@ private fun Stat(value: String, label: String, fill: Color, modifier: Modifier, 
 
 @Composable
 private fun Cover(data: WrappedData, p: PosterPalette, period: String, morph: State<Float>) {
-    Type(stringResource(if (data.period.monthly) R.string.wrapped_my_month else R.string.wrapped_my_year), 38, color = white)
+    Type(stringResource(if (data.period.monthly) R.string.wrapped_my_month else R.string.wrapped_my_year), 38, color = p.onBase)
     Spacer(Modifier.height(24.dp))
     Box(Modifier.size(308.dp).silhouette(MaterialShapes.Cookie12Sided, MaterialShapes.Sunny, morph)
         .background(p.accent), contentAlignment = Alignment.Center) {
@@ -285,14 +281,14 @@ private fun Cover(data: WrappedData, p: PosterPalette, period: String, morph: St
         else Icon(Icons.Rounded.MusicNote, null, Modifier.size(80.dp), p.accent)
     }
     Spacer(Modifier.height(6.dp))
-    Type(period, 116, color = p.accent, display = true)
+    Type(period, 116, color = p.emphasis, display = true)
 }
 
 @Composable
 private fun Minutes(data: WrappedData, p: PosterPalette) {
     Type(stringResource(R.string.wrapped_i_listened), 32, Modifier.fillMaxWidth())
     Type(formatNumber(data.totalMinutes), 136, Modifier.fillMaxWidth(), display = true)
-    Type(stringResource(R.string.wrapped_minutes_unit), 60, Modifier.fillMaxWidth(), p.accent)
+    Type(stringResource(R.string.wrapped_minutes_unit), 60, Modifier.fillMaxWidth(), p.emphasis)
     Spacer(Modifier.height(14.dp))
     Type(stringResource(R.string.wrapped_per_active_day, (data.totalMinutes / data.activeDays.coerceAtLeast(1)).toInt()),
         22, Modifier.fillMaxWidth(), weight = FontWeight.Medium)
@@ -314,7 +310,7 @@ private fun Song(data: WrappedData, p: PosterPalette, morph: State<Float>) {
     Spacer(Modifier.height(18.dp))
     Type(s.title, 51, Modifier.heightIn(max = 82.dp), display = true, align = TextAlign.Center,
         lines = if (s.title.length > 22) 2 else 1)
-    Type(s.artist, 21, color = p.accent, align = TextAlign.Center)
+    Type(s.artist, 21, color = p.emphasis, align = TextAlign.Center)
     Spacer(Modifier.height(16.dp))
     Badge(containerColor = p.accent, contentColor = p.ink, modifier = Modifier.height(38.dp)) {
         Spacer(Modifier.width(14.dp))
@@ -356,7 +352,7 @@ private fun Ranking(data: WrappedData, p: PosterPalette, artists: Boolean) {
     }
     Type(stringResource(if (artists) R.string.wrapped_summary_top_artists else R.string.wrapped_summary_top_songs),
         58, Modifier.fillMaxWidth(), display = true)
-    Type(caption, 20, Modifier.fillMaxWidth(), p.accent)
+    Type(caption, 20, Modifier.fillMaxWidth(), p.emphasis)
     Spacer(Modifier.height(24.dp))
     repeat(count) { i ->
         val name: String
@@ -377,7 +373,7 @@ private fun Ranking(data: WrappedData, p: PosterPalette, artists: Boolean) {
             image = song.artUri
         }
         val first = i == 0
-        val ink = if (first) p.ink else white
+        val ink = if (first) p.ink else p.onBase
         val shape = when (i) {
             0 -> MaterialShapes.Cookie9Sided
             1 -> MaterialShapes.Puffy
@@ -430,13 +426,13 @@ private fun Albums(data: WrappedData, p: PosterPalette) {
     }
     Spacer(Modifier.height(24.dp))
     albums.forEachIndexed { i, album ->
-        val ink = if (i == 0) p.ink else white
+        val ink = if (i == 0) p.ink else p.onBase
         Row(
             Modifier.fillMaxWidth().height(44.dp)
                 .background(if (i == 0) p.accent else Color.Transparent, CircleShape).padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Type((i + 1).toString(), 18, Modifier.width(18.dp), if (i == 0) ink else p.accent)
+            Type((i + 1).toString(), 18, Modifier.width(18.dp), if (i == 0) ink else p.emphasis)
             Type(album.name, 18, Modifier.weight(1f), ink)
             Type(stringResource(R.string.wrapped_plays_short, album.plays), 14, Modifier.widthIn(max = 86.dp), ink)
         }
@@ -455,7 +451,7 @@ private fun ColumnScope.Genres(data: WrappedData, p: PosterPalette) {
             0 -> p.accent
             1 -> p.second
             2 -> p.third
-            3 -> lerp(p.second, white, .6f)
+            3 -> lerp(p.second, Color.White, .6f)
             else -> lerp(p.accent, p.third, .5f)
         }
         Row(
@@ -477,9 +473,9 @@ private fun Clock(data: WrappedData, p: PosterPalette, morph: State<Float>) {
     val parts = dayParts(data.hourly)
     val active = parts.maxBy { it.second }
     val time = listeningTimeOf(data.hourly)
-    Type(stringResource(R.string.wrapped_label_clock), 19, color = p.glow)
+    Type(stringResource(R.string.wrapped_label_clock), 19, color = p.emphasis)
     Spacer(Modifier.height(6.dp))
-    Type(stringResource(time.type), 45, color = p.ink, display = true)
+    Type(stringResource(time.type), 45, color = p.onBase, display = true)
     Box(Modifier.size(300.dp), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
             val max = data.hourly.maxOrNull()?.coerceAtLeast(1L) ?: 1L
@@ -488,29 +484,29 @@ private fun Clock(data: WrappedData, p: PosterPalette, morph: State<Float>) {
                 val ratio = value.toFloat() / max
                 val angle = hour * Math.PI / 12
                 val ray = Offset(sin(angle).toFloat(), -cos(angle).toFloat())
-                drawLine(if (hour == peak) p.glow else p.glow.copy(.18f + .52f * ratio),
+                drawLine(if (hour == peak) p.emphasis else p.emphasis.copy(.18f + .52f * ratio),
                     center + ray * 77.dp.toPx(), center + ray * (84 + 53 * ratio).dp.toPx(),
                     if (hour == peak) 14.dp.toPx() else 9.dp.toPx(), StrokeCap.Round)
             }
         }
         Column(
-            Modifier.size(134.dp).silhouette(MaterialShapes.Cookie12Sided, MaterialShapes.Circle, morph).background(p.base),
+            Modifier.size(134.dp).silhouette(MaterialShapes.Cookie12Sided, MaterialShapes.Circle, morph).background(p.accent),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
         ) {
-            Type(WrappedViewModel.hourLabel(peak), 30, Modifier.widthIn(max = 108.dp), display = true)
-            Type(stringResource(R.string.wrapped_clock_peak), 14, color = p.accent)
+            Type(WrappedViewModel.hourLabel(peak), 30, Modifier.widthIn(max = 108.dp), p.ink, display = true)
+            Type(stringResource(R.string.wrapped_clock_peak), 14, color = p.ink)
         }
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         parts.forEach { part ->
             val selected = part == active
-            Stat(percent(part.second), stringResource(part.first), if (selected) p.base else white.copy(.76f),
-                Modifier.weight(1f).height(76.dp), if (selected) white else p.ink)
+            Stat(percent(part.second), stringResource(part.first), if (selected) p.accent else p.motif,
+                Modifier.weight(1f).height(76.dp), if (selected) p.ink else p.onBase)
         }
     }
     data.loudestDay?.let {
         Spacer(Modifier.height(18.dp))
-        Type(stringResource(R.string.wrapped_loudest) + " · " + it.getDisplayName(DayStyle.FULL, Locale.getDefault()), 17, color = p.ink)
+        Type(stringResource(R.string.wrapped_loudest) + " · " + it.getDisplayName(DayStyle.FULL, Locale.getDefault()), 17, color = p.onBase)
     }
 }
 
@@ -541,10 +537,10 @@ private fun Habits(data: WrappedData, p: PosterPalette) {
     }
     Spacer(Modifier.height(6.dp))
     Row(
-        Modifier.fillMaxWidth().height(86.dp).background(white.copy(.13f), RoundedCornerShape(24.dp)).padding(horizontal = 20.dp),
+        Modifier.fillMaxWidth().height(86.dp).background(p.motif, RoundedCornerShape(24.dp)).padding(horizontal = 20.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
-        Type(formatNumber(data.totalSessions.toLong()), 42, Modifier.widthIn(max = 132.dp), p.accent, display = true)
+        Type(formatNumber(data.totalSessions.toLong()), 42, Modifier.widthIn(max = 132.dp), p.emphasis, display = true)
         Type(stringResource(R.string.wrapped_habits_sessions), 19, Modifier.weight(1f), lines = 2)
     }
 }
@@ -552,11 +548,11 @@ private fun Habits(data: WrappedData, p: PosterPalette) {
 @Composable
 private fun Personality(data: WrappedData, p: PosterPalette, morph: State<Float>) {
     val info = personalityInfo(data.personality)
-    Type(stringResource(R.string.wrapped_label_personality), 22, color = p.accent)
+    Type(stringResource(R.string.wrapped_label_personality), 22, color = p.emphasis)
     Spacer(Modifier.height(26.dp))
     Box(Modifier.size(260.dp).silhouette(info.shape, MaterialShapes.Cookie9Sided, morph)
         .background(p.accent), contentAlignment = Alignment.Center) {
-        Icon(info.icon, null, Modifier.size(142.dp), p.base)
+        Icon(info.icon, null, Modifier.size(142.dp), p.ink)
     }
     Spacer(Modifier.height(22.dp))
     Type(stringResource(info.title), 58, display = true, align = TextAlign.Center)
@@ -585,11 +581,11 @@ private fun Recap(data: WrappedData, p: PosterPalette) {
         @Composable fun ListColumn(title: Int, names: List<String>) {
             if (names.isEmpty()) return
             Column(Modifier.weight(1f)) {
-                Type(stringResource(title), 20, color = p.accent)
+                Type(stringResource(title), 20, color = p.emphasis)
                 Spacer(Modifier.height(6.dp))
                 names.take(5).forEachIndexed { i, name ->
                     Row(Modifier.height(30.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Type((i + 1).toString(), 15, Modifier.width(17.dp), p.accent)
+                        Type((i + 1).toString(), 15, Modifier.width(17.dp), p.emphasis)
                         Type(name, 15, Modifier.weight(1f))
                     }
                 }
@@ -601,10 +597,10 @@ private fun Recap(data: WrappedData, p: PosterPalette) {
     Spacer(Modifier.height(14.dp))
     @Composable fun Detail(label: Int, value: String) {
         Row(
-            Modifier.fillMaxWidth().height(50.dp).background(white.copy(.13f), RoundedCornerShape(18.dp)).padding(horizontal = 14.dp),
+            Modifier.fillMaxWidth().height(50.dp).background(p.motif, RoundedCornerShape(18.dp)).padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Type(stringResource(label), 14, Modifier.weight(.36f), color = p.accent, weight = FontWeight.Medium)
+            Type(stringResource(label), 14, Modifier.weight(.36f), color = p.emphasis, weight = FontWeight.Medium)
             Type(value, 18, Modifier.weight(.64f), align = TextAlign.End)
         }
     }

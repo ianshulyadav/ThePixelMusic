@@ -36,6 +36,30 @@ class WrappedEditorTest {
         longestSessionMinutes = 10, totalSessions = 1, personality = WrappedPersonality.NIGHT_OWL,
     )
 
+    @Test fun cardSurfaceFollowsThemeWhileEditorIsOpen() {
+        val dark = mutableStateOf(false)
+        val styles = IntArray(WrappedCardType.entries.size)
+        compose.setContent {
+            CompositionLocalProvider(LocalPixelMusicDarkTheme provides dark.value) {
+                MaterialTheme(colorScheme = if (dark.value) darkColorScheme() else lightColorScheme()) {
+                    WrappedShareOverlay(recap, WrappedCardType.INTRO, styles, {}, {})
+                }
+            }
+        }
+        val pager = compose.onNode(hasScrollToIndexAction())
+        fun backgroundLuminance(): Float {
+            val pixels = pager.captureToImage().toPixelMap()
+            return pixels[pixels.width / 2, pixels.height / 50].luminance()
+        }
+        assertTrue(backgroundLuminance() > .7f)
+        compose.runOnIdle { dark.value = true }
+        assertTrue(backgroundLuminance() < .1f)
+        pager.performScrollToIndex(WrappedCardType.CLOCK.ordinal)
+        assertTrue(backgroundLuminance() < .1f)
+        compose.runOnIdle { dark.value = false }
+        assertTrue(backgroundLuminance() > .7f)
+    }
+
     @Test fun swatchesFollowTheVisibleCard() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val styles = mutableStateOf(IntArray(WrappedCardType.entries.size))
