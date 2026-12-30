@@ -3,6 +3,7 @@
 package com.unshoo.pixelmusic.presentation.screens.wrapped
 
 import androidx.annotation.StringRes
+import coil.compose.AsyncImagePainter
 import androidx.compose.animation.animateColor
 import androidx.compose.animation.core.Transition
 import androidx.compose.animation.core.animateFloat
@@ -261,9 +262,11 @@ private fun Modifier.silhouette(from: RoundedPolygon, to: RoundedPolygon, progre
 
 @Composable
 private fun Art(uri: String?, name: String, p: PosterPalette, modifier: Modifier, shape: Shape = RectangleShape) {
-    if (!uri.isNullOrBlank()) {
+    var failed by remember(uri) { mutableStateOf(false) }
+    if (!uri.isNullOrBlank() && !failed) {
         SmartImage(model = uri, contentDescription = null, modifier = modifier, shape = shape,
-            allowHardware = false, placeHolderBackgroundColor = p.glow)
+            allowHardware = false, placeHolderBackgroundColor = p.glow,
+            onState = { if (it is AsyncImagePainter.State.Error) failed = true })
     } else {
         Box(modifier.background(p.accent, shape), contentAlignment = Alignment.Center) {
             val first = if (name.isBlank()) "♪" else String(Character.toChars(name.codePointAt(0)))

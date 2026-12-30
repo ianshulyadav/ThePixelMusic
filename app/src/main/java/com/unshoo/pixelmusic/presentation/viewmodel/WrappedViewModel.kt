@@ -233,7 +233,6 @@ class WrappedViewModel @Inject constructor(
         val topArtists = artistSummaries.mapIndexed { index, it ->
             WrappedArtist(
                 name = it.artist,
-                // Only a real artist photo: never fall back to a song cover.
                 imageUrl = artistImages.getOrNull(index),
                 minutes = it.totalDurationMs.toMinutes(),
                 plays = it.playCount,
@@ -341,10 +340,7 @@ class WrappedViewModel @Inject constructor(
         }
     }
 
-    /**
-     * The artist's own photo: the custom/cached/Deezer image the artist screen uses, or
-     * else the picture from a YouTube Music artist search with an exact name match.
-     */
+    /** Keep custom artist images first, then try the library and an exact artist-channel match. */
     private suspend fun artistPhotoFor(name: String): String? {
         val fromLibrary = runCatching {
             withTimeoutOrNull(ARTIST_IMAGE_TIMEOUT_MS) {
@@ -352,7 +348,7 @@ class WrappedViewModel @Inject constructor(
                 artistImageRepository.getEffectiveArtistImageUrl(id, name)
             }
         }.getOrNull()
-        if (!fromLibrary.isNullOrBlank()) return fromLibrary
+        if (!fromLibrary.isNullOrBlank()) return wrappedArtistImageUrl(fromLibrary)
         return runCatching {
             withTimeoutOrNull(ARTIST_IMAGE_TIMEOUT_MS) {
                 InnerTubeYouTube.search(name, InnerTubeYouTube.SearchFilter.FILTER_ARTIST).getOrNull()
@@ -550,3 +546,10 @@ class WrappedViewModel @Inject constructor(
         }
     }
 }
+
+// Request the provider's medium artist image for recap cards. This keeps a stale
+// full-size library placeholder out of the recap cache without clearing user artwork.
+internal fun wrappedArtistImageUrl(url: String): String =
+    if (url.startsWith("https://cdn-images.dzcdn.net/images/artist/")) {
+        url.replace("/1000x1000-", "/500x500-")
+    } else url

@@ -23,6 +23,13 @@ class WrappedShareCardsTest {
         longestSessionMinutes = 10, totalSessions = 1, personality = WrappedPersonality.NIGHT_OWL,
     )
 
+    @Test fun artistCardsAvoidStaleFullSizeCacheAndKeepCustomPhotos() {
+        val prefix = "https://cdn-images.dzcdn.net/images/artist/example/"
+        assertEquals(prefix + "500x500-80.jpg", wrappedArtistImageUrl(prefix + "1000x1000-80.jpg"))
+        val custom = "file:///images/1000x1000-custom.jpg"
+        assertEquals(custom, wrappedArtistImageUrl(custom))
+    }
+
     @Test fun completeCarouselHasSeparateSpotlightsAndRankings() {
         val cards = recap.cardTypes()
         assertEquals(12, cards.size)
