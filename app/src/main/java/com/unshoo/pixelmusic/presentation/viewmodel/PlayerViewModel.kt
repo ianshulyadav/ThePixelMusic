@@ -3420,7 +3420,9 @@ class PlayerViewModel @Inject constructor(
                 spotifyQueueSeedManager.fetchInstantQueue(
                     song = song,
                     trigger = com.unshoo.pixelmusic.data.spotify.SpotifySeedTrigger.START_MIX,
-                    excludedIds = userPreferencesRepository.notInterestedSongIdsFlow.first(),
+                    excludedIds = userPreferencesRepository.notInterestedSongIdsFlow.first() +
+                        AutoQueueManager.recentPlayedIdsSnapshot(),
+                    excludedSignatures = AutoQueueManager.recentPlayedSignaturesSnapshot(),
                     filterCoverAndLofi = filterCoverAndLofi,
                     filterKeywords = filterKeywords,
                 )
@@ -4283,7 +4285,9 @@ class PlayerViewModel @Inject constructor(
                     spotifyQueueSeedManager.fetchInstantQueue(
                         song = song,
                         trigger = com.unshoo.pixelmusic.data.spotify.SpotifySeedTrigger.EXPLICIT_SEARCH_PLAY,
-                        excludedIds = userPreferencesRepository.notInterestedSongIdsFlow.first(),
+                        excludedIds = userPreferencesRepository.notInterestedSongIdsFlow.first() +
+                            AutoQueueManager.recentPlayedIdsSnapshot(),
+                        excludedSignatures = AutoQueueManager.recentPlayedSignaturesSnapshot(),
                         filterCoverAndLofi = filterCoverAndLofi,
                         filterKeywords = filterKeywords,
                     )

@@ -3,8 +3,12 @@ package com.unshoo.pixelmusic.data.remote.youtube
 import java.util.Collections
 
 /** Each refill keeps its own history reference so stale results cannot block a new queue. */
-internal class AutoQueueHistory(previousIds: Collection<String> = emptyList()) {
+internal class AutoQueueHistory(
+    previousIds: Collection<String> = emptyList(),
+    previousSignatures: Collection<String> = emptyList(),
+) {
     val queuedIds: MutableSet<String> = Collections.synchronizedSet(LinkedHashSet(previousIds))
+    val queuedSignatures: MutableSet<String> = Collections.synchronizedSet(LinkedHashSet(previousSignatures))
     private var exhaustedSeed: String? = null
     private var retrySeed: String? = null
     private var emptyAttempts = 0
@@ -19,9 +23,16 @@ internal class AutoQueueHistory(previousIds: Collection<String> = emptyList()) {
         if (added > 0 || emptyAttempts >= maxAttempts) exhaustedSeed = seed
     }
 
-    fun forNextSession(): AutoQueueHistory = synchronized(queuedIds) {
-        val ids = queuedIds.toList()
-        AutoQueueHistory(if (ids.size > 100) ids.takeLast(30) else ids)
+    fun forNextSession(): AutoQueueHistory {
+        val ids = synchronized(queuedIds) {
+            val list = queuedIds.toList()
+            if (list.size > 100) list.takeLast(30) else list
+        }
+        val sigs = synchronized(queuedSignatures) {
+            val list = queuedSignatures.toList()
+            if (list.size > 150) list.takeLast(60) else list
+        }
+        return AutoQueueHistory(ids, sigs)
     }
 }
 

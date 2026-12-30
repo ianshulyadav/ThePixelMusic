@@ -88,8 +88,83 @@ object AutoQueueManager {
     private val refillGeneration = java.util.concurrent.atomic.AtomicLong()
     @Volatile private var lastNonManualSeedId: String? = null
     @Volatile private var sessionRecentPlayedLoaded = false
-    private val sessionRecentPlayedIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val recentPlayedLock = Any()
+    private val sessionRecentPlayedIds = LinkedHashSet<String>()
+    private val sessionRecentPlayedSignatures = LinkedHashSet<String>()
+    private const val MAX_SESSION_RECENT_IDS = 300
+    private const val MAX_SESSION_RECENT_SIGNATURES = 150
     private const val DUPLICATE_CALL_DEBOUNCE_MS = 400L
+
+    /** Normalized "title|primaryArtist" signature so alternate YouTube uploads and Spotify tracks match. */
+    internal fun normalizedQueueTrackSignature(title: String?, artist: String?): String? {
+        val t = TitleMatch.normalize(title)
+        val primaryArtist = artist
+            ?.substringBefore(',')
+            ?.substringBefore('&')
+            ?.substringBefore('/')
+            ?.substringBefore('•')
+        val a = TitleMatch.normalize(primaryArtist)
+        return if (t.isNotBlank() && a.isNotBlank()) "$t|$a" else null
+    }
+
+    internal fun normalizeSignatureEntry(raw: String): String? {
+        val sep = raw.indexOf('|')
+        if (sep <= 0 || sep >= raw.lastIndex) return null
+        return normalizedQueueTrackSignature(raw.substring(0, sep), raw.substring(sep + 1))
+    }
+
+    private fun recordRecentIdLocked(id: String) {
+        if (id.isBlank()) return
+        sessionRecentPlayedIds.remove(id)
+        sessionRecentPlayedIds.add(id)
+        while (sessionRecentPlayedIds.size > MAX_SESSION_RECENT_IDS) {
+            val iter = sessionRecentPlayedIds.iterator()
+            if (iter.hasNext()) {
+                iter.next()
+                iter.remove()
+            } else break
+        }
+    }
+
+    private fun recordRecentSignatureLocked(sig: String?) {
+        if (sig.isNullOrBlank()) return
+        sessionRecentPlayedSignatures.remove(sig)
+        sessionRecentPlayedSignatures.add(sig)
+        while (sessionRecentPlayedSignatures.size > MAX_SESSION_RECENT_SIGNATURES) {
+            val iter = sessionRecentPlayedSignatures.iterator()
+            if (iter.hasNext()) {
+                iter.next()
+                iter.remove()
+            } else break
+        }
+    }
+
+    private fun recordPlayedItem(mediaItem: MediaItem?) {
+        if (mediaItem == null) return
+        val id = mediaItem.mediaId
+        val clean = id.removePrefix("youtube_")
+        val ext = YouTubeIdUtils.extractVideoId(id)
+        val uriExt = mediaItem.localConfiguration?.uri?.toString()?.let(YouTubeIdUtils::extractVideoId).orEmpty()
+        val sig = normalizedQueueTrackSignature(
+            mediaItem.mediaMetadata.title?.toString(),
+            mediaItem.mediaMetadata.artist?.toString(),
+        )
+        synchronized(recentPlayedLock) {
+            recordRecentIdLocked(id)
+            recordRecentIdLocked(clean)
+            if (ext.isNotBlank()) recordRecentIdLocked(ext)
+            if (uriExt.isNotBlank()) recordRecentIdLocked(uriExt)
+            recordRecentSignatureLocked(sig)
+        }
+    }
+
+    fun recentPlayedIdsSnapshot(): Set<String> = synchronized(recentPlayedLock) {
+        HashSet(sessionRecentPlayedIds)
+    }
+
+    fun recentPlayedSignaturesSnapshot(): Set<String> = synchronized(recentPlayedLock) {
+        HashSet(sessionRecentPlayedSignatures)
+    }
 
     private fun getActiveScope(): CoroutineScope {
         val s = scope
@@ -108,6 +183,7 @@ object AutoQueueManager {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             if (mediaItem == null) return
             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) return
+            recordPlayedItem(mediaItem)
             effectiveSeedId(mediaItem)
             Timber.tag(TAG).d("onMediaItemTransition reason=%d mediaId=%s", reason, mediaItem.mediaId)
             checkAndRefill()
@@ -162,6 +238,7 @@ object AutoQueueManager {
             engagementDaoRef = engagementDao
             onQueueItemsAddedCallback = onQueueItemsAdded
             initialPlayer.addListener(playerListener)
+            recordPlayedItem(initialPlayer.currentMediaItem)
             Timber.tag(TAG).d("Attached to player")
 
             checkAndRefill()
@@ -187,6 +264,7 @@ object AutoQueueManager {
                 oldPlayer?.removeListener(playerListener)
                 playerRef = newPlayer
                 newPlayer.addListener(playerListener)
+                recordPlayedItem(newPlayer.currentMediaItem)
                 effectiveSeedId(newPlayer.currentMediaItem)
                 Timber.tag(TAG).d("Player updated")
             }
@@ -251,11 +329,25 @@ object AutoQueueManager {
         val dao = engagementDaoRef ?: return
         runCatching {
             val recentEngagements = dao.getRecentlyPlayedSongs(50)
-            recentEngagements.forEach {
-                sessionRecentPlayedIds.add(it.songId)
-                sessionRecentPlayedIds.add(it.songId.removePrefix("youtube_"))
-                val ext = YouTubeIdUtils.extractVideoId(it.songId)
-                if (ext.isNotBlank()) sessionRecentPlayedIds.add(ext)
+            val longIds = ArrayList<Long>(recentEngagements.size)
+            synchronized(recentPlayedLock) {
+                recentEngagements.forEach {
+                    recordRecentIdLocked(it.songId)
+                    recordRecentIdLocked(it.songId.removePrefix("youtube_"))
+                    val ext = YouTubeIdUtils.extractVideoId(it.songId)
+                    if (ext.isNotBlank()) recordRecentIdLocked(ext)
+                    it.songId.toLongOrNull()?.let(longIds::add)
+                }
+            }
+            if (longIds.isNotEmpty()) {
+                val songs = runCatching { musicDaoRef?.getSongsByIdsListSimple(longIds) }.getOrNull().orEmpty()
+                synchronized(recentPlayedLock) {
+                    songs.forEach { entity ->
+                        val ext = YouTubeIdUtils.extractVideoId(entity.contentUriString)
+                        if (ext.isNotBlank()) recordRecentIdLocked(ext)
+                        recordRecentSignatureLocked(normalizedQueueTrackSignature(entity.title, entity.artistName))
+                    }
+                }
             }
             sessionRecentPlayedLoaded = true
         }
@@ -444,6 +536,7 @@ object AutoQueueManager {
         val generation = refillGeneration.get()
         val requestHistory = history
         val sessionQueuedIds = requestHistory.queuedIds
+        val sessionQueuedSignatures = requestHistory.queuedSignatures
         if (android.os.SystemClock.elapsedRealtime() < suppressRefillUntilMs || livePlayer() == null) return
         if (!isAutoQueueEnabled()) return
 
@@ -497,9 +590,9 @@ object AutoQueueManager {
                         if (extracted.isNotBlank()) vIds.add(extracted)
                         val uriId = mi.localConfiguration?.uri?.toString()?.let(YouTubeIdUtils::extractVideoId).orEmpty()
                         if (uriId.isNotBlank()) vIds.add(uriId)
-                        val t = mi.mediaMetadata.title?.toString()?.trim()?.lowercase().orEmpty()
-                        val a = mi.mediaMetadata.artist?.toString()?.trim()?.lowercase().orEmpty()
-                        if (t.isNotBlank() && a.isNotBlank()) sigs.add("$t|$a")
+                        val t = mi.mediaMetadata.title?.toString()
+                        val a = mi.mediaMetadata.artist?.toString()
+                        normalizedQueueTrackSignature(t, a)?.let(sigs::add)
                     }
                     val cur = p.currentMediaItem
                     val curTitle = cur?.mediaMetadata?.title?.toString()?.trim().orEmpty()
@@ -513,17 +606,25 @@ object AutoQueueManager {
                 }
                 if (snapshot != null && generation == refillGeneration.get()) {
                     val (seedMeta, curMediaId, filterSnap) = snapshot
+                    val recentIdsSnap = recentPlayedIdsSnapshot()
+                    val recentSigsSnap = recentPlayedSignaturesSnapshot()
+                    val queuedIdsSnap = synchronized(sessionQueuedIds) { HashSet(sessionQueuedIds) }
+                    val queuedSigsSnap = synchronized(sessionQueuedSignatures) { HashSet(sessionQueuedSignatures) }
                     val excludeIds = HashSet<String>(filterSnap.existingIds).apply {
                         addAll(dislikedSongIds)
                         addAll(notInterestedIds)
-                        addAll(sessionQueuedIds)
-                        addAll(sessionRecentPlayedIds)
+                        addAll(queuedIdsSnap)
+                        addAll(recentIdsSnap)
                     }
                     val excludeVideoIds = HashSet<String>(filterSnap.existingVideoIds).apply {
                         addAll(dislikedYtIds)
                         addAll(notInterestedIds)
-                        addAll(sessionQueuedIds)
-                        addAll(sessionRecentPlayedIds)
+                        addAll(queuedIdsSnap)
+                        addAll(recentIdsSnap)
+                    }
+                    val excludeSignatures = HashSet<String>(filterSnap.existingSignatures).apply {
+                        addAll(queuedSigsSnap)
+                        addAll(recentSigsSnap)
                     }
                     val spotifyOutcome = try {
                         spotifySeedManager.resolveNextBatchForRefillDetailed(
@@ -533,7 +634,7 @@ object AutoQueueManager {
                             remainingUpcoming = remaining,
                             excludeIds = excludeIds,
                             excludeVideoIds = excludeVideoIds,
-                            excludeSignatures = filterSnap.existingSignatures,
+                            excludeSignatures = excludeSignatures,
                             filterCoverAndLofi = filterCoverLofi,
                             filterKeywords = filterKeywords,
                             isStillValid = {
@@ -592,6 +693,10 @@ object AutoQueueManager {
                                     val yt = YouTubeIdUtils.extractVideoId(item.mediaId)
                                     if (yt.isNotBlank()) sessionQueuedIds.add(yt)
                                     sessionQueuedIds.add(item.mediaId)
+                                    normalizedQueueTrackSignature(
+                                        item.mediaMetadata.title?.toString(),
+                                        item.mediaMetadata.artist?.toString(),
+                                    )?.let(sessionQueuedSignatures::add)
                                 }
                                 Timber.tag(TAG).d("Spotify refill appended %d items", spotifyItems.size)
                                 return
@@ -643,16 +748,15 @@ object AutoQueueManager {
                     if (extracted.isNotBlank()) vIds.add(extracted)
                     val uriId = mi.localConfiguration?.uri?.toString()?.let(YouTubeIdUtils::extractVideoId).orEmpty()
                     if (uriId.isNotBlank()) vIds.add(uriId)
-                    val t = mi.mediaMetadata.title?.toString()?.trim()?.lowercase().orEmpty()
-                    val a = mi.mediaMetadata.artist?.toString()?.trim()?.lowercase().orEmpty()
-                    if (t.isNotBlank() && a.isNotBlank()) {
-                        sigs.add("$t|$a")
-                    }
+                    val t = mi.mediaMetadata.title?.toString()
+                    val a = mi.mediaMetadata.artist?.toString()
+                    normalizedQueueTrackSignature(t, a)?.let(sigs::add)
                 }
                 val cur = p.currentMediaItem
-                val curTitle = cur?.mediaMetadata?.title?.toString()?.trim()?.lowercase()
-                val curArtist = cur?.mediaMetadata?.artist?.toString()?.trim()?.lowercase()
-                val sig = if (!curTitle.isNullOrBlank() && !curArtist.isNullOrBlank()) "$curTitle|$curArtist" else null
+                val sig = normalizedQueueTrackSignature(
+                    cur?.mediaMetadata?.title?.toString(),
+                    cur?.mediaMetadata?.artist?.toString(),
+                )
                 val curVid = cur?.let {
                     val idFromMedia = YouTubeIdUtils.extractVideoId(it.mediaId)
                     val idFromUri = it.localConfiguration?.uri?.toString()?.let(YouTubeIdUtils::extractVideoId).orEmpty()
@@ -670,24 +774,28 @@ object AutoQueueManager {
                 emptyList()
             }
 
+            val recentIdsSnap = recentPlayedIdsSnapshot()
+            val recentSigsSnap = recentPlayedSignaturesSnapshot()
+            val queuedSigsSnap = synchronized(sessionQueuedSignatures) { HashSet(sessionQueuedSignatures) }
             val newItems = fetched.filterNot { item ->
                 val ytId = YouTubeIdUtils.extractVideoId(item.mediaId)
-                val itemTitle = item.mediaMetadata.title?.toString()?.trim()?.lowercase()
-                val itemArtist = item.mediaMetadata.artist?.toString()?.trim()?.lowercase()
-                val itemSig = if (!itemTitle.isNullOrBlank() && !itemArtist.isNullOrBlank()) "$itemTitle|$itemArtist" else null
+                val itemSig = normalizedQueueTrackSignature(
+                    item.mediaMetadata.title?.toString(),
+                    item.mediaMetadata.artist?.toString(),
+                )
 
                 item.mediaId in existingIds ||
                 item.mediaId.removePrefix("youtube_") in existingIds ||
                 (ytId.isNotBlank() && (ytId in existingVideoIds || ytId == currentVideoId)) ||
-                (itemSig != null && (itemSig == currentTrackSignature || itemSig in existingSignatures)) ||
+                (itemSig != null && (itemSig == currentTrackSignature || itemSig in existingSignatures || itemSig in queuedSigsSnap || itemSig in recentSigsSnap)) ||
                 item.mediaId in dislikedSongIds ||
                 (ytId.isNotBlank() && ytId in dislikedYtIds) ||
                 item.mediaId in notInterestedIds ||
                 (ytId.isNotBlank() && ytId in notInterestedIds) ||
                 (ytId.isNotBlank() && ytId in sessionQueuedIds) ||
-                (ytId.isNotBlank() && ytId in sessionRecentPlayedIds) ||
+                (ytId.isNotBlank() && ytId in recentIdsSnap) ||
                 item.mediaId in sessionQueuedIds ||
-                item.mediaId in sessionRecentPlayedIds
+                item.mediaId in recentIdsSnap
             }.let { items ->
                 var filtered = items
                 if (filterCoverLofi) {
@@ -714,6 +822,10 @@ object AutoQueueManager {
                     val yt = YouTubeIdUtils.extractVideoId(item.mediaId)
                     if (yt.isNotBlank()) sessionQueuedIds.add(yt)
                     sessionQueuedIds.add(item.mediaId)
+                    normalizedQueueTrackSignature(
+                        item.mediaMetadata.title?.toString(),
+                        item.mediaMetadata.artist?.toString(),
+                    )?.let(sessionQueuedSignatures::add)
                 }
                 if (!firstBatchAdded && remaining <= 1) {
                     withContext(Dispatchers.Main) {

@@ -62,4 +62,41 @@ class SpotifyQueueSeedManagerTest {
         )
         assertTrue(outcome is SpotifyRefillOutcome.Deferred)
     }
+
+    @Test fun refillSkipsRecentlyPlayedNormalizedVariantsAndClearsExhaustedSession() = runBlocking {
+        val context = mockk<Context>()
+        every { context.applicationContext } returns context
+        val settings = mockk<SpotifyPreferences>()
+        every { settings.seedingEnabled } returns flowOf(true)
+        every { settings.isConnected } returns flowOf(true)
+        coEvery { settings.spotifyRetryAt() } returns 0L
+        val spotify = mockk<SpotifyAccountRepository>()
+        every { spotify.librarySync } returns kotlinx.coroutines.sync.Mutex()
+        val sync = mockk<SpotifyPlaylistSyncCoordinator>()
+        val music = mockk<MusicRepository>()
+        val manager = SpotifyQueueSeedManager(context, settings, spotify, sync, music)
+
+        val tracks = listOf(
+            MixTrack("Khwaish (Official Audio)", "Balbir, Someone", spotifyTrackId = "sp1"),
+            MixTrack("Fresh Song", "New Artist", spotifyTrackId = "sp2"),
+        )
+        val freshSong = Song.emptySong().copy(id = "youtube_fresh", title = "Fresh Song", artist = "New Artist", youtubeId = "fresh")
+        every { sync.lookupCachedMatchId(match { it.title == "Fresh Song" }) } returns freshSong.id
+        every { sync.flushMatchCache() } returns Unit
+        coEvery { music.getSongsByIdsOnce(any()) } returns listOf(freshSong)
+        coEvery { music.insertYoutubeSongs(any()) } returns Unit
+
+        manager.activateSession(SpotifySeedSession("seed", "track", tracks))
+        val appended = manager.resolveNextBatchForRefill(
+            seedTitle = "Seed", seedArtist = "Artist", seedDurationMs = 0L, remainingUpcoming = 1,
+            excludeIds = emptySet(),
+            excludeVideoIds = emptySet(),
+            excludeSignatures = setOf("Khwaish|Balbir"),
+            filterCoverAndLofi = false,
+            filterKeywords = emptyList(),
+            isStillValid = { true },
+        )
+        assertEquals(listOf(freshSong), appended)
+        assertTrue(!manager.hasActiveSession())
+    }
 }
