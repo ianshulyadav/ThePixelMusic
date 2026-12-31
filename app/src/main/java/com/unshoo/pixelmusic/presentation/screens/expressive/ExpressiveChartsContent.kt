@@ -159,7 +159,7 @@ fun ExpressiveChartsContent(
                         radioEndpoint = null
                     )
                 } else null
-            }.distinctBy { it.title }.take(15)
+            }.distinctBy { it.id }.distinctBy { it.title }.take(15)
         }
     }
 
@@ -523,7 +523,7 @@ fun ExpressiveChartsContent(
                         contentPadding = PaddingValues(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
-                        itemsIndexed(topArtists, key = { _, artist -> "artist_${artist.id}" }, contentType = { _, _ -> "artist_avatar" }) { index, artist ->
+                        itemsIndexed(topArtists, key = { index, artist -> "artist_${artist.id}_$index" }, contentType = { _, _ -> "artist_avatar" }) { index, artist ->
                             TopArtistCardItem(
                                 index = index,
                                 artist = artist,

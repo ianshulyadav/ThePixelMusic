@@ -2106,7 +2106,7 @@ fun ExploreArtistCircleRail(
         contentPadding = RailPadding,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        itemsIndexed(items, key = { _, it -> "artist_${it.key}" }, contentType = { _, _ -> "artist_circle" }) { index, item ->
+        itemsIndexed(items, key = { index, it -> "artist_${it.key}_$index" }, contentType = { _, _ -> "artist_circle" }) { index, item ->
             val avatarShape = artistShapes[index % artistShapes.size]
             Column(
                 modifier = Modifier

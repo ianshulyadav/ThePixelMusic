@@ -1187,7 +1187,7 @@ fun ExploreScreen(
                                     )
                                 }
                                 YtShelfKind.ARTISTS -> {
-                                    val artists = items.filterIsInstance<ArtistItem>()
+                                    val artists = items.filterIsInstance<ArtistItem>().distinctBy { it.id }
                                     artistShelf(key, section.title, artists.map { ExploreCardItem(it.id, it.title, "Artist", it.thumbnail, isArtist = true) }) { i ->
                                         navController.navigateSafely(Screen.ArtistDetail.createRoute(artists[i].id))
                                     }
