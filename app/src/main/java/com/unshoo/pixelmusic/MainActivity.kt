@@ -225,6 +225,28 @@ private class QuantizedBlurEffectCache {
     }
 }
 
+internal enum class PixelMusicSiteLink {
+    DISCORD_JOIN,
+    LISTEN,
+    WRAPPED
+}
+
+internal fun resolvePixelMusicSiteLink(
+    scheme: String?,
+    host: String?,
+    path: String?
+): PixelMusicSiteLink? {
+    if (!scheme.equals("https", ignoreCase = true)) return null
+    val normalizedHost = host?.lowercase() ?: return null
+    if (normalizedHost != "pixelmusic.me" && normalizedHost != "www.pixelmusic.me") return null
+    return when (path?.trimEnd('/')?.lowercase()) {
+        "/_discord/join" -> PixelMusicSiteLink.DISCORD_JOIN
+        "/listen" -> PixelMusicSiteLink.LISTEN
+        "/wrapped" -> PixelMusicSiteLink.WRAPPED
+        else -> null
+    }
+}
+
 @UnstableApi
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
@@ -249,6 +271,7 @@ class MainActivity : ComponentActivity() {
         kotlinx.coroutines.flow.MutableStateFlow<Pair<com.unshoo.pixelmusic.data.model.update.AppReleaseInfo, com.unshoo.pixelmusic.data.model.update.AppReleaseAsset?>?>(null)
     // For handling shortcut navigation - using StateFlow so composables can observe changes
     private val _pendingPlaylistNavigation = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    private val _pendingWrappedNavigation = kotlinx.coroutines.flow.MutableStateFlow(false)
     /** URI of an M3U/M3U8 file shared/opened from another app, waiting to be imported. */
     val pendingM3uImportUri = kotlinx.coroutines.flow.MutableStateFlow<android.net.Uri?>(null)
 
@@ -634,13 +657,14 @@ class MainActivity : ComponentActivity() {
                 clearExternalIntentPayload(intent)
             }
 
-            // Discord "Join" (pixelmusic.me/_discord/join?secret=...) and the
-            // "Listen on PixelMusic" button (pixelmusic.me/listen?v=<id>) open here when the
-            // app is installed; otherwise the same links open the website.
-            intent.action == android.content.Intent.ACTION_VIEW && isPixelMusicSiteLink(intent.data) -> {
+            // Discord "Join" (pixelmusic.me/_discord/join?secret=...), the
+            // "Listen on PixelMusic" button (pixelmusic.me/listen?v=<id>), and PixelWrapped
+            // (pixelmusic.me/wrapped) open here when the app is installed; otherwise the same
+            // links open the website.
+            intent.action == android.content.Intent.ACTION_VIEW && resolvePixelMusicSiteLink(intent.data) != null -> {
                 val uri = intent.data!!
-                when (uri.path) {
-                    "/_discord/join" -> {
+                when (resolvePixelMusicSiteLink(uri)) {
+                    PixelMusicSiteLink.DISCORD_JOIN -> {
                         val target = com.unshoo.pixelmusic.data.discord.DiscordPresence
                             .parseJoinSecret(uri.getQueryParameter("secret"))
                         if (target != null) {
@@ -650,11 +674,15 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                     }
-                    "/listen" -> uri.getQueryParameter("v")?.takeIf { it.isNotBlank() }?.let { v ->
+                    PixelMusicSiteLink.LISTEN -> uri.getQueryParameter("v")?.takeIf { it.isNotBlank() }?.let { v ->
                         playerViewModel.openYouTubeMusicLink(
                             android.net.Uri.parse("https://music.youtube.com/watch?v=$v")
                         )
                     }
+                    PixelMusicSiteLink.WRAPPED -> {
+                        _pendingWrappedNavigation.value = true
+                    }
+                    null -> Unit
                 }
                 clearExternalIntentPayload(intent)
             }
@@ -741,12 +769,8 @@ class MainActivity : ComponentActivity() {
         intent.removeExtra(android.content.Intent.EXTRA_STREAM)
     }
 
-    private fun isPixelMusicSiteLink(uri: android.net.Uri?): Boolean {
-        if (uri == null || uri.scheme != "https") return false
-        val host = uri.host?.lowercase() ?: return false
-        return (host == "pixelmusic.me" || host == "www.pixelmusic.me") &&
-            (uri.path == "/_discord/join" || uri.path == "/listen")
-    }
+    private fun resolvePixelMusicSiteLink(uri: android.net.Uri?): PixelMusicSiteLink? =
+        if (uri == null) null else resolvePixelMusicSiteLink(uri.scheme, uri.host, uri.path)
 
     private fun isYouTubeMusicLink(uri: android.net.Uri?): Boolean {
         if (uri == null) return false
@@ -856,6 +880,28 @@ class MainActivity : ComponentActivity() {
             } else if (playlistId == null) {
                 // Reset so the same playlist can be opened again
                 processedPlaylistId = null
+            }
+        }
+
+        val pendingWrappedNav by _pendingWrappedNavigation.collectAsStateWithLifecycle()
+        LaunchedEffect(pendingWrappedNav) {
+            if (!pendingWrappedNav) return@LaunchedEffect
+            var success = false
+            var attempts = 0
+            while (!success && attempts < 50) { // 5 seconds max
+                try {
+                    success = navController.navigateSafely(Screen.WrappedHub.route)
+                    if (success) {
+                        playerViewModel.collapsePlayerSheet()
+                        _pendingWrappedNavigation.value = false
+                    } else {
+                        delay(100)
+                        attempts++
+                    }
+                } catch (_: IllegalArgumentException) {
+                    delay(100)
+                    attempts++
+                }
             }
         }
 

@@ -84,7 +84,7 @@
                 <action android:name="com.unshoo.pixelmusic.action.OPEN_PLAYER" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
-            <!-- Discord "Join" + "Listen on PixelMusic" links. Verified App Links: needs
+            <!-- Discord "Join", "Listen on PixelMusic", and PixelWrapped links. Verified App Links: needs
                  https://pixelmusic.me/.well-known/assetlinks.json; without the app installed
                  the same URLs open the website. -->
             <intent-filter android:autoVerify="true">
@@ -96,6 +96,8 @@
                 <data android:host="www.pixelmusic.me" />
                 <data android:path="/_discord/join" />
                 <data android:path="/listen" />
+                <data android:path="/wrapped" />
+                <data android:path="/wrapped/" />
             </intent-filter>
             <!-- Open YouTube / YouTube Music links in PixelMusic -->
             <intent-filter android:autoVerify="true">
