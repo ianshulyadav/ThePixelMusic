@@ -231,22 +231,52 @@ async def publish():
                 "https://pixelmusic-telegram-bot.rajatsolanki1210.workers.dev",
             ).strip()
             webhook_secret = os.environ.get("RELEASE_WEBHOOK_SECRET", "").strip()
+            admin_ids_raw = os.environ.get("TELEGRAM_ADMIN_IDS", "").strip()
+            admin_ids = [int(x.strip()) for x in admin_ids_raw.split(",") if x.strip().isdigit()]
+            if not admin_ids:
+                print("ERROR: TELEGRAM_ADMIN_IDS is empty; cannot DM release APKs to admins.", flush=True)
+                sys.exit(1)
+
             changelog_md = os.environ.get("CHANGELOG_MD", "").strip()
             if not changelog_md:
                 clean_html = changelog.replace("<br>", "\n").replace("<br/>", "\n").replace("<br />", "\n")
                 clean_html = clean_html.replace("<blockquote>", "").replace("</blockquote>", "")
                 changelog_md = "\n".join(f"- {ln.strip()}" for ln in clean_html.splitlines() if ln.strip())
 
-            resolved_chat = await app.get_chat(chat_id)
-            target_chat_id = resolved_chat.id
             channel = "test" if is_prerelease else "stable"
             tag = f"v{version}" if not version.lower().startswith("v") else version
             cached_builds = []
 
+            # Pick the first reachable admin DM (falls back cleanly if an admin hasn't /started the bot)
+            primary_admin_id = None
+            for aid in admin_ids:
+                try:
+                    bot_api_call(
+                        bot_token,
+                        "sendMessage",
+                        {
+                            "chat_id": aid,
+                            "text": f"📦 <b>PixelMusic {html.escape(tag)} ({channel})</b>\nUploading {len(apks)} APK(s)...",
+                            "parse_mode": "HTML",
+                            "disable_notification": True,
+                        },
+                    )
+                    if primary_admin_id is None:
+                        primary_admin_id = aid
+                except Exception as exc:
+                    print(f"  Warning: could not message admin {aid}: {exc}", flush=True)
+
+            if primary_admin_id is None:
+                print("ERROR: None of the configured TELEGRAM_ADMIN_IDS could be messaged by the bot.", flush=True)
+                sys.exit(1)
+
+            other_admins = [aid for aid in admin_ids if aid != primary_admin_id]
             print(
-                f"Uploading {len(apks)} release APK(s) silently to build channel {chat_id} ({target_chat_id})...",
+                f"Uploading {len(apks)} release APK(s) to primary admin DM {primary_admin_id} "
+                f"(and copying by file_id to {other_admins})...",
                 flush=True,
             )
+
             for apk_path, display_name, _cap in apks:
                 size_bytes = os.path.getsize(apk_path)
                 size_mb = size_bytes / (1024 * 1024)
@@ -257,15 +287,14 @@ async def publish():
                 for attempt in range(1, max_retries + 1):
                     try:
                         sent_msg = await app.send_document(
-                            chat_id=target_chat_id,
+                            chat_id=primary_admin_id,
                             document=apk_path,
                             file_name=display_name,
                             caption=None,
-                            reply_to_message_id=reply_to,
                             force_document=True,
                             disable_notification=True,
                         )
-                        print(f"  OK — uploaded {display_name} (msg {sent_msg.id})", flush=True)
+                        print(f"  OK — sent {display_name} to admin {primary_admin_id} (msg {sent_msg.id})", flush=True)
                         break
                     except Exception as e:
                         print(f"  [Attempt {attempt}/{max_retries}] Failed to upload {display_name}: {e}", flush=True)
@@ -273,14 +302,28 @@ async def publish():
                             raise e
                         await asyncio.sleep(5 * attempt)
 
-                doc = resolve_bot_file_id(bot_token, target_chat_id, sent_msg.id)
+                doc = resolve_bot_file_id(bot_token, primary_admin_id, sent_msg.id)
+                file_id = doc["file_id"]
+
+                # Send instantly to the other admin DM(s) via Bot API file_id (zero re-upload!)
+                for aid in other_admins:
+                    try:
+                        bot_api_call(
+                            bot_token,
+                            "sendDocument",
+                            {"chat_id": aid, "document": file_id, "disable_notification": True},
+                        )
+                        print(f"  Copied {display_name} to admin {aid} via file_id", flush=True)
+                    except Exception as exc:
+                        print(f"  Warning: could not copy {display_name} to admin {aid}: {exc}", flush=True)
+
                 variant = detect_android_variant(display_name)
                 cached_builds.append(
                     {
                         "channel": channel,
                         "variant": variant,
                         "version": tag,
-                        "fileId": doc["file_id"],
+                        "fileId": file_id,
                         "fileName": display_name,
                         "fileSize": doc.get("file_size") or size_bytes,
                         "mimeType": doc.get("mime_type") or "application/vnd.android.package-archive",
@@ -290,7 +333,7 @@ async def publish():
 
             if not webhook_secret:
                 print(
-                    "::warning::RELEASE_WEBHOOK_SECRET is not set; APKs were uploaded to the build channel "
+                    "::warning::RELEASE_WEBHOOK_SECRET is not set; APKs were sent to admin DMs "
                     "but @thePixelMusicBot was NOT notified to cache/announce them.",
                     flush=True,
                 )

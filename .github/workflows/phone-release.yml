@@ -195,7 +195,7 @@ jobs:
           (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         run: pip install -q pyrofork TgCrypto-pyrofork
 
-      - name: Publish release APKs to Bot (build channel) or Nightly
+      - name: Publish release APKs to Admin DMs & Bot (or Nightly to channel)
         if: >
           success() &&
           (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
@@ -203,6 +203,7 @@ jobs:
           TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
           TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_ADMIN_IDS: ${{ secrets.TELEGRAM_ADMIN_IDS || '2101866555,5639829125' }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_BUILD_CHAT_ID || '@indiaflacmusic' }}
           TELEGRAM_THREAD_ID: ""
           BOT_WORKER_URL: ${{ secrets.BOT_WORKER_URL || 'https://pixelmusic-telegram-bot.rajatsolanki1210.workers.dev' }}
