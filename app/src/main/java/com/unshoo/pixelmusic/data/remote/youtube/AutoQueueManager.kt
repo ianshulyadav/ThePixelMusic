@@ -86,7 +86,10 @@ object AutoQueueManager {
     @Volatile private var suppressRefillUntilMs = 0L
     @Volatile private var deferredSpotifyRetryJob: Job? = null
     private val refillGeneration = java.util.concurrent.atomic.AtomicLong()
+    private data class SeedTrackMeta(val title: String, val artist: String, val durationMs: Long)
+
     @Volatile private var lastNonManualSeedId: String? = null
+    @Volatile private var lastNonManualSeedMeta: SeedTrackMeta? = null
     @Volatile private var sessionRecentPlayedLoaded = false
     private val recentPlayedLock = Any()
     private val sessionRecentPlayedIds = LinkedHashSet<String>()
@@ -95,15 +98,19 @@ object AutoQueueManager {
     private const val MAX_SESSION_RECENT_SIGNATURES = 150
     private const val DUPLICATE_CALL_DEBOUNCE_MS = 400L
 
-    /** Normalized "title|primaryArtist" signature so alternate YouTube uploads and Spotify tracks match. */
-    internal fun normalizedQueueTrackSignature(title: String?, artist: String?): String? {
-        val t = TitleMatch.normalize(title)
+    internal fun primaryArtistKey(artist: String?): String {
         val primaryArtist = artist
             ?.substringBefore(',')
             ?.substringBefore('&')
             ?.substringBefore('/')
             ?.substringBefore('•')
-        val a = TitleMatch.normalize(primaryArtist)
+        return TitleMatch.normalize(primaryArtist)
+    }
+
+    /** Normalized "title|primaryArtist" signature so alternate YouTube uploads and Spotify tracks match. */
+    internal fun normalizedQueueTrackSignature(title: String?, artist: String?): String? {
+        val t = TitleMatch.normalize(title)
+        val a = primaryArtistKey(artist)
         return if (t.isNotBlank() && a.isNotBlank()) "$t|$a" else null
     }
 
@@ -299,6 +306,7 @@ object AutoQueueManager {
         deferredSpotifyRetryJob = null
         currentQueue = EmptyQueue
         lastNonManualSeedId = null
+        lastNonManualSeedMeta = null
         history = next
         spotifyQueueSeedManagerRef?.clearActiveSession()
     }
@@ -595,11 +603,17 @@ object AutoQueueManager {
                         normalizedQueueTrackSignature(t, a)?.let(sigs::add)
                     }
                     val cur = p.currentMediaItem
+                    val curIsManual = cur != null && MediaItemBuilder.isManuallyQueued(cur)
                     val curTitle = cur?.mediaMetadata?.title?.toString()?.trim().orEmpty()
                     val curArtist = cur?.mediaMetadata?.artist?.toString()?.trim().orEmpty()
                     val curDurationMs = p.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: 0L
+                    val seedMeta = if (!curIsManual && curTitle.isNotBlank()) {
+                        SeedTrackMeta(curTitle, curArtist, curDurationMs).also { lastNonManualSeedMeta = it }
+                    } else {
+                        lastNonManualSeedMeta ?: SeedTrackMeta(curTitle, curArtist, curDurationMs)
+                    }
                     Triple(
-                        Triple(curTitle, curArtist, curDurationMs),
+                        Triple(seedMeta.title, seedMeta.artist, seedMeta.durationMs),
                         cur?.mediaId,
                         QueueFilterSnapshot(ids, vIds, null, null, sigs),
                     )

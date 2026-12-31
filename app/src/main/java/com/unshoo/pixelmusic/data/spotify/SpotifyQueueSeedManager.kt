@@ -43,6 +43,33 @@ data class InstantSpotifyQueue(
     val excludedIds: Set<String> = emptySet(),
 )
 
+/**
+ * Minimal-displacement pass preserving Spotify's personalized ranking while avoiding
+ * back-to-back tracks from the same primary artist (including slot 0 vs [seedArtist]).
+ */
+internal fun spaceSpotifyTracksByPrimaryArtist(
+    seedArtist: String,
+    tracks: List<MixTrack>,
+    primaryArtistOf: (String) -> String,
+): List<MixTrack> {
+    if (tracks.size <= 1) return tracks
+    val remaining = tracks.toMutableList()
+    val result = ArrayList<MixTrack>(tracks.size)
+    var lastPrimary = primaryArtistOf(seedArtist)
+
+    while (remaining.isNotEmpty()) {
+        val nextIndex = if (lastPrimary.isBlank()) {
+            0
+        } else {
+            remaining.indexOfFirst { primaryArtistOf(it.artist) != lastPrimary }.takeIf { it >= 0 } ?: 0
+        }
+        val chosen = remaining.removeAt(nextIndex)
+        result.add(chosen)
+        lastPrimary = primaryArtistOf(chosen.artist)
+    }
+    return result
+}
+
 /** Skip confirmed duplicates instead of turning them back into unresolved placeholders. */
 internal fun buildSpotifyQueueEntries(
     tracks: List<MixTrack>,
@@ -797,9 +824,9 @@ class SpotifyQueueSeedManager @Inject constructor(
         filterKeywords: List<String>,
     ): List<MixTrack> {
         val seedSig = trackSignature(seedTitle, seedArtist)
-        val seedArtistNorm = seedArtist.trim().lowercase()
+        val seedPrimaryArtist = primaryArtistKey(seedArtist)
         val artistCounts = mutableMapOf<String, Int>()
-        if (seedArtistNorm.isNotBlank()) artistCounts[seedArtistNorm] = 1
+        if (seedPrimaryArtist.isNotBlank()) artistCounts[seedPrimaryArtist] = 1
         val seenSigs = hashSetOf<String>()
         val seenSpotifyIds = hashSetOf<String>()
         if (seedSig != null) seenSigs.add(seedSig)
@@ -813,17 +840,20 @@ class SpotifyQueueSeedManager @Inject constructor(
             if (!id.isNullOrBlank() && !seenSpotifyIds.add(id)) continue
             val sig = trackSignature(name, artist) ?: continue
             if (!seenSigs.add(sig)) continue
-            val artistNorm = artist.lowercase()
-            val count = artistCounts[artistNorm] ?: 0
-            if (count >= MAX_TRACKS_PER_ARTIST) continue
+            val artistKey = primaryArtistKey(artist)
+            val count = if (artistKey.isNotBlank()) artistCounts[artistKey] ?: 0 else 0
+            if (artistKey.isNotBlank() && count >= MAX_TRACKS_PER_ARTIST) continue
             if (filterCoverAndLofi && ContentFilterUtils.isCoverOrLofi(name, artist, filterKeywords = filterKeywords)) {
                 continue
             }
-            artistCounts[artistNorm] = count + 1
+            if (artistKey.isNotBlank()) artistCounts[artistKey] = count + 1
             out.add(track)
         }
-        return out
+        return spaceSpotifyTracksByPrimaryArtist(seedArtist, out, ::primaryArtistKey)
     }
+
+    private fun primaryArtistKey(artist: String): String =
+        com.unshoo.pixelmusic.data.remote.youtube.AutoQueueManager.primaryArtistKey(artist)
 
     private fun trackSignature(title: String, artist: String): String? =
         com.unshoo.pixelmusic.data.remote.youtube.AutoQueueManager.normalizedQueueTrackSignature(title, artist)

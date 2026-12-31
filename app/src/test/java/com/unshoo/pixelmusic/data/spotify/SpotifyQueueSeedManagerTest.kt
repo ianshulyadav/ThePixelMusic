@@ -99,4 +99,26 @@ class SpotifyQueueSeedManagerTest {
         assertEquals(listOf(freshSong), appended)
         assertTrue(!manager.hasActiveSession())
     }
+
+    @Test fun spacesSamePrimaryArtistWithoutShufflingOrDroppingTracks() {
+        val tracks = listOf(
+            MixTrack("S1", "Arijit Singh, Pritam"),
+            MixTrack("S2", "Arijit Singh"),
+            MixTrack("S3", "Shreya Ghoshal"),
+            MixTrack("S4", "Pritam"),
+            MixTrack("S5", "Pritam, Vishal"),
+            MixTrack("S6", "Pritam"),
+        )
+        val ordered = spaceSpotifyTracksByPrimaryArtist(
+            seedArtist = "Arijit Singh",
+            tracks = tracks,
+            primaryArtistOf = com.unshoo.pixelmusic.data.remote.youtube.AutoQueueManager::primaryArtistKey,
+        )
+        // Slot 0 avoids matching the seed artist, keeps Spotify's relative order for every artist,
+        // and keeps unseparable tail tracks instead of dropping them.
+        assertEquals(
+            listOf("S3", "S1", "S4", "S2", "S5", "S6"),
+            ordered.map { it.name },
+        )
+    }
 }

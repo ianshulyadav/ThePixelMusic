@@ -1258,6 +1258,12 @@ class PlayerViewModel @Inject constructor(
         spotifyExcludedIds = mix.excludedIds
         spotifyQueueSeedManager.setHasInstantQueue(spotifyTrailingQueue.isNotEmpty())
         if (dualPlayerEngine.isTransitionRunning()) dualPlayerEngine.cancelNext()
+        // Starting a Spotify radio/mix keeps Spotify's curated order instead of shuffling it.
+        if (player.shuffleModeEnabled) {
+            player.shuffleModeEnabled = false
+            syncShuffleStateWithSession(false)
+            playbackStateHolder.updateStablePlayerState { it.copy(isShuffleEnabled = false) }
+        }
         if (index + 1 < player.mediaItemCount) player.removeMediaItems(index + 1, player.mediaItemCount)
         if (index > 0) player.removeMediaItems(0, index)
         if (leading.isNotEmpty()) player.addMediaItems(leading.map(MediaItemBuilder::spotifyRecommendation))
@@ -1284,7 +1290,14 @@ class PlayerViewModel @Inject constructor(
                     while (gen == spotifyQueueGeneration) {
                         val entry = spotifyTrailingQueue.firstOrNull() ?: break
                         val player = dualPlayerEngine.masterPlayer
-                        if (player.mediaItemCount - player.currentMediaItemIndex - 1 >= SPOTIFY_LOOKAHEAD_COUNT) break
+                        val upcomingAutoCount = if (player.currentMediaItemIndex in 0 until player.mediaItemCount) {
+                            ((player.currentMediaItemIndex + 1) until player.mediaItemCount).count { idx ->
+                                !MediaItemBuilder.isManuallyQueued(player.getMediaItemAt(idx))
+                            }
+                        } else {
+                            0
+                        }
+                        if (upcomingAutoCount >= SPOTIFY_LOOKAHEAD_COUNT) break
                         val result = resolveSpotifyEntry(entry)
                         if (gen != spotifyQueueGeneration) return@launch
                         if (spotifyTrailingQueue.firstOrNull() !== entry) continue
@@ -7215,7 +7228,26 @@ class PlayerViewModel @Inject constructor(
         val mediaItem = MediaItemBuilder.asManuallyQueued(buildPlaybackMediaItem(song))
         runOnMainImmediate {
             val player = dualPlayerEngine.masterPlayer
-            player.addMediaItem(mediaItem)
+            val curIndex = player.currentMediaItemIndex
+            val hasSpotifyRecommendations = spotifyTrailingQueue.isNotEmpty() || (
+                curIndex in 0 until player.mediaItemCount &&
+                    ((curIndex + 1) until player.mediaItemCount).any { idx ->
+                        MediaItemBuilder.isSpotifyRecommendation(player.getMediaItemAt(idx))
+                    }
+                )
+            if (hasSpotifyRecommendations && curIndex in 0 until player.mediaItemCount) {
+                // Match Spotify's "Next in queue" block: append manually queued tracks after
+                // existing manual items and before the auto-generated Spotify radio recommendations.
+                var insertAt = curIndex + 1
+                while (insertAt < player.mediaItemCount &&
+                    MediaItemBuilder.isManuallyQueued(player.getMediaItemAt(insertAt))
+                ) {
+                    insertAt++
+                }
+                player.addMediaItem(insertAt, mediaItem)
+            } else {
+                player.addMediaItem(mediaItem)
+            }
             if (player.mediaItemCount == 1) {
                 player.prepare()
                 player.play()
