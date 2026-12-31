@@ -27,6 +27,11 @@ internal class PlaybackRecoveryWindow {
     }
 }
 
+internal fun shouldDispatchAsyncNotificationToMedia3(
+    sameTrack: Boolean,
+    canStartForeground: Boolean,
+): Boolean = sameTrack && canStartForeground
+
 internal fun playbackNotificationFlags(flags: Int, playing: Boolean): Int {
     val shareable = flags and Notification.FLAG_LOCAL_ONLY.inv()
     return if (playing) shareable or Notification.FLAG_ONGOING_EVENT else shareable
@@ -38,6 +43,8 @@ class PlaybackNotificationProvider(
     context: Context,
     private val delegate: DefaultMediaNotificationProvider =
         DefaultMediaNotificationProvider.Builder(context).build(),
+    private val canPromoteAsyncUpdate: () -> Boolean = { true },
+    private val onBackgroundArtworkUpdate: ((MediaNotification) -> Unit)? = null,
 ) : MediaNotification.Provider {
 
     fun setSmallIcon(iconResId: Int) {
@@ -66,10 +73,20 @@ class PlaybackNotificationProvider(
             // Artwork may complete after a skip. Never republish a previous track's notification.
             val player = mediaSession.player
             val current = player.mediaMetadata
-            if (player.currentMediaItem?.mediaId == track && current.title == metadata.title &&
+            val sameTrack = player.currentMediaItem?.mediaId == track && current.title == metadata.title &&
                 current.artist == metadata.artist && current.artworkUri == metadata.artworkUri &&
                 current.artworkData.contentEquals(metadata.artworkData)
-            ) callback.onNotificationChanged(configure(updated))
+            if (!sameTrack) return@createNotification
+            val configured = configure(updated)
+            // Media3's callback bypasses MusicService.onUpdateNotification() and can invoke
+            // Service.startForeground() directly, crashing in the background if FGS was dropped.
+            if (shouldDispatchAsyncNotificationToMedia3(sameTrack, canPromoteAsyncUpdate())) {
+                callback.onNotificationChanged(configured)
+            } else {
+                configured.notification.flags =
+                    configured.notification.flags and Notification.FLAG_FOREGROUND_SERVICE.inv()
+                onBackgroundArtworkUpdate?.invoke(configured)
+            }
         }
         return configure(initial)
     }

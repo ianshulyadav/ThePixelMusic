@@ -96,6 +96,16 @@ class TransitionController @Inject constructor(
 
             override fun onTimelineChanged(timeline: Timeline, reason: Int) {
                 if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) {
+                    // Don't abort an in-progress overlap crossfade for a background queue update
+                    // (e.g. AutoQueueManager appending upcoming tracks); stopping the incoming deck
+                    // mid-fade flashes STATE_IDLE in MediaSession and breaks background foreground state.
+                    if (engine.isTransitionRunning()) {
+                        Timber.tag("TransitionDebug").d(
+                            "Timeline changed (reason=%d) during active transition; letting crossfade finish.",
+                            reason
+                        )
+                        return
+                    }
                     // The queue has changed (e.g., reordered, item removed).
                     Timber.tag("TransitionDebug").d("Timeline changed (reason=%d). Cancelling pending transition.", reason)
                     transitionSchedulerJob?.cancel()

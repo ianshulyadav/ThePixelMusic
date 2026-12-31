@@ -41,4 +41,10 @@ class PlaybackNotificationProviderTest {
         assertEquals(0, playbackNotificationFlags(Notification.FLAG_LOCAL_ONLY, false))
         assertEquals(Notification.FLAG_ONGOING_EVENT, playbackNotificationFlags(Notification.FLAG_ONGOING_EVENT, false))
     }
+
+    @Test fun asyncArtworkUpdateOnlyEntersMedia3WhenForegroundIsAllowed() {
+        assertEquals(true, shouldDispatchAsyncNotificationToMedia3(sameTrack = true, canStartForeground = true))
+        assertEquals(false, shouldDispatchAsyncNotificationToMedia3(sameTrack = true, canStartForeground = false))
+        assertEquals(false, shouldDispatchAsyncNotificationToMedia3(sameTrack = false, canStartForeground = true))
+    }
 }

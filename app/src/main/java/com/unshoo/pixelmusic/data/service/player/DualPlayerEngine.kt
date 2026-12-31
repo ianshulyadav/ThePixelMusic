@@ -3933,13 +3933,9 @@ class DualPlayerEngine @Inject constructor(
         transitionJob = null
         transitionRunning = false
         resetPreparedWindowState()
-        playerB?.takeIf { it.mediaItemCount > 0 }?.let { auxiliaryPlayer ->
-            try {
-                auxiliaryPlayer.stop()
-                auxiliaryPlayer.clearMediaItems()
-                auxiliaryPlayer.volume = 0f
-            } catch (e: Exception) { /* Ignore */ }
-        }
+        // Swap MediaSession back to playerA BEFORE stopping playerB. Stopping playerB while
+        // MediaSession still points at it flashes STATE_IDLE/paused in the background, which
+        // makes Media3 call stopForeground() and triggers Android's FGS denial / opControlAudio mute.
         if (::playerA.isInitialized) {
             if (!skipFadeActive && !activeSourceSwapInProgress) {
                 playerA.volume = if (isDucked) preDuckVolumeA * DUCK_FACTOR else 1f
@@ -3947,6 +3943,13 @@ class DualPlayerEngine @Inject constructor(
             if (shouldPublishMasterPlayer) {
                 onPlayerSwappedListeners.forEach { it(playerA) }
             }
+        }
+        playerB?.takeIf { it.mediaItemCount > 0 }?.let { auxiliaryPlayer ->
+            try {
+                auxiliaryPlayer.stop()
+                auxiliaryPlayer.clearMediaItems()
+                auxiliaryPlayer.volume = 0f
+            } catch (e: Exception) { /* Ignore */ }
         }
         incomingTrackReplayGainVolume = null
         updatePlaylistPreload()

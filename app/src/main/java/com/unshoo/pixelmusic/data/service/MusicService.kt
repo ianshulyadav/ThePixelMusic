@@ -1205,7 +1205,22 @@ class MusicService : MediaLibraryService() {
                 }
         }
 
-        val playbackProvider = PlaybackNotificationProvider(this).also {
+        val playbackProvider = PlaybackNotificationProvider(
+            context = this,
+            canPromoteAsyncUpdate = {
+                !isServiceDestroyed &&
+                    ((!needsForegroundRepromotion && isPlaybackOngoing()) || isAppProcessForeground())
+            },
+            onBackgroundArtworkUpdate = { updated ->
+                if (isServiceDestroyed || isPlaybackUnloadInProgress) return@PlaybackNotificationProvider
+                runCatching {
+                    androidx.core.app.NotificationManagerCompat.from(this)
+                        .notify(updated.notificationId, updated.notification)
+                }.onFailure { err ->
+                    Timber.tag(TAG).w(err, "Background artwork notification update failed")
+                }
+            },
+        ).also {
             it.setSmallIcon(R.drawable.monochrome_player)
         }
         setMediaNotificationProvider(playbackProvider)
@@ -3965,12 +3980,14 @@ class MusicService : MediaLibraryService() {
         val isRecoveringToNext = playbackState == Player.STATE_IDLE &&
             playWhenReady && session.player.hasNextMediaItem() &&
             !isPlaybackUnloadInProgress && !isServiceDestroyed
+        val isTransitionActive = (engine.isTransitionRunning() || engine.isSourceSwapInProgress()) &&
+            !isPlaybackUnloadInProgress && !isServiceDestroyed
         val shouldStartInForeground = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            startInForegroundRequired && (
-                playWhenReady || isFocusPaused || isRecoveringToNext ||
+            (startInForegroundRequired || (isTransitionActive && keepPlayingInBackground && (!needsForegroundRepromotion || isAppProcessForeground()))) && (
+                playWhenReady || isFocusPaused || isRecoveringToNext || isTransitionActive ||
                     (keepPlayingInBackground && session.player.mediaItemCount > 0)
                 ) &&
-                (playbackState != Player.STATE_IDLE || isRecoveringToNext) &&
+                (playbackState != Player.STATE_IDLE || isRecoveringToNext || isTransitionActive) &&
                 playbackState != Player.STATE_ENDED
         } else {
             startInForegroundRequired
