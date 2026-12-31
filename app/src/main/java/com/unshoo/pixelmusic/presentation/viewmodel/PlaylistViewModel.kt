@@ -19,6 +19,7 @@ import com.unshoo.pixelmusic.data.remote.youtube.DatastoreRepository
 import com.unshoo.pixelmusic.data.repository.MusicRepository
 import unshoo.ianshulyadav.pixelmusic.innertube.YouTube
 import com.unshoo.pixelmusic.data.spotify.SpotifyPlaylistSyncCoordinator
+import com.unshoo.pixelmusic.data.lossless.applemusic.AppleMusicPlaylistClient
 import com.unshoo.pixelmusic.data.playlist.SpotifyParsedPlaylist
 import com.unshoo.pixelmusic.data.playlist.SpotifyPlaylistParser
 import com.unshoo.pixelmusic.data.playlist.SpotifyTrackMatcher
@@ -894,8 +895,10 @@ class PlaylistViewModel @Inject constructor(
     private suspend fun importSpotifyParsedPlaylist(
         playlistId: String,
         parsed: SpotifyParsedPlaylist,
+        source: String = "SPOTIFY",
         onProgress: (Int, Int) -> Unit = { _, _ -> },
     ): SpotifyImportResult {
+        val label = if (source == "APPLE_MUSIC") "Apple Music" else "Spotify"
         onProgress(0, parsed.tracks.size)
         val matches = SpotifyTrackMatcher.resolve(parsed, { done, total ->
             _playlistSyncProgress.update { it + (playlistId to (done to total)) }
@@ -903,7 +906,7 @@ class PlaylistViewModel @Inject constructor(
         }) { query ->
             withContext(Dispatchers.IO) { spotifySync.search(query) }
         }
-        check(matches.songs.isNotEmpty()) { "No matching songs found for ${parsed.sourceCount} Spotify entries." }
+        check(matches.songs.isNotEmpty()) { "No matching songs found for ${parsed.sourceCount} $label entries." }
         withContext(Dispatchers.IO) {
             val songs = matches.songs.map { it.toNativeSong() }
             if (songs.isNotEmpty()) musicRepository.insertYoutubeSongs(songs)
@@ -914,13 +917,53 @@ class PlaylistViewModel @Inject constructor(
                 name = parsed.title,
                 songIds = ids,
                 coverImageUri = cover,
-                source = "SPOTIFY"
+                source = source
             )
             playlistPreferencesRepository.saveSpotifyImport(playlist, matches.unmatched) { url ->
                 saveCoverImageToInternalStorage(Uri.parse(url), playlistId, 1f, 0f, 0f)
             }
         }
         return SpotifyImportResult(playlistId, matches.songs.size, parsed.sourceCount, matches.unmatched, matches.duplicates)
+    }
+
+    fun importFromAppleMusicUrl(
+        url: String,
+        onProgress: (Int, Int) -> Unit,
+        onComplete: (Result<SpotifyImportResult>) -> Unit,
+    ) {
+        val ref = AppleMusicPlaylistClient.extractPlaylistReference(url)
+        if (ref == null) {
+            onComplete(Result.failure(IllegalArgumentException("Invalid public Apple Music playlist URL or ID (pl.*)")))
+            return
+        }
+        val playlistId = "apple_${ref.playlistId}"
+        if (playlistId in _syncingPlaylists.value) {
+            onComplete(Result.failure(IllegalStateException("This playlist is already importing.")))
+            return
+        }
+        _syncingPlaylists.update { it + playlistId }
+        viewModelScope.launch {
+            val result: Result<SpotifyImportResult> = try {
+                val parsed = AppleMusicPlaylistClient.fetchPlaylistForImport(ref)
+                Result.success(
+                    importSpotifyParsedPlaylist(
+                        playlistId = playlistId,
+                        parsed = parsed,
+                        source = "APPLE_MUSIC",
+                        onProgress = onProgress,
+                    )
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.e(e, "Apple Music playlist import failed")
+                Result.failure(e)
+            } finally {
+                _playlistSyncProgress.update { it - playlistId }
+                _syncingPlaylists.update { it - playlistId }
+            }
+            onComplete(result)
+        }
     }
 
     fun syncSpotifyLibrary() {

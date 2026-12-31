@@ -70,7 +70,8 @@ typealias SpotifyImportAction = (
 
 enum class QuickImportSource {
     SPOTIFY,
-    YOUTUBE
+    YOUTUBE,
+    APPLE_MUSIC
 }
 
 @Composable
@@ -78,6 +79,7 @@ fun QuickImportCard(
     modifier: Modifier = Modifier,
     onImportSpotify: SpotifyImportAction,
     onImportYouTube: (url: String, onDone: (Result<String>) -> Unit) -> Unit,
+    onImportAppleMusic: SpotifyImportAction? = null,
     onSuccess: (playlistId: String) -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -90,6 +92,7 @@ fun QuickImportCard(
     val cardShape = AbsoluteSmoothCornerShape(26.dp, 60)
     val spotifyGreen = Color(0xFF1DB954)
     val youtubeRed = Color(0xFFFF0000)
+    val appleRed = Color(0xFFFA2D48)
 
     fun submit() {
         val trimmed = urlText.trim()
@@ -127,6 +130,20 @@ fun QuickImportCard(
             }
             QuickImportSource.YOUTUBE -> onImportYouTube(trimmed) { result ->
                 finish(result, "Playlist imported successfully! Syncing songs...")
+            }
+            QuickImportSource.APPLE_MUSIC -> {
+                val action = onImportAppleMusic ?: run {
+                    finish(Result.failure(IllegalStateException("Apple Music import unavailable")), "")
+                    return
+                }
+                action(trimmed, { done, total ->
+                    progress = context.getString(R.string.spotify_matching_progress, done, total)
+                }) { result ->
+                    val message = result.getOrNull()?.let {
+                        context.getString(R.string.spotify_import_result, it.imported, it.total, it.unmatched, it.duplicates)
+                    }
+                    finish(result.map { it.playlistId }, message.orEmpty())
+                }
             }
         }
     }
@@ -224,7 +241,8 @@ fun QuickImportCard(
                         text = "Spotify",
                         fontWeight = if (isSpotify) FontWeight.Bold else FontWeight.Medium,
                         fontFamily = GoogleSansRounded,
-                        fontSize = 14.sp,
+                        fontSize = if (onImportAppleMusic != null) 13.sp else 14.sp,
+                        maxLines = 1,
                         color = spotifyContentColor
                     )
                 }
@@ -269,18 +287,59 @@ fun QuickImportCard(
                         text = "YouTube",
                         fontWeight = if (isYouTube) FontWeight.Bold else FontWeight.Medium,
                         fontFamily = GoogleSansRounded,
-                        fontSize = 14.sp,
+                        fontSize = if (onImportAppleMusic != null) 13.sp else 14.sp,
+                        maxLines = 1,
                         color = ytTextColor
                     )
+                }
+
+                if (onImportAppleMusic != null) {
+                    val isApple = selectedSource == QuickImportSource.APPLE_MUSIC
+                    val appleBg by animateColorAsState(
+                        targetValue = if (isApple) appleRed else Color.Transparent,
+                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                        label = "appleBg"
+                    )
+                    val appleTextColor = if (isApple) Color.White else MaterialTheme.colorScheme.onSurface
+
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(appleBg)
+                            .clickable {
+                                selectedSource = QuickImportSource.APPLE_MUSIC
+                            }
+                            .padding(vertical = 10.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Image(
+                            painter = painterResource(R.drawable.apple_music),
+                            contentDescription = null,
+                            modifier = Modifier
+                                .size(18.dp)
+                                .clip(CircleShape)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Apple",
+                            fontWeight = if (isApple) FontWeight.Bold else FontWeight.Medium,
+                            fontFamily = GoogleSansRounded,
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            color = appleTextColor
+                        )
+                    }
                 }
             }
 
             // Description text
             Text(
-                text = progress ?: if (selectedSource == QuickImportSource.SPOTIFY) {
-                    "Import public playlist from Spotify"
-                } else {
-                    "Import public playlist from YT Music"
+                text = progress ?: when (selectedSource) {
+                    QuickImportSource.SPOTIFY -> "Import public playlist from Spotify"
+                    QuickImportSource.YOUTUBE -> "Import public playlist from YT Music"
+                    QuickImportSource.APPLE_MUSIC -> "Import public playlist from Apple Music"
                 },
                 style = MaterialTheme.typography.bodySmall,
                 fontFamily = GoogleSansRounded,
@@ -317,10 +376,10 @@ fun QuickImportCard(
                     ) {
                         if (urlText.isEmpty()) {
                             Text(
-                                text = if (selectedSource == QuickImportSource.SPOTIFY) {
-                                    "https://open.spotify.com/playlist/..."
-                                } else {
-                                    "https://music.youtube.com/playlist?list=..."
+                                text = when (selectedSource) {
+                                    QuickImportSource.SPOTIFY -> "https://open.spotify.com/playlist/..."
+                                    QuickImportSource.YOUTUBE -> "https://music.youtube.com/playlist?list=..."
+                                    QuickImportSource.APPLE_MUSIC -> "https://music.apple.com/.../playlist/..."
                                 },
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontFamily = GoogleSansRounded,
