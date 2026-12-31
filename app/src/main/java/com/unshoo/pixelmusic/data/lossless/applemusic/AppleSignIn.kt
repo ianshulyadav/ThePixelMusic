@@ -7,7 +7,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 internal object AppleSignIn {
     const val ORIGIN = "https://music.apple.com"
-    const val START = "$ORIGIN/library/playlists"
+    const val START = "$ORIGIN/login"
 
     fun isPlayer(url: String?): Boolean = url?.toHttpUrlOrNull()?.run {
         isHttps && port == 443 && host == "music.apple.com"
