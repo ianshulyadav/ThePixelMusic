@@ -43,6 +43,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 fun StreamingProviderSheet(
     onDismissRequest: () -> Unit,
     onNavigateToYoutubeAuth: () -> Unit = {},
+    onNavigateToSpotifyAuth: () -> Unit = {},
     sheetState: SheetState = rememberModalBottomSheetState(
         skipPartiallyExpanded = true
     ),
@@ -135,13 +136,15 @@ fun StreamingProviderSheet(
                     )
 
                     ProviderRow(
-                        iconPainter = painterResource(R.drawable.rounded_drive_export_24),
-                        iconTint = Color(0xFF4285F4),
-                        title = "Google Drive",
-                        subtitle = stringResource(R.string.provider_coming_soon),
+                        iconPainter = painterResource(R.drawable.ic_spotify),
+                        iconTint = Color(0xFF1DB954),
+                        title = "Spotify",
+                        subtitle = "Playlists, Liked Songs & seeding",
                         shape = providerSegmentItemShape,
-                        enabled = false,
-                        onClick = { }
+                        onClick = {
+                            onNavigateToSpotifyAuth()
+                            onDismissRequest()
+                        }
                     )
                 }
             }
@@ -155,6 +158,7 @@ fun StreamingProviderSheet(
                 onImportYouTube = { url, onDone ->
                     playlistViewModel.importFromYouTubeUrl(url, onDone)
                 },
+                onImportAppleMusic = playlistViewModel::importFromAppleMusicUrl,
                 onSuccess = {
                     onDismissRequest()
                 }

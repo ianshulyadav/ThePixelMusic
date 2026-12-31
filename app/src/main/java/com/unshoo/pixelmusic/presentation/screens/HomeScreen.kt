@@ -948,6 +948,9 @@ fun HomeScreen(
             onDismissRequest = { showStreamingProviderSheet = false },
             onNavigateToYoutubeAuth = {
                 navController.navigateSafely(Screen.YoutubeAuth.route)
+            },
+            onNavigateToSpotifyAuth = {
+                navController.navigateSafely(Screen.SpotifyAuth.route)
             }
         )
     }
