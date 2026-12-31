@@ -195,7 +195,7 @@ jobs:
           (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         run: pip install -q pyrofork TgCrypto-pyrofork
 
-      - name: Publish all APKs to Telegram Channel
+      - name: Publish release APKs to Bot (build channel) or Nightly
         if: >
           success() &&
           (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
@@ -203,13 +203,16 @@ jobs:
           TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
           TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ steps.version_check.outputs.is_new_version == 'true' && '@PixelMusicApp' || '@indiaflacmusic' }}
-          TELEGRAM_THREAD_ID: ${{ steps.version_check.outputs.is_new_version == 'true' && '2457' || '' }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_BUILD_CHAT_ID || '@indiaflacmusic' }}
+          TELEGRAM_THREAD_ID: ""
+          BOT_WORKER_URL: ${{ secrets.BOT_WORKER_URL || 'https://pixelmusic-telegram-bot.rajatsolanki1210.workers.dev' }}
+          RELEASE_WEBHOOK_SECRET: ${{ secrets.RELEASE_WEBHOOK_SECRET }}
           VERSION_NAME: ${{ steps.version.outputs.version_name }}
           COMMIT_SHA: ${{ github.sha }}
           IS_RELEASE: ${{ steps.version_check.outputs.is_new_version }}
           IS_PRERELEASE: ${{ steps.version.outputs.is_prerelease }}
           CHANGELOG: ${{ steps.changelog.outputs.changelog_html }}
+          CHANGELOG_MD: ${{ steps.changelog.outputs.changelog_md }}
         run: |
           if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_API_ID" ]; then
             echo "Telegram secrets not set, skipping."

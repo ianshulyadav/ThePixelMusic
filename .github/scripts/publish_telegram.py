@@ -18,14 +18,92 @@ Required env vars:
 """
 
 import asyncio
+import datetime
 import html
+import json
 import os
 import subprocess
 import sys
+import urllib.error
+import urllib.request
 
 from pyrogram import Client
 from pyrogram.enums import ParseMode
-from pyrogram.types import InlineKeyboardMarkup, InlineKeyboardButton
+
+
+def bot_api_call(bot_token: str, method: str, payload: dict) -> dict:
+    url = f"https://api.telegram.org/bot{bot_token}/{method}"
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    if not data.get("ok"):
+        raise RuntimeError(f"Telegram {method} failed: {data}")
+    return data["result"]
+
+
+def resolve_bot_file_id(bot_token: str, chat_id: int | str, message_id: int) -> dict:
+    """Forwards a Pyrofork-uploaded document once inside the same chat to get a genuine
+    Bot API file_id (works for files up to 2 GB), then deletes the temp forwarded copy.
+    """
+    fwd = bot_api_call(
+        bot_token,
+        "forwardMessage",
+        {
+            "chat_id": chat_id,
+            "from_chat_id": chat_id,
+            "message_id": message_id,
+            "disable_notification": True,
+        },
+    )
+    temp_msg_id = fwd["message_id"]
+    doc = fwd.get("document") or {}
+    try:
+        bot_api_call(bot_token, "deleteMessage", {"chat_id": chat_id, "message_id": temp_msg_id})
+    except Exception as exc:
+        print(f"  Warning: could not delete temp forwarded message {temp_msg_id}: {exc}", flush=True)
+    if not doc.get("file_id"):
+        raise RuntimeError(f"forwardMessage did not return document.file_id for message {message_id}")
+    return doc
+
+
+def notify_bot_webhook(worker_url: str, secret: str, payload: dict) -> dict:
+    endpoint = f"{worker_url.rstrip('/')}/webhook/release"
+    req = urllib.request.Request(
+        endpoint,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json",
+            "X-Webhook-Secret": secret,
+            "User-Agent": "PixelMusic-Android-Release-CI/1.0",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="replace")[:300]
+        raise RuntimeError(f"Bot webhook HTTP {exc.code}: {detail}") from exc
+
+
+def detect_android_variant(file_name: str) -> str:
+    lower = file_name.lower()
+    if "arm64-v8a" in lower or "arm64" in lower:
+        return "arm64-v8a"
+    if "vivo" in lower:
+        return "vivo"
+    if "universal" in lower:
+        return "universal"
+    if "armeabi-v7a" in lower or "armeabi" in lower or "armv7" in lower:
+        return "armeabi-v7a"
+    if "x86_64" in lower or "x86-64" in lower:
+        return "x86_64"
+    return "apk"
 
 
 def format_changelog_line(line):
@@ -148,100 +226,92 @@ async def publish():
             changelog = f"<blockquote>{commit_message}</blockquote>"
 
         if is_release:
-            # Clean up blockquote tags and format each line
-            clean_changelog = changelog
-            if clean_changelog.startswith("<blockquote>"):
-                clean_changelog = clean_changelog[len("<blockquote>"):]
-            if clean_changelog.endswith("</blockquote>"):
-                clean_changelog = clean_changelog[:-len("</blockquote>")]
-            
-            clean_changelog = clean_changelog.replace("<br>", "\n").replace("<br/>", "\n").replace("<br />", "\n")
-            changelog_lines = [line.strip() for line in clean_changelog.split("\n") if line.strip()]
+            worker_url = os.environ.get(
+                "BOT_WORKER_URL",
+                "https://pixelmusic-telegram-bot.rajatsolanki1210.workers.dev",
+            ).strip()
+            webhook_secret = os.environ.get("RELEASE_WEBHOOK_SECRET", "").strip()
+            changelog_md = os.environ.get("CHANGELOG_MD", "").strip()
+            if not changelog_md:
+                clean_html = changelog.replace("<br>", "\n").replace("<br/>", "\n").replace("<br />", "\n")
+                clean_html = clean_html.replace("<blockquote>", "").replace("</blockquote>", "")
+                changelog_md = "\n".join(f"- {ln.strip()}" for ln in clean_html.splitlines() if ln.strip())
 
-            # Format the commits in changelog with emojis and bullets
-            formatted_lines = []
-            for line in changelog_lines:
-                formatted = format_changelog_line(line)
-                if formatted:
-                    formatted_lines.append(formatted)
-            
-            changelog_block = "<blockquote>" + "\n\n".join(formatted_lines) + "</blockquote>"
+            resolved_chat = await app.get_chat(chat_id)
+            target_chat_id = resolved_chat.id
+            channel = "test" if is_prerelease else "stable"
+            tag = f"v{version}" if not version.lower().startswith("v") else version
+            cached_builds = []
 
-            version_text = html.escape(version)
-            release_title = "Beta Prerelease" if is_prerelease else "Release"
-            intro = (
-                "Try this beta before the stable release and let us know what you find. 😉"
-                if is_prerelease else
-                f"We are excited to release <b>PixelMusic v{version_text}</b>, "
-                "bringing massive performance optimizations, database migrations, and key feature fixes!"
+            print(
+                f"Uploading {len(apks)} release APK(s) silently to build channel {chat_id} ({target_chat_id})...",
+                flush=True,
             )
-            text = (
-                f"🎵 <b>PixelMusic v{version_text} {release_title}</b> 🎵\n\n"
-                f"{intro}\n\n"
-                f"🚀 <b>What's New & Improved:</b>\n\n"
-                f"{changelog_block}\n"
-                f"------------------------------------\n"
-                f"💡 <b>Which APK to install?</b>\n"
-                f"<blockquote>• <b>arm64-v8a:</b> Modern phones (recommended)\n"
-                f"• <b>vivo:</b> Vivo / Oppo / iQOO (OriginOS / ColorOS lockscreen card & battery whitelist)\n"
-                f"• <b>universal:</b> Works on all phones (larger size)\n"
-                f"• <b>armeabi-v7a:</b> Older / budget phones\n"
-                f"• <b>x86_64:</b> Emulators & Chromebooks</blockquote>\n"
-                f"------------------------------------\n"
-                f"📦 <b>APKs Included:</b>\n"
-                f"• <a href=\"https://github.com/ianshulyadav/PixelMusic/releases/download/v{html.escape(version)}/app-universal-release.apk\">app-universal-release.apk</a>\n"
-                f"(Works on all mobile devices)\n"
-                f"• <a href=\"https://github.com/ianshulyadav/PixelMusic/releases/download/v{html.escape(version)}/app-arm64-v8a-release.apk\">app-arm64-v8a-release.apk</a>\n"
-                f"(Modern 64-bit phones)\n"
-                f"• <a href=\"https://github.com/ianshulyadav/PixelMusic/releases/download/v{html.escape(version)}/app-armeabi-v7a-release.apk\">app-armeabi-v7a-release.apk</a>\n"
-                f"(Older/budget phones)\n"
-                f"• <a href=\"https://github.com/ianshulyadav/PixelMusic/releases/download/v{html.escape(version)}/app-x86_64-release.apk\">app-x86_64-release.apk</a>\n"
-                f"(Emulators, Chromebooks)\n"
-            )
-
-            print("Sending changelog text message...", flush=True)
-            changelog_msg = await app.send_message(
-                chat_id=chat_id,
-                text=text,
-                parse_mode=ParseMode.HTML,
-                reply_to_message_id=reply_to,
-                disable_web_page_preview=True,
-                reply_markup=InlineKeyboardMarkup(
-                    [
-                        [
-                            InlineKeyboardButton(
-                                "GitHub",
-                                url=f"https://github.com/ianshulyadav/PixelMusic/releases/tag/v{version}"
-                            )
-                        ]
-                    ]
-                )
-            )
-            print(f"Changelog message sent. ID: {changelog_msg.id}", flush=True)
-
-            for apk_path, display_name, cap in apks:
-                size_mb = os.path.getsize(apk_path) / (1024 * 1024)
+            for apk_path, display_name, _cap in apks:
+                size_bytes = os.path.getsize(apk_path)
+                size_mb = size_bytes / (1024 * 1024)
                 print(f"Uploading {display_name} ({size_mb:.1f} MB)...", flush=True)
 
                 max_retries = 3
+                sent_msg = None
                 for attempt in range(1, max_retries + 1):
                     try:
-                        await app.send_document(
-                            chat_id=chat_id,
+                        sent_msg = await app.send_document(
+                            chat_id=target_chat_id,
                             document=apk_path,
                             file_name=display_name,
                             caption=None,
-                            parse_mode=ParseMode.HTML,
                             reply_to_message_id=reply_to,
                             force_document=True,
+                            disable_notification=True,
                         )
-                        print(f"  OK — sent {display_name}", flush=True)
+                        print(f"  OK — uploaded {display_name} (msg {sent_msg.id})", flush=True)
                         break
                     except Exception as e:
                         print(f"  [Attempt {attempt}/{max_retries}] Failed to upload {display_name}: {e}", flush=True)
                         if attempt == max_retries:
                             raise e
                         await asyncio.sleep(5 * attempt)
+
+                doc = resolve_bot_file_id(bot_token, target_chat_id, sent_msg.id)
+                variant = detect_android_variant(display_name)
+                cached_builds.append(
+                    {
+                        "channel": channel,
+                        "variant": variant,
+                        "version": tag,
+                        "fileId": doc["file_id"],
+                        "fileName": display_name,
+                        "fileSize": doc.get("file_size") or size_bytes,
+                        "mimeType": doc.get("mime_type") or "application/vnd.android.package-archive",
+                    }
+                )
+                print(f"  Indexed Bot API file_id for {channel}:{variant} ({tag})", flush=True)
+
+            if not webhook_secret:
+                print(
+                    "::warning::RELEASE_WEBHOOK_SECRET is not set; APKs were uploaded to the build channel "
+                    "but @thePixelMusicBot was NOT notified to cache/announce them.",
+                    flush=True,
+                )
+            else:
+                payload = {
+                    "channel": channel,
+                    "repo": "ianshulyadav/PixelMusic",
+                    "tag": tag,
+                    "release": {
+                        "tag_name": tag,
+                        "name": f"PixelMusic {tag}",
+                        "body": changelog_md,
+                        "html_url": f"https://github.com/ianshulyadav/PixelMusic/releases/tag/{tag}",
+                        "published_at": datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z"),
+                        "prerelease": is_prerelease,
+                    },
+                    "cachedBuilds": cached_builds,
+                    "skipBroadcast": False,
+                }
+                result = notify_bot_webhook(worker_url, webhook_secret, payload)
+                print(f"Bot webhook response: {json.dumps(result)}", flush=True)
 
         else:
            
