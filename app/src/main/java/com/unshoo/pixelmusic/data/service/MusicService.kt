@@ -467,8 +467,10 @@ class MusicService : MediaLibraryService() {
         // main thread unwinds Looper.loop() and permanently freezes the app).
         setListener(object : androidx.media3.session.MediaSessionService.Listener {
             override fun onForegroundServiceStartNotAllowedException() {
-                // The foreground attempt failed before Media3 posted the new track.
-                // Publish a regular media notification instead of leaving the old one detached.
+                // Mark that foreground audio control needs re-promotion once the app returns
+                // to the foreground (avoids repeated background startForeground() rejections
+                // and recovers from Android's opControlAudio mute).
+                needsForegroundRepromotion = true
                 val session = mediaSession ?: return
                 if (isServiceDestroyed || isPlaybackUnloadInProgress || session.player.currentMediaItem == null) return
                 Timber.tag(TAG).w("Foreground promotion rejected; refreshing the media notification")
@@ -2714,13 +2716,19 @@ class MusicService : MediaLibraryService() {
                 markResumeAfterKill()
             }
             if (session != null && !isPlaybackOngoing()) {
-                Timber.tag(TAG).w(
-                    "Task removed while playing without foreground state; re-promoting."
-                )
-                try {
-                    onUpdateNotification(session, startInForegroundRequired = true)
-                } catch (e: Exception) {
-                    Timber.tag(TAG).w(e, "Failed to re-promote foreground onTaskRemoved")
+                if (isAppProcessForeground()) {
+                    Timber.tag(TAG).w(
+                        "Task removed while playing without foreground state; re-promoting."
+                    )
+                    try {
+                        onUpdateNotification(session, startInForegroundRequired = true)
+                    } catch (e: Exception) {
+                        needsForegroundRepromotion = true
+                        Timber.tag(TAG).w(e, "Failed to re-promote foreground onTaskRemoved")
+                    }
+                } else {
+                    needsForegroundRepromotion = true
+                    publishPlaybackNotification(session, false)
                 }
             }
             return
@@ -3908,6 +3916,13 @@ class MusicService : MediaLibraryService() {
 
     private val recoveryWindow = PlaybackRecoveryWindow()
     private var errorNotificationJob: Job? = null
+    @Volatile private var needsForegroundRepromotion = false
+
+    private fun isAppProcessForeground(): Boolean = runCatching {
+        val info = android.app.ActivityManager.RunningAppProcessInfo()
+        android.app.ActivityManager.getMyMemoryState(info)
+        info.importance == android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+    }.getOrDefault(false)
 
     override fun onUpdateNotification(session: MediaSession, startInForegroundRequired: Boolean) {
         errorNotificationJob?.cancel()
@@ -3929,12 +3944,14 @@ class MusicService : MediaLibraryService() {
                 if (mediaSession === session && !isServiceDestroyed && !isPlaybackUnloadInProgress &&
                     session.player.playbackState == Player.STATE_IDLE
                 ) {
-                    publishPlaybackNotification(session, false)
+                    val keepForeground = session.player.playWhenReady && session.player.hasNextMediaItem()
+                    publishPlaybackNotification(session, keepForeground)
                 }
             }
             return
         }
-        publishPlaybackNotification(session, startInForegroundRequired)
+        val effectiveStartForeground = startInForegroundRequired || (needsForegroundRepromotion && isAppProcessForeground())
+        publishPlaybackNotification(session, effectiveStartForeground)
     }
 
     private fun publishPlaybackNotification(session: MediaSession, startInForegroundRequired: Boolean) {
@@ -3942,19 +3959,34 @@ class MusicService : MediaLibraryService() {
         val playbackState = session.player.playbackState
         val isFocusPaused = engine.isFocusLossPaused
 
-        // Android 12+ (API 31+): Keep foreground when actively playing OR when transiently paused
-        // by audio focus (e.g. phone call), or when keepPlayingInBackground is active with a queue.
+        // Android 12+ (API 31+): Keep foreground when actively playing, transiently paused
+        // by audio focus (e.g. phone call), recovering into the next track, or when
+        // keepPlayingInBackground is active with a queue.
+        val isRecoveringToNext = playbackState == Player.STATE_IDLE &&
+            playWhenReady && session.player.hasNextMediaItem() &&
+            !isPlaybackUnloadInProgress && !isServiceDestroyed
         val shouldStartInForeground = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            startInForegroundRequired && (playWhenReady || isFocusPaused || (keepPlayingInBackground && session.player.mediaItemCount > 0))
-                    && playbackState != Player.STATE_IDLE
-                    && playbackState != Player.STATE_ENDED
+            startInForegroundRequired && (
+                playWhenReady || isFocusPaused || isRecoveringToNext ||
+                    (keepPlayingInBackground && session.player.mediaItemCount > 0)
+                ) &&
+                (playbackState != Player.STATE_IDLE || isRecoveringToNext) &&
+                playbackState != Player.STATE_ENDED
         } else {
             startInForegroundRequired
         }
 
         try {
             super.onUpdateNotification(session, shouldStartInForeground)
+            if (shouldStartInForeground) {
+                needsForegroundRepromotion = false
+            }
         } catch (e: Exception) {
+            if (shouldStartInForeground && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                e is ForegroundServiceStartNotAllowedException
+            ) {
+                needsForegroundRepromotion = true
+            }
             Timber.tag(TAG).w(e, "onUpdateNotification suppressed: ${e.message}")
         }
     }

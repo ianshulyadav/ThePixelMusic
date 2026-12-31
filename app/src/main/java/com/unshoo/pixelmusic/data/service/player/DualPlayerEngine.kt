@@ -382,8 +382,12 @@ class DualPlayerEngine @Inject constructor(
                 Timber.tag("TransitionDebug").d("AudioFocus LOSS_TRANSIENT_CAN_DUCK. Ducking.")
                 if (!isDucked) {
                     isDucked = true
-                    preDuckVolumeA = if (skipFadeActive) skipFadeRestVolume else playerA.volume
-                    if (!skipFadeActive) playerA.volume *= DUCK_FACTOR
+                    preDuckVolumeA = when {
+                        skipFadeActive -> skipFadeRestVolume
+                        activeSourceSwapInProgress -> sourceSwapRestVolume
+                        else -> playerA.volume
+                    }
+                    if (!skipFadeActive && !activeSourceSwapInProgress) playerA.volume *= DUCK_FACTOR
                 }
             }
             AudioManager.AUDIOFOCUS_GAIN -> {
@@ -791,7 +795,11 @@ class DualPlayerEngine @Inject constructor(
         val interrupted = pendingSkipChange
         pendingSkipChange = change
         if (!wasFading) {
-            skipFadeRestVolume = if (isDucked) preDuckVolumeA else player.volume
+            skipFadeRestVolume = when {
+                isDucked -> preDuckVolumeA
+                activeSourceSwapInProgress -> sourceSwapRestVolume
+                else -> player.volume
+            }
         }
         skipFadeActive = true
         // Consume an interrupted command before another tap can cancel this job.
@@ -2326,7 +2334,6 @@ class DualPlayerEngine @Inject constructor(
             outgoingPlayer.removeAnalyticsListener(masterPlayerListener)
             noteInPlaceSourceSwap(mediaId)
             playerA = incomingPlayer
-            applyAudioOffload(playerA)
             swapped = true
             cancelLosslessStallFallback()
             monoStalls.reset()
