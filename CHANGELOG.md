@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.1.0-beta] - 2026-12-31
+
+### What's New
+- **Spotify Account & Smart Queues:** Sign in with Spotify, sync playlists on demand with live progress, import playlists past 100 tracks, and play non-repeating Spotify-seeded queues & radio refills.
+- **12 Material 3 Widgets & Widget Studio:** Replaced Glance widgets with 12 animated Material 3 widgets, live Widget Studio editor, themed previews, and faster artwork/playback sync.
+- **Player Layout & NavBar Style:** New Player Layout Style and NavBar Style screens with live previews, Expressive inline dock with frosted blur, vertical drag-to-expand mini player, and redesigned Options sheets with sleep timer.
+- **PixelWrapped & Share Cards:** Configurable monthly and yearly recaps, `pixelmusic.me/wrapped` App Links, solid theme-adaptive palettes, direct story sharing, and unified Song/Lyrics Share studio.
+- **Hi-Res Audio & Stream Info:** Redesigned Material 3 Stream Info sheet with inline provider switching (including Telegram & Local), Dolby Atmos file read support, faster InnerTubeX v0.14.0 & Premium playback, seamless Opus-to-lossless upgrades, and parallel resumable downloads.
+- **Explore, Home & Library:** Curved multi-browse carousels, artist spotlight shelves, Similar-to radio, Modern & Carousel Your Mix layouts, redesigned Customize Home, Spotify/YouTube/Local Library filters, and smoother Library tab capsule motion.
+- **What's New & Lyrics:** Redesigned What's New sheet separating Songs and Team announcements, plus Zarz-LRC and lrc.red lyrics providers with smarter failure backoff.
+- **Accounts & Languages:** YouTube Brand Account switching with automatic verification, Urdu localization, expanded locale coverage, Now Playing settings category, and polished About screen.
+
+### Fixes & Improvements
+- **Major Performance Boost:** Faster cold starts, off-thread I/O and color extraction, leaner Room queries, Coil single-flight deduplication, low-end device tuning, and lighter dependencies.
+- **Playback & Reliability:** Kept playback notifications alive across error skips and brief Bluetooth reconnects, fixed Explore duplicate-key crashes, stabilized rapid skips, and fixed queue sheet drag-to-close.
+- **UI & Theme Polish:** Softer light-theme full player blur, shadow-free Library cards, consistent fonts on recap cards, fixed clipped Spotify sync pills, and smoother player/tab transitions.
+- **Security & Architecture:** Hardened AuthWebView URL checks, safe database migrations, proper cancellation/resource cleanup across network & AI clients, and cleaner dead-code removal.
+- **Note:** Removed Podcasts section and streamlined Download as MP3 option; refreshed supporters list from the public repo.
+
 ## [2.0] - 2026-12-12
 
 ### What's New
