@@ -78,7 +78,11 @@ internal const val SEAMLESS_SWAP_AUTO_MAX_DRIFT_MS = 100L
 // Separate AudioTrack clock readouts jump in ~20-45ms bursts during a live fade even when locked.
 internal const val SEAMLESS_SWAP_MID_FADE_DRIFT_MS = 140L
 internal const val SEAMLESS_SWAP_ALIGNED_FADE_MS = 320L
-internal const val SEAMLESS_SWAP_UNALIGNED_FADE_MS = 96L
+internal const val SEAMLESS_SWAP_LOCKED_FADE_MS = 480L
+internal const val SEAMLESS_SWAP_NEAR_ALIGNED_FADE_MS = 220L
+internal const val SEAMLESS_SWAP_UNALIGNED_FADE_MS = 140L
+internal const val SEAMLESS_SWAP_LOCKED_DRIFT_MS = 15L
+internal const val SEAMLESS_SWAP_PAUSE_SYNC_TRIGGER_MS = 12L
 
 /**
  * Complementary crossfade gains for two renditions of the same song.
@@ -92,13 +96,19 @@ internal fun sourceSwapFadeGains(progress: Float, restVolume: Float): Pair<Float
     return (rest * (1f - p)).coerceIn(0f, 1f) to (rest * p).coerceIn(0f, 1f)
 }
 
-/** Shortens the fade when residual drift exceeds [SEAMLESS_SWAP_ALIGNED_DRIFT_MS] to avoid echo. */
-internal fun sourceSwapFadeDurationMs(driftMs: Long): Long =
-    if (kotlin.math.abs(driftMs) <= SEAMLESS_SWAP_ALIGNED_DRIFT_MS) {
-        SEAMLESS_SWAP_ALIGNED_FADE_MS
-    } else {
-        SEAMLESS_SWAP_UNALIGNED_FADE_MS
+/**
+ * Smoothly blends loudness/tonal differences between Opus and FLAC:
+ * tighter sync allows a longer 0 dB linear smoothstep fade without comb/echo artifacts.
+ */
+internal fun sourceSwapFadeDurationMs(driftMs: Long): Long {
+    val absDrift = kotlin.math.abs(driftMs)
+    return when {
+        absDrift <= SEAMLESS_SWAP_LOCKED_DRIFT_MS -> SEAMLESS_SWAP_LOCKED_FADE_MS
+        absDrift <= 30L -> SEAMLESS_SWAP_ALIGNED_FADE_MS
+        absDrift <= 45L -> SEAMLESS_SWAP_NEAR_ALIGNED_FADE_MS
+        else -> SEAMLESS_SWAP_UNALIGNED_FADE_MS
     }
+}
 
 /** True when both durations are known and differ enough to indicate different edits/masters. */
 internal fun shouldAbortAutoSwapForDurationMismatch(
@@ -164,6 +174,22 @@ internal fun sourceSlewSpeedFactor(driftMs: Long): Float {
 
 internal fun sourceSwapHasBuffer(bufferMs: Long, speed: Float): Boolean =
     bufferMs >= (900L * speed.coerceAtLeast(1f)).toLong()
+
+/**
+ * Avoids mutating playbackParameters when the incoming stream is already within the
+ * acceptable swap threshold, since toggling SonicAudioProcessor on software decoders
+ * (e.g. FFmpeg FLAC) can stall the incoming player by ~120-220ms.
+ */
+internal fun shouldSkipSourceSlew(driftMs: Long, maxAllowedDriftMs: Long): Boolean =
+    kotlin.math.abs(driftMs) <= maxAllowedDriftMs.coerceAtLeast(0L)
+
+/**
+ * When the incoming player starts ahead of outgoing (negative drift), pausing it briefly until
+ * outgoing catches up aligns both streams from RAM without touching playbackParameters
+ * (which can stall software FFmpeg FLAC via SonicAudioProcessor).
+ */
+internal fun shouldPauseSyncIncoming(driftMs: Long): Boolean =
+    driftMs < -SEAMLESS_SWAP_PAUSE_SYNC_TRIGGER_MS && driftMs >= -SEAMLESS_SWAP_MAX_SLEW_START_MS
 
 /** Positive drift means the new stream is behind. A stream ahead needs an earlier seek. */
 internal fun correctedSourceLeadMs(

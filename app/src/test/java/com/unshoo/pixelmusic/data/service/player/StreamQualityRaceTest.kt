@@ -114,10 +114,14 @@ class StreamQualityRaceTest {
     }
 
     @Test
-    fun `source swap fade shortens when drift exceeds alignment threshold`() {
-        assertEquals(SEAMLESS_SWAP_ALIGNED_FADE_MS, sourceSwapFadeDurationMs(0L))
-        assertEquals(SEAMLESS_SWAP_ALIGNED_FADE_MS, sourceSwapFadeDurationMs(-40L))
-        assertEquals(SEAMLESS_SWAP_UNALIGNED_FADE_MS, sourceSwapFadeDurationMs(41L))
+    fun `source swap fade tapers smoothly as drift widens`() {
+        assertEquals(SEAMLESS_SWAP_LOCKED_FADE_MS, sourceSwapFadeDurationMs(0L))
+        assertEquals(SEAMLESS_SWAP_LOCKED_FADE_MS, sourceSwapFadeDurationMs(-15L))
+        assertEquals(SEAMLESS_SWAP_ALIGNED_FADE_MS, sourceSwapFadeDurationMs(16L))
+        assertEquals(SEAMLESS_SWAP_ALIGNED_FADE_MS, sourceSwapFadeDurationMs(-30L))
+        assertEquals(SEAMLESS_SWAP_NEAR_ALIGNED_FADE_MS, sourceSwapFadeDurationMs(31L))
+        assertEquals(SEAMLESS_SWAP_NEAR_ALIGNED_FADE_MS, sourceSwapFadeDurationMs(-45L))
+        assertEquals(SEAMLESS_SWAP_UNALIGNED_FADE_MS, sourceSwapFadeDurationMs(46L))
         assertEquals(SEAMLESS_SWAP_UNALIGNED_FADE_MS, sourceSwapFadeDurationMs(-120L))
     }
 
@@ -176,6 +180,24 @@ class StreamQualityRaceTest {
         assertEquals(0.95f, sourceSlewSpeedFactor(-80L), 0.0001f)
         assertEquals(1.08f, sourceSlewSpeedFactor(150L), 0.0001f)
         assertEquals(0.92f, sourceSlewSpeedFactor(-150L), 0.0001f)
+    }
+
+    @Test
+    fun skipSourceSlewWhenAlreadyInsideAllowedDriftThreshold() {
+        assertTrue(shouldSkipSourceSlew(-10L, SEAMLESS_SWAP_ALIGNED_DRIFT_MS))
+        assertTrue(shouldSkipSourceSlew(14L, SEAMLESS_SWAP_ALIGNED_DRIFT_MS))
+        assertTrue(shouldSkipSourceSlew(40L, SEAMLESS_SWAP_ALIGNED_DRIFT_MS))
+        assertEquals(false, shouldSkipSourceSlew(41L, SEAMLESS_SWAP_ALIGNED_DRIFT_MS))
+        assertTrue(shouldSkipSourceSlew(-58L, SEAMLESS_SWAP_AUTO_MAX_DRIFT_MS))
+        assertTrue(shouldSkipSourceSlew(23L, SEAMLESS_SWAP_AUTO_MAX_DRIFT_MS))
+        assertTrue(shouldSkipSourceSlew(-49L, SEAMLESS_SWAP_AUTO_MAX_DRIFT_MS))
+        assertEquals(false, shouldSkipSourceSlew(101L, SEAMLESS_SWAP_AUTO_MAX_DRIFT_MS))
+        assertTrue(shouldPauseSyncIncoming(-63L))
+        assertTrue(shouldPauseSyncIncoming(-13L))
+        assertEquals(false, shouldPauseSyncIncoming(-12L))
+        assertEquals(false, shouldPauseSyncIncoming(0L))
+        assertEquals(false, shouldPauseSyncIncoming(25L))
+        assertEquals(false, shouldPauseSyncIncoming(-500L))
     }
 
     @Test
