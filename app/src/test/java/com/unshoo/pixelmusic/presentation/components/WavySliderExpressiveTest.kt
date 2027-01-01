@@ -1,8 +1,10 @@
 package com.unshoo.pixelmusic.presentation.components
 
 import com.unshoo.pixelmusic.data.preferences.DEFAULT_SEEKER_ANIMATION_DURATION_MS
+import com.unshoo.pixelmusic.data.preferences.SeekerStyle
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class WavySliderExpressiveTest {
@@ -248,5 +250,110 @@ class WavySliderExpressiveTest {
                 seekerAnimationDurationMs = 750,
             )
         )
+    }
+
+    @Test
+    fun `seeker style defaults to wavy and only exposes wavy plus styles 1, 2, 4, and 7`() {
+        assertEquals(SeekerStyle.WAVY, SeekerAnimationConfig().style)
+        assertEquals(
+            listOf(
+                SeekerStyle.WAVY,
+                SeekerStyle.THIN_DOT,
+                SeekerStyle.THICK_BAR,
+                SeekerStyle.CAPSULE,
+                SeekerStyle.DOTTED_RING,
+            ),
+            SeekerStyle.entries,
+        )
+        assertEquals(SeekerStyle.WAVY, SeekerStyle.fromKey(null))
+        assertEquals(SeekerStyle.WAVY, SeekerStyle.fromKey("slim_bar"))
+        assertEquals(SeekerStyle.WAVY, SeekerStyle.fromKey("glow_pill"))
+        assertEquals(SeekerStyle.WAVY, SeekerStyle.fromKey("unknown_style"))
+        SeekerStyle.entries.forEach { style ->
+            assertEquals(style, SeekerStyle.fromKey(style.key))
+        }
+    }
+
+    @Test
+    fun `bar and dotted ring styles gap around thumb while thin dot meets at center and capsule spans full track`() {
+        val thick = computeSeekerTrackGeometry(
+            style = SeekerStyle.THICK_BAR,
+            canvasWidth = 200f,
+            edgePaddingPx = 10f,
+            progress = 0.5f,
+            thumbWidth = 12f,
+            thumbHeight = 40f,
+            gapPx = 7f,
+        )
+        assertEquals(100f, thick.thumbX, 0.001f)
+        assertEquals(87f, thick.activeEnd, 0.001f)
+        assertEquals(113f, thick.inactiveStart, 0.001f)
+
+        val dotted = computeSeekerTrackGeometry(
+            style = SeekerStyle.DOTTED_RING,
+            canvasWidth = 200f,
+            edgePaddingPx = 10f,
+            progress = 0.5f,
+            thumbWidth = 26f,
+            thumbHeight = 26f,
+            gapPx = 2f,
+        )
+        assertEquals(100f, dotted.thumbX, 0.001f)
+        assertEquals(85f, dotted.activeEnd, 0.001f)
+        assertEquals(115f, dotted.inactiveStart, 0.001f)
+
+        val dot = computeSeekerTrackGeometry(
+            style = SeekerStyle.THIN_DOT,
+            canvasWidth = 200f,
+            edgePaddingPx = 10f,
+            progress = 0.5f,
+            thumbWidth = 22f,
+            thumbHeight = 22f,
+            gapPx = 8f,
+        )
+        assertEquals(100f, dot.activeEnd, 0.001f)
+        assertEquals(100f, dot.inactiveStart, 0.001f)
+
+        val capsule = computeSeekerTrackGeometry(
+            style = SeekerStyle.CAPSULE,
+            canvasWidth = 200f,
+            edgePaddingPx = 10f,
+            progress = 0.5f,
+            thumbWidth = 0f,
+            thumbHeight = 20f,
+            gapPx = 0f,
+        )
+        assertEquals(100f, capsule.activeEnd, 0.001f)
+        assertEquals(10f, capsule.inactiveStart, 0.001f)
+    }
+
+    @Test
+    fun `seeker track geometry clamps thumb and segments safely at track edges`() {
+        val start = computeSeekerTrackGeometry(
+            style = SeekerStyle.THICK_BAR,
+            canvasWidth = 200f,
+            edgePaddingPx = 4f,
+            progress = -0.25f,
+            thumbWidth = 14f,
+            thumbHeight = 40f,
+            gapPx = 8f,
+        )
+        assertEquals(7f, start.thumbX, 0.001f)
+        assertEquals(start.trackStart, start.activeEnd, 0.001f)
+        assertTrue(start.inactiveStart >= start.trackStart)
+        assertTrue(start.inactiveStart <= start.trackEnd)
+
+        val end = computeSeekerTrackGeometry(
+            style = SeekerStyle.DOTTED_RING,
+            canvasWidth = 200f,
+            edgePaddingPx = 4f,
+            progress = 1.5f,
+            thumbWidth = 26f,
+            thumbHeight = 26f,
+            gapPx = 2f,
+        )
+        assertEquals(187f, end.thumbX, 0.001f)
+        assertEquals(172f, end.activeEnd, 0.001f)
+        assertEquals(end.trackEnd, end.inactiveStart, 0.001f)
     }
 }

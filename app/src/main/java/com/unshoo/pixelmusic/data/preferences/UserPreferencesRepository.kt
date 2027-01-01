@@ -99,6 +99,19 @@ const val DEFAULT_SEEKER_ANIMATION_DURATION_MS = 400
 internal fun sanitizeSeekerAnimationDurationMs(durationMs: Int): Int =
     durationMs.coerceIn(MIN_SEEKER_ANIMATION_DURATION_MS, MAX_SEEKER_ANIMATION_DURATION_MS)
 
+enum class SeekerStyle(val key: String) {
+    WAVY("wavy"),
+    THIN_DOT("thin_dot"),
+    THICK_BAR("thick_bar"),
+    CAPSULE("capsule"),
+    DOTTED_RING("dotted_ring");
+
+    companion object {
+        fun fromKey(key: String?): SeekerStyle =
+            entries.firstOrNull { it.key == key } ?: WAVY
+    }
+}
+
 /**
  * Album art quality settings for developer options.
  * Controls maximum resolution for album artwork in player view.
@@ -305,6 +318,7 @@ constructor(
         val FOLDER_BACK_GESTURE_NAVIGATION = booleanPreferencesKey("folder_back_gesture_navigation")
         val USE_SMOOTH_CORNERS = booleanPreferencesKey("use_smooth_corners")
         val SHOW_SCROLLBAR = booleanPreferencesKey("show_scrollbar")
+        val SEEKER_STYLE = stringPreferencesKey("seeker_style")
         val SEEKER_ANIMATION_ENABLED = booleanPreferencesKey("seeker_animation_enabled")
         val SEEKER_ANIMATION_DURATION_MS = intPreferencesKey("seeker_animation_duration_ms")
         val HIGH_REFRESH_RATE_ENABLED = booleanPreferencesKey("high_refresh_rate_enabled")
@@ -2457,6 +2471,18 @@ constructor(
     suspend fun setShowScrollbar(enabled: Boolean) {
         dataStore.edit { preferences ->
             preferences[PreferencesKeys.SHOW_SCROLLBAR] = enabled
+        }
+    }
+
+    val seekerStyleFlow: Flow<SeekerStyle> = dataStore.data
+        .map { preferences ->
+            SeekerStyle.fromKey(preferences[PreferencesKeys.SEEKER_STYLE])
+        }
+        .distinctUntilChanged()
+
+    suspend fun setSeekerStyle(style: SeekerStyle) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.SEEKER_STYLE] = style.key
         }
     }
 

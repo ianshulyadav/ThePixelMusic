@@ -70,6 +70,9 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ClearAll
@@ -193,8 +196,9 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.Fullscreen
+import com.unshoo.pixelmusic.presentation.components.drawStyledSeeker
 import com.unshoo.pixelmusic.presentation.components.setBooleanPreference
-import com.unshoo.pixelmusic.presentation.components.setExpressivePlayPausePosition
+import com.unshoo.pixelmusic.data.preferences.SeekerStyle
 import com.unshoo.pixelmusic.R
 import com.unshoo.pixelmusic.data.backup.model.BackupHistoryEntry
 import com.unshoo.pixelmusic.data.backup.model.BackupOperationType
@@ -847,6 +851,7 @@ fun SettingsCategoryScreen(
                             }
                         }
                         SettingsCategory.NOW_PLAYING -> {
+                            val seekerStyle by settingsViewModel.seekerStyle.collectAsStateWithLifecycle()
                             val seekerAnimationEnabled by settingsViewModel.seekerAnimationEnabled.collectAsStateWithLifecycle()
                             val seekerAnimationDurationMs by settingsViewModel.seekerAnimationDurationMs.collectAsStateWithLifecycle()
                             var seekerDurationDraft by remember(categoryId, seekerAnimationDurationMs) {
@@ -947,6 +952,10 @@ fun SettingsCategoryScreen(
                                         leadingIcon = { Icon(Icons.Rounded.Fullscreen, null, tint = MaterialTheme.colorScheme.secondary) }
                                     )
                                 }
+                                SeekerStyleSelectorItem(
+                                    selectedStyle = seekerStyle,
+                                    onSelectStyle = settingsViewModel::setSeekerStyle,
+                                )
                                 SwitchSettingItem(
                                     title = stringResource(R.string.settings_seeker_animation_title),
                                     subtitle = stringResource(R.string.settings_seeker_animation_desc),
@@ -989,29 +998,6 @@ fun SettingsCategoryScreen(
                                                 "${ms}ms"
                                             }
                                         }
-                                    )
-                                }
-                                run {
-                                    val ctx = LocalContext.current
-                                    val prefScope = rememberCoroutineScope()
-                                    val playPausePosition by com.unshoo.pixelmusic.presentation.components.rememberExpressivePlayPausePosition(ctx)
-                                    ThemeSelectorItem(
-                                        label = stringResource(R.string.player_expressive_play_position_label),
-                                        description = stringResource(R.string.player_expressive_play_position_desc),
-                                        options = linkedMapOf(
-                                            com.unshoo.pixelmusic.presentation.components.ExpressivePlayPausePosition.LEFT.key to stringResource(R.string.player_expressive_play_left),
-                                            com.unshoo.pixelmusic.presentation.components.ExpressivePlayPausePosition.CENTER.key to stringResource(R.string.player_expressive_play_center),
-                                            com.unshoo.pixelmusic.presentation.components.ExpressivePlayPausePosition.RIGHT.key to stringResource(R.string.player_expressive_play_right)
-                                        ),
-                                        selectedKey = playPausePosition.key,
-                                        onSelectionChanged = { key ->
-                                            val target = com.unshoo.pixelmusic.presentation.components.ExpressivePlayPausePosition.fromKey(key)
-                                                ?: com.unshoo.pixelmusic.presentation.components.ExpressivePlayPausePosition.LEFT
-                                            prefScope.launch {
-                                                ctx.applicationContext.setExpressivePlayPausePosition(target)
-                                            }
-                                        },
-                                        leadingIcon = { Icon(Icons.Outlined.PlayCircle, null, tint = MaterialTheme.colorScheme.secondary) }
                                     )
                                 }
                             }
@@ -4138,5 +4124,210 @@ private fun SettingsSubsection(
     }
     if (addBottomSpace) {
         Spacer(modifier = Modifier.height(14.dp))
+    }
+}
+
+@Composable
+private fun SeekerStyleSelectorItem(
+    selectedStyle: SeekerStyle,
+    onSelectStyle: (SeekerStyle) -> Unit,
+    shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(4.dp),
+) {
+    val colors = MaterialTheme.colorScheme
+    val firstRow = remember {
+        listOf(
+            SeekerStyle.WAVY to R.string.settings_seeker_style_wavy,
+            SeekerStyle.THIN_DOT to R.string.settings_seeker_style_thin,
+            SeekerStyle.THICK_BAR to R.string.settings_seeker_style_thick_bar,
+        )
+    }
+    val secondRow = remember {
+        listOf(
+            SeekerStyle.CAPSULE to R.string.settings_seeker_style_capsule,
+            SeekerStyle.DOTTED_RING to R.string.settings_seeker_style_dotted_ring,
+        )
+    }
+
+    Surface(
+        color = colors.surfaceContainer,
+        shape = shape,
+        modifier = Modifier
+            .fillMaxWidth()
+            .settingsHighlight(stringResource(R.string.settings_seeker_style_title))
+            .clip(shape),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(colors.secondaryContainer.copy(alpha = 0.6f)),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.LinearScale,
+                        contentDescription = null,
+                        tint = colors.secondary,
+                    )
+                }
+                Spacer(modifier = Modifier.width(16.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.settings_seeker_style_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.onSurface,
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = stringResource(R.string.settings_seeker_style_desc),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .selectableGroup(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    firstRow.forEach { (style, labelRes) ->
+                        SeekerStylePreviewCard(
+                            style = style,
+                            label = stringResource(labelRes),
+                            selected = selectedStyle == style,
+                            onSelect = { onSelectStyle(style) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    secondRow.forEach { (style, labelRes) ->
+                        SeekerStylePreviewCard(
+                            style = style,
+                            label = stringResource(labelRes),
+                            selected = selectedStyle == style,
+                            onSelect = { onSelectStyle(style) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SeekerStylePreviewCard(
+    style: SeekerStyle,
+    label: String,
+    selected: Boolean,
+    onSelect: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val cornerRadius by animateDpAsState(
+        targetValue = if (selected) 20.dp else 14.dp,
+        animationSpec = spring(
+            dampingRatio = 0.72f,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "seekerStyleCorner",
+    )
+    val containerColor by animateColorAsState(
+        targetValue = if (selected) colors.primaryContainer else colors.surfaceContainerHigh,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "seekerStyleBg",
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (selected) colors.onPrimaryContainer else colors.onSurface,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "seekerStyleInk",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) colors.primary else colors.outlineVariant.copy(alpha = 0.28f),
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "seekerStyleBorder",
+    )
+    val activeColor = if (selected) colors.primary else colors.onSurface.copy(alpha = 0.85f)
+    val inactiveColor = if (selected) {
+        colors.onPrimaryContainer.copy(alpha = 0.28f)
+    } else {
+        colors.onSurfaceVariant.copy(alpha = 0.34f)
+    }
+    val edgePaddingPx = with(LocalDensity.current) { 4.dp.toPx() }
+
+    Surface(
+        selected = selected,
+        onClick = onSelect,
+        modifier = modifier.heightIn(min = 76.dp),
+        shape = RoundedCornerShape(cornerRadius),
+        color = containerColor,
+        contentColor = contentColor,
+        border = BorderStroke(if (selected) 1.5.dp else 1.dp, borderColor),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+        ) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(26.dp),
+            ) {
+                drawStyledSeeker(
+                    style = style,
+                    progress = 0.46f,
+                    interactionFraction = 0f,
+                    edgePaddingPx = edgePaddingPx,
+                    activeTrackColor = activeColor,
+                    inactiveTrackColor = inactiveColor,
+                    thumbColor = activeColor,
+                    scale = 0.68f,
+                )
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                if (selected) {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = null,
+                        modifier = Modifier.size(14.dp),
+                        tint = contentColor,
+                    )
+                }
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    color = contentColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
     }
 }
