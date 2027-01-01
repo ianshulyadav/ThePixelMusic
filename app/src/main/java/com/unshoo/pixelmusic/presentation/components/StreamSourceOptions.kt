@@ -39,7 +39,6 @@ internal suspend fun loadStreamSources(context: Context, mediaId: String): Strea
             if (settings.saavnEnabled) add(AudioSourceType.JIOSAAVN)
             if (settings.losslessMasterEnabled) {
                 if (settings.monochromeEnabled) add(AudioSourceType.MONOCHROME)
-                if (settings.appleEnabled && settings.appleConfigured) add(AudioSourceType.APPLE)
             }
         }
         val entries = streamSourceEntries(

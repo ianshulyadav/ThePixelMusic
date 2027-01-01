@@ -440,7 +440,6 @@ object UnifiedSourceId {
     val DEFAULT_BUILTIN_ORDER: List<String> = listOf(
         LOCAL,
         MONOCHROME,
-        APPLE,
         TELEGRAM,
         JIOSAAVN,
         YOUTUBE,

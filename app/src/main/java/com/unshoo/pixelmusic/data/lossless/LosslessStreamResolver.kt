@@ -732,8 +732,7 @@ object LosslessStreamResolver {
         val tidalInstances = parseMultiline(p[TidalInstancesKey])
         val qobuzInstances = parseMultiline(p[QobuzInstancesKey])
         val qobuzTokensJson = p[QobuzTokensKey].orEmpty()
-        val appleConfigured = (AppleMusicAudioProvider.mediaUserToken() != null || !p[AppleMusicMediaUserTokenKey].isNullOrBlank()) &&
-            AppleMusicAudioProvider.devToken() != null
+        val appleConfigured = false
         return SourceSettings(
             losslessMasterEnabled = losslessMasterEnabled,
             addonsMasterEnabled = p[AddonsEnabledKey] ?: true,
@@ -822,8 +821,8 @@ object LosslessStreamResolver {
         val type = UnifiedSourceId.builtInTypeOrNull(sourceId) ?: return false
         return when (type) {
             AudioSourceType.YOUTUBE, AudioSourceType.JIOSAAVN -> true
-            AudioSourceType.MONOCHROME,
-            AudioSourceType.APPLE -> isSourceEnabled(type, s)
+            AudioSourceType.MONOCHROME -> isSourceEnabled(type, s)
+            AudioSourceType.APPLE -> false
             else -> false
         }
     }
@@ -835,7 +834,7 @@ object LosslessStreamResolver {
             AudioSourceType.LOCAL,
             AudioSourceType.TELEGRAM -> false
             AudioSourceType.MONOCHROME -> s.monochromeEnabled && isMonochromeUp()
-            AudioSourceType.APPLE -> s.appleEnabled && s.appleConfigured
+            AudioSourceType.APPLE -> false
             AudioSourceType.TIDAL,
             AudioSourceType.QOBUZ,
             AudioSourceType.DEEZER,

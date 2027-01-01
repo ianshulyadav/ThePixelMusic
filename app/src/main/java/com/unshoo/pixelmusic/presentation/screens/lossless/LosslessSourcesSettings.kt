@@ -137,7 +137,6 @@ import sh.calvin.reorderable.rememberReorderableLazyListState
 private enum class LosslessSubScreen {
     HUB,
     INNERTUBE_X,
-    APPLE_MUSIC,
     MONOCHROME,
     ARCHIVETUNE_POOL,
     JIOSAAVN,
@@ -170,8 +169,6 @@ fun LosslessSourcesSettings(
     var configureAddon by remember { mutableStateOf<InstalledAddon?>(null) }
     var showOrderBottomSheet by remember { mutableStateOf(false) }
     var showPoolUrlDialog by remember { mutableStateOf(false) }
-    var showAppleLogin by remember { mutableStateOf(false) }
-    var showAppleTokensDialog by remember { mutableStateOf(false) }
     var showMonochromeServersDialog by remember { mutableStateOf(false) }
     var removeConfirmAddon by remember { mutableStateOf<InstalledAddon?>(null) }
     var resultDialog by remember { mutableStateOf<Pair<String, SourceCheckResult>?>(null) }
@@ -249,24 +246,6 @@ fun LosslessSourcesSettings(
                 onOpenOrder = { showOrderBottomSheet = true },
             )
 
-            LosslessSubScreen.APPLE_MUSIC -> {
-                AppleMusicModuleScreen(
-                    search = viewModel::searchTestSongs,
-                    state = state,
-                    poolCounts = poolCounts,
-                    isBusy = AudioSourceType.APPLE.name in busy,
-                    checkResult = checkResults[AudioSourceType.APPLE],
-                    onToggleEnabled = viewModel::setAppleEnabled,
-                    onSelectQuality = viewModel::setAppleQuality,
-                    onCheckServer = { viewModel.checkSource(AudioSourceType.APPLE) },
-                    onSignInWeb = { showAppleLogin = true },
-                    onOrder = { showOrderBottomSheet = true },
-                    onSignOut = viewModel::signOutApple,
-                    onOpenTokensDialog = { showAppleTokensDialog = true },
-                    onOpenPoolSettings = { activeSubScreen = LosslessSubScreen.ARCHIVETUNE_POOL }
-                )
-            }
-
             LosslessSubScreen.MONOCHROME -> {
                 MonochromeModuleScreen(
                     search = viewModel::searchTestSongs,
@@ -327,8 +306,6 @@ fun LosslessSourcesSettings(
         )
     }
 
-    if (showAppleLogin) AppleMusicLoginSheet(state.appleMediaUserToken.isNotBlank()) { showAppleLogin = false }
-
     if (showOrderBottomSheet) {
         ProviderOrderBottomSheet(
             state = state,
@@ -385,16 +362,6 @@ fun LosslessSourcesSettings(
             effectiveUrl = state.poolEffectiveBaseUrl,
             onDismiss = { showPoolUrlDialog = false },
             onSave = { viewModel.savePoolBaseUrl(it); showPoolUrlDialog = false }
-        )
-    }
-
-    if (showAppleTokensDialog) {
-        AppleTokensSimpleDialog(
-            mediaToken = state.appleMediaUserToken,
-            devToken = state.appleDevToken,
-            busy = AudioSourceType.APPLE.name in busy,
-            onDismiss = { showAppleTokensDialog = false },
-            onSave = { media, dev -> viewModel.saveAppleTokens(media, dev); showAppleTokensDialog = false }
         )
     }
 }
@@ -515,7 +482,6 @@ private fun ModulesHubScreen(
                     }
                     id == UnifiedSourceId.LOCAL && state.localEnabled -> "Local"
                     id == UnifiedSourceId.MONOCHROME && state.monochromeEnabled -> "Monochrome"
-                    id == UnifiedSourceId.APPLE && state.appleEnabled -> "Apple"
                     id == UnifiedSourceId.TELEGRAM && state.telegramEnabled -> "Telegram"
                     id == UnifiedSourceId.JIOSAAVN && state.saavnEnabled -> "JioSaavn"
                     id == UnifiedSourceId.YOUTUBE -> "YouTube"
@@ -717,27 +683,11 @@ private fun ModulesHubScreen(
             onClick = { onOpenSubScreen(LosslessSubScreen.MONOCHROME) }
         )
 
-        // 3. Apple Music
-        val appleConnected = state.appleMediaUserToken.isNotBlank()
-        val appleSubtitle = if (appleConnected) "Account connected · AAC / HE-AAC" else "Not signed in"
+        // Built-in sources
         val moduleStackTop = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = 10.dp, bottomEnd = 10.dp)
         val moduleStackMid = RoundedCornerShape(10.dp)
         val moduleStackBottom = RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp, bottomStart = 24.dp, bottomEnd = 24.dp)
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            ModuleCard(
-                icon = null,
-                iconShape = RoundedCornerShape(14.dp),
-                iconContainerColor = Color.Transparent,
-                iconColor = Color.White,
-                title = "Apple Music",
-                subtitle = appleSubtitle,
-                pillTag = if (appleConnected) "Connected" else "Built in",
-                pillAccent = appleConnected,
-                versionTag = "v1.0",
-                cardShape = moduleStackTop,
-                onClick = { onOpenSubScreen(LosslessSubScreen.APPLE_MUSIC) }
-            )
-
             ModuleCard(
                 icon = Icons.Outlined.PlayCircle,
                 iconShape = MaterialShapes.Cookie6Sided.toShape(),
@@ -747,7 +697,7 @@ private fun ModulesHubScreen(
                 subtitle = "YouTube · " + playbackClientOptions().getValue(playbackClient.name),
                 pillTag = "Built in",
                 versionTag = "Fallback",
-                cardShape = moduleStackMid,
+                cardShape = moduleStackTop,
                 onClick = { onOpenSubScreen(LosslessSubScreen.INNERTUBE_X) }
             )
 
@@ -1170,22 +1120,7 @@ private fun ProviderOrderBottomSheet(
             )
         )
 
-        // 4. Apple Music
-        candidates.add(
-            OrderItemData(
-                id = UnifiedSourceId.APPLE,
-                title = "Apple Music",
-                subtitle = resources.getString(R.string.ui_label_aac_he_aac_stream),
-                icon = null,
-                iconBg = Color.Transparent,
-                iconColor = Color.White,
-                iconShape = RoundedCornerShape(12.dp),
-                isEnabled = state.appleEnabled,
-                onToggle = onToggleApple
-            )
-        )
-
-        // 5. Telegram
+        // 4. Telegram
         candidates.add(
             OrderItemData(
                 id = UnifiedSourceId.TELEGRAM,
