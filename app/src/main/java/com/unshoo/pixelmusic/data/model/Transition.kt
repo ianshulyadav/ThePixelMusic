@@ -1,10 +1,12 @@
 package com.unshoo.pixelmusic.data.model
 
 import androidx.room.Embedded
+import kotlinx.serialization.Serializable
 
 /**
  * Defines the available transition modes between songs.
  */
+@Serializable
 enum class TransitionMode {
     /** No transition, the next song starts after the previous one ends. */
     NONE,
@@ -13,12 +15,15 @@ enum class TransitionMode {
     /** The current song fades out while the next song fades in, overlapping them. */
     OVERLAP,
     /** A smooth, S-shaped curve is used for fading in and out during the overlap. */
-    SMOOTH
+    SMOOTH,
+    /** Adapts duration, curves, and silence trimming per song pair. */
+    AUTO
 }
 
 /**
  * Defines the shape of the volume curve for transitions.
  */
+@Serializable
 enum class Curve {
     /** Linear volume change. */
     LINEAR,
@@ -53,8 +58,9 @@ enum class TransitionSource {
  * @param curveIn The curve to use for the incoming track's volume.
  * @param curveOut The curve to use for the outgoing track's volume.
  */
+@Serializable
 data class TransitionSettings(
-    val mode: TransitionMode = TransitionMode.OVERLAP,
+    val mode: TransitionMode = TransitionMode.AUTO,
     val durationMs: Int = 2000,
     val curveIn: Curve = Curve.S_CURVE,
     val curveOut: Curve = Curve.S_CURVE,

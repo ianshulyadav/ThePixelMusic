@@ -3960,12 +3960,12 @@ class DualPlayerEngine @Inject constructor(
         if (shouldPublishMasterPlayer) onTransitionFinishedListeners.forEach { it() }
     }
 
-    fun performTransition(settings: TransitionSettings) {
+    fun performTransition(settings: TransitionSettings, outgoingEndOffsetMs: Long = 0L) {
         transitionJob?.cancel()
         transitionRunning = true
         transitionJob = scope.launch {
             try {
-                performOverlapTransition(settings)
+                performOverlapTransition(settings, outgoingEndOffsetMs)
             } catch (e: Exception) {
                 if (e !is kotlinx.coroutines.CancellationException) {
                     Timber.tag("TransitionDebug").e(e, "Error performing transition")
@@ -3987,7 +3987,10 @@ class DualPlayerEngine @Inject constructor(
         }
     }
 
-    private suspend fun performOverlapTransition(settings: TransitionSettings) {
+    private suspend fun performOverlapTransition(
+        settings: TransitionSettings,
+        outgoingEndOffsetMs: Long = 0L,
+    ) {
         val auxiliaryPlayer = playerB
         if (auxiliaryPlayer == null || auxiliaryPlayer.mediaItemCount == 0) {
             if (::playerA.isInitialized && !skipFadeActive && !activeSourceSwapInProgress) {
@@ -4103,11 +4106,13 @@ class DualPlayerEngine @Inject constructor(
         val requestedDuration = settings.durationMs.toLong().coerceAtLeast(500L)
         val outgoingStartPosMs = outgoingPlayer.currentPosition
         val outgoingDurationMs = outgoingPlayer.duration
-        val outgoingEndPosMs = if (outgoingDurationMs != C.TIME_UNSET && outgoingDurationMs > outgoingStartPosMs) {
+        val rawOutgoingEndPosMs = if (outgoingDurationMs != C.TIME_UNSET && outgoingDurationMs > outgoingStartPosMs) {
             outgoingDurationMs
         } else {
             outgoingStartPosMs + requestedDuration
         }
+        val outgoingEndPosMs = (rawOutgoingEndPosMs - outgoingEndOffsetMs.coerceAtLeast(0L))
+            .coerceAtLeast(outgoingStartPosMs + 200L)
         val fadeMs = requestedDuration
             .coerceAtMost(outgoingEndPosMs - outgoingStartPosMs)
             .coerceAtLeast(200L)

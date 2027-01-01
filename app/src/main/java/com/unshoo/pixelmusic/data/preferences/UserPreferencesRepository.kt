@@ -753,7 +753,7 @@ constructor(
 
     val isCrossfadeEnabledFlow: Flow<Boolean> =
             dataStore.data.map { preferences ->
-                preferences[PreferencesKeys.IS_CROSSFADE_ENABLED] ?: false
+                preferences[PreferencesKeys.IS_CROSSFADE_ENABLED] ?: true
             }
 
     suspend fun setCrossfadeEnabled(enabled: Boolean) {
@@ -1252,6 +1252,11 @@ constructor(
         dataStore.edit { preferences ->
             val jsonString = json.encodeToString(settings)
             preferences[PreferencesKeys.GLOBAL_TRANSITION_SETTINGS] = jsonString
+            if (settings.mode != com.unshoo.pixelmusic.data.model.TransitionMode.AUTO &&
+                settings.durationMs > 0
+            ) {
+                preferences[PreferencesKeys.CROSSFADE_DURATION] = settings.durationMs.coerceIn(1000, 12000)
+            }
         }
     }
 

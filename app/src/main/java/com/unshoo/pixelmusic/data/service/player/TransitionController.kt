@@ -1,5 +1,6 @@
 package com.unshoo.pixelmusic.data.service.player
 
+import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -8,9 +9,11 @@ import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import com.unshoo.pixelmusic.data.model.TransitionMode
 import com.unshoo.pixelmusic.data.model.TransitionResolution
+import com.unshoo.pixelmusic.data.model.TransitionSettings
 import com.unshoo.pixelmusic.data.model.TransitionSource
 import com.unshoo.pixelmusic.data.preferences.UserPreferencesRepository
 import com.unshoo.pixelmusic.data.repository.TransitionRepository
+import com.unshoo.pixelmusic.utils.MediaItemBuilder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -23,6 +26,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import timber.log.Timber
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -37,6 +41,7 @@ class TransitionController @Inject constructor(
     private val engine: DualPlayerEngine,
     private val transitionRepository: TransitionRepository,
     private val userPreferencesRepository: UserPreferencesRepository,
+    private val audioEdgeAnalyzer: AudioEdgeAnalyzer,
 ) {
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private var transitionListener: Player.Listener? = null
@@ -215,8 +220,10 @@ class TransitionController @Inject constructor(
                         return@collectLatest
                     }
 
-                    // If transition is disabled or has no duration, do nothing.
-                    if (settings.mode == TransitionMode.NONE || settings.durationMs <= 0) {
+                    val isAutoMode = settings.mode == TransitionMode.AUTO
+
+                    // If transition is disabled or has no duration (outside Auto mode), do nothing.
+                    if (settings.mode == TransitionMode.NONE || (!isAutoMode && settings.durationMs <= 0)) {
                         Timber.tag("TransitionDebug").d("Transition disabled or zero duration.")
                         engine.cancelNext()
                         engine.setPauseAtEndOfMediaItems(shouldPause = false)
@@ -243,12 +250,34 @@ class TransitionController @Inject constructor(
                         return@collectLatest
                     }
 
+                    val outgoingMeta = if (isAutoMode) currentMediaItem.toAutoTrackMetadata(duration) else null
+                    val incomingMeta = if (isAutoMode) nextMediaItem.toAutoTrackMetadata() else null
+                    var autoPlan = if (outgoingMeta != null && incomingMeta != null) {
+                        AutoCrossfadePlanner.plan(outgoingMeta, incomingMeta, analysis = null)
+                    } else {
+                        null
+                    }
+                    if (autoPlan != null && autoPlan.effectiveSettings.mode == TransitionMode.NONE) {
+                        Timber.tag("TransitionDebug").d(
+                            "Auto crossfade skipped (%s) for %s -> %s",
+                            autoPlan.reason, fromTrackId, toTrackId,
+                        )
+                        engine.cancelNext()
+                        engine.setPauseAtEndOfMediaItems(false)
+                        return@collectLatest
+                    }
+
+                    var resolvedSettings = autoPlan?.effectiveSettings ?: settings
+                    var outgoingEndOffsetMs = autoPlan?.transitionEndOffsetMs ?: 0L
+                    var incomingStartPosMs = autoPlan?.incomingStartPositionMs ?: 0L
+
                     val maxFadeDuration = (duration - guardWindow).coerceAtLeast(minFade)
-                    val effectiveDuration = settings.durationMs.toLong()
+                    var effectiveDuration = resolvedSettings.durationMs.toLong()
                         .coerceAtLeast(minFade)
                         .coerceAtMost(maxFadeDuration)
 
-                    val transitionPoint = duration - effectiveDuration
+                    var transitionEndPos = (duration - outgoingEndOffsetMs).coerceIn(minFade, duration)
+                    var transitionPoint = (transitionEndPos - effectiveDuration).coerceAtLeast(0L)
                     // Preparing a paused deck at track start can fill an entire second
                     // buffer and let a signed URL expire before the fade.
                     while (isActive) {
@@ -259,22 +288,61 @@ class TransitionController @Inject constructor(
                         delay(500L)
                     }
                     if (!isActive || player !== engine.masterPlayer || player.currentMediaItem?.mediaId != currentMediaItem.mediaId) return@collectLatest
-                    engine.prepareNext(transitionTarget)
+
+                    // In Auto mode, scan local/cached track edges right before preparing the next deck
+                    // so silence trimming and abrupt-end detection never hit the network or delay playback.
+                    if (outgoingMeta != null && incomingMeta != null) {
+                        val analysis = withContext(Dispatchers.IO) {
+                            val outUri = resolveLocalAnalyzableUri(currentMediaItem)
+                            val inUri = resolveLocalAnalyzableUri(nextMediaItem)
+                            audioEdgeAnalyzer.analyzePair(outUri, duration, inUri)
+                        }
+                        if (!isActive || player !== engine.masterPlayer || player.currentMediaItem?.mediaId != currentMediaItem.mediaId) return@collectLatest
+                        if (analysis != null) {
+                            autoPlan = AutoCrossfadePlanner.plan(outgoingMeta, incomingMeta, analysis = analysis)
+                            if (autoPlan.effectiveSettings.mode == TransitionMode.NONE) {
+                                Timber.tag("TransitionDebug").d(
+                                    "Auto crossfade skipped after edge scan (%s)", autoPlan.reason,
+                                )
+                                engine.cancelNext()
+                                engine.setPauseAtEndOfMediaItems(false)
+                                return@collectLatest
+                            }
+                            resolvedSettings = autoPlan.effectiveSettings
+                            outgoingEndOffsetMs = autoPlan.transitionEndOffsetMs
+                            incomingStartPosMs = autoPlan.incomingStartPositionMs
+                            effectiveDuration = resolvedSettings.durationMs.toLong()
+                                .coerceAtLeast(minFade)
+                                .coerceAtMost((duration - outgoingEndOffsetMs - guardWindow).coerceAtLeast(minFade))
+                            transitionEndPos = (duration - outgoingEndOffsetMs).coerceIn(minFade, duration)
+                            transitionPoint = (transitionEndPos - effectiveDuration).coerceAtLeast(0L)
+                        }
+                        Timber.tag("TransitionDebug").d(
+                            "Auto crossfade planned (%s): dur=%dms outTrim=%dms inStart=%dms curves=%s/%s",
+                            autoPlan?.reason, effectiveDuration, outgoingEndOffsetMs, incomingStartPosMs,
+                            resolvedSettings.curveOut, resolvedSettings.curveIn,
+                        )
+                    }
+
+                    engine.prepareNext(transitionTarget, startPositionMs = incomingStartPosMs)
 
                     Timber.tag("TransitionDebug").d(
-                        "Scheduled %s at %d ms (SongDur: %d). Fade duration: %d ms",
-                        settings.mode, transitionPoint, duration, effectiveDuration
+                        "Scheduled %s at %d ms (SongDur: %d, EndPos: %d). Fade duration: %d ms",
+                        resolvedSettings.mode, transitionPoint, duration, transitionEndPos, effectiveDuration
                     )
 
                     // Prevent auto-advance before manual transition runs (29a6b45c / PixelPlayer).
                     engine.setPauseAtEndOfMediaItems(shouldPause = true)
 
                     if (transitionPoint <= player.currentPosition) {
-                        val remaining = (duration - player.currentPosition).coerceAtLeast(0L)
+                        val remaining = (transitionEndPos - player.currentPosition).coerceAtLeast(0L)
                         if (remaining > 0L) {
                             val adjustedDuration = remaining.coerceAtMost(effectiveDuration)
                             Timber.tag("TransitionDebug").w("Already past transition point! Triggering immediately.")
-                            engine.performTransition(settings.copy(durationMs = adjustedDuration.toInt()))
+                            engine.performTransition(
+                                resolvedSettings.copy(durationMs = adjustedDuration.toInt()),
+                                outgoingEndOffsetMs = outgoingEndOffsetMs,
+                            )
                         } else {
                             Timber.tag("TransitionDebug").w("Too close to end (%d ms left). Skipping to avoid glitch.", remaining)
                             engine.cancelNext()
@@ -302,11 +370,14 @@ class TransitionController @Inject constructor(
 
                     // Final check to ensure the job wasn't cancelled while waiting.
                     if (isActive) {
-                        val remaining = (duration - player.currentPosition).coerceAtLeast(0L)
+                        val remaining = (transitionEndPos - player.currentPosition).coerceAtLeast(0L)
                         if (remaining > 0L) {
                             val adjustedDuration = remaining.coerceAtMost(effectiveDuration)
                             Timber.tag("TransitionDebug").d("FIRING TRANSITION NOW!")
-                            engine.performTransition(settings.copy(durationMs = adjustedDuration.toInt()))
+                            engine.performTransition(
+                                resolvedSettings.copy(durationMs = adjustedDuration.toInt()),
+                                outgoingEndOffsetMs = outgoingEndOffsetMs,
+                            )
                         } else {
                             Timber.tag("TransitionDebug").w("Too close to end (%d ms left). Skipping to avoid glitch.", remaining)
                             engine.cancelNext()
@@ -320,6 +391,45 @@ class TransitionController @Inject constructor(
                     }
                 }
         }
+    }
+
+    private fun MediaItem.toAutoTrackMetadata(overrideDurationMs: Long = 0L): AutoTrackMetadata {
+        val extras = mediaMetadata.extras
+        val duration = when {
+            overrideDurationMs > 0L -> overrideDurationMs
+            else -> mediaMetadata.durationMs?.takeIf { it > 0L }
+                ?: extras?.getLong(MediaItemBuilder.EXTERNAL_EXTRA_DURATION)?.takeIf { it > 0L }
+                ?: 0L
+        }
+        val album = mediaMetadata.albumTitle?.toString()
+            ?: extras?.getString(MediaItemBuilder.EXTERNAL_EXTRA_ALBUM)
+            ?: ""
+        val genre = mediaMetadata.genre?.toString()
+            ?: extras?.getString(MediaItemBuilder.EXTERNAL_EXTRA_GENRE)
+        val trackNumber = mediaMetadata.trackNumber?.takeIf { it > 0 }
+            ?: extras?.getInt(MediaItemBuilder.EXTERNAL_EXTRA_TRACK)?.takeIf { it > 0 }
+            ?: 0
+        val isPodcast = mediaMetadata.extras?.getBoolean("isPodcast", false) == true ||
+            mediaMetadata.mediaType == androidx.media3.common.MediaMetadata.MEDIA_TYPE_PODCAST_EPISODE
+        return AutoTrackMetadata(
+            id = mediaId,
+            title = mediaMetadata.title?.toString().orEmpty(),
+            artist = mediaMetadata.artist?.toString().orEmpty(),
+            album = album,
+            genre = genre,
+            trackNumber = trackNumber,
+            durationMs = duration,
+            isPodcast = isPodcast,
+        )
+    }
+
+    private fun resolveLocalAnalyzableUri(item: MediaItem): Uri? {
+        val rawUriStr = item.mediaMetadata.extras?.getString(MediaItemBuilder.EXTERNAL_EXTRA_CONTENT_URI)
+            ?: item.localConfiguration?.uri?.toString()
+            ?: return null
+        val parsed = runCatching { Uri.parse(rawUriStr) }.getOrNull() ?: return null
+        if (parsed.scheme == "file" || parsed.scheme == "content") return parsed
+        return engine.resolveLocalDiskFile(rawUriStr, includeAutoCache = true)
     }
 
     /**
