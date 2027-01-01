@@ -265,7 +265,36 @@ object YoutubeHelper {
         directAudio.configurePersistence(filesDir, configRepository)
     }
 
-    internal suspend fun prewarmInnerTubeX() {
+    private fun canWarmPlayback(context: Context): Boolean {
+        val entry = EntryPointAccessors.fromApplication(context.applicationContext, YoutubeHelperEntryPoint::class.java)
+        val network = entry.connectivityStateHolder()
+        return network.isOnline.value && !network.isMeteredNetwork.value &&
+            !network.isNetworkRecentlyUnstable.value &&
+            network.linkDownstreamBandwidthKbps.value >= YouTubePlaybackPolicy.AUTO_HIGH_MIN_KBPS &&
+            context.getSystemService(android.os.PowerManager::class.java)?.isPowerSaveMode == false
+    }
+
+    internal suspend fun warmNextUrl(context: Context, videoId: String) {
+        if (!canWarmPlayback(context) || isVideoThrottled(videoId) || unplayableReason(videoId) != null ||
+            localFilePathCache.get(videoId) != null || LosslessStreamResolver.resultFor(videoId) != null) return
+        val prefs = EntryPointAccessors.fromApplication(context.applicationContext, YoutubeHelperEntryPoint::class.java)
+            .userPreferencesRepository()
+        if (prefs.playerStreamClientFlow.first() == PlayerStreamClient.WEB_REMIX) return
+        val plan = resolveStreamQualityPlan(context)
+        val cap = plan.maxBitrateKbps
+        val key = if (cap > 0) "${videoId}_q$cap" else "${videoId}_high"
+        if (!plan.isOnline || streamUrlLruCache.get(key)?.let { isYoutubeUrlValid(it) } == true) return
+        cleanVisionClient.warmNext(videoId, plan.preferLowFirst, cap)
+    }
+
+    internal suspend fun prewarmInnerTubeX(context: Context) {
+        if (canWarmPlayback(context)) {
+            val prefs = EntryPointAccessors.fromApplication(context.applicationContext, YoutubeHelperEntryPoint::class.java)
+                .userPreferencesRepository()
+            if (prefs.playerStreamClientFlow.first() != PlayerStreamClient.WEB_REMIX) {
+                cleanVisionClient.prewarmVisitor()
+            }
+        }
         val locale = YouTube.locale
         directAudio.prewarm(YouTube.visitorData, locale.gl, locale.hl)
     }
@@ -1760,6 +1789,7 @@ object YoutubeHelper {
      * cached lossless URL kept playing after lossless was switched off.
      */
     fun invalidateAllStreamCaches() {
+        cleanVisionClient.invalidateWarmTrack()
         streamUrlLruCache.evictAll()
         streamMimeTypeLruCache.evictAll()
         streamBitrateLruCache.evictAll()
@@ -2023,6 +2053,7 @@ object YoutubeHelper {
 
     /** Invalidate ALL cached stream URLs for a video ID (including quality-specific _q* keys). */
     fun invalidateStreamCache(youtubeId: String) {
+        cleanVisionClient.invalidateWarmTrack(youtubeId)
         // Always remove the known aliases first.
         streamUrlLruCache.remove("${youtubeId}_low")
         streamUrlLruCache.remove("${youtubeId}_high")

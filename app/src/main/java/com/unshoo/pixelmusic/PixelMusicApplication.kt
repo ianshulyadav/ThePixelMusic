@@ -376,7 +376,7 @@ class PixelMusicApplication : Application(), ImageLoaderFactory, Configuration.P
 
             if (!com.unshoo.pixelmusic.utils.DevicePerformanceUtils.isLowEndDevice(this@PixelMusicApplication)) {
                 try {
-                    com.unshoo.pixelmusic.data.remote.youtube.YoutubeHelper.prewarmInnerTubeX()
+                    com.unshoo.pixelmusic.data.remote.youtube.YoutubeHelper.prewarmInnerTubeX(this@PixelMusicApplication)
                 } catch (e: Throwable) {
                     Timber.w(e, "InnerTubeX prewarm failed (non-fatal)")
                 }

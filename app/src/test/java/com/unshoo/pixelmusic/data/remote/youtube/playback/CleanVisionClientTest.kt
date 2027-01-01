@@ -15,6 +15,16 @@ import org.junit.Test
 import unshoo.ianshulyadav.pixelmusic.innertube.utils.StreamClientUtils
 
 class CleanVisionClientTest {
+    @Test fun warmTrackIsBoundToSongQualityAndLifetime() {
+        val slot = WarmTrack("one", false, 0, 100L)
+        assertTrue(slot.matches("one", false, 0, 101L))
+        assertFalse(slot.matches("two", false, 0, 101L))
+        assertFalse(slot.matches("one", true, 0, 101L))
+        assertFalse(slot.matches("one", false, 128, 101L))
+        assertFalse(slot.matches("one", false, 0, 600100L))
+        assertFalse(slot.matches("one", false, 0, 99L))
+    }
+
 
     @Test
     fun decodeVisitorDataDecodesPercentEncodedTrailingEquals() {
@@ -77,6 +87,10 @@ class CleanVisionClientTest {
             .build()
 
         val client = CleanVisionClient(clientProvider = { http }, nowMs = { timeMs })
+        client.prewarmVisitor()
+        client.warmNext("kI7gzxyxwGE", false, 0)
+        client.warmNext("kI7gzxyxwGE", false, 0)
+        assertEquals(1, seenHeaders.size)
         val resolved = client.resolve("kI7gzxyxwGE", lowQuality = false, maxBitrateKbps = 0)
         assertNotNull(resolved)
         assertTrue(resolved!!.url.contains("itag=251"))

@@ -4,6 +4,10 @@ import com.unshoo.pixelmusic.data.remote.youtube.PixelMusicHelper
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -40,6 +44,8 @@ internal class CleanVisionClient(
 ) {
     private class Visitor(val id: String, val mintedAtMs: Long)
 
+    private val visitorLock = Mutex()
+    private val nextKey = AtomicReference<WarmTrack?>(null)
     private val visitor = AtomicReference<Visitor?>(null)
     private val botCheckedUntilMs = AtomicLong(0L)
     private val lastNetworkKey = AtomicReference(YouTubeAddressFamily.UNKNOWN_NETWORK)
@@ -88,13 +94,19 @@ internal class CleanVisionClient(
         return false
     }
 
+    fun invalidateWarmTrack(videoId: String? = null) {
+        val current = nextKey.get() ?: return
+        if (videoId == null || current.id == videoId) nextKey.compareAndSet(current, null)
+    }
+
     fun forgetVisitor() {
         visitor.set(null)
+        invalidateWarmTrack()
     }
 
     fun onNetworkChanged() {
         botCheckedUntilMs.set(0L)
-        visitor.set(null)
+        forgetVisitor()
         excludedVideos.clear()
     }
 
@@ -121,8 +133,29 @@ internal class CleanVisionClient(
         if (previous != currentKey && lastNetworkKey.compareAndSet(previous, currentKey)) {
             if (previous != YouTubeAddressFamily.UNKNOWN_NETWORK) {
                 botCheckedUntilMs.set(0L)
-                visitor.set(null)
+                forgetVisitor()
             }
+        }
+    }
+
+    suspend fun prewarmVisitor() = withContext(Dispatchers.IO) {
+        if (!isBotChecked()) resolveVisitorId(background = true)
+        Unit
+    }
+
+    // Only one metadata result. Never occupy the foreground resolver lock or open the media URL.
+    suspend fun warmNext(videoId: String, low: Boolean, cap: Int) {
+        if (isBotChecked() || isExcluded(videoId)) return
+        val current = nextKey.get()
+        if (current?.matches(videoId, low, cap, nowMs()) == true) return
+        val slot = WarmTrack(videoId, low, cap, nowMs())
+        if (!nextKey.compareAndSet(current, slot)) return
+        try {
+            val audio = resolve(videoId, low, cap, background = true) ?: return
+            currentCoroutineContext().ensureActive()
+            if (audio.usable(nowMs(), cap)) slot.audio = audio
+        } finally {
+            if (slot.audio == null) nextKey.compareAndSet(slot, null)
         }
     }
 
@@ -130,10 +163,15 @@ internal class CleanVisionClient(
         videoId: String,
         lowQuality: Boolean,
         maxBitrateKbps: Int,
+        background: Boolean = false,
     ): PlaybackAudio? = withContext(Dispatchers.IO) {
         if (videoId.isBlank() || isExcluded(videoId) || isBotChecked()) return@withContext null
+        if (!background) {
+            nextKey.get()?.takeIf { it.matches(videoId, lowQuality, maxBitrateKbps, nowMs()) }
+                ?.audio?.takeIf { it.usable(nowMs(), maxBitrateKbps) }?.let { return@withContext it }
+        }
         try {
-            val currentVisitor = resolveVisitorId() ?: return@withContext null
+            val currentVisitor = resolveVisitorId(background) ?: return@withContext null
             val bodyJson = buildJsonObject {
                 put("videoId", videoId)
                 putJsonObject("context") {
@@ -163,10 +201,13 @@ internal class CleanVisionClient(
                 .header("Referer", REFERER)
                 .build()
 
-            val responseBody = httpClient().newCall(request).execute().use { resp ->
+            currentCoroutineContext().ensureActive()
+            val call = httpClient().newCall(request)
+            if (background) call.timeout().timeout(3, TimeUnit.SECONDS)
+            val responseBody = call.execute().use { resp ->
                 if (!resp.isSuccessful) {
                     PixelMusicHelper.printd("$videoId : CleanVision HTTP ${resp.code}")
-                    forgetVisitor()
+                    if (!background) forgetVisitor()
                     return@withContext null
                 }
                 resp.body?.string()
@@ -177,6 +218,7 @@ internal class CleanVisionClient(
             val status = (playability?.get("status") as? JsonPrimitive)?.contentOrNull
             if (status != "OK") {
                 val reason = (playability?.get("reason") as? JsonPrimitive)?.contentOrNull.orEmpty()
+                if (background) return@withContext null
                 forgetVisitor()
                 if (reason.contains("not a bot", ignoreCase = true) ||
                     reason.contains("automated", ignoreCase = true)
@@ -223,13 +265,17 @@ internal class CleanVisionClient(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            forgetVisitor()
+            if (!background) forgetVisitor()
             PixelMusicHelper.printd("$videoId : CleanVision error ${error.javaClass.simpleName}: ${error.message}")
             null
         }
     }
 
-    private fun resolveVisitorId(): String? {
+    private suspend fun resolveVisitorId(background: Boolean): String? = visitorLock.withLock {
+        fetchVisitorId(background)
+    }
+
+    private fun fetchVisitorId(background: Boolean): String? {
         val now = nowMs()
         visitor.get()?.takeIf { now - it.mintedAtMs < VISITOR_TTL_MS }?.let { return it.id }
         val request = Request.Builder()
@@ -238,7 +284,9 @@ internal class CleanVisionClient(
             .header("User-Agent", USER_AGENT)
             .build()
         val body = runCatching {
-            httpClient().newCall(request).execute().use { resp ->
+            val call = httpClient().newCall(request)
+            if (background) call.timeout().timeout(1500, TimeUnit.MILLISECONDS)
+            call.execute().use { resp ->
                 if (!resp.isSuccessful) return@use null
                 resp.body?.string()
             }
@@ -343,4 +391,11 @@ internal class CleanVisionClient(
         fun decodeVisitorData(raw: String): String =
             if ('%' in raw) runCatching { URLDecoder.decode(raw, "UTF-8") }.getOrDefault(raw) else raw
     }
+}
+
+internal class WarmTrack(val id: String, private val low: Boolean, private val cap: Int, private val created: Long) {
+    @Volatile var audio: PlaybackAudio? = null
+
+    fun matches(videoId: String, lowQuality: Boolean, maxKbps: Int, now: Long): Boolean =
+        id == videoId && low == lowQuality && cap == maxKbps && now - created in 0L until 600_000L
 }

@@ -26,14 +26,22 @@ class YouTubePlaybackPolicyTest {
     private val json = Json { explicitNulls = false }
 
     @Test
-    fun earlyStartRequiresAnActualHighStreamAndStableUnmeteredBandwidth() {
+    fun earlyStartRequiresSupportedAudioAndStableUnmeteredBandwidth() {
         val url = "https://rr1.googlevideo.com/videoplayback?itag=774&expire=123"
         assertTrue(policy.canStartEarly(url, false, false, 3500))
         assertTrue(policy.canStartEarly(url.replace("774", "141"), false, false, 5000))
         assertFalse(policy.canStartEarly(url, true, false, 6000))
         assertFalse(policy.canStartEarly(url, false, true, 6000))
         assertFalse(policy.canStartEarly(url, false, false, 3499))
-        assertFalse(policy.canStartEarly(url.replace("774", "251"), false, false, 6000))
+        for (itag in listOf("251", "140")) {
+            val standard = url.replace("774", itag)
+            assertTrue(policy.canStartEarly(standard, false, false, 3500))
+            assertFalse(policy.canStartEarly(standard, false, true, 6000))
+            assertFalse(policy.canStartEarly(standard, true, false, 6000))
+            assertFalse(policy.canStartEarly(standard, false, false, 3499))
+            assertFalse(policy.isPremiumUrl(standard))
+        }
+        assertFalse(policy.canStartEarly(url.replace("774", "250"), false, false, 6000))
         assertFalse(policy.canStartEarly(null, false, false, 6000))
     }
 

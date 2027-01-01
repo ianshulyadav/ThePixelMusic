@@ -24,13 +24,13 @@ internal object YouTubePlaybackPolicy {
         return isPremiumItag(url.substringAfter("itag=", "").substringBefore('&').toIntOrNull())
     }
 
-    // Permit the existing 1.25 s initial buffer only for a selected high Music stream
+    // Permit the 1.25 s initial buffer for standard and high-quality Opus/AAC
     // on a stable link. Media3 still applies the full rebuffer and refill thresholds.
     fun canStartEarly(url: String?, metered: Boolean, unstable: Boolean, downstreamKbps: Int): Boolean {
         if (metered || unstable || downstreamKbps < AUTO_HIGH_MIN_KBPS || url == null) return false
         if (!url.contains(".googlevideo.com/")) return false
         return when (url.substringAfter("itag=", "").substringBefore('&').toIntOrNull()) {
-            OPUS_HIGH, AAC_HIGH -> true
+            OPUS_HIGH, AAC_HIGH, 251, 140 -> true
             else -> false
         }
     }

@@ -113,6 +113,30 @@ object QueuePreloadManager {
         val currentIndex = player.currentMediaItemIndex
         if (lookahead == 0 || player.repeatMode == Player.REPEAT_MODE_ONE) {
             engine.setQueuePreloadEnabled(false)
+            if (lookahead == 0 && player.isPlaying && player.repeatMode != Player.REPEAT_MODE_ONE) {
+                val next = player.nextMediaItemIndex
+                if (next !in 0 until player.mediaItemCount || next == currentIndex) return
+                val item = player.getMediaItemAt(next)
+                when (item.localConfiguration?.uri?.scheme) {
+                    null, "content", "file", "telegram", "gdrive" -> return
+                }
+                val videoId = engine.youtubeIdOf(item) ?: return
+                preloadJob = currentScope.launch(Dispatchers.Main.immediate) {
+                    // One delayed check, no polling or audio/artwork downloads with preload off.
+                    delay(3_000L)
+                    if (playerRef !== player || !player.isPlaying || player.nextMediaItemIndex != next ||
+                        player.getMediaItemAt(next).mediaId != item.mediaId ||
+                        !hasPlaybackReserve(engine.bufferedAheadMs, player.bufferedPosition, player.duration)
+                    ) return@launch
+                    try {
+                        withContext(Dispatchers.IO) { YoutubeHelper.warmNextUrl(ctx, videoId) }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        // Speculative metadata must never fail active playback.
+                    }
+                }
+            }
             return
         }
         engine.pauseQueuePreload()
