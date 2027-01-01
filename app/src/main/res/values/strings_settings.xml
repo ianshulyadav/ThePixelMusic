@@ -197,6 +197,8 @@
     <string name="setcat_animated_canvas_section">Animated artwork</string>
     <string name="setcat_canvas_source_mode_label">Canvas source</string>
     <string name="setcat_canvas_source_mode_desc">Choose which service to load animated artwork from.</string>
+    <string name="setcat_canvas_mode_account">Your Spotify Account</string>
+    <string name="setcat_canvas_account_desc">Sign in under Accounts to load Canvas directly from Spotify. Songs without a Canvas show their cover art.</string>
     <string name="setcat_canvas_mode_both">Both</string>
     <string name="setcat_canvas_mode_apple_only">Apple Music only</string>
     <string name="setcat_canvas_mode_spotify_only">Spotify only</string>

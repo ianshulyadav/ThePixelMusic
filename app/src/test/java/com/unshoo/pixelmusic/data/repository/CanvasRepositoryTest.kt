@@ -14,6 +14,22 @@ import org.junit.jupiter.api.Test
 import retrofit2.Response
 
 class CanvasRepositoryTest {
+    @Test
+    fun explicitAccountModeNeverFallsBackWhenDisconnected() = runTest {
+        val api = mockk<CanvasApiService>(relaxed = true)
+        val spotify = mockk<SpotifyAccountRepository>(relaxed = true)
+        coEvery { spotify.shouldUseAccountCanvas() } returns false
+        coEvery { spotify.fetchCanvasUrl(any(), any(), any()) } returns
+            SpotifyAccountRepository.SpotifyCanvasLookup.Unavailable
+        val result = CanvasRepository(api, spotify).findCanvasUrl(
+            "Track", "Artist", null, 180000L,
+            mode = com.unshoo.pixelmusic.data.preferences.CANVAS_MODE_ACCOUNT
+        )
+        assertNull(result)
+        coVerify(exactly = 0) { api.findCanvas(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { api.findAnimatedArtwork(any(), any(), any(), any()) }
+    }
+
 
     @Test
     fun accountCanvasEnabled_usesSpotifyAccountAndNeverCallsBoiduApi() = runTest {

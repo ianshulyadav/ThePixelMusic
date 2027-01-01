@@ -1941,12 +1941,14 @@ fun setBeta05CleanInstallDisclaimerDismissed(dismissed: Boolean) {
     val animatedCanvasEnabled: StateFlow<Boolean> = userPreferencesRepository.animatedCanvasEnabledFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
-    val canvasSourceMode: StateFlow<String> = userPreferencesRepository.canvasSourceModeFlow
+    val canvasSourceMode: StateFlow<String> = spotifyPreferences.canvasMode(userPreferencesRepository.canvasSourceModeFlow)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), com.unshoo.pixelmusic.data.preferences.CANVAS_MODE_BOTH)
 
     fun setCanvasSourceMode(mode: String) {
         viewModelScope.launch {
-            userPreferencesRepository.setCanvasSourceMode(mode)
+            val account = mode == com.unshoo.pixelmusic.data.preferences.CANVAS_MODE_ACCOUNT
+            if (!account) userPreferencesRepository.setCanvasSourceMode(mode)
+            spotifyPreferences.setCanvasEnabled(account)
         }
     }
 

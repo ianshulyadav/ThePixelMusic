@@ -1259,11 +1259,15 @@ fun SettingsCategoryScreen(
                                     val canvasSourceMode by settingsViewModel.canvasSourceMode.collectAsStateWithLifecycle()
                                     ThemeSelectorItem(
                                         label = stringResource(R.string.setcat_canvas_source_mode_label),
-                                        description = stringResource(R.string.setcat_canvas_source_mode_desc),
+                                        description = stringResource(
+                                            if (canvasSourceMode == com.unshoo.pixelmusic.data.preferences.CANVAS_MODE_ACCOUNT)
+                                                R.string.setcat_canvas_account_desc else R.string.setcat_canvas_source_mode_desc
+                                        ),
                                         options = linkedMapOf(
                                             com.unshoo.pixelmusic.data.preferences.CANVAS_MODE_BOTH to stringResource(R.string.setcat_canvas_mode_both),
                                             com.unshoo.pixelmusic.data.preferences.CANVAS_MODE_APPLE_ONLY to stringResource(R.string.setcat_canvas_mode_apple_only),
-                                            com.unshoo.pixelmusic.data.preferences.CANVAS_MODE_SPOTIFY_ONLY to stringResource(R.string.setcat_canvas_mode_spotify_only)
+                                            com.unshoo.pixelmusic.data.preferences.CANVAS_MODE_SPOTIFY_ONLY to stringResource(R.string.setcat_canvas_mode_spotify_only),
+                                            com.unshoo.pixelmusic.data.preferences.CANVAS_MODE_ACCOUNT to stringResource(R.string.setcat_canvas_mode_account)
                                         ),
                                         selectedKey = canvasSourceMode,
                                         onSelectionChanged = { settingsViewModel.setCanvasSourceMode(it) },

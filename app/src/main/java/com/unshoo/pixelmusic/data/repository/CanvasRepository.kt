@@ -4,6 +4,7 @@ import android.util.Log
 import android.util.LruCache
 import com.unshoo.pixelmusic.data.network.canvas.CanvasApiService
 import com.unshoo.pixelmusic.data.preferences.CANVAS_MODE_APPLE_ONLY
+import com.unshoo.pixelmusic.data.preferences.CANVAS_MODE_ACCOUNT
 import com.unshoo.pixelmusic.data.preferences.CANVAS_MODE_BOTH
 import com.unshoo.pixelmusic.data.preferences.CANVAS_MODE_SPOTIFY_ONLY
 import com.unshoo.pixelmusic.data.spotify.SpotifyAccountRepository
@@ -40,7 +41,7 @@ class CanvasRepository @Inject constructor(
 
     /**
      * @param mode which source(s) to query: [CANVAS_MODE_BOTH], [CANVAS_MODE_APPLE_ONLY], or
-     * [CANVAS_MODE_SPOTIFY_ONLY].
+     * [CANVAS_MODE_SPOTIFY_ONLY], or [CANVAS_MODE_ACCOUNT] for direct signed-in requests.
      * @param spotifyFirst when [mode] is [CANVAS_MODE_BOTH], try the Spotify Canvas before the
      * Apple Music animated cover. By default Apple comes first: its covers are square like the
      * cover frame and come in higher quality.
@@ -57,7 +58,7 @@ class CanvasRepository @Inject constructor(
         val cleanArtist = primaryArtist(artist)
         if (cleanTitle.isEmpty() || cleanArtist.isEmpty()) return null
 
-        val useAccountCanvas = try {
+        val useAccountCanvas = mode == CANVAS_MODE_ACCOUNT || try {
             spotifyAccountRepository.shouldUseAccountCanvas()
         } catch (e: CancellationException) {
             throw e

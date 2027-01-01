@@ -55,7 +55,7 @@ internal fun rememberCanvasVideoUrl(song: Song): String? {
     val url by produceState<String?>(initialValue = null, song.id, enabled, performanceMode, mode, order) {
         value = null
         if (enabled && !performanceMode && CanvasDeviceProfile.canPlayVideo(context)) {
-            value = viewModel.canvasUrlFor(song, mode, order)
+            value = mode?.let { viewModel.canvasUrlFor(song, it, order) }
         }
     }
     return url

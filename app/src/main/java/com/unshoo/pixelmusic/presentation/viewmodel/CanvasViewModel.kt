@@ -3,7 +3,9 @@ package com.unshoo.pixelmusic.presentation.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.unshoo.pixelmusic.data.model.Song
-import com.unshoo.pixelmusic.data.preferences.CANVAS_MODE_BOTH
+import com.unshoo.pixelmusic.data.preferences.CANVAS_MODE_ACCOUNT
+import com.unshoo.pixelmusic.data.spotify.SpotifyPreferences
+import kotlinx.coroutines.flow.combine
 import com.unshoo.pixelmusic.data.preferences.CANVAS_ORDER_SPOTIFY_FIRST
 import com.unshoo.pixelmusic.data.preferences.UserPreferencesRepository
 import com.unshoo.pixelmusic.data.repository.CanvasRepository
@@ -17,14 +19,20 @@ import javax.inject.Inject
 @HiltViewModel
 class CanvasViewModel @Inject constructor(
     userPreferencesRepository: UserPreferencesRepository,
+    spotifyPreferences: SpotifyPreferences,
     private val canvasRepository: CanvasRepository
 ) : ViewModel() {
 
     val enabled: StateFlow<Boolean> = userPreferencesRepository.animatedCanvasEnabledFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
-    val sourceMode: StateFlow<String> = userPreferencesRepository.canvasSourceModeFlow
-        .stateIn(viewModelScope, SharingStarted.Eagerly, CANVAS_MODE_BOTH)
+    // Wait for both settings before starting a lookup. A disconnected account keeps the still cover.
+    val sourceMode: StateFlow<String?> = combine(
+        spotifyPreferences.canvasMode(userPreferencesRepository.canvasSourceModeFlow),
+        spotifyPreferences.isConnected,
+    ) { mode, connected ->
+        mode.takeUnless { it == CANVAS_MODE_ACCOUNT && !connected }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     val sourceOrder: StateFlow<String> = userPreferencesRepository.canvasSourceOrderFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, CANVAS_ORDER_SPOTIFY_FIRST)

@@ -46,6 +46,7 @@ import java.util.Locale
 
 val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
 private val Context.queueHistoryStore: DataStore<Preferences> by preferencesDataStore(name = "queue_history")
+const val CANVAS_MODE_ACCOUNT = "spotify_account"
 const val CANVAS_MODE_BOTH = "both"
 const val CANVAS_MODE_APPLE_ONLY = "apple_only"
 const val CANVAS_MODE_SPOTIFY_ONLY = "spotify_only"

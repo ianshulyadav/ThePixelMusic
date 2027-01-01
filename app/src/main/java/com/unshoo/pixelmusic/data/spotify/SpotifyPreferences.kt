@@ -14,6 +14,8 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import com.unshoo.pixelmusic.data.preferences.CANVAS_MODE_ACCOUNT
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -118,6 +120,10 @@ class SpotifyPreferences @Inject constructor(
     val lyricsEnabled: Flow<Boolean> = prefsFlow.map { prefs ->
         prefs[LYRICS_ENABLED_KEY] ?: true
     }
+
+    // The Accounts switch overrides the last API selection. Turning it off restores that selection.
+    fun canvasMode(apiMode: Flow<String>): Flow<String> =
+        combine(apiMode, canvasEnabled) { mode, account -> if (account) CANVAS_MODE_ACCOUNT else mode }
 
     val canvasEnabled: Flow<Boolean> = prefsFlow.map { prefs ->
         prefs[CANVAS_ENABLED_KEY] ?: false
