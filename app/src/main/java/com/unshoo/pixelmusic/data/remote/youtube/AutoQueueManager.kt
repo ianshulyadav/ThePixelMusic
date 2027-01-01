@@ -80,6 +80,32 @@ object AutoQueueManager {
     private var musicDaoRef: MusicDao? = null
     private var engagementDaoRef: com.unshoo.pixelmusic.data.database.EngagementDao? = null
     private var onQueueItemsAddedCallback: (() -> Unit)? = null
+    @Volatile private var onInstantSpotifyQueueRefillNeededCallback: (() -> Boolean)? = null
+
+    fun setInstantSpotifyQueueHandler(handler: (() -> Boolean)?) {
+        onInstantSpotifyQueueRefillNeededCallback = handler
+    }
+
+    fun clearInstantSpotifyQueueHandler(handler: () -> Boolean) {
+        if (onInstantSpotifyQueueRefillNeededCallback === handler) {
+            onInstantSpotifyQueueRefillNeededCallback = null
+        }
+    }
+
+    internal enum class InstantSpotifyRefillAction {
+        SKIP_ACTIVE,
+        CLEAR_STALE_AND_REFILL,
+    }
+
+    internal fun resolveInstantSpotifyRefillAction(
+        hasHandler: Boolean,
+        handlerOwnsQueue: Boolean?,
+        remainingUpcoming: Int,
+    ): InstantSpotifyRefillAction = when {
+        hasHandler && handlerOwnsQueue == false -> InstantSpotifyRefillAction.CLEAR_STALE_AND_REFILL
+        !hasHandler && remainingUpcoming <= 0 -> InstantSpotifyRefillAction.CLEAR_STALE_AND_REFILL
+        else -> InstantSpotifyRefillAction.SKIP_ACTIVE
+    }
 
     @Volatile private var lastReseedRequestAtMs = 0L
     @Volatile private var lastTrimRequestAtMs = 0L
@@ -274,6 +300,7 @@ object AutoQueueManager {
                 recordPlayedItem(newPlayer.currentMediaItem)
                 effectiveSeedId(newPlayer.currentMediaItem)
                 Timber.tag(TAG).d("Player updated")
+                checkAndRefill()
             }
         }
     }
@@ -292,6 +319,7 @@ object AutoQueueManager {
             musicDaoRef = null
             engagementDaoRef = null
             onQueueItemsAddedCallback = null
+            onInstantSpotifyQueueRefillNeededCallback = null
             Timber.tag(TAG).d("Detached")
         }
     }
@@ -572,8 +600,26 @@ object AutoQueueManager {
             // While PlayerViewModel owns an instant Spotify trailing queue, do not flood
             // ExoPlayer with YouTube Music radio tracks or start another seed refill.
             if (spotifySeedManager.hasInstantQueue()) {
-                Timber.tag(TAG).d("Skipping refill while instant Spotify queue is active")
-                return
+                val handler = onInstantSpotifyQueueRefillNeededCallback
+                val handled = handler?.invoke()
+                when (resolveInstantSpotifyRefillAction(handler != null, handled, remaining)) {
+                    InstantSpotifyRefillAction.CLEAR_STALE_AND_REFILL -> {
+                        Timber.tag(TAG).w(
+                            "Clearing stale instant Spotify queue flag (handlerAttached=%b, remaining=%d)",
+                            handler != null,
+                            remaining,
+                        )
+                        spotifySeedManager.setHasInstantQueue(false)
+                    }
+                    InstantSpotifyRefillAction.SKIP_ACTIVE -> {
+                        Timber.tag(TAG).d(
+                            "Skipping refill while instant Spotify queue is active (handlerAttached=%b, remaining=%d)",
+                            handler != null,
+                            remaining,
+                        )
+                        return
+                    }
+                }
             }
             // When Spotify seeding is active (or a Spotify session/tail exists), never fall back
             // to YouTube Music radio while above the Spotify refill threshold.

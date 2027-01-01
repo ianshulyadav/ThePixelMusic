@@ -70,4 +70,39 @@ class AutoQueueRefillsTest {
             )
         }
     }
+
+    @Test fun staleInstantSpotifyQueueFlagClearsInsteadOfDeadlockingRefill() {
+        assertEquals(
+            AutoQueueManager.InstantSpotifyRefillAction.SKIP_ACTIVE,
+            AutoQueueManager.resolveInstantSpotifyRefillAction(
+                hasHandler = true,
+                handlerOwnsQueue = true,
+                remainingUpcoming = 0,
+            ),
+        )
+        assertEquals(
+            AutoQueueManager.InstantSpotifyRefillAction.CLEAR_STALE_AND_REFILL,
+            AutoQueueManager.resolveInstantSpotifyRefillAction(
+                hasHandler = true,
+                handlerOwnsQueue = false,
+                remainingUpcoming = 0,
+            ),
+        )
+        assertEquals(
+            AutoQueueManager.InstantSpotifyRefillAction.CLEAR_STALE_AND_REFILL,
+            AutoQueueManager.resolveInstantSpotifyRefillAction(
+                hasHandler = false,
+                handlerOwnsQueue = null,
+                remainingUpcoming = 0,
+            ),
+        )
+        assertEquals(
+            AutoQueueManager.InstantSpotifyRefillAction.SKIP_ACTIVE,
+            AutoQueueManager.resolveInstantSpotifyRefillAction(
+                hasHandler = false,
+                handlerOwnsQueue = null,
+                remainingUpcoming = 2,
+            ),
+        )
+    }
 }

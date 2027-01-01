@@ -1217,12 +1217,31 @@ class PlayerViewModel @Inject constructor(
     }
 
     private var spotifyTrailingQueue: MutableList<InstantSpotifyQueueEntry> = mutableListOf()
+    private val hasSpotifyTrailingQueue = java.util.concurrent.atomic.AtomicBoolean(false)
     private var spotifyLookaheadJob: Job? = null
     private var spotifyPrioritizedEntryId: String? = null
     private var spotifyQueueGeneration: Long = 0L
     private var spotifyQueueSourceName: String = ""
     private var spotifyExcludedIds: Set<String> = emptySet()
     private var spotifyLastTopUpAttemptMs: Long = 0L
+
+    private fun syncSpotifyInstantQueueFlag() {
+        val active = spotifyTrailingQueue.isNotEmpty()
+        hasSpotifyTrailingQueue.set(active)
+        spotifyQueueSeedManager.setHasInstantQueue(active)
+    }
+
+    private val instantSpotifyQueueHandler: () -> Boolean = {
+        val active = hasSpotifyTrailingQueue.get()
+        if (active) {
+            ensureSpotifyLookaheadResolved()
+        }
+        active
+    }
+
+    init {
+        AutoQueueManager.setInstantSpotifyQueueHandler(instantSpotifyQueueHandler)
+    }
 
     private fun clearSpotifyInstantQueue() {
         spotifyQueueGeneration += 1L
@@ -1240,7 +1259,7 @@ class PlayerViewModel @Inject constructor(
         spotifyExcludedIds = emptySet()
         spotifyQueueSourceName = ""
         spotifyLastTopUpAttemptMs = 0L
-        spotifyQueueSeedManager.setHasInstantQueue(false)
+        syncSpotifyInstantQueueFlag()
     }
 
     private fun isPlayingSeed(song: Song): Boolean {
@@ -1258,7 +1277,7 @@ class PlayerViewModel @Inject constructor(
         spotifyTrailingQueue = mix.entries.drop(leading.size).toMutableList()
         spotifyQueueSourceName = name
         spotifyExcludedIds = mix.excludedIds
-        spotifyQueueSeedManager.setHasInstantQueue(spotifyTrailingQueue.isNotEmpty())
+        syncSpotifyInstantQueueFlag()
         if (dualPlayerEngine.isTransitionRunning()) dualPlayerEngine.cancelNext()
         // Starting a Spotify radio/mix keeps Spotify's curated order instead of shuffling it.
         if (player.shuffleModeEnabled) {
@@ -1300,9 +1319,20 @@ class PlayerViewModel @Inject constructor(
                             0
                         }
                         if (upcomingAutoCount >= SPOTIFY_LOOKAHEAD_COUNT) {
+                            Timber.tag("PlayerViewModel").d(
+                                "Spotify lookahead satisfied (upcoming=%d, trailing=%d)",
+                                upcomingAutoCount,
+                                spotifyTrailingQueue.size,
+                            )
                             topUpSpotifyTrailingQueueIfLow(gen, upcomingAutoCount)
                             break
                         }
+                        Timber.tag("PlayerViewModel").d(
+                            "Spotify lookahead resolving next entry='%s' (upcoming=%d, trailing=%d)",
+                            entry.displaySong.title,
+                            upcomingAutoCount,
+                            spotifyTrailingQueue.size,
+                        )
                         val result = resolveSpotifyEntry(entry)
                         if (gen != spotifyQueueGeneration) return@launch
                         if (spotifyTrailingQueue.firstOrNull() !== entry) continue
@@ -1338,7 +1368,7 @@ class PlayerViewModel @Inject constructor(
                 } finally {
                     if (gen == spotifyQueueGeneration) {
                         spotifyLookaheadJob = null
-                        spotifyQueueSeedManager.setHasInstantQueue(spotifyTrailingQueue.isNotEmpty())
+                        syncSpotifyInstantQueueFlag()
                         if (spotifyTrailingQueue.isEmpty()) AutoQueueManager.scheduleAdaptiveRefill()
                     }
                 }
@@ -1399,7 +1429,7 @@ class PlayerViewModel @Inject constructor(
         if (additions.isEmpty()) return
         spotifyTrailingQueue.addAll(additions)
         spotifyExcludedIds = spotifyExcludedIds + refilled.excludedIds
-        spotifyQueueSeedManager.setHasInstantQueue(spotifyTrailingQueue.isNotEmpty())
+        syncSpotifyInstantQueueFlag()
         _playerUiState.update { state ->
             val uiIds = state.currentPlaybackQueue.mapTo(HashSet()) { it.id }
             val uiAdditions = additions.map { it.displaySong }.filter { it.id !in uiIds }
@@ -1510,7 +1540,7 @@ class PlayerViewModel @Inject constructor(
                         }
                         sendToast("Could not find that track on YouTube")
                     }
-                    spotifyQueueSeedManager.setHasInstantQueue(spotifyTrailingQueue.isNotEmpty())
+                    syncSpotifyInstantQueueFlag()
                     ensureSpotifyLookaheadResolved()
                     return@launch
                 }
@@ -2102,10 +2132,12 @@ class PlayerViewModel @Inject constructor(
                     if (displayedId == null || masterId?.removePrefix("song:") != displayedId.removePrefix("song:")) {
                         transitionDisplayMediaId = null
                     }
+                    if (hasSpotifyTrailingQueue.get()) ensureSpotifyLookaheadResolved()
                     return@runOnMainImmediate
                 }
                 if (isDismissedSongSuppressed(incomingId)) return@runOnMainImmediate
                 transitionDisplayMediaId = incomingId
+                if (hasSpotifyTrailingQueue.get()) ensureSpotifyLookaheadResolved()
                 val song = resolveSongFromMediaItem(MediaItem.Builder().setMediaId(incomingId).build())
                     ?: return@runOnMainImmediate
                 // Show the song you can hear for the whole fade, not the outgoing one.
@@ -4909,12 +4941,12 @@ class PlayerViewModel @Inject constructor(
             val following = tail.getOrNull(pendingIndex)
             val index = _playerUiState.value.currentPlaybackQueue.indexOfFirst { it.id == songId }
             _playerUiState.update { it.copy(currentPlaybackQueue = it.currentPlaybackQueue.removeSongById(songId)) }
-            spotifyQueueSeedManager.setHasInstantQueue(tail.isNotEmpty())
+            syncSpotifyInstantQueueFlag()
             queueUndoStateHolder.showUndo(viewModelScope, entry.displaySong, index, { change -> _playerUiState.update(change) }) {
                 if (tail !== spotifyTrailingQueue) return@showUndo
                 val position = if (following == null) tail.size else tail.indexOf(following).coerceAtLeast(0)
                 tail.add(position, entry)
-                spotifyQueueSeedManager.setHasInstantQueue(true)
+                syncSpotifyInstantQueueFlag()
                 _playerUiState.update { state ->
                     val queue = state.currentPlaybackQueue.asPersistentPlaybackQueue()
                     val insertAt = (queue.size - tail.size + 1 + position).coerceIn(0, queue.size)
@@ -7080,7 +7112,7 @@ class PlayerViewModel @Inject constructor(
                         com.unshoo.pixelmusic.data.remote.youtube.AutoQueueManager.offlineSessionActive = restrictToOnDevice
                         com.unshoo.pixelmusic.data.remote.youtube.AutoQueueManager.reset()
                         if (preserveSpotifyTrailing) {
-                            spotifyQueueSeedManager.setHasInstantQueue(spotifyTrailingQueue.isNotEmpty())
+                            syncSpotifyInstantQueueFlag()
                         }
                         com.unshoo.pixelmusic.data.remote.youtube.AutoQueueManager.suppressRefill(2_500L)
                         dualPlayerEngine.cancelNext()
@@ -8084,7 +8116,26 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun nextSong() {
-        runWhenMediaControllerReady { playbackStateHolder.nextSong() }
+        runWhenMediaControllerReady {
+            val controller = mediaController
+            if (controller != null && controller.mediaItemCount > 0 && !controller.hasNextMediaItem()) {
+                val nextPending = spotifyTrailingQueue.firstOrNull()
+                if (nextPending != null) {
+                    Timber.tag("PlayerViewModel").d(
+                        "nextSong at queue end; prioritizing pending Spotify entry='%s'",
+                        nextPending.displaySong.title,
+                    )
+                    playSpotifyQueueItemPrioritized(nextPending.displaySong)
+                    return@runWhenMediaControllerReady
+                }
+                if (spotifyQueueSeedManager.hasInstantQueue()) {
+                    Timber.tag("PlayerViewModel").w("nextSong at queue end with stale instant Spotify flag; triggering refill")
+                    syncSpotifyInstantQueueFlag()
+                    AutoQueueManager.scheduleAdaptiveRefill(delayMs = 0L, forceRefresh = false)
+                }
+            }
+            playbackStateHolder.nextSong()
+        }
     }
 
     fun previousSong() {
@@ -8370,6 +8421,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     override fun onCleared() {
+        AutoQueueManager.clearInstantSpotifyQueueHandler(instantSpotifyQueueHandler)
         clearSpotifyInstantQueue()
         mediaControllerHealthJob?.cancel()
         mediaControllerHealthJob = null

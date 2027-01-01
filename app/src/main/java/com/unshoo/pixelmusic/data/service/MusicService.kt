@@ -802,7 +802,11 @@ class MusicService : MediaLibraryService() {
                         AutoQueueManager.clearExceptCurrent()
                     }
                     MusicNotificationProvider.CUSTOM_COMMAND_SKIP_NEXT -> {
+                        val hasNext = session.player.hasNextMediaItem()
                         session.player.seekToNext()
+                        if (!hasNext) {
+                            AutoQueueManager.scheduleAdaptiveRefill(delayMs = 0L, forceRefresh = false)
+                        }
                     }
                     MusicNotificationProvider.CUSTOM_COMMAND_SKIP_PREVIOUS -> {
                         session.player.seekToPrevious()
