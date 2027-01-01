@@ -299,74 +299,162 @@ internal fun PlayerLayoutPicker(
                 }
             }
         }
-        PlayerSection(R.string.player_layouts)
-        Column(Modifier.clip(RoundedCornerShape(28.dp)).selectableGroup(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            PlayerVariant.entries.forEach { variant ->
-                PlayerChoice(stringResource(variant.label), stringResource(variant.detail), choice == variant,
-                    { pending = variant }) {
-                    PlayerLayoutThumb(
-                        variant,
-                        scheme,
-                        width = 28.dp,
-                        selected = choice == variant,
-                        expressivePlayPosition = playPositionChoice,
-                    )
-                }
-            }
-        }
-        androidx.compose.animation.AnimatedVisibility(visible = choice == PlayerVariant.EXPRESSIVE) {
+        androidx.compose.animation.AnimatedVisibility(
+            visible = choice == PlayerVariant.EXPRESSIVE,
+            enter = androidx.compose.animation.expandVertically(
+                animationSpec = androidx.compose.animation.core.spring(
+                    stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow
+                )
+            ) + androidx.compose.animation.fadeIn(),
+            exit = androidx.compose.animation.shrinkVertically(
+                animationSpec = androidx.compose.animation.core.spring(
+                    stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow
+                )
+            ) + androidx.compose.animation.fadeOut(),
+        ) {
             Column(Modifier.fillMaxWidth()) {
                 PlayerSection(R.string.player_expressive_play_position_label)
-                Column(
-                    Modifier.clip(RoundedCornerShape(28.dp)).selectableGroup(),
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .selectableGroup(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    PlayerChoice(
-                        title = stringResource(R.string.player_expressive_play_left),
-                        detail = stringResource(R.string.player_expressive_play_left_detail),
-                        selected = playPositionChoice == ExpressivePlayPausePosition.LEFT,
-                        onSelect = { pendingPlayPosition = ExpressivePlayPausePosition.LEFT },
-                    ) {
-                        PlayerLayoutThumb(
-                            PlayerVariant.EXPRESSIVE,
-                            scheme,
-                            width = 28.dp,
-                            selected = playPositionChoice == ExpressivePlayPausePosition.LEFT,
-                            expressivePlayPosition = ExpressivePlayPausePosition.LEFT,
-                        )
-                    }
-                    PlayerChoice(
-                        title = stringResource(R.string.player_expressive_play_center),
-                        detail = stringResource(R.string.player_expressive_play_center_detail),
-                        selected = playPositionChoice == ExpressivePlayPausePosition.CENTER,
-                        onSelect = { pendingPlayPosition = ExpressivePlayPausePosition.CENTER },
-                    ) {
-                        PlayerLayoutThumb(
-                            PlayerVariant.EXPRESSIVE,
-                            scheme,
-                            width = 28.dp,
-                            selected = playPositionChoice == ExpressivePlayPausePosition.CENTER,
-                            expressivePlayPosition = ExpressivePlayPausePosition.CENTER,
-                        )
-                    }
-                    PlayerChoice(
-                        title = stringResource(R.string.player_expressive_play_right),
-                        detail = stringResource(R.string.player_expressive_play_right_detail),
-                        selected = playPositionChoice == ExpressivePlayPausePosition.RIGHT,
-                        onSelect = { pendingPlayPosition = ExpressivePlayPausePosition.RIGHT },
-                    ) {
-                        PlayerLayoutThumb(
-                            PlayerVariant.EXPRESSIVE,
-                            scheme,
-                            width = 28.dp,
-                            selected = playPositionChoice == ExpressivePlayPausePosition.RIGHT,
-                            expressivePlayPosition = ExpressivePlayPausePosition.RIGHT,
+                    val positions = listOf(
+                        ExpressivePlayPausePosition.LEFT to R.string.player_expressive_play_left,
+                        ExpressivePlayPausePosition.CENTER to R.string.player_expressive_play_center,
+                        ExpressivePlayPausePosition.RIGHT to R.string.player_expressive_play_right,
+                    )
+                    positions.forEach { (position, labelRes) ->
+                        ExpressivePlayPositionCard(
+                            label = stringResource(labelRes),
+                            position = position,
+                            scheme = scheme,
+                            selected = playPositionChoice == position,
+                            onSelect = { pendingPlayPosition = position },
+                            modifier = Modifier.weight(1f),
                         )
                     }
                 }
             }
         }
         PlayerHint(R.string.player_layout_hint)
+    }
+}
+
+@Composable
+private fun ExpressivePlayPositionCard(
+    label: String,
+    position: ExpressivePlayPausePosition,
+    scheme: ColorScheme,
+    selected: Boolean,
+    onSelect: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val cornerRadius by androidx.compose.animation.core.animateDpAsState(
+        targetValue = if (selected) 24.dp else 14.dp,
+        animationSpec = androidx.compose.animation.core.spring(
+            dampingRatio = 0.72f,
+            stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow,
+        ),
+        label = "playPosCorner",
+    )
+    val containerColor by androidx.compose.animation.animateColorAsState(
+        targetValue = if (selected) colors.primaryContainer else colors.surfaceContainer,
+        animationSpec = androidx.compose.animation.core.spring(
+            stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow,
+        ),
+        label = "playPosBg",
+    )
+    val contentColor by androidx.compose.animation.animateColorAsState(
+        targetValue = if (selected) colors.onPrimaryContainer else colors.onSurface,
+        animationSpec = androidx.compose.animation.core.spring(
+            stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow,
+        ),
+        label = "playPosInk",
+    )
+    val borderColor by androidx.compose.animation.animateColorAsState(
+        targetValue = if (selected) colors.primary else colors.outlineVariant.copy(alpha = 0.28f),
+        animationSpec = androidx.compose.animation.core.spring(
+            stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow,
+        ),
+        label = "playPosBorder",
+    )
+    val shape = RoundedCornerShape(cornerRadius)
+    Surface(
+        selected = selected,
+        onClick = onSelect,
+        modifier = modifier.heightIn(min = 96.dp),
+        shape = shape,
+        color = containerColor,
+        contentColor = contentColor,
+        border = androidx.compose.foundation.BorderStroke(if (selected) 1.5.dp else 1.dp, borderColor),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val playColor = if (selected) colors.primary else scheme.primary.copy(alpha = 0.85f)
+                val skipColor = if (selected) {
+                    colors.onPrimaryContainer.copy(alpha = 0.28f)
+                } else {
+                    colors.onSurfaceVariant.copy(alpha = 0.28f)
+                }
+                val order = when (position) {
+                    ExpressivePlayPausePosition.LEFT -> listOf(true, false, false)
+                    ExpressivePlayPausePosition.CENTER -> listOf(false, true, false)
+                    ExpressivePlayPausePosition.RIGHT -> listOf(false, false, true)
+                }
+                order.forEach { isPlay ->
+                    if (isPlay) {
+                        Box(
+                            Modifier
+                                .weight(1.7f)
+                                .height(20.dp)
+                                .background(playColor, RoundedCornerShape(8.dp))
+                        )
+                    } else {
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .height(20.dp)
+                                .background(skipColor, CircleShape)
+                        )
+                    }
+                }
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                if (selected) {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = null,
+                        modifier = Modifier.size(15.dp),
+                        tint = contentColor,
+                    )
+                }
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    color = contentColor,
+                    maxLines = 1,
+                )
+            }
+        }
     }
 }
 
