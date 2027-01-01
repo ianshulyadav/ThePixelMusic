@@ -41,6 +41,7 @@ import com.unshoo.pixelmusic.data.repository.LyricsRepository
 import com.unshoo.pixelmusic.data.repository.MusicRepository
 import com.unshoo.pixelmusic.data.model.LyricsSourcePreference
 import com.unshoo.pixelmusic.data.model.OnlineLyricsProvider
+import com.unshoo.pixelmusic.data.model.TransitionMode
 import com.unshoo.pixelmusic.data.worker.SyncManager
 import kotlinx.collections.immutable.ImmutableList
 import com.unshoo.pixelmusic.utils.StorageInfo
@@ -102,7 +103,8 @@ data class SettingsUiState(
     val resumeOnHeadsetReconnect: Boolean = false,
     val dynamicIslandEnabled: Boolean = false,
     val showQueueHistory: Boolean = true,
-    val isCrossfadeEnabled: Boolean = false,
+    val isCrossfadeEnabled: Boolean = true,
+    val globalTransitionMode: TransitionMode = TransitionMode.AUTO,
     val hiFiModeEnabled: Boolean = false,
     val hiFiModeDeviceSupported: Boolean = true,
     val crossfadeDuration: Int = 2000,
@@ -808,6 +810,12 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             userPreferencesRepository.fullPlayerLoadingTweaksFlow.collect { tweaks ->
                 _uiState.update { it.copy(fullPlayerLoadingTweaks = tweaks) }
+            }
+        }
+
+        viewModelScope.launch {
+            userPreferencesRepository.globalTransitionSettingsFlow.collect { settings ->
+                _uiState.update { it.copy(globalTransitionMode = settings.mode) }
             }
         }
 
@@ -1672,6 +1680,30 @@ fun setBeta05CleanInstallDisclaimerDismissed(dismissed: Boolean) {
     fun setCrossfadeEnabled(enabled: Boolean) {
         viewModelScope.launch {
             userPreferencesRepository.setCrossfadeEnabled(enabled)
+        }
+    }
+
+    fun setCrossfadeOption(option: String) {
+        viewModelScope.launch {
+            when (option) {
+                "auto" -> {
+                    val current = userPreferencesRepository.globalTransitionSettingsFlow.first()
+                    userPreferencesRepository.saveGlobalTransitionSettings(
+                        current.copy(mode = TransitionMode.AUTO)
+                    )
+                    userPreferencesRepository.setCrossfadeEnabled(true)
+                }
+                "true" -> {
+                    val current = userPreferencesRepository.globalTransitionSettingsFlow.first()
+                    if (current.mode == TransitionMode.AUTO || current.mode == TransitionMode.NONE) {
+                        userPreferencesRepository.saveGlobalTransitionSettings(
+                            current.copy(mode = TransitionMode.OVERLAP)
+                        )
+                    }
+                    userPreferencesRepository.setCrossfadeEnabled(true)
+                }
+                else -> userPreferencesRepository.setCrossfadeEnabled(false)
+            }
         }
     }
 

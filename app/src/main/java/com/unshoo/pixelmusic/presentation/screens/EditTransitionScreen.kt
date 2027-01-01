@@ -105,6 +105,7 @@ fun EditTransitionScreen(
     val isPlaylistScope = uiState.playlistId != null
     val hasCustomRule = uiState.rule != null && !uiState.useGlobalDefaults
     val isCrossfadeEnabled = displayedSettings.mode != TransitionMode.NONE
+    val isAutoMode = displayedSettings.mode == TransitionMode.AUTO
 
     // Configuración para el comportamiento de la TopBar colapsable (Material 3)
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
@@ -229,7 +230,14 @@ fun EditTransitionScreen(
                 // Animación de visibilidad: Oculta controles complejos si no hay transición
                 item {
                     AnimatedVisibility(
-                        visible = isCrossfadeEnabled,
+                        visible = isAutoMode,
+                        enter = expandVertically(tween(300)) + fadeIn(tween(300)),
+                        exit = shrinkVertically(tween(300)) + fadeOut(tween(300))
+                    ) {
+                        AutoTransitionInfoCard()
+                    }
+                    AnimatedVisibility(
+                        visible = isCrossfadeEnabled && !isAutoMode,
                         enter = expandVertically(tween(300)) + fadeIn(tween(300)),
                         exit = shrinkVertically(tween(300)) + fadeOut(tween(300))
                     ) {
@@ -365,10 +373,51 @@ private fun TransitionModeSection(
 
         // Componente Toggle rediseñado: Plano, simétrico, sin sombras raras
         ExpressiveMorphingToggle(
-            options = listOf(TransitionMode.NONE, TransitionMode.OVERLAP),
+            options = listOf(TransitionMode.NONE, TransitionMode.OVERLAP, TransitionMode.AUTO),
             selectedOption = selected,
             onOptionSelected = onModeSelected
         )
+    }
+}
+
+@Composable
+private fun AutoTransitionInfoCard() {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow
+    ) {
+        Row(
+            modifier = Modifier.padding(20.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalAlignment = Alignment.Top
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .background(MaterialTheme.colorScheme.secondaryContainer, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Rounded.AutoAwesomeMotion,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = stringResource(R.string.presentation_batch_d_transition_auto_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = stringResource(R.string.presentation_batch_d_transition_auto_body),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
     }
 }
 
@@ -378,9 +427,14 @@ private fun ExpressiveMorphingToggle(
     selectedOption: TransitionMode,
     onOptionSelected: (TransitionMode) -> Unit
 ) {
-    val selectedIndex = if (selectedOption == TransitionMode.OVERLAP) 1 else 0
-    val shape = CircleShape //RoundedCornerShape(16.dp) // Menos redondeado para más estructura, o 50 para capsula
+    val normalizedSelected = when (selectedOption) {
+        TransitionMode.FADE_IN_OUT, TransitionMode.SMOOTH -> TransitionMode.OVERLAP
+        else -> selectedOption
+    }
+    val selectedIndex = options.indexOf(normalizedSelected).coerceAtLeast(0)
+    val shape = CircleShape
     val crossfadeLabel = stringResource(R.string.presentation_batch_d_transition_mode_crossfade)
+    val autoLabel = stringResource(R.string.presentation_batch_d_transition_mode_auto)
     val noneLabel = stringResource(R.string.presentation_batch_d_transition_mode_none)
 
     // Contenedor Plano con borde sutil
@@ -394,10 +448,10 @@ private fun ExpressiveMorphingToggle(
             .padding(4.dp)
     ) {
         val maxWidth = maxWidth
-        val indicatorWidth = maxWidth / 2
+        val indicatorWidth = maxWidth / options.size.coerceAtLeast(1)
 
         val indicatorOffset by animateDpAsState(
-            targetValue = if (selectedIndex == 1) indicatorWidth else 0.dp,
+            targetValue = indicatorWidth * selectedIndex,
             animationSpec = tween(durationMillis = 300),
             label = "offset"
         )
@@ -408,14 +462,18 @@ private fun ExpressiveMorphingToggle(
                 .width(indicatorWidth)
                 .fillMaxSize()
                 .offset(x = indicatorOffset)
-                .clip(CircleShape) // Un poco más pequeño que el contenedor
+                .clip(CircleShape)
                 .background(MaterialTheme.colorScheme.secondaryContainer)
         )
 
         Row(modifier = Modifier.fillMaxSize()) {
             options.forEach { mode ->
-                val isSelected = selectedOption == mode
-                val title = if (mode == TransitionMode.OVERLAP) crossfadeLabel else noneLabel
+                val isSelected = normalizedSelected == mode
+                val title = when (mode) {
+                    TransitionMode.OVERLAP, TransitionMode.FADE_IN_OUT, TransitionMode.SMOOTH -> crossfadeLabel
+                    TransitionMode.AUTO -> autoLabel
+                    TransitionMode.NONE -> noneLabel
+                }
 
                 Box(
                     modifier = Modifier

@@ -1513,15 +1513,28 @@ fun SettingsCategoryScreen(
                             }
 
                             SettingsSubsection(title = stringResource(R.string.setcat_queue_transitions)) {
+                                val selectedCrossfadeKey = when {
+                                    !uiState.isCrossfadeEnabled -> "false"
+                                    uiState.globalTransitionMode == com.unshoo.pixelmusic.data.model.TransitionMode.AUTO -> "auto"
+                                    else -> "true"
+                                }
                                 ThemeSelectorItem(
                                     label = stringResource(R.string.setcat_crossfade_label),
-                                    description = stringResource(R.string.setcat_crossfade_desc),
-                                    options = mapOf("true" to stringResource(R.string.label_enabled), "false" to stringResource(R.string.label_disabled)),
-                                    selectedKey = if (uiState.isCrossfadeEnabled) "true" else "false",
-                                    onSelectionChanged = { settingsViewModel.setCrossfadeEnabled(it.toBoolean()) },
+                                    description = if (selectedCrossfadeKey == "auto") {
+                                        stringResource(R.string.setcat_crossfade_auto_desc)
+                                    } else {
+                                        stringResource(R.string.setcat_crossfade_desc)
+                                    },
+                                    options = mapOf(
+                                        "false" to stringResource(R.string.label_disabled),
+                                        "true" to stringResource(R.string.label_enabled),
+                                        "auto" to stringResource(R.string.setcat_crossfade_auto),
+                                    ),
+                                    selectedKey = selectedCrossfadeKey,
+                                    onSelectionChanged = { settingsViewModel.setCrossfadeOption(it) },
                                     leadingIcon = { Icon(painterResource(R.drawable.rounded_align_justify_space_even_24), null, tint = MaterialTheme.colorScheme.secondary) }
                                 )
-                                if (uiState.isCrossfadeEnabled) {
+                                if (selectedCrossfadeKey == "true") {
                                     SliderSettingsItem(
                                         label = stringResource(R.string.setcat_crossfade_duration),
                                         value = uiState.crossfadeDuration.toFloat(),

@@ -107,7 +107,10 @@
     <string name="presentation_batch_d_transition_style_title">Transition Style</string>
     <string name="presentation_batch_d_transition_style_subtitle">How tracks blend together</string>
     <string name="presentation_batch_d_transition_mode_crossfade">Crossfade</string>
+    <string name="presentation_batch_d_transition_mode_auto">Auto</string>
     <string name="presentation_batch_d_transition_mode_none">None</string>
+    <string name="presentation_batch_d_transition_auto_title">Adaptive transitions</string>
+    <string name="presentation_batch_d_transition_auto_body">Adjusts overlap length and curves from each track\'s length, genre, and album sequence, and trims dead silence on local or cached files. Podcasts and consecutive album tracks stay gapless.</string>
     <string name="presentation_batch_d_transition_duration_title">Transition Duration</string>
     <string name="presentation_batch_d_transition_duration_subtitle_format">%1$ds total overlap</string>
     <string name="presentation_batch_d_transition_reset_cd">Reset</string>

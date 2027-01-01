@@ -248,7 +248,9 @@
     <string name="setcat_headphones_resume_subtitle">Resume playback automatically when headphones reconnect.</string>
     <string name="setcat_queue_transitions">Queue and Transitions</string>
     <string name="setcat_crossfade_label">Crossfade</string>
-    <string name="setcat_crossfade_desc">Enable smooth transition between songs.</string>
+    <string name="setcat_crossfade_desc">Choose manual, automatic, or off for song transitions.</string>
+    <string name="setcat_crossfade_auto">Automatic</string>
+    <string name="setcat_crossfade_auto_desc">Adapts duration, curves, and silence trimming to each song pair. Podcasts and consecutive album tracks stay gapless.</string>
     <string name="setcat_crossfade_duration">Crossfade Duration</string>
     <string name="setcat_hifi_mode_title">Hi-Fi Mode</string>
     <string name="setcat_hifi_mode_subtitle_supported">Float 32-bit audio output. Disable if playback stutters on your device.</string>
