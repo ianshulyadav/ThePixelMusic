@@ -163,17 +163,19 @@ class StreamQualityRaceTest {
 
     @Test
     fun slewSpeedFactorNudgesInBothDirectionsAndLocksNearZero() {
+        assertEquals(100L, SEAMLESS_SWAP_AUTO_MAX_DRIFT_MS)
+        assertEquals(0L, SEAMLESS_SWAP_RENDEZVOUS_LEAD_MS)
         assertEquals(1f, sourceSlewSpeedFactor(0L), 0.0001f)
         assertEquals(1f, sourceSlewSpeedFactor(4L), 0.0001f)
         assertEquals(1f, sourceSlewSpeedFactor(-4L), 0.0001f)
-        assertEquals(1.025f, sourceSlewSpeedFactor(10L), 0.0001f)
-        assertEquals(0.975f, sourceSlewSpeedFactor(-10L), 0.0001f)
-        assertEquals(1.05f, sourceSlewSpeedFactor(25L), 0.0001f)
-        assertEquals(0.95f, sourceSlewSpeedFactor(-25L), 0.0001f)
-        assertEquals(1.08f, sourceSlewSpeedFactor(80L), 0.0001f)
-        assertEquals(0.92f, sourceSlewSpeedFactor(-80L), 0.0001f)
-        assertEquals(1.12f, sourceSlewSpeedFactor(150L), 0.0001f)
-        assertEquals(0.88f, sourceSlewSpeedFactor(-150L), 0.0001f)
+        assertEquals(1.012f, sourceSlewSpeedFactor(10L), 0.0001f)
+        assertEquals(0.988f, sourceSlewSpeedFactor(-10L), 0.0001f)
+        assertEquals(1.025f, sourceSlewSpeedFactor(25L), 0.0001f)
+        assertEquals(0.975f, sourceSlewSpeedFactor(-25L), 0.0001f)
+        assertEquals(1.05f, sourceSlewSpeedFactor(80L), 0.0001f)
+        assertEquals(0.95f, sourceSlewSpeedFactor(-80L), 0.0001f)
+        assertEquals(1.08f, sourceSlewSpeedFactor(150L), 0.0001f)
+        assertEquals(0.92f, sourceSlewSpeedFactor(-150L), 0.0001f)
     }
 
     @Test

@@ -72,9 +72,11 @@ private suspend fun Deferred<String?>.awaitOrNull(): String? = try {
 
 internal const val SEAMLESS_SWAP_DURATION_TOLERANCE_MS = 2_000L
 internal const val SEAMLESS_SWAP_ALIGNED_DRIFT_MS = 40L
-internal const val SEAMLESS_SWAP_AUTO_MAX_DRIFT_MS = 20L
+// When Bluetooth/AudioTrack jitter leaves 41..100ms residual drift, sourceSwapFadeDurationMs
+// drops to the 96ms complementary smoothstep fade instead of staying stuck on lossy audio.
+internal const val SEAMLESS_SWAP_AUTO_MAX_DRIFT_MS = 100L
 // Separate AudioTrack clock readouts jump in ~20-45ms bursts during a live fade even when locked.
-internal const val SEAMLESS_SWAP_MID_FADE_DRIFT_MS = 80L
+internal const val SEAMLESS_SWAP_MID_FADE_DRIFT_MS = 140L
 internal const val SEAMLESS_SWAP_ALIGNED_FADE_MS = 320L
 internal const val SEAMLESS_SWAP_UNALIGNED_FADE_MS = 96L
 
@@ -119,7 +121,9 @@ internal const val SEAMLESS_SWAP_MAX_LEAD_MS = 1_500L
 internal const val SEAMLESS_SWAP_AUTO_PREROLL_MS = 5_500L
 internal const val SEAMLESS_SWAP_MANUAL_PREROLL_MS = 3_500L
 internal const val SEAMLESS_SWAP_PREROLL_TAIL_GUARD_MS = 5_000L
-internal const val SEAMLESS_SWAP_RENDEZVOUS_LEAD_MS = 120L
+// On-device Bluetooth logs showed a 120ms pre-trigger consistently started incoming 126-179ms ahead
+// of outgoing, causing SonicAudioProcessor overshoot during slew. Trigger at rendezvous instead.
+internal const val SEAMLESS_SWAP_RENDEZVOUS_LEAD_MS = 0L
 
 /**
  * Picks a future timestamp ahead of [outgoingPosMs] so a remote replacement stream can buffer
@@ -150,10 +154,10 @@ internal fun sourceSlewSpeedFactor(driftMs: Long): Float {
     val absDrift = kotlin.math.abs(driftMs)
     val mag = when {
         absDrift <= 4L -> return 1f
-        absDrift >= 120L -> 0.12f
-        absDrift >= 40L -> 0.08f
-        absDrift >= 16L -> 0.05f
-        else -> 0.025f
+        absDrift >= 120L -> 0.08f
+        absDrift >= 40L -> 0.05f
+        absDrift >= 16L -> 0.025f
+        else -> 0.012f
     }
     return if (driftMs > 0L) 1f + mag else 1f - mag
 }

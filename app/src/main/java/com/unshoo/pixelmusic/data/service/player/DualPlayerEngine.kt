@@ -1969,15 +1969,40 @@ class DualPlayerEngine @Inject constructor(
                     if (isPremiumUpgrade) "YouTube Premium upgrade" else "lossless upgrade",
                     youtubeId,
                 )
-                swapActiveSourceSeamlessly(
+                val upgradeReason = if (isPremiumUpgrade) "background YouTube Premium upgrade" else "background lossless upgrade"
+                var durationMismatch = false
+                val swapped = swapActiveSourceSeamlessly(
                     mediaId = target.first,
                     videoId = youtubeId,
                     replacement = target.second,
                     upgradedUri = target.third,
-                    reason = if (isPremiumUpgrade) "background YouTube Premium upgrade" else "background lossless upgrade",
+                    reason = upgradeReason,
                     cancelPendingUpgrades = false,
                     abortOnDurationMismatch = true,
+                    onDurationMismatch = { durationMismatch = true },
                 )
+                if (!swapped && !durationMismatch) {
+                    delay(2_500L)
+                    val stillSameTrack = withContext(Dispatchers.Main.immediate) {
+                        !isReleased && ::playerA.isInitialized &&
+                            playerA.currentMediaItem?.mediaId == target.first &&
+                            !LosslessStreamResolver.isLosslessUri(
+                                playerA.currentMediaItem?.localConfiguration?.uri?.toString().orEmpty(),
+                            )
+                    }
+                    if (stillSameTrack) {
+                        Timber.tag("DualPlayerEngine").i("Retrying %s once for %s", upgradeReason, youtubeId)
+                        swapActiveSourceSeamlessly(
+                            mediaId = target.first,
+                            videoId = youtubeId,
+                            replacement = target.second,
+                            upgradedUri = target.third,
+                            reason = "$upgradeReason (retry)",
+                            cancelPendingUpgrades = false,
+                            abortOnDurationMismatch = true,
+                        )
+                    }
+                }
             } finally {
                 losslessDeferred.cancel()
                 pendingQualityUpgradeJobs.remove(youtubeId, job)
@@ -2000,6 +2025,7 @@ class DualPlayerEngine @Inject constructor(
         reason: String = "source swap",
         cancelPendingUpgrades: Boolean = true,
         abortOnDurationMismatch: Boolean = false,
+        onDurationMismatch: (() -> Unit)? = null,
     ): Boolean = withContext(Dispatchers.Main.immediate) {
         if (cancelPendingUpgrades) cancelQualityUpgradesExcept(null)
         if (isReleased || !::playerA.isInitialized || transitionRunning || activeSourceSwapInProgress || skipFadeActive) {
@@ -2076,6 +2102,7 @@ class DualPlayerEngine @Inject constructor(
             outDurationMs = outgoingPlayer.duration
             inDurationMs = incomingPlayer.duration
             if (abortOnDurationMismatch && shouldAbortAutoSwapForDurationMismatch(outDurationMs, inDurationMs)) {
+                onDurationMismatch?.invoke()
                 Timber.tag("DualPlayerEngine").i(
                     "Seamless %s aborted for %s: duration mismatch (out=%dms, in=%dms)",
                     reason,
@@ -2217,7 +2244,7 @@ class DualPlayerEngine @Inject constructor(
                                 d < 0L -> -1
                                 else -> 0
                             }
-                            if (kotlin.math.abs(d) <= 5L || (sign != 0 && sign != lastSign)) break
+                            if (kotlin.math.abs(d) <= 8L || (sign != 0 && sign != lastSign)) break
                             // SonicAudioProcessor + AudioTrack lag behind playbackParameters changes;
                             // give the slew enough time to reflect in currentPosition before stalling out.
                             if (SystemClock.elapsedRealtime() - passStartAt > 2_200L &&
@@ -2240,7 +2267,7 @@ class DualPlayerEngine @Inject constructor(
                             incomingPlayer.playbackParameters = params
                         }
                     }
-                    delay(96L)
+                    delay(180L)
                     if (!bothPlaying()) {
                         Timber.tag("DualPlayerEngine").i("Seamless %s aborted: state changed after slew for %s", reason, videoId)
                         return@withContext false
