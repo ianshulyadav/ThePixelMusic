@@ -77,4 +77,21 @@ class SpotifyAccountParsingTest {
         track.put("uri", "spotify:episode:abc")
         assertNull(parseSpotifyTrack(JSONObject().put("track", track)))
     }
+
+    @Test
+    fun parseSpotifyCanvasUrlExtractsHttpsVideoLoopOnly() {
+        val valid = JSONObject("""{"data":{"trackUnion":{"canvas":{"type":"VIDEO_LOOPING","url":"https://canvaz.scdn.co/upload/artist/video.cnvs.mp4"}}}}""")
+        assertEquals("https://canvaz.scdn.co/upload/artist/video.cnvs.mp4", parseSpotifyCanvasUrl(valid))
+
+        val imageOnly = JSONObject("""{"data":{"trackUnion":{"canvas":{"type":"IMAGE","url":"https://canvaz.scdn.co/upload/artist/still.jpg"}}}}""")
+        assertNull(parseSpotifyCanvasUrl(imageOnly))
+
+        val insecure = JSONObject("""{"data":{"trackUnion":{"canvas":{"type":"VIDEO_LOOPING","url":"http://canvaz.scdn.co/video.mp4"}}}}""")
+        assertNull(parseSpotifyCanvasUrl(insecure))
+
+        val withErrors = JSONObject("""{"errors":[{"message":"PersistedQueryNotFound"}],"data":{"trackUnion":{"canvas":{"url":"https://canvaz.scdn.co/video.mp4"}}}}""")
+        assertNull(parseSpotifyCanvasUrl(withErrors))
+
+        assertNull(parseSpotifyCanvasUrl(JSONObject("""{"data":{"trackUnion":{}}}""")))
+    }
 }

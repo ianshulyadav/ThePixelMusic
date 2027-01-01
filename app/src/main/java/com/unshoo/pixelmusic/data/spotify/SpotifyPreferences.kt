@@ -119,6 +119,10 @@ class SpotifyPreferences @Inject constructor(
         prefs[LYRICS_ENABLED_KEY] ?: true
     }
 
+    val canvasEnabled: Flow<Boolean> = prefsFlow.map { prefs ->
+        prefs[CANVAS_ENABLED_KEY] ?: false
+    }
+
     suspend fun spotifyRetryAt(): Long = prefsFlow.first()[RETRY_AT_KEY] ?: 0L
 
     suspend fun deferSpotifyUntil(time: Long) {
@@ -165,6 +169,10 @@ class SpotifyPreferences @Inject constructor(
 
     suspend fun setLyricsEnabled(enabled: Boolean) {
         dataStore.edit { it[LYRICS_ENABLED_KEY] = enabled }
+    }
+
+    suspend fun setCanvasEnabled(enabled: Boolean) {
+        dataStore.edit { it[CANVAS_ENABLED_KEY] = enabled }
     }
 
     suspend fun getOrCreateDeviceId(): String {
@@ -293,5 +301,6 @@ class SpotifyPreferences @Inject constructor(
         val SYNC_PLAYLISTS_LIKES_KEY = booleanPreferencesKey("spotify_sync_playlists_likes")
         val SEEDING_ENABLED_KEY = booleanPreferencesKey("spotify_seeding_enabled")
         val LYRICS_ENABLED_KEY = booleanPreferencesKey("spotify_lyrics_enabled")
+        val CANVAS_ENABLED_KEY = booleanPreferencesKey("spotify_canvas_enabled")
     }
 }

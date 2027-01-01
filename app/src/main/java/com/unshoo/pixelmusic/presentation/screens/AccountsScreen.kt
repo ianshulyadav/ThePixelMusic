@@ -253,6 +253,7 @@ fun AccountsScreen(
                 val syncPlaylistsAndLikes by viewModel.spotifySyncPlaylistsAndLikes.collectAsStateWithLifecycle()
                 val seedingEnabled by viewModel.spotifySeedingEnabled.collectAsStateWithLifecycle()
                 val lyricsEnabled by viewModel.spotifyLyricsEnabled.collectAsStateWithLifecycle()
+                val canvasEnabled by viewModel.spotifyCanvasEnabled.collectAsStateWithLifecycle()
 
                 SpotifyAccountCard(
                     account = spotifyAccount,
@@ -262,9 +263,11 @@ fun AccountsScreen(
                     syncPlaylistsAndLikes = syncPlaylistsAndLikes,
                     seedingEnabled = seedingEnabled,
                     lyricsEnabled = lyricsEnabled,
+                    canvasEnabled = canvasEnabled,
                     onToggleSyncPlaylistsAndLikes = { viewModel.toggleSpotifySyncPlaylistsAndLikes(it) },
                     onToggleSeedingEnabled = { viewModel.toggleSpotifySeedingEnabled(it) },
                     onToggleLyricsEnabled = { viewModel.toggleSpotifyLyricsEnabled(it) },
+                    onToggleCanvasEnabled = { viewModel.toggleSpotifyCanvasEnabled(it) },
                     onSignIn = { onOpenSpotifyAuth() },
                     onSync = { playlistViewModel.syncSpotifyLibrary() },
                     onLogout = { viewModel.logout(ExternalServiceAccount.SPOTIFY) }
@@ -1122,9 +1125,11 @@ private fun SpotifyAccountCard(
     syncPlaylistsAndLikes: Boolean,
     seedingEnabled: Boolean,
     lyricsEnabled: Boolean,
+    canvasEnabled: Boolean,
     onToggleSyncPlaylistsAndLikes: (Boolean) -> Unit,
     onToggleSeedingEnabled: (Boolean) -> Unit,
     onToggleLyricsEnabled: (Boolean) -> Unit,
+    onToggleCanvasEnabled: (Boolean) -> Unit,
     onSignIn: () -> Unit,
     onSync: () -> Unit,
     onLogout: () -> Unit
@@ -1207,7 +1212,7 @@ private fun SpotifyAccountCard(
                             text = if (isConnected) {
                                 account.accountLabel
                             } else {
-                                "Playlists, Liked Songs, seeding & lyrics"
+                                "Playlists, Liked Songs, seeding, lyrics & canvas"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = Color.White.copy(alpha = 0.85f),
@@ -1247,7 +1252,7 @@ private fun SpotifyAccountCard(
                     ) {
                         HorizontalDivider(color = Color.White.copy(alpha = 0.2f))
                         Text(
-                            text = "Sync, seeding & lyrics",
+                            text = "Sync, seeding, lyrics & canvas",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             color = Color.White
@@ -1269,6 +1274,12 @@ private fun SpotifyAccountCard(
                             subtitle = "Fetch line-synced or plain lyrics using your signed-in Spotify account (priority is set in Settings → Library → Online lyrics order).",
                             checked = lyricsEnabled,
                             onCheckedChange = onToggleLyricsEnabled
+                        )
+                        SpotifyOptionToggleRow(
+                            title = "Spotify canvas",
+                            subtitle = "Use your signed-in Spotify account for looping Canvas videos instead of artwork.boidu.dev (when Canvas videos is enabled in Settings).",
+                            checked = canvasEnabled,
+                            onCheckedChange = onToggleCanvasEnabled
                         )
                         TextButton(onClick = onSignIn) {
                             Text("Manage Spotify session", color = Color.White)

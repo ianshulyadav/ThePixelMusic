@@ -6,6 +6,7 @@ import com.unshoo.pixelmusic.data.network.canvas.CanvasApiService
 import com.unshoo.pixelmusic.data.preferences.CANVAS_MODE_APPLE_ONLY
 import com.unshoo.pixelmusic.data.preferences.CANVAS_MODE_BOTH
 import com.unshoo.pixelmusic.data.preferences.CANVAS_MODE_SPOTIFY_ONLY
+import com.unshoo.pixelmusic.data.spotify.SpotifyAccountRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -24,7 +25,8 @@ import javax.inject.Singleton
  */
 @Singleton
 class CanvasRepository @Inject constructor(
-    private val api: CanvasApiService
+    private val api: CanvasApiService,
+    private val spotifyAccountRepository: SpotifyAccountRepository
 ) {
     private sealed interface Entry {
         data class Found(val videoUrl: String) : Entry
@@ -55,32 +57,59 @@ class CanvasRepository @Inject constructor(
         val cleanArtist = primaryArtist(artist)
         if (cleanTitle.isEmpty() || cleanArtist.isEmpty()) return null
 
-        // Mode and order are part of the key: changing them in settings must not reuse another answer.
-        val key = "${cleanTitle.lowercase(Locale.ROOT)}|${cleanArtist.lowercase(Locale.ROOT)}|$mode|$spotifyFirst"
+        val useAccountCanvas = try {
+            spotifyAccountRepository.shouldUseAccountCanvas()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
+        }
+
+        // Mode, order, and account-canvas toggle are part of the key so changes apply immediately.
+        val key = "${cleanTitle.lowercase(Locale.ROOT)}|${cleanArtist.lowercase(Locale.ROOT)}|$mode|$spotifyFirst|$useAccountCanvas"
         cache.get(key)?.let { return (it as? Entry.Found)?.videoUrl }
-        if (System.currentTimeMillis() < pausedUntilMillis) return null
+        if (!useAccountCanvas && System.currentTimeMillis() < pausedUntilMillis) return null
 
         val cleanAlbum = cleanAlbum(album)
         val durationSeconds = (durationMillis / 1000).takeIf { it > 0 }
-        // Apple Music animated album cover: square, up to 2160x2160. Prefer the HLS playlist (the
-        // player picks a suitable variant) over the single full-size MP4.
-        val apple: suspend () -> Lookup = {
-            lookup {
-                api.findAnimatedArtwork(cleanTitle, cleanArtist, cleanAlbum, durationSeconds)
-                    .map { it.animated ?: it.videoUrl }
+        val sources: List<suspend () -> Lookup> = if (useAccountCanvas) {
+            // When Spotify canvas is enabled, use only the signed-in Spotify account and never call artwork.boidu.dev.
+            listOf {
+                try {
+                    when (val res = spotifyAccountRepository.fetchCanvasUrl(cleanTitle, cleanArtist, durationMillis)) {
+                        is SpotifyAccountRepository.SpotifyCanvasLookup.Found ->
+                            res.url.takeIf { it.startsWith("https://") }?.let(Lookup::Found) ?: Lookup.None
+                        SpotifyAccountRepository.SpotifyCanvasLookup.None -> Lookup.None
+                        SpotifyAccountRepository.SpotifyCanvasLookup.Unavailable -> Lookup.Unknown
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.d(TAG, "Spotify account canvas lookup failed: ${e.message}")
+                    Lookup.Unknown
+                }
             }
-        }
-        // Spotify Canvas: portrait 720x1280 loop made for the track.
-        val spotify: suspend () -> Lookup = {
-            lookup {
-                api.findCanvas(cleanTitle, cleanArtist, cleanAlbum, durationSeconds)
-                    .map { it.videoUrl }
+        } else {
+            // Apple Music animated album cover: square, up to 2160x2160. Prefer the HLS playlist (the
+            // player picks a suitable variant) over the single full-size MP4.
+            val apple: suspend () -> Lookup = {
+                lookup {
+                    api.findAnimatedArtwork(cleanTitle, cleanArtist, cleanAlbum, durationSeconds)
+                        .map { it.animated ?: it.videoUrl }
+                }
             }
-        }
-        val sources = when (mode) {
-            CANVAS_MODE_APPLE_ONLY -> listOf(apple)
-            CANVAS_MODE_SPOTIFY_ONLY -> listOf(spotify)
-            else -> if (spotifyFirst) listOf(spotify, apple) else listOf(apple, spotify)
+            // Spotify Canvas via artwork.boidu.dev when the signed-in Spotify canvas toggle is off.
+            val spotify: suspend () -> Lookup = {
+                lookup {
+                    api.findCanvas(cleanTitle, cleanArtist, cleanAlbum, durationSeconds)
+                        .map { it.videoUrl }
+                }
+            }
+            when (mode) {
+                CANVAS_MODE_APPLE_ONLY -> listOf(apple)
+                CANVAS_MODE_SPOTIFY_ONLY -> listOf(spotify)
+                else -> if (spotifyFirst) listOf(spotify, apple) else listOf(apple, spotify)
+            }
         }
 
         return withContext(Dispatchers.IO) {

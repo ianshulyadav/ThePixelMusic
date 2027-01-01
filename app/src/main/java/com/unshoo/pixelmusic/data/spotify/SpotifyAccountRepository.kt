@@ -332,6 +332,79 @@ class SpotifyAccountRepository @Inject constructor(
         }
     }
 
+    suspend fun shouldUseAccountCanvas(): Boolean =
+        preferences.isConnected.first() && preferences.canvasEnabled.first()
+
+    /**
+     * Fetches the looping Canvas video URL for a track directly from Spotify's Pathfinder
+     * `canvas` operation using the user's own signed-in Spotify session.
+     */
+    suspend fun fetchCanvasUrl(
+        title: String,
+        artist: String,
+        durationMs: Long,
+    ): SpotifyCanvasLookup = withContext(Dispatchers.IO) {
+        val enabled = preferences.canvasEnabled.first()
+        val connected = preferences.isConnected.first()
+        if (title.isBlank() || librarySync.isLocked || !enabled || !connected) {
+            android.util.Log.d("SpotifyCanvas", "skip: blank=${title.isBlank()} locked=${librarySync.isLocked} enabled=$enabled connected=$connected")
+            return@withContext SpotifyCanvasLookup.Unavailable
+        }
+        val token = authRepository.getPersonalToken() ?: return@withContext SpotifyCanvasLookup.Unavailable
+        val clientToken = authRepository.getClientToken()?.takeIf { it.isNotBlank() }
+            ?: return@withContext SpotifyCanvasLookup.Unavailable
+        val parsedTrack = SpotifyParsedTrack(title, artist, durationMs)
+        val candidateQueries = spotifySeedQueries(title, artist)
+        try {
+            checkCooldown()
+            val trackId = searchTrackIdViaPathfinder(
+                parsedSeedTrack = parsedTrack,
+                candidateQueries = candidateQueries,
+                token = token,
+                clientToken = clientToken,
+            ) ?: return@withContext SpotifyCanvasLookup.None
+            val hash = SpotifyWebPlayer.operationHash(okHttpClient, SpotifyWebPlayer.CANVAS_OPERATION)
+                ?: run {
+                    android.util.Log.d("SpotifyCanvas", "missing live hash for '${SpotifyWebPlayer.CANVAS_OPERATION}'")
+                    return@withContext SpotifyCanvasLookup.Unavailable
+                }
+            val payload = JSONObject()
+                .put("operationName", SpotifyWebPlayer.CANVAS_OPERATION)
+                .put("variables", JSONObject().put("trackUri", "spotify:track:$trackId"))
+                .put(
+                    "extensions",
+                    JSONObject().put(
+                        "persistedQuery",
+                        JSONObject()
+                            .put("version", 1)
+                            .put("sha256Hash", hash),
+                    ),
+                )
+            val body = postPathfinder(payload, token, clientToken, maxRetries = 0)
+            val root = JSONObject(body)
+            if ((root.optJSONArray("errors")?.length() ?: 0) > 0) {
+                return@withContext SpotifyCanvasLookup.Unavailable
+            }
+            val url = parseSpotifyCanvasUrl(root)
+            android.util.Log.d("SpotifyCanvas", "canvas lookup for $trackId found=${url != null}")
+            if (url != null) SpotifyCanvasLookup.Found(url) else SpotifyCanvasLookup.None
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: SpotifySyncStopped) {
+            android.util.Log.w("SpotifyCanvas", "stopped status=${e.statusCode} hard=${e.isHardStop}: ${e.message}")
+            SpotifyCanvasLookup.Unavailable
+        } catch (e: Exception) {
+            android.util.Log.d("SpotifyCanvas", "lookup failed: ${e.message}")
+            SpotifyCanvasLookup.Unavailable
+        }
+    }
+
+    sealed interface SpotifyCanvasLookup {
+        data class Found(val url: String) : SpotifyCanvasLookup
+        data object None : SpotifyCanvasLookup
+        data object Unavailable : SpotifyCanvasLookup
+    }
+
     data class SpotifyUserProfile(
         val displayName: String?,
         val avatarUrl: String?,
@@ -1128,6 +1201,19 @@ private fun extractRadioImageUrl(obj: JSONObject, meta: JSONObject?): String {
         normalizeSpotifyImageUrl(meta?.optString(key)).takeIf { it.isNotBlank() }?.let { return it }
     }
     return ""
+}
+
+internal fun parseSpotifyCanvasUrl(root: JSONObject): String? {
+    if ((root.optJSONArray("errors")?.length() ?: 0) > 0) return null
+    val canvas = root.optJSONObject("data")
+        ?.optJSONObject("trackUnion")
+        ?.optJSONObject("canvas")
+        ?: return null
+    val type = canvas.optString("type").trim()
+    if (type.isNotBlank() && type.equals("IMAGE", ignoreCase = true)) return null
+    return canvas.optString("url")
+        .trim()
+        .takeIf { it.startsWith("https://") }
 }
 
 internal fun parseSpotifyColorLyrics(root: JSONObject): String? {
