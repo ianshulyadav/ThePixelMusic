@@ -311,9 +311,24 @@ class LyricsRepositoryImpl @Inject constructor(
 
         if (!forceRefresh) {
             loadStoredLyrics(song, cacheKey, includeMemoryCache = false)?.let { stored ->
-                lyricsCache.put(cacheKey, stored.first)
+                val storedLyrics = stored.first
+                val shouldTrySyncUpgrade = sourcePreference == LyricsSourcePreference.API_FIRST &&
+                    lyricsQualityTier(storedLyrics) == TIER_PLAIN &&
+                    isRemoteStoredLyrics(song) &&
+                    !lyricsBackoff.isSuppressed("sync_upgrade:${song.id}")
+                if (shouldTrySyncUpgrade) {
+                    val upgraded = runCatching { fetchFromRemoteProviders(song) }.getOrNull()
+                    if (upgraded != null && upgraded.isValid() && lyricsQualityTier(upgraded) > TIER_PLAIN) {
+                        Log.d(TAG, "===== UPGRADED STORED STATIC LYRICS TO SYNCED (${upgraded.provider}) =====")
+                        lyricsCache.put(cacheKey, upgraded)
+                        saveLocalLyricsJson(song, upgraded)
+                        return@withContext upgraded
+                    }
+                    lyricsBackoff.markFailed("sync_upgrade:${song.id}", LyricsProviderBackoff.TTL_NOT_FOUND_MS)
+                }
+                lyricsCache.put(cacheKey, storedLyrics)
                 Log.d(TAG, "===== RETURNING STORED LYRICS WITHOUT REMOTE FETCH =====")
-                return@withContext stored.first
+                return@withContext storedLyrics
             }
         }
 
@@ -1539,6 +1554,15 @@ class LyricsRepositoryImpl @Inject constructor(
         null
     }
 
+    private suspend fun isRemoteStoredLyrics(song: Song): Boolean = withContext(Dispatchers.IO) {
+        if (!song.lyrics.isNullOrBlank()) return@withContext false
+        val entity = song.id.toLongOrNull()?.let { lyricsDao.getLyrics(it) }
+        if (entity != null && entity.content.isNotBlank()) {
+            return@withContext entity.source == "remote" || entity.source?.startsWith(REMOTE_SOURCE_PREFIX) == true
+        }
+        return@withContext readLyricsJsonCache(song)?.hasLyrics() == true
+    }
+
     private fun parseStoredLyrics(rawLyrics: String, provider: String? = null): Lyrics? {
         val parsedLyrics = LyricsUtils.parseLyrics(rawLyrics)
         return parsedLyrics
@@ -1701,9 +1725,10 @@ class LyricsRepositoryImpl @Inject constructor(
                 val body = httpGet("https://api.zarz.moe/apple-music/lyrics?id=$id&v=1", timeoutMs = 4500L) ?: return@withContext null
                 val raw = ZarzLyrics.parse(org.json.JSONObject(body)) ?: return@withContext null
                 val parsed = parsedProviderLyrics(raw, ZarzLyrics.NAME) ?: return@withContext null
+                val isSynced = !parsed.lyrics.synced.isNullOrEmpty()
                 val record = LrcLibResponse(-1, row.optString("trackName"), row.optString("artistName"),
                     row.optString("collectionName"), row.optLong("trackTimeMillis") / 1000.0,
-                    raw.takeUnless { it.startsWith("[") }, raw.takeIf { it.startsWith("[") })
+                    raw.takeUnless { isSynced }, raw.takeIf { isSynced })
                 LyricsSearchResult(record, parsed.lyrics.copy(provider = ZarzLyrics.NAME), raw)
             } catch (e: CancellationException) {
                 throw e
@@ -1734,14 +1759,15 @@ class LyricsRepositoryImpl @Inject constructor(
         artist: String?,
         song: Song?
     ): LyricsSearchResult {
+        val isSynced = !lyrics.synced.isNullOrEmpty()
         val record = LrcLibResponse(
             id = -1,
             name = song?.title?.ifBlank { title } ?: title,
             artistName = song?.displayArtist?.ifBlank { artist.orEmpty() } ?: artist.orEmpty(),
             albumName = song?.album.orEmpty(),
             duration = (song?.duration ?: 0L) / 1000.0,
-            plainLyrics = raw.takeUnless { it.startsWith("[") },
-            syncedLyrics = raw.takeIf { it.startsWith("[") }
+            plainLyrics = raw.takeUnless { isSynced },
+            syncedLyrics = raw.takeIf { isSynced }
         )
         return LyricsSearchResult(record, lyrics.copy(provider = providerName), raw)
     }
@@ -1772,7 +1798,12 @@ class LyricsRepositoryImpl @Inject constructor(
             .joinToString(" ")
         val targetSong = song ?: syntheticQuerySong(title, artist)
         val order = OnlineLyricsProvider.parseOrder(onlineLyricsOrder.first())
-        val match = firstOnlineMatch(order) { provider ->
+        val match = bestOnlineMatch(
+            order = order,
+            targetTier = TIER_WORD_SYNCED,
+            tier = { (_, results) -> results.maxOfOrNull { lyricsQualityTier(it.lyrics) } ?: 0 },
+            skip = { provider, hasMatch -> provider == OnlineLyricsProvider.YOUTUBE_MUSIC && hasMatch },
+        ) { provider ->
             when (provider) {
                 OnlineLyricsProvider.LRCLIB -> searchLrcLib().onFailure { failure = it }.getOrNull()
                 OnlineLyricsProvider.LRC_RED -> lrcRed(title, artist, song)?.let { query to listOf(it) }
@@ -1792,7 +1823,7 @@ class LyricsRepositoryImpl @Inject constructor(
                 OnlineLyricsProvider.YOUTUBE_MUSIC -> if (song == null) null else {
                     safeProviderSearch(query, title, artist, song) { fetchFromYouTubeMusic(song) }
                 }
-            }
+            }?.let { (q, results) -> q to results.sortedByDescending { lyricsQualityTier(it.lyrics) } }
         }
         return if (match != null) Result.success(match) else Result.failure(failure ?: NoLyricsFoundException())
     }
@@ -1858,7 +1889,7 @@ class LyricsRepositoryImpl @Inject constructor(
                     val hasSynced = !response.syncedLyrics.isNullOrEmpty()
                     LogUtils.d(this@LyricsRepositoryImpl, "  Found: ${response.name} by ${response.artistName} (synced: $hasSynced)")
                     LyricsSearchResult(response, parsedLyrics, rawLyrics)
-                }
+                }.sortedByDescending { lyricsQualityTier(it.lyrics) }
 
                 if (results.isNotEmpty()) {
                     val syncedCount = results.count { !it.record.syncedLyrics.isNullOrEmpty() }
@@ -1922,7 +1953,7 @@ class LyricsRepositoryImpl @Inject constructor(
                 if (!parsed.isValid()) return@mapNotNull null
 
                 LyricsSearchResult(response, parsed, rawLyrics)
-            }.sortedByDescending { !it.record.syncedLyrics.isNullOrEmpty() }
+            }.sortedByDescending { lyricsQualityTier(it.lyrics) }
 
             if (results.isEmpty()) {
                 Result.failure(NoLyricsFoundException(query))

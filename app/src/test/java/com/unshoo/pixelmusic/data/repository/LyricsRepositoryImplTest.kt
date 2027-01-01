@@ -263,6 +263,92 @@ class LyricsRepositoryImplTest {
         coVerify(exactly = 1) { lyricsDao.insert(any()) }
     }
 
+    @Test
+    fun getLyrics_apiFirst_upgradesStoredRemoteStaticLyricsToSynced() = runTest {
+        val apiService = mockk<LrcLibApiService>(relaxed = true)
+        val lyricsDao = mockk<LyricsDao>(relaxed = true)
+        val spotifyRepo = mockk<com.unshoo.pixelmusic.data.spotify.SpotifyAccountRepository>(relaxed = true)
+        coEvery { lyricsDao.getLyrics(105L) } returns LyricsEntity(
+            songId = 105L,
+            content = "Static line one\nStatic line two",
+            isSynced = false,
+            source = "remote:YouTube Music"
+        )
+        coEvery { apiService.searchLyrics(any(), any(), any(), any()) } returns emptyArray()
+        coEvery { spotifyRepo.fetchLyrics(any(), any(), any()) } returns "[00:01.00]Synced line"
+
+        val repository = LyricsRepositoryImpl(
+            context = testContext(),
+            lrcLibApiService = apiService,
+            lyricsDao = lyricsDao,
+            okHttpClient = mockk<OkHttpClient>(relaxed = true),
+            onlineLyricsOrder = kotlinx.coroutines.flow.flowOf("spotify,lrclib"),
+            spotifyAccountRepository = spotifyRepo
+        )
+        val song = testSong(id = "105", title = "Upgrade Me", artist = "Artist", duration = 180_000L)
+
+        val lyrics = repository.getLyrics(song, LyricsSourcePreference.API_FIRST)
+
+        assertThat(lyrics).isNotNull()
+        assertThat(lyrics!!.synced).isNotEmpty()
+        assertThat(lyrics.provider).isEqualTo("Spotify")
+        coVerify(atLeast = 1) { lyricsDao.insert(match { it.songId == 105L && it.isSynced }) }
+    }
+
+    @Test
+    fun getLyrics_apiFirst_preservesManualStaticLyricsWithoutRemoteFetch() = runTest {
+        val apiService = mockk<LrcLibApiService>(relaxed = true)
+        val lyricsDao = mockk<LyricsDao>(relaxed = true)
+        coEvery { lyricsDao.getLyrics(106L) } returns LyricsEntity(
+            songId = 106L,
+            content = "My static manual lyrics",
+            isSynced = false,
+            source = "manual"
+        )
+
+        val repository = LyricsRepositoryImpl(
+            context = testContext(),
+            lrcLibApiService = apiService,
+            lyricsDao = lyricsDao,
+            okHttpClient = mockk<OkHttpClient>(relaxed = true)
+        )
+        val song = testSong(id = "106", title = "Manual Track", artist = "Artist", duration = 180_000L)
+
+        val lyrics = repository.getLyrics(song, LyricsSourcePreference.API_FIRST)
+
+        assertThat(lyrics).isNotNull()
+        assertThat(lyrics!!.plain).containsExactly("My static manual lyrics")
+        assertThat(lyrics.synced).isNull()
+        coVerify(exactly = 0) { apiService.searchLyrics(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun searchRemote_prefersSyncedMatchFromLaterProviderOverStaticMatch() = runTest {
+        val apiService = mockk<LrcLibApiService>(relaxed = true)
+        val spotifyRepo = mockk<com.unshoo.pixelmusic.data.spotify.SpotifyAccountRepository>(relaxed = true)
+        coEvery { spotifyRepo.fetchLyrics(any(), any(), any()) } returns "Plain static line"
+        coEvery { apiService.searchLyrics(any(), any(), any(), any()) } returns arrayOf(
+            lrcResponse(name = "Test Song", artistName = "Artist", duration = 180.0)
+        )
+
+        val repository = LyricsRepositoryImpl(
+            context = testContext(),
+            lrcLibApiService = apiService,
+            lyricsDao = mockk<LyricsDao>(relaxed = true),
+            okHttpClient = mockk<OkHttpClient>(relaxed = true),
+            onlineLyricsOrder = kotlinx.coroutines.flow.flowOf("spotify,lrclib"),
+            spotifyAccountRepository = spotifyRepo
+        )
+        val song = testSong(id = "107", title = "Test Song", artist = "Artist", duration = 180_000L)
+
+        val result = repository.searchRemote(song)
+
+        assertThat(result.isSuccess).isTrue()
+        val (_, results) = result.getOrThrow()
+        assertThat(results.first().lyrics.provider).isEqualTo("LRCLIB")
+        assertThat(results.first().lyrics.synced).isNotEmpty()
+    }
+
     private fun testContext(filesDir: File = Files.createTempDirectory("pixelmusic-lyrics-test").toFile()): Context {
         return mockk<Context>(relaxed = true) {
             every { this@mockk.filesDir } returns filesDir

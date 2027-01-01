@@ -22,6 +22,82 @@ class OnlineLyricsOrderTest {
         assertEquals(listOf(OnlineLyricsProvider.SPOTIFY, OnlineLyricsProvider.LRCLIB), calls)
     }
 
+    @Test fun bestOnlineMatchPrefersSyncedOverStaticAndStopsAtTargetTier() = runBlocking {
+        val calls = mutableListOf<OnlineLyricsProvider>()
+        val order = listOf(
+            OnlineLyricsProvider.YOUTUBE_MUSIC,
+            OnlineLyricsProvider.SPOTIFY,
+            OnlineLyricsProvider.BETTER_LYRICS,
+            OnlineLyricsProvider.LRCLIB
+        )
+        val result = bestOnlineMatch(
+            order = order,
+            targetTier = 3,
+            tier = { it.first },
+            skip = { provider, hasMatch -> provider == OnlineLyricsProvider.YOUTUBE_MUSIC && hasMatch }
+        ) { provider ->
+            calls.add(provider)
+            when (provider) {
+                OnlineLyricsProvider.YOUTUBE_MUSIC -> 1 to "plain"
+                OnlineLyricsProvider.SPOTIFY -> 2 to "line-synced"
+                OnlineLyricsProvider.BETTER_LYRICS -> 3 to "word-synced"
+                else -> 1 to "fallback"
+            }
+        }
+        assertEquals(3 to "word-synced", result)
+        assertEquals(
+            listOf(
+                OnlineLyricsProvider.YOUTUBE_MUSIC,
+                OnlineLyricsProvider.SPOTIFY,
+                OnlineLyricsProvider.BETTER_LYRICS
+            ),
+            calls
+        )
+    }
+
+    @Test fun bestOnlineMatchKeepsEarlierProviderWithinSameTierAndSkipsYouTubeFallback() = runBlocking {
+        val calls = mutableListOf<OnlineLyricsProvider>()
+        val order = listOf(
+            OnlineLyricsProvider.SPOTIFY,
+            OnlineLyricsProvider.LRCLIB,
+            OnlineLyricsProvider.YOUTUBE_MUSIC
+        )
+        val result = bestOnlineMatch(
+            order = order,
+            targetTier = 3,
+            tier = { it.first },
+            skip = { provider, hasMatch -> provider == OnlineLyricsProvider.YOUTUBE_MUSIC && hasMatch }
+        ) { provider ->
+            calls.add(provider)
+            when (provider) {
+                OnlineLyricsProvider.SPOTIFY -> 2 to "spotify-synced"
+                OnlineLyricsProvider.LRCLIB -> 2 to "lrclib-synced"
+                else -> 1 to "yt-plain"
+            }
+        }
+        assertEquals(2 to "spotify-synced", result)
+        assertEquals(listOf(OnlineLyricsProvider.SPOTIFY, OnlineLyricsProvider.LRCLIB), calls)
+    }
+
+    @Test fun bestOnlineMatchPrefersLineSyncedOverPlainWhenNoWordSyncedExists() = runBlocking {
+        val order = listOf(
+            OnlineLyricsProvider.LRCLIB,
+            OnlineLyricsProvider.SPOTIFY
+        )
+        val result = bestOnlineMatch(
+            order = order,
+            targetTier = 3,
+            tier = { it.first }
+        ) { provider ->
+            when (provider) {
+                OnlineLyricsProvider.LRCLIB -> 1 to "lrclib-plain"
+                OnlineLyricsProvider.SPOTIFY -> 2 to "spotify-synced"
+                else -> null
+            }
+        }
+        assertEquals(2 to "spotify-synced", result)
+    }
+
     @Test fun missingMatchesReturnNullAfterCheckingWholeOrder() = runBlocking {
         val calls = mutableListOf<OnlineLyricsProvider>()
         val result = firstOnlineMatch(OnlineLyricsProvider.defaultOrder) { provider ->
