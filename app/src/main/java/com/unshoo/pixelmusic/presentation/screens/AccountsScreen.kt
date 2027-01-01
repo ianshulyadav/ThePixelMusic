@@ -285,8 +285,7 @@ fun AccountsScreen(
                     onImportSpotify = playlistViewModel::importFromSpotifyUrl,
                     onImportYouTube = { url, onDone ->
                         playlistViewModel.importFromYouTubeUrl(url, onDone)
-                    },
-                    onImportAppleMusic = playlistViewModel::importFromAppleMusicUrl
+                    }
                 )
             }
 

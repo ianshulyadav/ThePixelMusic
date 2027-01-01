@@ -158,7 +158,6 @@ fun StreamingProviderSheet(
                 onImportYouTube = { url, onDone ->
                     playlistViewModel.importFromYouTubeUrl(url, onDone)
                 },
-                onImportAppleMusic = playlistViewModel::importFromAppleMusicUrl,
                 onSuccess = {
                     onDismissRequest()
                 }

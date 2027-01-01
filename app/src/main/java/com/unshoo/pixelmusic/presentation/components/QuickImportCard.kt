@@ -1,21 +1,24 @@
 package com.unshoo.pixelmusic.presentation.components
 
 import android.widget.Toast
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -28,6 +31,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -46,11 +50,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -71,15 +77,28 @@ typealias SpotifyImportAction = (
 enum class QuickImportSource {
     SPOTIFY,
     YOUTUBE,
-    APPLE_MUSIC
+    YOUTUBE_MUSIC
 }
 
+private val SpotifyGreen = Color(0xFF1DB954)
+private val YouTubeRed = Color(0xFFFF0000)
+
+private data class QuickImportOption(
+    val source: QuickImportSource,
+    val title: String,
+    val subtitle: String,
+    val placeholder: String,
+    val accent: Color
+)
+
+/**
+ * Compact Quick Import card used in Cloud Streaming and Accounts (Spotify & YouTube tabs only).
+ */
 @Composable
 fun QuickImportCard(
     modifier: Modifier = Modifier,
     onImportSpotify: SpotifyImportAction,
     onImportYouTube: (url: String, onDone: (Result<String>) -> Unit) -> Unit,
-    onImportAppleMusic: SpotifyImportAction? = null,
     onSuccess: (playlistId: String) -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -90,9 +109,6 @@ fun QuickImportCard(
     var isLoading by remember { mutableStateOf(false) }
 
     val cardShape = AbsoluteSmoothCornerShape(26.dp, 60)
-    val spotifyGreen = Color(0xFF1DB954)
-    val youtubeRed = Color(0xFFFF0000)
-    val appleRed = Color(0xFFFA2D48)
 
     fun submit() {
         val trimmed = urlText.trim()
@@ -128,22 +144,9 @@ fun QuickImportCard(
                 }
                 finish(result.map { it.playlistId }, message.orEmpty())
             }
-            QuickImportSource.YOUTUBE -> onImportYouTube(trimmed) { result ->
+            QuickImportSource.YOUTUBE,
+            QuickImportSource.YOUTUBE_MUSIC -> onImportYouTube(trimmed) { result ->
                 finish(result, "Playlist imported successfully! Syncing songs...")
-            }
-            QuickImportSource.APPLE_MUSIC -> {
-                val action = onImportAppleMusic ?: run {
-                    finish(Result.failure(IllegalStateException("Apple Music import unavailable")), "")
-                    return
-                }
-                action(trimmed, { done, total ->
-                    progress = context.getString(R.string.spotify_matching_progress, done, total)
-                }) { result ->
-                    val message = result.getOrNull()?.let {
-                        context.getString(R.string.spotify_import_result, it.imported, it.total, it.unmatched, it.duplicates)
-                    }
-                    finish(result.map { it.playlistId }, message.orEmpty())
-                }
             }
         }
     }
@@ -164,7 +167,6 @@ fun QuickImportCard(
                 .padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Header Row: Cloud Icon + Title + Subtitle
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -209,10 +211,9 @@ fun QuickImportCard(
                     .padding(4.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                // Spotify Tab
                 val isSpotify = selectedSource == QuickImportSource.SPOTIFY
                 val spotifyBg by animateColorAsState(
-                    targetValue = if (isSpotify) spotifyGreen else Color.Transparent,
+                    targetValue = if (isSpotify) SpotifyGreen else Color.Transparent,
                     animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
                     label = "spotifyBg"
                 )
@@ -223,9 +224,7 @@ fun QuickImportCard(
                         .weight(1f)
                         .clip(RoundedCornerShape(12.dp))
                         .background(spotifyBg)
-                        .clickable {
-                            selectedSource = QuickImportSource.SPOTIFY
-                        }
+                        .clickable { selectedSource = QuickImportSource.SPOTIFY }
                         .padding(vertical = 10.dp),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
@@ -233,7 +232,7 @@ fun QuickImportCard(
                     Icon(
                         painter = painterResource(R.drawable.ic_spotify),
                         contentDescription = null,
-                        tint = if (isSpotify) Color.White else spotifyGreen,
+                        tint = if (isSpotify) Color.White else SpotifyGreen,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
@@ -241,16 +240,15 @@ fun QuickImportCard(
                         text = "Spotify",
                         fontWeight = if (isSpotify) FontWeight.Bold else FontWeight.Medium,
                         fontFamily = GoogleSansRounded,
-                        fontSize = if (onImportAppleMusic != null) 13.sp else 14.sp,
+                        fontSize = 14.sp,
                         maxLines = 1,
                         color = spotifyContentColor
                     )
                 }
 
-                // YouTube Tab
                 val isYouTube = selectedSource == QuickImportSource.YOUTUBE
                 val ytBg by animateColorAsState(
-                    targetValue = if (isYouTube) youtubeRed else Color.Transparent,
+                    targetValue = if (isYouTube) YouTubeRed else Color.Transparent,
                     animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
                     label = "ytBg"
                 )
@@ -261,9 +259,7 @@ fun QuickImportCard(
                         .weight(1f)
                         .clip(RoundedCornerShape(12.dp))
                         .background(ytBg)
-                        .clickable {
-                            selectedSource = QuickImportSource.YOUTUBE
-                        }
+                        .clickable { selectedSource = QuickImportSource.YOUTUBE }
                         .padding(vertical = 10.dp),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
@@ -287,59 +283,18 @@ fun QuickImportCard(
                         text = "YouTube",
                         fontWeight = if (isYouTube) FontWeight.Bold else FontWeight.Medium,
                         fontFamily = GoogleSansRounded,
-                        fontSize = if (onImportAppleMusic != null) 13.sp else 14.sp,
+                        fontSize = 14.sp,
                         maxLines = 1,
                         color = ytTextColor
                     )
                 }
-
-                if (onImportAppleMusic != null) {
-                    val isApple = selectedSource == QuickImportSource.APPLE_MUSIC
-                    val appleBg by animateColorAsState(
-                        targetValue = if (isApple) appleRed else Color.Transparent,
-                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                        label = "appleBg"
-                    )
-                    val appleTextColor = if (isApple) Color.White else MaterialTheme.colorScheme.onSurface
-
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(appleBg)
-                            .clickable {
-                                selectedSource = QuickImportSource.APPLE_MUSIC
-                            }
-                            .padding(vertical = 10.dp),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Image(
-                            painter = painterResource(R.drawable.apple_music),
-                            contentDescription = null,
-                            modifier = Modifier
-                                .size(18.dp)
-                                .clip(CircleShape)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "Apple",
-                            fontWeight = if (isApple) FontWeight.Bold else FontWeight.Medium,
-                            fontFamily = GoogleSansRounded,
-                            fontSize = 13.sp,
-                            maxLines = 1,
-                            color = appleTextColor
-                        )
-                    }
-                }
             }
 
-            // Description text
             Text(
                 text = progress ?: when (selectedSource) {
                     QuickImportSource.SPOTIFY -> "Import public playlist from Spotify"
-                    QuickImportSource.YOUTUBE -> "Import public playlist from YT Music"
-                    QuickImportSource.APPLE_MUSIC -> "Import public playlist from Apple Music"
+                    QuickImportSource.YOUTUBE,
+                    QuickImportSource.YOUTUBE_MUSIC -> "Import public playlist from YT Music"
                 },
                 style = MaterialTheme.typography.bodySmall,
                 fontFamily = GoogleSansRounded,
@@ -349,107 +304,345 @@ fun QuickImportCard(
                 overflow = TextOverflow.Ellipsis
             )
 
-            // URL Input pill container
+            QuickImportUrlField(
+                urlText = urlText,
+                onUrlChange = { urlText = it },
+                placeholder = when (selectedSource) {
+                    QuickImportSource.SPOTIFY -> "https://open.spotify.com/playlist/..."
+                    QuickImportSource.YOUTUBE,
+                    QuickImportSource.YOUTUBE_MUSIC -> "https://music.youtube.com/playlist?list=..."
+                },
+                isLoading = isLoading,
+                isAnyLoading = isLoading,
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                accentColor = MaterialTheme.colorScheme.primary,
+                buttonContentColor = MaterialTheme.colorScheme.onPrimary,
+                onSubmit = { submit() }
+            )
+        }
+    }
+}
+
+/**
+ * Expandable vertical list layout used in Library → Import Playlist:
+ * separate rows for Spotify, YouTube, and YouTube Music.
+ */
+@Composable
+fun QuickImportList(
+    modifier: Modifier = Modifier,
+    onImportSpotify: SpotifyImportAction,
+    onImportYouTube: (url: String, onDone: (Result<String>) -> Unit) -> Unit,
+    onSuccess: (playlistId: String) -> Unit = {}
+) {
+    val context = LocalContext.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    var expandedSource by remember { mutableStateOf<QuickImportSource?>(null) }
+    var activeImportSource by remember { mutableStateOf<QuickImportSource?>(null) }
+    var urlText by remember { mutableStateOf("") }
+    var progress by remember { mutableStateOf<String?>(null) }
+    val isAnyLoading = activeImportSource != null
+
+    val options = remember {
+        listOf(
+            QuickImportOption(
+                source = QuickImportSource.SPOTIFY,
+                title = "Spotify",
+                subtitle = "Import public playlist from Spotify",
+                placeholder = "https://open.spotify.com/playlist/...",
+                accent = SpotifyGreen
+            ),
+            QuickImportOption(
+                source = QuickImportSource.YOUTUBE,
+                title = "YouTube",
+                subtitle = "Import public playlist from YouTube",
+                placeholder = "https://youtube.com/playlist?list=...",
+                accent = YouTubeRed
+            ),
+            QuickImportOption(
+                source = QuickImportSource.YOUTUBE_MUSIC,
+                title = "YouTube Music",
+                subtitle = "Import public playlist from YT Music",
+                placeholder = "https://music.youtube.com/playlist?list=...",
+                accent = YouTubeRed
+            )
+        )
+    }
+
+    fun submit(source: QuickImportSource) {
+        val trimmed = urlText.trim()
+        if (trimmed.isBlank()) {
+            Toast.makeText(
+                context,
+                context.getString(R.string.ui_message_please_enter_a_valid_playlist_link),
+                Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
+
+        keyboardController?.hide()
+        activeImportSource = source
+
+        fun finish(result: Result<String>, message: String) {
+            activeImportSource = null
+            progress = null
+            result.fold(
+                onSuccess = { id ->
+                    Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                    urlText = ""
+                    expandedSource = null
+                    onSuccess(id)
+                },
+                onFailure = { error ->
+                    Toast.makeText(context, error.message ?: "Failed to import playlist", Toast.LENGTH_LONG).show()
+                }
+            )
+        }
+
+        when (source) {
+            QuickImportSource.SPOTIFY -> onImportSpotify(trimmed, { done, total ->
+                progress = context.getString(R.string.spotify_matching_progress, done, total)
+            }) { result ->
+                val message = result.getOrNull()?.let {
+                    context.getString(R.string.spotify_import_result, it.imported, it.total, it.unmatched, it.duplicates)
+                }
+                finish(result.map { it.playlistId }, message.orEmpty())
+            }
+            QuickImportSource.YOUTUBE,
+            QuickImportSource.YOUTUBE_MUSIC -> onImportYouTube(trimmed) { result ->
+                finish(result, "Playlist imported successfully! Syncing songs...")
+            }
+        }
+    }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        options.forEach { option ->
+            val isExpanded = expandedSource == option.source
+            val isRowLoading = activeImportSource == option.source
+            val containerColor by animateColorAsState(
+                targetValue = if (isExpanded) {
+                    MaterialTheme.colorScheme.surfaceContainerHighest
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHigh
+                },
+                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                label = "quickImportRowBg_${option.source.name}"
+            )
+            val chevronRotation by animateFloatAsState(
+                targetValue = if (isExpanded) 180f else 0f,
+                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                label = "quickImportChevron_${option.source.name}"
+            )
+
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(50),
-                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                shape = RoundedCornerShape(18.dp),
+                color = containerColor,
                 tonalElevation = 0.dp
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Link,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
-                    )
-
-                    Box(
-                        modifier = Modifier.weight(1f),
-                        contentAlignment = Alignment.CenterStart
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = !isAnyLoading) {
+                                if (isExpanded) {
+                                    expandedSource = null
+                                } else {
+                                    if (expandedSource != option.source) urlText = ""
+                                    expandedSource = option.source
+                                }
+                            }
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        if (urlText.isEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(CircleShape)
+                                .background(option.accent.copy(alpha = 0.14f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            when (option.source) {
+                                QuickImportSource.SPOTIFY -> Icon(
+                                    painter = painterResource(R.drawable.ic_spotify),
+                                    contentDescription = null,
+                                    tint = SpotifyGreen,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                QuickImportSource.YOUTUBE -> Image(
+                                    painter = painterResource(R.drawable.ic_youtube),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                QuickImportSource.YOUTUBE_MUSIC -> Image(
+                                    painter = painterResource(R.drawable.ic_youtube_music),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
+
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = when (selectedSource) {
-                                    QuickImportSource.SPOTIFY -> "https://open.spotify.com/playlist/..."
-                                    QuickImportSource.YOUTUBE -> "https://music.youtube.com/playlist?list=..."
-                                    QuickImportSource.APPLE_MUSIC -> "https://music.apple.com/.../playlist/..."
-                                },
-                                style = MaterialTheme.typography.bodyMedium,
+                                text = option.title,
+                                style = MaterialTheme.typography.titleMedium,
                                 fontFamily = GoogleSansRounded,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = if (isRowLoading && progress != null) progress.orEmpty() else option.subtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
 
-                        BasicTextField(
-                            value = urlText,
-                            onValueChange = { urlText = it },
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true,
-                            enabled = !isLoading,
-                            textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                color = MaterialTheme.colorScheme.onSurface,
-                                fontFamily = GoogleSansRounded
-                            ),
-                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.Uri,
-                                imeAction = ImeAction.Done
-                            ),
-                            keyboardActions = KeyboardActions(
-                                onDone = { submit() }
-                            )
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .size(22.dp)
+                                .rotate(chevronRotation)
                         )
                     }
 
-                    if (urlText.isNotEmpty() && !isLoading) {
-                        IconButton(
-                            onClick = { urlText = "" },
-                            modifier = Modifier.size(28.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = stringResource(R.string.ui_label_clear),
-                                modifier = Modifier.size(16.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-
-                    // Circular Submit Action Button
-                    IconButton(
-                        onClick = { submit() },
-                        enabled = !isLoading && urlText.isNotBlank(),
-                        modifier = Modifier.size(36.dp),
-                        colors = IconButtonDefaults.iconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary,
-                            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
-                        )
+                    AnimatedVisibility(
+                        visible = isExpanded,
+                        enter = expandVertically(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
+                        exit = shrinkVertically(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) + fadeOut()
                     ) {
-                        if (isLoading) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.onPrimary
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                                contentDescription = stringResource(R.string.ui_label_import),
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
+                        QuickImportUrlField(
+                            modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
+                            urlText = urlText,
+                            onUrlChange = { urlText = it },
+                            placeholder = option.placeholder,
+                            isLoading = isRowLoading,
+                            isAnyLoading = isAnyLoading,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                            accentColor = option.accent,
+                            buttonContentColor = Color.White,
+                            onSubmit = { submit(option.source) }
+                        )
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickImportUrlField(
+    modifier: Modifier = Modifier,
+    urlText: String,
+    onUrlChange: (String) -> Unit,
+    placeholder: String,
+    isLoading: Boolean,
+    isAnyLoading: Boolean,
+    containerColor: Color,
+    accentColor: Color,
+    buttonContentColor: Color,
+    onSubmit: () -> Unit
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(50),
+        color = containerColor,
+        tonalElevation = 0.dp
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Link,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp)
+            )
+
+            Box(
+                modifier = Modifier.weight(1f),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                if (urlText.isEmpty()) {
+                    Text(
+                        text = placeholder,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontFamily = GoogleSansRounded,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                BasicTextField(
+                    value = urlText,
+                    onValueChange = onUrlChange,
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    enabled = !isAnyLoading,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontFamily = GoogleSansRounded
+                    ),
+                    cursorBrush = SolidColor(accentColor),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Uri,
+                        imeAction = ImeAction.Done
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onDone = { onSubmit() }
+                    )
+                )
+            }
+
+            if (urlText.isNotEmpty() && !isAnyLoading) {
+                IconButton(
+                    onClick = { onUrlChange("") },
+                    modifier = Modifier.size(28.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = stringResource(R.string.ui_label_clear),
+                        modifier = Modifier.size(16.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            IconButton(
+                onClick = onSubmit,
+                enabled = !isAnyLoading && urlText.isNotBlank(),
+                modifier = Modifier.size(36.dp),
+                colors = IconButtonDefaults.iconButtonColors(
+                    containerColor = accentColor,
+                    contentColor = buttonContentColor,
+                    disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                )
+            ) {
+                if (isLoading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = buttonContentColor
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                        contentDescription = stringResource(R.string.ui_label_import),
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
             }
         }

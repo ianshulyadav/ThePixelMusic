@@ -22,6 +22,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.foundation.layout.Arrangement
@@ -177,7 +179,7 @@ import com.unshoo.pixelmusic.presentation.components.MultiSelectionBottomSheet
 import com.unshoo.pixelmusic.presentation.components.AlbumMultiSelectionOptionSheet
 import androidx.compose.material3.HorizontalDivider
 import com.unshoo.pixelmusic.presentation.components.PlaylistMultiSelectionBottomSheet
-import com.unshoo.pixelmusic.presentation.components.QuickImportCard
+import com.unshoo.pixelmusic.presentation.components.QuickImportList
 import com.unshoo.pixelmusic.presentation.components.SpotifyImportAction
 import com.unshoo.pixelmusic.presentation.components.PlaylistCreationTypeDialog
 import com.unshoo.pixelmusic.presentation.components.CreateAiPlaylistDialog
@@ -2388,8 +2390,7 @@ fun LibraryScreen(
             onImportSpotify = playlistViewModel::importFromSpotifyUrl,
             onImportYouTube = { url, onDone ->
                 playlistViewModel.importFromYouTubeUrl(url, onDone)
-            },
-            onImportAppleMusic = playlistViewModel::importFromAppleMusicUrl
+            }
         )
     }
 
@@ -2672,7 +2673,6 @@ private fun ImportPlaylistSheet(
     onImportCsv: () -> Unit,
     onImportSpotify: SpotifyImportAction,
     onImportYouTube: (url: String, onDone: (Result<String>) -> Unit) -> Unit,
-    onImportAppleMusic: SpotifyImportAction? = null,
 ) {
     val importPlaylistTitle = stringResource(R.string.presentation_batch_b_import_playlist)
     val importM3uLabel = stringResource(R.string.presentation_batch_b_import_m3u)
@@ -2692,6 +2692,7 @@ private fun ImportPlaylistSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -2704,10 +2705,9 @@ private fun ImportPlaylistSheet(
                 modifier = Modifier.padding(top = 4.dp, bottom = 4.dp)
             )
 
-            QuickImportCard(
+            QuickImportList(
                 onImportSpotify = onImportSpotify,
                 onImportYouTube = onImportYouTube,
-                onImportAppleMusic = onImportAppleMusic,
                 onSuccess = { onDismiss() }
             )
 
