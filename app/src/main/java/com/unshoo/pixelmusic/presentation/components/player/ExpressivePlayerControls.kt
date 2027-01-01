@@ -88,6 +88,8 @@ internal fun ExpressivePlayerControls(
     skipContainer: Color,
     skipContent: Color,
     isBlurActive: Boolean = false,
+    playPausePosition: com.unshoo.pixelmusic.presentation.components.ExpressivePlayPausePosition =
+        com.unshoo.pixelmusic.presentation.components.ExpressivePlayPausePosition.LEFT,
     morphTracker: ArtworkMorphTracker? = null,
     expansionFractionProvider: (() -> Float)? = null,
     rootCoordsHolder: LayoutCoordsHolder? = null,
@@ -114,6 +116,15 @@ internal fun ExpressivePlayerControls(
     val prevWeightAnim = remember { Animatable(1f) }
     val nextWeightAnim = remember { Animatable(1f) }
 
+    val buttonOrder = when (playPausePosition) {
+        com.unshoo.pixelmusic.presentation.components.ExpressivePlayPausePosition.LEFT ->
+            listOf(MiniTransportSlot.PLAY_PAUSE, MiniTransportSlot.PREVIOUS, MiniTransportSlot.NEXT)
+        com.unshoo.pixelmusic.presentation.components.ExpressivePlayPausePosition.CENTER ->
+            listOf(MiniTransportSlot.PREVIOUS, MiniTransportSlot.PLAY_PAUSE, MiniTransportSlot.NEXT)
+        com.unshoo.pixelmusic.presentation.components.ExpressivePlayPausePosition.RIGHT ->
+            listOf(MiniTransportSlot.PREVIOUS, MiniTransportSlot.NEXT, MiniTransportSlot.PLAY_PAUSE)
+    }
+
     LaunchedEffect(pulseToken) {
         if (pulseToken == 0) return@LaunchedEffect
         val clicked = activeSlot
@@ -134,6 +145,12 @@ internal fun ExpressivePlayerControls(
         activeSlot = null
     }
 
+    fun slotWeight(slot: MiniTransportSlot): Float = when (slot) {
+        MiniTransportSlot.PLAY_PAUSE -> playWeightAnim.value
+        MiniTransportSlot.PREVIOUS -> prevWeightAnim.value
+        MiniTransportSlot.NEXT -> nextWeightAnim.value
+    }
+
     fun exactSlotWidth(weight: Float, fallbackW: Float): Float {
         if (!rowBounds.hasBounds || rowBounds.size.width <= 0) return fallbackW
         val totalW = (playWeightAnim.value + prevWeightAnim.value + nextWeightAnim.value).coerceAtLeast(0.001f)
@@ -143,8 +160,8 @@ internal fun ExpressivePlayerControls(
 
     fun exactSlotLeft(slotIndex: Int, fallbackX: Float): Float {
         if (!rowBounds.hasBounds || rowBounds.size.width <= 0) return fallbackX
-        val w0 = exactSlotWidth(playWeightAnim.value, 0f)
-        val w1 = exactSlotWidth(prevWeightAnim.value, 0f)
+        val w0 = exactSlotWidth(slotWeight(buttonOrder[0]), 0f)
+        val w1 = exactSlotWidth(slotWeight(buttonOrder[1]), 0f)
         return when (slotIndex) {
             0 -> rowBounds.offset.x
             1 -> rowBounds.offset.x + w0 + rowGapPx
@@ -193,229 +210,241 @@ internal fun ExpressivePlayerControls(
                 .captureUntransformedBounds(rootCoordsHolder, rowBounds),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            val playCorner by animateDpAsState(
-                targetValue = if (isPlaying) 26.dp else transportHeight / 2,
-                animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow),
-                label = "playPauseCorner"
-            )
-            val playInteraction = remember { MutableInteractionSource() }
-            val playPressed by playInteraction.collectIsPressedAsState()
-            val playPressScale by animateFloatAsState(
-                targetValue = if (playPressed) 0.92f else 1f,
-                animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
-                label = "playTileScale"
-            )
-            Box(
-                modifier = Modifier
-                    .weight(playWeightAnim.value.coerceAtLeast(0.2f))
-                    .fillMaxHeight()
-                    // Keep the primary Play/Pause pill gliding above Prev as it sweeps left.
-                    .zIndex(1f)
-                    .morphTransportButton(
-                        slot = MiniTransportSlot.PLAY_PAUSE,
-                        bounds = playBounds,
-                        morphTracker = morphTracker,
-                        expansionFractionProvider = expansionFractionProvider,
-                        rootCoordsHolder = rootCoordsHolder,
-                        miniBtnSizePx = miniBtnSizePx,
-                        miniBtnTopPx = miniBtnTopPx,
-                        miniEndPadPx = miniEndPadPx,
-                        miniGapPx = miniGapPx,
-                        miniCornerDpProvider = { MiniPlayerMorphMetrics.ButtonCorner },
-                        fullCornerDpProvider = { playCorner },
-                        sourceColor = miniColors?.playContainer,
-                        targetColor = playPauseContainer,
-                        pressScaleProvider = { playPressScale },
-                        exactWidthProvider = { exactSlotWidth(playWeightAnim.value, it) },
-                        exactLeftProvider = { exactSlotLeft(0, it) }
-                    )
-                    .clickable(
-                        interactionSource = playInteraction,
-                        indication = remember(playPauseContent) { ripple(bounded = true, color = playPauseContent) }
-                    ) {
-                        activeSlot = MiniTransportSlot.PLAY_PAUSE
-                        pulseToken += 1
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onPlayPause()
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                Box(
-                    modifier = Modifier.morphTransportIcon(
-                        bounds = playBounds,
-                        morphTracker = morphTracker,
-                        expansionFractionProvider = expansionFractionProvider,
-                        miniBtnSizePx = miniBtnSizePx,
-                        miniIconSizePx = miniIconSizePx,
-                        fullIconSize = 46.dp,
-                        exactWidthProvider = { exactSlotWidth(playWeightAnim.value, it) },
-                        slot = MiniTransportSlot.PLAY_PAUSE
-                    )
-                ) {
-                    if (isBuffering) {
-                        androidx.compose.material3.LoadingIndicator(
-                            modifier = Modifier.size(52.dp),
-                            color = playPauseContent
+        buttonOrder.forEachIndexed { visualSlot, slot ->
+            androidx.compose.runtime.key(slot) {
+                when (slot) {
+                    MiniTransportSlot.PLAY_PAUSE -> {
+                        val playCorner by animateDpAsState(
+                            targetValue = if (isPlaying) 26.dp else transportHeight / 2,
+                            animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow),
+                            label = "playPauseCorner"
                         )
-                    } else {
-                        MorphCrossfadeIcon(
-                            morphTracker = morphTracker,
-                            expansionFractionProvider = expansionFractionProvider,
-                            sourceTint = miniColors?.playContent,
-                            targetTint = playPauseContent,
-                            sourceContainerColor = miniColors?.playContainer,
-                            targetContainerColor = playPauseContainer
-                        ) { tint, iconMod ->
-                            MorphingPlayPauseIcon(
-                                isPlaying = isPlaying,
-                                tint = tint,
-                                size = 46.dp,
-                                modifier = iconMod
-                            )
+                        val playInteraction = remember { MutableInteractionSource() }
+                        val playPressed by playInteraction.collectIsPressedAsState()
+                        val playPressScale by animateFloatAsState(
+                            targetValue = if (playPressed) 0.92f else 1f,
+                            animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+                            label = "playTileScale"
+                        )
+                        Box(
+                            modifier = Modifier
+                                .weight(playWeightAnim.value.coerceAtLeast(0.2f))
+                                .fillMaxHeight()
+                                // Keep the primary Play/Pause pill gliding above Prev as it sweeps into place.
+                                .zIndex(1f)
+                                .morphTransportButton(
+                                    slot = MiniTransportSlot.PLAY_PAUSE,
+                                    bounds = playBounds,
+                                    morphTracker = morphTracker,
+                                    expansionFractionProvider = expansionFractionProvider,
+                                    rootCoordsHolder = rootCoordsHolder,
+                                    miniBtnSizePx = miniBtnSizePx,
+                                    miniBtnTopPx = miniBtnTopPx,
+                                    miniEndPadPx = miniEndPadPx,
+                                    miniGapPx = miniGapPx,
+                                    miniCornerDpProvider = { MiniPlayerMorphMetrics.ButtonCorner },
+                                    fullCornerDpProvider = { playCorner },
+                                    sourceColor = miniColors?.playContainer,
+                                    targetColor = playPauseContainer,
+                                    pressScaleProvider = { playPressScale },
+                                    exactWidthProvider = { exactSlotWidth(playWeightAnim.value, it) },
+                                    exactLeftProvider = { exactSlotLeft(visualSlot, it) }
+                                )
+                                .clickable(
+                                    interactionSource = playInteraction,
+                                    indication = remember(playPauseContent) { ripple(bounded = true, color = playPauseContent) }
+                                ) {
+                                    activeSlot = MiniTransportSlot.PLAY_PAUSE
+                                    pulseToken += 1
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onPlayPause()
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier.morphTransportIcon(
+                                    bounds = playBounds,
+                                    morphTracker = morphTracker,
+                                    expansionFractionProvider = expansionFractionProvider,
+                                    miniBtnSizePx = miniBtnSizePx,
+                                    miniIconSizePx = miniIconSizePx,
+                                    fullIconSize = 46.dp,
+                                    exactWidthProvider = { exactSlotWidth(playWeightAnim.value, it) },
+                                    slot = MiniTransportSlot.PLAY_PAUSE
+                                )
+                            ) {
+                                if (isBuffering) {
+                                    androidx.compose.material3.LoadingIndicator(
+                                        modifier = Modifier.size(52.dp),
+                                        color = playPauseContent
+                                    )
+                                } else {
+                                    MorphCrossfadeIcon(
+                                        morphTracker = morphTracker,
+                                        expansionFractionProvider = expansionFractionProvider,
+                                        sourceTint = miniColors?.playContent,
+                                        targetTint = playPauseContent,
+                                        sourceContainerColor = miniColors?.playContainer,
+                                        targetContainerColor = playPauseContainer
+                                    ) { tint, iconMod ->
+                                        MorphingPlayPauseIcon(
+                                            isPlaying = isPlaying,
+                                            tint = tint,
+                                            size = 46.dp,
+                                            modifier = iconMod
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    MiniTransportSlot.PREVIOUS -> {
+                        val prevInteraction = remember { MutableInteractionSource() }
+                        val prevPressed by prevInteraction.collectIsPressedAsState()
+                        val prevPressScale by animateFloatAsState(
+                            targetValue = if (prevPressed) 0.92f else 1f,
+                            animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+                            label = "prevTileScale"
+                        )
+                        Box(
+                            modifier = Modifier
+                                .weight(prevWeightAnim.value.coerceAtLeast(0.2f))
+                                .fillMaxHeight()
+                                .morphTransportButton(
+                                    slot = MiniTransportSlot.PREVIOUS,
+                                    bounds = prevBounds,
+                                    morphTracker = morphTracker,
+                                    expansionFractionProvider = expansionFractionProvider,
+                                    rootCoordsHolder = rootCoordsHolder,
+                                    miniBtnSizePx = miniBtnSizePx,
+                                    miniBtnTopPx = miniBtnTopPx,
+                                    miniEndPadPx = miniEndPadPx,
+                                    miniGapPx = miniGapPx,
+                                    miniCornerDpProvider = { MiniPlayerMorphMetrics.ButtonCorner },
+                                    fullCornerDpProvider = { transportHeight / 2 },
+                                    sourceColor = miniColors?.skipContainer,
+                                    targetColor = skipContainer,
+                                    pressScaleProvider = { prevPressScale },
+                                    exactWidthProvider = { exactSlotWidth(prevWeightAnim.value, it) },
+                                    exactLeftProvider = { exactSlotLeft(visualSlot, it) }
+                                )
+                                .clickable(
+                                    interactionSource = prevInteraction,
+                                    indication = remember(skipContent) { ripple(bounded = true, color = skipContent) }
+                                ) {
+                                    activeSlot = MiniTransportSlot.PREVIOUS
+                                    pulseToken += 1
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onPrevious()
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier.morphTransportIcon(
+                                    bounds = prevBounds,
+                                    morphTracker = morphTracker,
+                                    expansionFractionProvider = expansionFractionProvider,
+                                    miniBtnSizePx = miniBtnSizePx,
+                                    miniIconSizePx = miniIconSizePx,
+                                    fullIconSize = 38.dp,
+                                    exactWidthProvider = { exactSlotWidth(prevWeightAnim.value, it) },
+                                    slot = MiniTransportSlot.PREVIOUS
+                                )
+                            ) {
+                                MorphCrossfadeIcon(
+                                    morphTracker = morphTracker,
+                                    expansionFractionProvider = expansionFractionProvider,
+                                    sourceTint = miniColors?.skipContent,
+                                    targetTint = skipContent,
+                                    sourceContainerColor = miniColors?.skipContainer,
+                                    targetContainerColor = skipContainer
+                                ) { tint, iconMod ->
+                                    Icon(
+                                        painter = painterResource(R.drawable.rounded_skip_previous_filled_24),
+                                        contentDescription = stringResource(R.string.ui_label_previous),
+                                        tint = tint,
+                                        modifier = iconMod.size(38.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    MiniTransportSlot.NEXT -> {
+                        val nextInteraction = remember { MutableInteractionSource() }
+                        val nextPressed by nextInteraction.collectIsPressedAsState()
+                        val nextPressScale by animateFloatAsState(
+                            targetValue = if (nextPressed) 0.92f else 1f,
+                            animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+                            label = "nextTileScale"
+                        )
+                        Box(
+                            modifier = Modifier
+                                .weight(nextWeightAnim.value.coerceAtLeast(0.2f))
+                                .fillMaxHeight()
+                                .morphTransportButton(
+                                    slot = MiniTransportSlot.NEXT,
+                                    bounds = nextBounds,
+                                    morphTracker = morphTracker,
+                                    expansionFractionProvider = expansionFractionProvider,
+                                    rootCoordsHolder = rootCoordsHolder,
+                                    miniBtnSizePx = miniBtnSizePx,
+                                    miniBtnTopPx = miniBtnTopPx,
+                                    miniEndPadPx = miniEndPadPx,
+                                    miniGapPx = miniGapPx,
+                                    miniCornerDpProvider = { MiniPlayerMorphMetrics.ButtonCorner },
+                                    fullCornerDpProvider = { transportHeight / 2 },
+                                    sourceColor = miniColors?.skipContainer,
+                                    targetColor = skipContainer,
+                                    pressScaleProvider = { nextPressScale },
+                                    exactWidthProvider = { exactSlotWidth(nextWeightAnim.value, it) },
+                                    exactLeftProvider = { exactSlotLeft(visualSlot, it) }
+                                )
+                                .clickable(
+                                    interactionSource = nextInteraction,
+                                    indication = remember(skipContent) { ripple(bounded = true, color = skipContent) }
+                                ) {
+                                    activeSlot = MiniTransportSlot.NEXT
+                                    pulseToken += 1
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onNext()
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier.morphTransportIcon(
+                                    bounds = nextBounds,
+                                    morphTracker = morphTracker,
+                                    expansionFractionProvider = expansionFractionProvider,
+                                    miniBtnSizePx = miniBtnSizePx,
+                                    miniIconSizePx = miniIconSizePx,
+                                    fullIconSize = 38.dp,
+                                    exactWidthProvider = { exactSlotWidth(nextWeightAnim.value, it) },
+                                    slot = MiniTransportSlot.NEXT
+                                )
+                            ) {
+                                MorphCrossfadeIcon(
+                                    morphTracker = morphTracker,
+                                    expansionFractionProvider = expansionFractionProvider,
+                                    sourceTint = miniColors?.skipContent,
+                                    targetTint = skipContent,
+                                    sourceContainerColor = miniColors?.skipContainer,
+                                    targetContainerColor = skipContainer
+                                ) { tint, iconMod ->
+                                    Icon(
+                                        painter = painterResource(R.drawable.rounded_skip_next_filled_24),
+                                        contentDescription = stringResource(R.string.ui_label_next),
+                                        tint = tint,
+                                        modifier = iconMod.size(38.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
-
-            val prevInteraction = remember { MutableInteractionSource() }
-            val prevPressed by prevInteraction.collectIsPressedAsState()
-            val prevPressScale by animateFloatAsState(
-                targetValue = if (prevPressed) 0.92f else 1f,
-                animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
-                label = "prevTileScale"
-            )
-            Box(
-                modifier = Modifier
-                    .weight(prevWeightAnim.value.coerceAtLeast(0.2f))
-                    .fillMaxHeight()
-                    .morphTransportButton(
-                        slot = MiniTransportSlot.PREVIOUS,
-                        bounds = prevBounds,
-                        morphTracker = morphTracker,
-                        expansionFractionProvider = expansionFractionProvider,
-                        rootCoordsHolder = rootCoordsHolder,
-                        miniBtnSizePx = miniBtnSizePx,
-                        miniBtnTopPx = miniBtnTopPx,
-                        miniEndPadPx = miniEndPadPx,
-                        miniGapPx = miniGapPx,
-                        miniCornerDpProvider = { MiniPlayerMorphMetrics.ButtonCorner },
-                        fullCornerDpProvider = { transportHeight / 2 },
-                        sourceColor = miniColors?.skipContainer,
-                        targetColor = skipContainer,
-                        pressScaleProvider = { prevPressScale },
-                        exactWidthProvider = { exactSlotWidth(prevWeightAnim.value, it) },
-                        exactLeftProvider = { exactSlotLeft(1, it) }
-                    )
-                    .clickable(
-                        interactionSource = prevInteraction,
-                        indication = remember(skipContent) { ripple(bounded = true, color = skipContent) }
-                    ) {
-                        activeSlot = MiniTransportSlot.PREVIOUS
-                        pulseToken += 1
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onPrevious()
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                Box(
-                    modifier = Modifier.morphTransportIcon(
-                        bounds = prevBounds,
-                        morphTracker = morphTracker,
-                        expansionFractionProvider = expansionFractionProvider,
-                        miniBtnSizePx = miniBtnSizePx,
-                        miniIconSizePx = miniIconSizePx,
-                        fullIconSize = 38.dp,
-                        exactWidthProvider = { exactSlotWidth(prevWeightAnim.value, it) },
-                        slot = MiniTransportSlot.PREVIOUS
-                    )
-                ) {
-                    MorphCrossfadeIcon(
-                        morphTracker = morphTracker,
-                        expansionFractionProvider = expansionFractionProvider,
-                        sourceTint = miniColors?.skipContent,
-                        targetTint = skipContent,
-                        sourceContainerColor = miniColors?.skipContainer,
-                        targetContainerColor = skipContainer
-                    ) { tint, iconMod ->
-                        Icon(
-                            painter = painterResource(R.drawable.rounded_skip_previous_filled_24),
-                            contentDescription = stringResource(R.string.ui_label_previous),
-                            tint = tint,
-                            modifier = iconMod.size(38.dp)
-                        )
-                    }
-                }
-            }
-
-            val nextInteraction = remember { MutableInteractionSource() }
-            val nextPressed by nextInteraction.collectIsPressedAsState()
-            val nextPressScale by animateFloatAsState(
-                targetValue = if (nextPressed) 0.92f else 1f,
-                animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
-                label = "nextTileScale"
-            )
-            Box(
-                modifier = Modifier
-                    .weight(nextWeightAnim.value.coerceAtLeast(0.2f))
-                    .fillMaxHeight()
-                    .morphTransportButton(
-                        slot = MiniTransportSlot.NEXT,
-                        bounds = nextBounds,
-                        morphTracker = morphTracker,
-                        expansionFractionProvider = expansionFractionProvider,
-                        rootCoordsHolder = rootCoordsHolder,
-                        miniBtnSizePx = miniBtnSizePx,
-                        miniBtnTopPx = miniBtnTopPx,
-                        miniEndPadPx = miniEndPadPx,
-                        miniGapPx = miniGapPx,
-                        miniCornerDpProvider = { MiniPlayerMorphMetrics.ButtonCorner },
-                        fullCornerDpProvider = { transportHeight / 2 },
-                        sourceColor = miniColors?.skipContainer,
-                        targetColor = skipContainer,
-                        pressScaleProvider = { nextPressScale },
-                        exactWidthProvider = { exactSlotWidth(nextWeightAnim.value, it) },
-                        exactLeftProvider = { exactSlotLeft(2, it) }
-                    )
-                    .clickable(
-                        interactionSource = nextInteraction,
-                        indication = remember(skipContent) { ripple(bounded = true, color = skipContent) }
-                    ) {
-                        activeSlot = MiniTransportSlot.NEXT
-                        pulseToken += 1
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onNext()
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                Box(
-                    modifier = Modifier.morphTransportIcon(
-                        bounds = nextBounds,
-                        morphTracker = morphTracker,
-                        expansionFractionProvider = expansionFractionProvider,
-                        miniBtnSizePx = miniBtnSizePx,
-                        miniIconSizePx = miniIconSizePx,
-                        fullIconSize = 38.dp,
-                        exactWidthProvider = { exactSlotWidth(nextWeightAnim.value, it) },
-                        slot = MiniTransportSlot.NEXT
-                    )
-                ) {
-                    MorphCrossfadeIcon(
-                        morphTracker = morphTracker,
-                        expansionFractionProvider = expansionFractionProvider,
-                        sourceTint = miniColors?.skipContent,
-                        targetTint = skipContent,
-                        sourceContainerColor = miniColors?.skipContainer,
-                        targetContainerColor = skipContainer
-                    ) { tint, iconMod ->
-                        Icon(
-                            painter = painterResource(R.drawable.rounded_skip_next_filled_24),
-                            contentDescription = stringResource(R.string.ui_label_next),
-                            tint = tint,
-                            modifier = iconMod.size(38.dp)
-                        )
-                    }
-                }
-            }
+        }
         }
 
         Row(

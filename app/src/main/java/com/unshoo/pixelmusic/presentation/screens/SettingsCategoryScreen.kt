@@ -194,6 +194,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.Fullscreen
 import com.unshoo.pixelmusic.presentation.components.setBooleanPreference
+import com.unshoo.pixelmusic.presentation.components.setExpressivePlayPausePosition
 import com.unshoo.pixelmusic.R
 import com.unshoo.pixelmusic.data.backup.model.BackupHistoryEntry
 import com.unshoo.pixelmusic.data.backup.model.BackupOperationType
@@ -988,6 +989,29 @@ fun SettingsCategoryScreen(
                                                 "${ms}ms"
                                             }
                                         }
+                                    )
+                                }
+                                run {
+                                    val ctx = LocalContext.current
+                                    val prefScope = rememberCoroutineScope()
+                                    val playPausePosition by com.unshoo.pixelmusic.presentation.components.rememberExpressivePlayPausePosition(ctx)
+                                    ThemeSelectorItem(
+                                        label = stringResource(R.string.player_expressive_play_position_label),
+                                        description = stringResource(R.string.player_expressive_play_position_desc),
+                                        options = linkedMapOf(
+                                            com.unshoo.pixelmusic.presentation.components.ExpressivePlayPausePosition.LEFT.key to stringResource(R.string.player_expressive_play_left),
+                                            com.unshoo.pixelmusic.presentation.components.ExpressivePlayPausePosition.CENTER.key to stringResource(R.string.player_expressive_play_center),
+                                            com.unshoo.pixelmusic.presentation.components.ExpressivePlayPausePosition.RIGHT.key to stringResource(R.string.player_expressive_play_right)
+                                        ),
+                                        selectedKey = playPausePosition.key,
+                                        onSelectionChanged = { key ->
+                                            val target = com.unshoo.pixelmusic.presentation.components.ExpressivePlayPausePosition.fromKey(key)
+                                                ?: com.unshoo.pixelmusic.presentation.components.ExpressivePlayPausePosition.LEFT
+                                            prefScope.launch {
+                                                ctx.applicationContext.setExpressivePlayPausePosition(target)
+                                            }
+                                        },
+                                        leadingIcon = { Icon(Icons.Outlined.PlayCircle, null, tint = MaterialTheme.colorScheme.secondary) }
                                     )
                                 }
                             }

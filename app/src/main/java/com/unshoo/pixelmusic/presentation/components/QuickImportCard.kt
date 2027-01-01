@@ -13,6 +13,8 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,6 +44,7 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -57,6 +60,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -77,11 +81,13 @@ typealias SpotifyImportAction = (
 enum class QuickImportSource {
     SPOTIFY,
     YOUTUBE,
-    YOUTUBE_MUSIC
+    YOUTUBE_MUSIC,
+    APPLE_MUSIC
 }
 
 private val SpotifyGreen = Color(0xFF1DB954)
 private val YouTubeRed = Color(0xFFFF0000)
+private val AppleRed = Color(0xFFFA2D48)
 
 private data class QuickImportOption(
     val source: QuickImportSource,
@@ -147,6 +153,9 @@ fun QuickImportCard(
             QuickImportSource.YOUTUBE,
             QuickImportSource.YOUTUBE_MUSIC -> onImportYouTube(trimmed) { result ->
                 finish(result, "Playlist imported successfully! Syncing songs...")
+            }
+            QuickImportSource.APPLE_MUSIC -> {
+                finish(Result.failure(IllegalStateException("Apple Music import unavailable")), "")
             }
         }
     }
@@ -295,6 +304,7 @@ fun QuickImportCard(
                     QuickImportSource.SPOTIFY -> "Import public playlist from Spotify"
                     QuickImportSource.YOUTUBE,
                     QuickImportSource.YOUTUBE_MUSIC -> "Import public playlist from YT Music"
+                    QuickImportSource.APPLE_MUSIC -> "Import public playlist from Apple Music"
                 },
                 style = MaterialTheme.typography.bodySmall,
                 fontFamily = GoogleSansRounded,
@@ -311,6 +321,7 @@ fun QuickImportCard(
                     QuickImportSource.SPOTIFY -> "https://open.spotify.com/playlist/..."
                     QuickImportSource.YOUTUBE,
                     QuickImportSource.YOUTUBE_MUSIC -> "https://music.youtube.com/playlist?list=..."
+                    QuickImportSource.APPLE_MUSIC -> "https://music.apple.com/.../playlist/..."
                 },
                 isLoading = isLoading,
                 isAnyLoading = isLoading,
@@ -325,13 +336,14 @@ fun QuickImportCard(
 
 /**
  * Expandable vertical list layout used in Library → Import Playlist:
- * separate rows for Spotify, YouTube, and YouTube Music.
+ * Spotify, YouTube Music (supports YouTube & YT Music links), and Apple Music.
  */
 @Composable
 fun QuickImportList(
     modifier: Modifier = Modifier,
     onImportSpotify: SpotifyImportAction,
     onImportYouTube: (url: String, onDone: (Result<String>) -> Unit) -> Unit,
+    onImportAppleMusic: SpotifyImportAction? = null,
     onSuccess: (playlistId: String) -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -342,30 +354,39 @@ fun QuickImportList(
     var progress by remember { mutableStateOf<String?>(null) }
     val isAnyLoading = activeImportSource != null
 
-    val options = remember {
-        listOf(
-            QuickImportOption(
-                source = QuickImportSource.SPOTIFY,
-                title = "Spotify",
-                subtitle = "Import public playlist from Spotify",
-                placeholder = "https://open.spotify.com/playlist/...",
-                accent = SpotifyGreen
-            ),
-            QuickImportOption(
-                source = QuickImportSource.YOUTUBE,
-                title = "YouTube",
-                subtitle = "Import public playlist from YouTube",
-                placeholder = "https://youtube.com/playlist?list=...",
-                accent = YouTubeRed
-            ),
-            QuickImportOption(
-                source = QuickImportSource.YOUTUBE_MUSIC,
-                title = "YouTube Music",
-                subtitle = "Import public playlist from YT Music",
-                placeholder = "https://music.youtube.com/playlist?list=...",
-                accent = YouTubeRed
+    val hasAppleMusic = onImportAppleMusic != null
+    val options = remember(hasAppleMusic) {
+        buildList {
+            add(
+                QuickImportOption(
+                    source = QuickImportSource.SPOTIFY,
+                    title = "Spotify",
+                    subtitle = "Import public playlist from Spotify",
+                    placeholder = "https://open.spotify.com/playlist/...",
+                    accent = SpotifyGreen
+                )
             )
-        )
+            add(
+                QuickImportOption(
+                    source = QuickImportSource.YOUTUBE_MUSIC,
+                    title = "YouTube Music",
+                    subtitle = "Import public playlist from YouTube or YT Music",
+                    placeholder = "https://music.youtube.com/playlist?list=...",
+                    accent = YouTubeRed
+                )
+            )
+            if (hasAppleMusic) {
+                add(
+                    QuickImportOption(
+                        source = QuickImportSource.APPLE_MUSIC,
+                        title = "Apple Music",
+                        subtitle = "Import public playlist from Apple Music",
+                        placeholder = "https://music.apple.com/.../playlist/...",
+                        accent = AppleRed
+                    )
+                )
+            }
+        }
     }
 
     fun submit(source: QuickImportSource) {
@@ -411,6 +432,20 @@ fun QuickImportList(
             QuickImportSource.YOUTUBE_MUSIC -> onImportYouTube(trimmed) { result ->
                 finish(result, "Playlist imported successfully! Syncing songs...")
             }
+            QuickImportSource.APPLE_MUSIC -> {
+                val action = onImportAppleMusic ?: run {
+                    finish(Result.failure(IllegalStateException("Apple Music import unavailable")), "")
+                    return
+                }
+                action(trimmed, { done, total ->
+                    progress = context.getString(R.string.spotify_matching_progress, done, total)
+                }) { result ->
+                    val message = result.getOrNull()?.let {
+                        context.getString(R.string.spotify_import_result, it.imported, it.total, it.unmatched, it.duplicates)
+                    }
+                    finish(result.map { it.playlistId }, message.orEmpty())
+                }
+            }
         }
     }
 
@@ -421,6 +456,7 @@ fun QuickImportList(
         options.forEach { option ->
             val isExpanded = expandedSource == option.source
             val isRowLoading = activeImportSource == option.source
+            val interactionSource = remember(option.source) { MutableInteractionSource() }
             val containerColor by animateColorAsState(
                 targetValue = if (isExpanded) {
                     MaterialTheme.colorScheme.surfaceContainerHighest
@@ -442,11 +478,24 @@ fun QuickImportList(
                 color = containerColor,
                 tonalElevation = 0.dp
             ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
+                // Draw the ripple on the full card Column so it covers the entire rounded Surface
+                // (header + expanded input area) without cutting off sharply beneath the header row,
+                // while keeping the click target on the header Row so tapping near the URL field
+                // doesn't accidentally collapse the card.
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .indication(interactionSource = interactionSource, indication = ripple())
+                ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable(enabled = !isAnyLoading) {
+                            .clickable(
+                                interactionSource = interactionSource,
+                                indication = null,
+                                enabled = !isAnyLoading,
+                                role = Role.Button
+                            ) {
                                 if (isExpanded) {
                                     expandedSource = null
                                 } else {
@@ -472,15 +521,18 @@ fun QuickImportList(
                                     tint = SpotifyGreen,
                                     modifier = Modifier.size(22.dp)
                                 )
-                                QuickImportSource.YOUTUBE -> Image(
-                                    painter = painterResource(R.drawable.ic_youtube),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(22.dp)
-                                )
+                                QuickImportSource.YOUTUBE,
                                 QuickImportSource.YOUTUBE_MUSIC -> Image(
                                     painter = painterResource(R.drawable.ic_youtube_music),
                                     contentDescription = null,
                                     modifier = Modifier.size(22.dp)
+                                )
+                                QuickImportSource.APPLE_MUSIC -> Image(
+                                    painter = painterResource(R.drawable.apple_music),
+                                    contentDescription = null,
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .clip(CircleShape)
                                 )
                             }
                         }

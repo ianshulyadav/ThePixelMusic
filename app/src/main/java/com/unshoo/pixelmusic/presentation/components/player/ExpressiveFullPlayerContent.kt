@@ -134,6 +134,7 @@ import com.unshoo.pixelmusic.presentation.components.AlbumCarouselSection
 import com.unshoo.pixelmusic.presentation.components.AutoScrollingTextOnDemand
 import com.unshoo.pixelmusic.presentation.components.LocalMaterialTheme
 import com.unshoo.pixelmusic.presentation.components.LyricsSheet
+import com.unshoo.pixelmusic.presentation.components.rememberExpressivePlayPausePosition
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.unshoo.pixelmusic.presentation.components.PlaylistBottomSheet
 import com.unshoo.pixelmusic.presentation.components.ShareCardContent
@@ -1481,6 +1482,7 @@ private fun FullPlayerControlsSection(
             }
         }
     ) {
+        val expressivePlayPausePosition by rememberExpressivePlayPausePosition(LocalContext.current)
         ExpressivePlayerControls(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1501,6 +1503,7 @@ private fun FullPlayerControlsSection(
             skipContainer = transportSkipColors.container,
             skipContent = transportSkipColors.content,
             isBlurActive = isBlurActive,
+            playPausePosition = expressivePlayPausePosition,
             morphTracker = morphTracker,
             expansionFractionProvider = expansionFractionProvider,
             rootCoordsHolder = rootCoordsHolder

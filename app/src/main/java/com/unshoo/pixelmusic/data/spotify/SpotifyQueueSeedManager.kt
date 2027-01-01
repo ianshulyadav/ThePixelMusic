@@ -70,6 +70,22 @@ internal fun spaceSpotifyTracksByPrimaryArtist(
     return result
 }
 
+/**
+ * Optionally shuffles [tracks] before spacing primary artists so repeated Search plays
+ * and 24h cache hits vary their queue order while still avoiding back-to-back repeats
+ * from the same primary artist.
+ */
+internal fun orderSpotifyCandidates(
+    seedArtist: String,
+    tracks: List<MixTrack>,
+    primaryArtistOf: (String) -> String,
+    randomizeOrder: Boolean,
+    random: kotlin.random.Random = kotlin.random.Random.Default,
+): List<MixTrack> {
+    val ordered = if (randomizeOrder && tracks.size > 1) tracks.shuffled(random) else tracks
+    return spaceSpotifyTracksByPrimaryArtist(seedArtist, ordered, primaryArtistOf)
+}
+
 /** Skip confirmed duplicates instead of turning them back into unresolved placeholders. */
 internal fun buildSpotifyQueueEntries(
     tracks: List<MixTrack>,
@@ -234,12 +250,12 @@ class SpotifyQueueSeedManager @Inject constructor(
             outcome = attemptSeed()
         }
 
-        val seeded = when (outcome) {
+        val (seeded, fromCache) = when (outcome) {
             is SpotifySeedFetchOutcome.Skipped -> {
                 Timber.d("SpotifyQueueSeed: skipped (%s)", outcome.reason)
                 return@withContext null
             }
-            is SpotifySeedFetchOutcome.Seeded -> outcome.entry
+            is SpotifySeedFetchOutcome.Seeded -> outcome.entry to outcome.fromCache
         }
 
         val filteredTracks = filterCandidates(
@@ -248,6 +264,7 @@ class SpotifyQueueSeedManager @Inject constructor(
             rawTracks = seeded.tracks,
             filterCoverAndLofi = filterCoverAndLofi,
             filterKeywords = filterKeywords,
+            randomizeOrder = trigger == SpotifySeedTrigger.EXPLICIT_SEARCH_PLAY || fromCache,
         )
         if (filteredTracks.isEmpty()) return@withContext null
 
@@ -822,6 +839,8 @@ class SpotifyQueueSeedManager @Inject constructor(
         rawTracks: List<MixTrack>,
         filterCoverAndLofi: Boolean,
         filterKeywords: List<String>,
+        randomizeOrder: Boolean = false,
+        random: kotlin.random.Random = kotlin.random.Random.Default,
     ): List<MixTrack> {
         val seedSig = trackSignature(seedTitle, seedArtist)
         val seedPrimaryArtist = primaryArtistKey(seedArtist)
@@ -849,7 +868,13 @@ class SpotifyQueueSeedManager @Inject constructor(
             if (artistKey.isNotBlank()) artistCounts[artistKey] = count + 1
             out.add(track)
         }
-        return spaceSpotifyTracksByPrimaryArtist(seedArtist, out, ::primaryArtistKey)
+        return orderSpotifyCandidates(
+            seedArtist = seedArtist,
+            tracks = out,
+            primaryArtistOf = ::primaryArtistKey,
+            randomizeOrder = randomizeOrder,
+            random = random,
+        )
     }
 
     private fun primaryArtistKey(artist: String): String =

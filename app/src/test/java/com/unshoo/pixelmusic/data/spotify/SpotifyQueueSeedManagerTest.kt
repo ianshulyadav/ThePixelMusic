@@ -121,4 +121,41 @@ class SpotifyQueueSeedManagerTest {
             ordered.map { it.name },
         )
     }
+
+    @Test fun randomizesOrderForRepeatedPlaysWhileKeepingArtistSpacing() {
+        val tracks = listOf(
+            MixTrack("S1", "Artist A"),
+            MixTrack("S2", "Artist B"),
+            MixTrack("S3", "Artist C"),
+            MixTrack("S4", "Artist D"),
+            MixTrack("S5", "Artist A"),
+            MixTrack("S6", "Artist B"),
+            MixTrack("S7", "Artist E"),
+            MixTrack("S8", "Artist F"),
+        )
+        val primaryOf = com.unshoo.pixelmusic.data.remote.youtube.AutoQueueManager::primaryArtistKey
+        val first = orderSpotifyCandidates(
+            seedArtist = "Artist A",
+            tracks = tracks,
+            primaryArtistOf = primaryOf,
+            randomizeOrder = true,
+            random = kotlin.random.Random(1),
+        )
+        val second = orderSpotifyCandidates(
+            seedArtist = "Artist A",
+            tracks = tracks,
+            primaryArtistOf = primaryOf,
+            randomizeOrder = true,
+            random = kotlin.random.Random(2),
+        )
+        assertEquals(tracks.map { it.name }.toSet(), first.map { it.name }.toSet())
+        assertEquals(tracks.map { it.name }.toSet(), second.map { it.name }.toSet())
+        assertTrue(first.map { it.name } != second.map { it.name })
+        listOf(first, second).forEach { result ->
+            assertTrue(primaryOf(result.first().artist) != primaryOf("Artist A"))
+            result.zipWithNext().forEach { (prev, next) ->
+                assertTrue(primaryOf(prev.artist) != primaryOf(next.artist))
+            }
+        }
+    }
 }

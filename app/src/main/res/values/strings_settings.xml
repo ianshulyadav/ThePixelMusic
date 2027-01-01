@@ -618,6 +618,14 @@
     <string name="player_expressive_detail">Edge-to-edge artwork fades into the player with bold controls.</string>
     <string name="player_kinetic_detail">A spinning scalloped frame, pill-shaped play button and quick toolbar.</string>
     <string name="player_layout_hint">Tap a preview to try a layout. Apply it to change your player.</string>
+    <string name="player_expressive_play_position_label">Play/Pause position</string>
+    <string name="player_expressive_play_position_desc">Place the Play/Pause button on the left, center, or right (Expressive layout)</string>
+    <string name="player_expressive_play_left">Left</string>
+    <string name="player_expressive_play_left_detail">Wide Play/Pause button on the left, followed by Previous and Next.</string>
+    <string name="player_expressive_play_center">Center</string>
+    <string name="player_expressive_play_center_detail">Previous on the left, wide Play/Pause button in the middle, Next on the right.</string>
+    <string name="player_expressive_play_right">Right</string>
+    <string name="player_expressive_play_right_detail">Previous and Next on the left, wide Play/Pause button on the right.</string>
     <string name="player_applied">Applied</string>
     <string name="player_preview_mode">Preview mode</string>
     <string name="player_palette_styles">Palette styles</string>

@@ -2,6 +2,9 @@
 
 package com.unshoo.pixelmusic.presentation.screens
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -36,10 +39,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
 import com.unshoo.pixelmusic.R
 import com.unshoo.pixelmusic.data.model.Song
+import com.unshoo.pixelmusic.presentation.components.ExpressivePlayPausePosition
 import com.unshoo.pixelmusic.presentation.components.PlayerCoverTargetSize
 import com.unshoo.pixelmusic.presentation.components.SmartImage
 import com.unshoo.pixelmusic.presentation.components.blur.ArtworkGaussianBlur
 import com.unshoo.pixelmusic.presentation.components.blur.BlurredArtworkImage
+import com.unshoo.pixelmusic.presentation.components.rememberExpressivePlayPausePosition
 import com.unshoo.pixelmusic.presentation.viewmodel.PlayerViewModel
 import com.unshoo.pixelmusic.ui.theme.GoogleSansRounded
 import com.unshoo.pixelmusic.utils.AudioMetaUtils
@@ -150,6 +155,7 @@ internal fun PlayerLayoutThumb(
     width: Dp,
     selected: Boolean = false,
     modifier: Modifier = Modifier,
+    expressivePlayPosition: ExpressivePlayPausePosition? = null,
 ) {
     val thumbShape = RoundedCornerShape(14)
     val borderColor = if (selected) c.primary else c.outlineVariant.copy(alpha = 0.45f)
@@ -160,6 +166,7 @@ internal fun PlayerLayoutThumb(
         modifier = modifier
             .width(width)
             .border(width = if (selected) 1.5.dp else 1.dp, color = borderColor, shape = thumbShape),
+        expressivePlayPosition = expressivePlayPosition,
     )
 }
 
@@ -171,11 +178,14 @@ internal fun PlayerLayoutPreview(
     c: ColorScheme,
     modifier: Modifier,
     shape: Shape = PlayerPreviewShape,
+    expressivePlayPosition: ExpressivePlayPausePosition? = null,
 ) {
+    val storedPlayPosition by rememberExpressivePlayPausePosition(LocalContext.current)
+    val resolvedPlayPosition = expressivePlayPosition ?: storedPlayPosition
     Layout(modifier = modifier.aspectRatio(360f / 780f).clip(shape).clearAndSetSemantics {}, content = {
         CompositionLocalProvider(LocalDensity provides Density(1f)) {
             Box(Modifier.fillMaxSize()) {
-                PreviewFace(variant, c, LocalTrack.current)
+                PreviewFace(variant, c, LocalTrack.current, resolvedPlayPosition)
             }
         }
     }) { children, constraints ->
@@ -213,7 +223,12 @@ private fun previewCookiePath(width: Float, height: Float): Path {
 }
 
 @Composable
-private fun PreviewFace(variant: PlayerVariant, c: ColorScheme, track: PreviewTrack) {
+private fun PreviewFace(
+    variant: PlayerVariant,
+    c: ColorScheme,
+    track: PreviewTrack,
+    expressivePlayPosition: ExpressivePlayPausePosition = ExpressivePlayPausePosition.LEFT,
+) {
     val kinetic = variant == PlayerVariant.KINETIC
     val full = variant == PlayerVariant.EXPRESSIVE
     val isDark = c.surface.luminance() < 0.5f
@@ -599,9 +614,43 @@ private fun PreviewFace(variant: PlayerVariant, c: ColorScheme, track: PreviewTr
         }
         PlayerVariant.EXPRESSIVE -> {
             val playShape = RoundedCornerShape(if (track.playing) 26.dp else 47.dp)
-            control(24, 580, 134, 94, playIcon, playBg, playFg, playShape, size = 46)
-            control(170, 580, 77, 94, prevIcon, accent, onAccent, size = 38)
-            control(259, 580, 77, 94, nextIcon, accent, onAccent, size = 38)
+            val positionSpring = spring<Dp>(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow)
+            val playTargetX = when (expressivePlayPosition) {
+                ExpressivePlayPausePosition.LEFT -> 24.dp
+                ExpressivePlayPausePosition.CENTER -> 113.dp
+                ExpressivePlayPausePosition.RIGHT -> 202.dp
+            }
+            val prevTargetX = when (expressivePlayPosition) {
+                ExpressivePlayPausePosition.LEFT -> 170.dp
+                ExpressivePlayPausePosition.CENTER,
+                ExpressivePlayPausePosition.RIGHT -> 24.dp
+            }
+            val nextTargetX = when (expressivePlayPosition) {
+                ExpressivePlayPausePosition.LEFT,
+                ExpressivePlayPausePosition.CENTER -> 259.dp
+                ExpressivePlayPausePosition.RIGHT -> 113.dp
+            }
+            val playX by animateDpAsState(playTargetX, positionSpring, label = "expressivePreviewPlayX")
+            val prevX by animateDpAsState(prevTargetX, positionSpring, label = "expressivePreviewPrevX")
+            val nextX by animateDpAsState(nextTargetX, positionSpring, label = "expressivePreviewNextX")
+            Box(
+                Modifier.absoluteOffset(prevX, 580.dp).size(77.dp, 94.dp).background(accent, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(painterResource(prevIcon), null, Modifier.size(38.dp), tint = onAccent)
+            }
+            Box(
+                Modifier.absoluteOffset(nextX, 580.dp).size(77.dp, 94.dp).background(accent, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(painterResource(nextIcon), null, Modifier.size(38.dp), tint = onAccent)
+            }
+            Box(
+                Modifier.absoluteOffset(playX, 580.dp).size(134.dp, 94.dp).background(playBg, playShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(painterResource(playIcon), null, Modifier.size(46.dp), tint = playFg)
+            }
 
             val toolbarBg = if (isDark) Color.Black.copy(alpha = 0.30f) else Color.White.copy(alpha = 0.80f)
             val segInactiveBg = if (isDark) Color.White.copy(alpha = 0.07f) else Color(0xFF1F1F1F).copy(alpha = 0.07f)

@@ -2390,7 +2390,8 @@ fun LibraryScreen(
             onImportSpotify = playlistViewModel::importFromSpotifyUrl,
             onImportYouTube = { url, onDone ->
                 playlistViewModel.importFromYouTubeUrl(url, onDone)
-            }
+            },
+            onImportAppleMusic = playlistViewModel::importFromAppleMusicUrl
         )
     }
 
@@ -2673,6 +2674,7 @@ private fun ImportPlaylistSheet(
     onImportCsv: () -> Unit,
     onImportSpotify: SpotifyImportAction,
     onImportYouTube: (url: String, onDone: (Result<String>) -> Unit) -> Unit,
+    onImportAppleMusic: SpotifyImportAction? = null,
 ) {
     val importPlaylistTitle = stringResource(R.string.presentation_batch_b_import_playlist)
     val importM3uLabel = stringResource(R.string.presentation_batch_b_import_m3u)
@@ -2708,6 +2710,7 @@ private fun ImportPlaylistSheet(
             QuickImportList(
                 onImportSpotify = onImportSpotify,
                 onImportYouTube = onImportYouTube,
+                onImportAppleMusic = onImportAppleMusic,
                 onSuccess = { onDismiss() }
             )
 

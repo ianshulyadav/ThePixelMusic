@@ -36,11 +36,23 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.unshoo.pixelmusic.data.preferences.dataStore
 import com.unshoo.pixelmusic.ui.theme.findActivity
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+
+enum class ExpressivePlayPausePosition(val key: String) {
+    LEFT("left"),
+    CENTER("center"),
+    RIGHT("right");
+
+    companion object {
+        fun fromKey(key: String?): ExpressivePlayPausePosition? =
+            entries.firstOrNull { it.key == key }
+    }
+}
 
 /** UI-only preference keys stored in the shared "settings" DataStore. */
 object UiEffectPreferenceKeys {
@@ -58,6 +70,37 @@ object UiEffectPreferenceKeys {
 
     /** Shared-element morph animation for album art, title, and transport controls when opening/closing Now Playing. */
     val FULL_PLAYER_MORPH_CONTROLS: Preferences.Key<Boolean> = booleanPreferencesKey("full_player_morph_controls")
+
+    /** Legacy boolean key for Expressive Play/Pause position (true = CENTER). Prefer [EXPRESSIVE_PLAY_PAUSE_POSITION]. */
+    val EXPRESSIVE_PLAY_PAUSE_CENTER: Preferences.Key<Boolean> = booleanPreferencesKey("expressive_play_pause_center")
+
+    /** Expressive Now Playing transport order: "left" (default), "center", or "right". */
+    val EXPRESSIVE_PLAY_PAUSE_POSITION: Preferences.Key<String> = stringPreferencesKey("expressive_play_pause_position")
+}
+
+fun Preferences.resolveExpressivePlayPausePosition(): ExpressivePlayPausePosition =
+    ExpressivePlayPausePosition.fromKey(this[UiEffectPreferenceKeys.EXPRESSIVE_PLAY_PAUSE_POSITION])
+        ?: if (this[UiEffectPreferenceKeys.EXPRESSIVE_PLAY_PAUSE_CENTER] == true) {
+            ExpressivePlayPausePosition.CENTER
+        } else {
+            ExpressivePlayPausePosition.LEFT
+        }
+
+@Composable
+fun rememberExpressivePlayPausePosition(context: Context): State<ExpressivePlayPausePosition> {
+    val flow = remember(context) {
+        context.dataStore.data
+            .map { it.resolveExpressivePlayPausePosition() }
+            .distinctUntilChanged()
+    }
+    return flow.collectAsStateWithLifecycle(initialValue = ExpressivePlayPausePosition.LEFT)
+}
+
+suspend fun Context.setExpressivePlayPausePosition(position: ExpressivePlayPausePosition) {
+    dataStore.edit {
+        it[UiEffectPreferenceKeys.EXPRESSIVE_PLAY_PAUSE_POSITION] = position.key
+        it[UiEffectPreferenceKeys.EXPRESSIVE_PLAY_PAUSE_CENTER] = position == ExpressivePlayPausePosition.CENTER
+    }
 }
 
 @Composable
