@@ -1222,6 +1222,7 @@ class PlayerViewModel @Inject constructor(
     private var spotifyQueueGeneration: Long = 0L
     private var spotifyQueueSourceName: String = ""
     private var spotifyExcludedIds: Set<String> = emptySet()
+    private var spotifyLastTopUpAttemptMs: Long = 0L
 
     private fun clearSpotifyInstantQueue() {
         spotifyQueueGeneration += 1L
@@ -1238,6 +1239,7 @@ class PlayerViewModel @Inject constructor(
         spotifyTrailingQueue = mutableListOf()
         spotifyExcludedIds = emptySet()
         spotifyQueueSourceName = ""
+        spotifyLastTopUpAttemptMs = 0L
         spotifyQueueSeedManager.setHasInstantQueue(false)
     }
 
@@ -1297,7 +1299,10 @@ class PlayerViewModel @Inject constructor(
                         } else {
                             0
                         }
-                        if (upcomingAutoCount >= SPOTIFY_LOOKAHEAD_COUNT) break
+                        if (upcomingAutoCount >= SPOTIFY_LOOKAHEAD_COUNT) {
+                            topUpSpotifyTrailingQueueIfLow(gen, upcomingAutoCount)
+                            break
+                        }
                         val result = resolveSpotifyEntry(entry)
                         if (gen != spotifyQueueGeneration) return@launch
                         if (spotifyTrailingQueue.firstOrNull() !== entry) continue
@@ -1338,6 +1343,68 @@ class PlayerViewModel @Inject constructor(
                     }
                 }
             }
+        }
+    }
+
+    private suspend fun topUpSpotifyTrailingQueueIfLow(gen: Long, upcomingAutoCount: Int) {
+        val totalUpcoming = upcomingAutoCount + spotifyTrailingQueue.size
+        if (totalUpcoming >= SPOTIFY_MIN_UPCOMING_COUNT || spotifyTrailingQueue.isEmpty()) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (spotifyLastTopUpAttemptMs > 0L && now - spotifyLastTopUpAttemptMs < SPOTIFY_TOP_UP_RETRY_COOLDOWN_MS) return
+        if (!connectivityStateHolder.isOnline.value) return
+        spotifyLastTopUpAttemptMs = now
+
+        val seedEntry = spotifyTrailingQueue.lastOrNull() ?: return
+        val player = dualPlayerEngine.masterPlayer
+        val existingIds = HashSet<String>(spotifyExcludedIds)
+        val existingSigs = HashSet<String>(AutoQueueManager.recentPlayedSignaturesSnapshot())
+        for (i in 0 until player.mediaItemCount) {
+            val item = player.getMediaItemAt(i)
+            existingIds.add(item.mediaId)
+            existingIds.add(item.mediaId.removePrefix("youtube_"))
+            val title = item.mediaMetadata.title?.toString()
+            val artist = item.mediaMetadata.artist?.toString()
+            AutoQueueManager.normalizedQueueTrackSignature(title, artist)?.let(existingSigs::add)
+        }
+        spotifyTrailingQueue.forEach { entry ->
+            existingIds.add(entry.displaySong.id)
+            existingIds.add(entry.displaySong.id.removePrefix("youtube_"))
+            entry.mixTrack.spotifyTrackId?.removePrefix("spotify:track:")?.let { spId ->
+                existingIds.add(spId)
+                existingIds.add("${com.unshoo.pixelmusic.data.spotify.SPOTIFY_PENDING_ID_PREFIX}$spId")
+            }
+            AutoQueueManager.normalizedQueueTrackSignature(entry.mixTrack.name, entry.mixTrack.artist)?.let(existingSigs::add)
+        }
+        val filterCoverAndLofi = runCatching { userPreferencesRepository.filterCoverAndLofiFlow.first() }.getOrDefault(true)
+        val filterKeywords = runCatching { userPreferencesRepository.filterKeywordsFlow.first() }.getOrDefault(ContentFilterUtils.DEFAULT_FILTER_KEYWORDS)
+        val notInterested = runCatching { userPreferencesRepository.notInterestedSongIdsFlow.first() }.getOrDefault(emptySet())
+        val refilled = try {
+            spotifyQueueSeedManager.fetchInstantQueue(
+                song = seedEntry.displaySong,
+                trigger = com.unshoo.pixelmusic.data.spotify.SpotifySeedTrigger.QUEUE_REFILL,
+                filterCoverAndLofi = filterCoverAndLofi,
+                filterKeywords = filterKeywords,
+                excludedIds = existingIds + notInterested + AutoQueueManager.recentPlayedIdsSnapshot(),
+                excludedSignatures = existingSigs,
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Timber.d(e, "Spotify trailing queue top-up unavailable")
+            null
+        } ?: return
+        if (gen != spotifyQueueGeneration) return
+        val knownIds = spotifyTrailingQueue.mapTo(HashSet()) { it.displaySong.id }
+        val additions = refilled.entries.filter { it.displaySong.id !in knownIds }
+        if (additions.isEmpty()) return
+        spotifyTrailingQueue.addAll(additions)
+        spotifyExcludedIds = spotifyExcludedIds + refilled.excludedIds
+        spotifyQueueSeedManager.setHasInstantQueue(spotifyTrailingQueue.isNotEmpty())
+        _playerUiState.update { state ->
+            val uiIds = state.currentPlaybackQueue.mapTo(HashSet()) { it.id }
+            val uiAdditions = additions.map { it.displaySong }.filter { it.id !in uiIds }
+            if (uiAdditions.isEmpty()) state
+            else state.copy(currentPlaybackQueue = (state.currentPlaybackQueue + uiAdditions).toPlaybackQueue())
         }
     }
 
@@ -3442,8 +3509,10 @@ class PlayerViewModel @Inject constructor(
             val filterCoverAndLofi = runCatching { userPreferencesRepository.filterCoverAndLofiFlow.first() }.getOrDefault(true)
             val filterKeywords = runCatching { userPreferencesRepository.filterKeywordsFlow.first() }.getOrDefault(ContentFilterUtils.DEFAULT_FILTER_KEYWORDS)
 
-            val instantSpotify = try {
-                spotifyQueueSeedManager.fetchInstantQueue(
+            val isSpotifySeedingReady = connectivityStateHolder.isOnline.value &&
+                spotifyQueueSeedManager.isSeedingReady()
+            val instantOutcome = try {
+                spotifyQueueSeedManager.fetchInstantQueueResult(
                     song = song,
                     trigger = com.unshoo.pixelmusic.data.spotify.SpotifySeedTrigger.START_MIX,
                     excludedIds = userPreferencesRepository.notInterestedSongIdsFlow.first() +
@@ -3455,13 +3524,20 @@ class PlayerViewModel @Inject constructor(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Timber.w("Spotify seeding unavailable, using default mix")
-                null
+                Timber.w("Spotify seeding unavailable")
+                com.unshoo.pixelmusic.data.spotify.SpotifyInstantQueueOutcome.Unavailable("exception", allowYoutubeFallback = false)
             }
             if (requestToken != similarMixToken || isDirectPlaybackRequestStale(playbackToken) || !isPlayingSeed(song)) return@launch
 
+            val instantSpotify = (instantOutcome as? com.unshoo.pixelmusic.data.spotify.SpotifyInstantQueueOutcome.Ready)?.queue
             if (instantSpotify != null && instantSpotify.entries.isNotEmpty()) {
                 installSpotifyQueue(song, mixName, instantSpotify)
+                return@launch
+            }
+            val allowMixFallback = !isSpotifySeedingReady ||
+                (instantOutcome as? com.unshoo.pixelmusic.data.spotify.SpotifyInstantQueueOutcome.Unavailable)?.allowYoutubeFallback == true
+            if (!allowMixFallback) {
+                sendToast("Spotify recommendations unavailable right now")
                 return@launch
             }
 
@@ -4301,14 +4377,17 @@ class PlayerViewModel @Inject constructor(
             val filterCoverAndLofi = runCatching { userPreferencesRepository.filterCoverAndLofiFlow.first() }.getOrDefault(true)
             val filterKeywords = runCatching { userPreferencesRepository.filterKeywordsFlow.first() }.getOrDefault(ContentFilterUtils.DEFAULT_FILTER_KEYWORDS)
 
-            if (allowSpotifySeeding &&
-                !isAlreadyPlaying &&
+            val isSpotifySeedingReady = allowSpotifySeeding &&
                 connectivityStateHolder.isOnline.value &&
                 spotifyQueueSeedManager.isSeedingReady()
-            ) {
+            if (isSpotifySeedingReady) {
+                if (isAlreadyPlaying) {
+                    _playerUiState.update { it.copy(isLoadingInitialSongs = false) }
+                    return@launch
+                }
                 com.unshoo.pixelmusic.data.remote.youtube.AutoQueueManager.suppressRefill(15_000L)
-                val instantSpotify = try {
-                    spotifyQueueSeedManager.fetchInstantQueue(
+                val instantOutcome = try {
+                    spotifyQueueSeedManager.fetchInstantQueueResult(
                         song = song,
                         trigger = com.unshoo.pixelmusic.data.spotify.SpotifySeedTrigger.EXPLICIT_SEARCH_PLAY,
                         excludedIds = userPreferencesRepository.notInterestedSongIdsFlow.first() +
@@ -4321,13 +4400,14 @@ class PlayerViewModel @Inject constructor(
                     _playerUiState.update { it.copy(isLoadingInitialSongs = false) }
                     throw e
                 } catch (e: Exception) {
-                    Timber.d(e, "Spotify search queue seeding unavailable, falling back")
-                    null
+                    Timber.d(e, "Spotify search queue seeding unavailable")
+                    com.unshoo.pixelmusic.data.spotify.SpotifyInstantQueueOutcome.Unavailable("exception", allowYoutubeFallback = false)
                 }
                 if (isDirectPlaybackRequestStale(requestToken)) {
                     _playerUiState.update { it.copy(isLoadingInitialSongs = false) }
                     return@launch
                 }
+                val instantSpotify = (instantOutcome as? com.unshoo.pixelmusic.data.spotify.SpotifyInstantQueueOutcome.Ready)?.queue
                 if (instantSpotify != null && instantSpotify.entries.isNotEmpty()) {
                     directPlaybackJob?.join()
                     directPlaybackApplyJob?.join()
@@ -4344,7 +4424,21 @@ class PlayerViewModel @Inject constructor(
                     }
                     return@launch
                 }
-                Timber.d("ArchiveTuneBuilder: Spotify seed empty/unavailable for '%s' (queue=%s), falling back to YouTube", song.title, queueName)
+                val unavailable = instantOutcome as? com.unshoo.pixelmusic.data.spotify.SpotifyInstantQueueOutcome.Unavailable
+                if (unavailable?.allowYoutubeFallback != true) {
+                    Timber.d(
+                        "ArchiveTuneBuilder: Spotify seed unavailable (%s) for '%s' (queue=%s); skipping YouTube fallback",
+                        unavailable?.reason, song.title, queueName,
+                    )
+                    com.unshoo.pixelmusic.data.remote.youtube.AutoQueueManager.clearRefillSuppression()
+                    _playerUiState.update { it.copy(isLoadingInitialSongs = false) }
+                    com.unshoo.pixelmusic.data.remote.youtube.AutoQueueManager.scheduleAdaptiveRefill(delayMs = 1_000L, forceRefresh = false)
+                    return@launch
+                }
+                Timber.d(
+                    "ArchiveTuneBuilder: Spotify returned %s for '%s' (queue=%s); falling back to YouTube Music",
+                    unavailable.reason, song.title, queueName,
+                )
                 com.unshoo.pixelmusic.data.remote.youtube.AutoQueueManager.clearRefillSuppression()
             } else {
                 Timber.d(
@@ -8271,6 +8365,8 @@ class PlayerViewModel @Inject constructor(
 
     private companion object {
         const val SPOTIFY_LOOKAHEAD_COUNT = 3
+        const val SPOTIFY_MIN_UPCOMING_COUNT = 10
+        const val SPOTIFY_TOP_UP_RETRY_COOLDOWN_MS = 30_000L
     }
 
     override fun onCleared() {

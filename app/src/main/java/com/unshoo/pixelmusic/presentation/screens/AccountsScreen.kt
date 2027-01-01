@@ -1264,7 +1264,7 @@ private fun SpotifyAccountCard(
                         )
                         SpotifyOptionToggleRow(
                             title = "Spotify seeding",
-                            subtitle = "Use Spotify recommendations for Start mix, Search playback, and AutoQueue (falls back automatically if unavailable).",
+                            subtitle = "Use Spotify recommendations for Start mix, Search playback, and AutoQueue (keeps at least 10 songs queued; falls back to YouTube Music only on Spotify 4xx errors).",
                             checked = seedingEnabled,
                             onCheckedChange = onToggleSeedingEnabled
                         )

@@ -134,9 +134,12 @@ enum class SpotifySeedTrigger {
     QUEUE_REFILL,
 }
 
+internal fun isSpotifyClientErrorStatus(code: Int?): Boolean =
+    code != null && code in 400..499
+
 internal sealed class SpotifySeedFetchOutcome {
     data class Seeded(val entry: SpotifySeedCacheEntry, val fromCache: Boolean) : SpotifySeedFetchOutcome()
-    data class Skipped(val reason: String) : SpotifySeedFetchOutcome()
+    data class Skipped(val reason: String, val httpStatusCode: Int? = null) : SpotifySeedFetchOutcome()
 }
 
 const val SPOTIFY_PENDING_ID_PREFIX = "spotify_pending_"
@@ -418,7 +421,9 @@ internal class SpotifySeedPolicy(
                 if (!e.isHardStop) {
                     lastEmptySeedAtMs[key] = clockMs()
                 }
-                return SpotifySeedFetchOutcome.Skipped("spotify_stopped")
+                val code = e.statusCode
+                val reason = if (isSpotifyClientErrorStatus(code)) "spotify_http_$code" else "spotify_stopped"
+                return SpotifySeedFetchOutcome.Skipped(reason, httpStatusCode = code)
             } catch (_: Exception) {
                 lastEmptySeedAtMs[key] = clockMs()
                 return SpotifySeedFetchOutcome.Skipped("remote_error")

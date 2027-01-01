@@ -143,8 +143,23 @@ sealed class SpotifyRefillOutcome {
     /** Temporarily busy, stale, or spaced: retry shortly instead of falling back to YouTube. */
     data class Deferred(val reason: String, val retryAfterMs: Long = 0L) : SpotifyRefillOutcome()
 
-    /** Spotify cannot serve tracks right now: allow YouTube fallback. */
-    data class Unavailable(val reason: String) : SpotifyRefillOutcome()
+    /**
+     * Spotify cannot serve tracks right now.
+     * [allowYoutubeFallback] is true only when Spotify seeding is disabled/disconnected
+     * or Spotify returned an HTTP 4xx error (including active 429 cooldown).
+     */
+    data class Unavailable(
+        val reason: String,
+        val allowYoutubeFallback: Boolean = false,
+    ) : SpotifyRefillOutcome()
+}
+
+sealed class SpotifyInstantQueueOutcome {
+    data class Ready(val queue: InstantSpotifyQueue) : SpotifyInstantQueueOutcome()
+    data class Unavailable(
+        val reason: String,
+        val allowYoutubeFallback: Boolean = false,
+    ) : SpotifyInstantQueueOutcome()
 }
 
 /**
@@ -177,6 +192,17 @@ class SpotifyQueueSeedManager @Inject constructor(
     private val sessionResolveMutex = Mutex()
     private val hasInstantQueue = AtomicBoolean(false)
     private var activeSession: ActiveSession? = null
+    @Volatile private var lastSpotifySeedHttp4xxCode: Int? = null
+
+    private fun shouldAllowYoutubeFallback(outcome: SpotifySeedFetchOutcome.Skipped): Boolean {
+        val code = outcome.httpStatusCode
+        if (isSpotifyClientErrorStatus(code)) {
+            lastSpotifySeedHttp4xxCode = code
+            return true
+        }
+        return outcome.reason == "disabled_or_disconnected" ||
+            (outcome.reason == "spotify_cooldown" && lastSpotifySeedHttp4xxCode == 429)
+    }
 
     private class ActiveSession(
         val seedKey: String,
@@ -229,11 +255,32 @@ class SpotifyQueueSeedManager @Inject constructor(
         filterKeywords: List<String> = ContentFilterUtils.DEFAULT_FILTER_KEYWORDS,
         excludedIds: Set<String> = emptySet(),
         excludedSignatures: Set<String> = emptySet(),
-    ): InstantSpotifyQueue? = withContext(Dispatchers.IO) {
+    ): InstantSpotifyQueue? = (
+        fetchInstantQueueResult(
+            song = song,
+            trigger = trigger,
+            filterCoverAndLofi = filterCoverAndLofi,
+            filterKeywords = filterKeywords,
+            excludedIds = excludedIds,
+            excludedSignatures = excludedSignatures,
+        ) as? SpotifyInstantQueueOutcome.Ready
+    )?.queue
+
+    suspend fun fetchInstantQueueResult(
+        song: Song,
+        trigger: SpotifySeedTrigger,
+        filterCoverAndLofi: Boolean = true,
+        filterKeywords: List<String> = ContentFilterUtils.DEFAULT_FILTER_KEYWORDS,
+        excludedIds: Set<String> = emptySet(),
+        excludedSignatures: Set<String> = emptySet(),
+    ): SpotifyInstantQueueOutcome = withContext(Dispatchers.IO) {
         val seedingEnabled = preferences.seedingEnabled.first()
         val isConnected = preferences.isConnected.first()
         if (!seedingEnabled || !isConnected) {
-            return@withContext null
+            return@withContext SpotifyInstantQueueOutcome.Unavailable(
+                reason = "disabled_or_disconnected",
+                allowYoutubeFallback = true,
+            )
         }
         val isCooldownActive = preferences.spotifyRetryAt() > System.currentTimeMillis()
         val isLibrarySyncActive = spotify.librarySync.isLocked
@@ -272,9 +319,15 @@ class SpotifyQueueSeedManager @Inject constructor(
         val (seeded, fromCache) = when (outcome) {
             is SpotifySeedFetchOutcome.Skipped -> {
                 Timber.d("SpotifyQueueSeed: skipped (%s)", outcome.reason)
-                return@withContext null
+                return@withContext SpotifyInstantQueueOutcome.Unavailable(
+                    reason = outcome.reason,
+                    allowYoutubeFallback = shouldAllowYoutubeFallback(outcome),
+                )
             }
-            is SpotifySeedFetchOutcome.Seeded -> outcome.entry to outcome.fromCache
+            is SpotifySeedFetchOutcome.Seeded -> {
+                lastSpotifySeedHttp4xxCode = null
+                outcome.entry to outcome.fromCache
+            }
         }
 
         val filteredTracks = filterCandidates(
@@ -285,7 +338,9 @@ class SpotifyQueueSeedManager @Inject constructor(
             filterKeywords = filterKeywords,
             randomizeOrder = trigger == SpotifySeedTrigger.EXPLICIT_SEARCH_PLAY || fromCache,
         )
-        if (filteredTracks.isEmpty()) return@withContext null
+        if (filteredTracks.isEmpty()) {
+            return@withContext SpotifyInstantQueueOutcome.Unavailable("empty_filtered", allowYoutubeFallback = false)
+        }
 
         val seedIds = setOf(song.id, song.id.removePrefix("youtube_")) + excludedIds
         val seedVideoIds = listOfNotNull(song.youtubeId, YouTubeIdUtils.extractVideoId(song.id))
@@ -306,7 +361,9 @@ class SpotifyQueueSeedManager @Inject constructor(
             (sig != null && sig in seedSigs) ||
                 (!spId.isNullOrBlank() && (spId in seedIds || "$SPOTIFY_PENDING_ID_PREFIX$spId" in seedIds))
         }
-        if (unplayedTracks.isEmpty()) return@withContext null
+        if (unplayedTracks.isEmpty()) {
+            return@withContext SpotifyInstantQueueOutcome.Unavailable("empty_unplayed", allowYoutubeFallback = false)
+        }
 
         // Batch-check persistent disk match cache + local DB with 0 YouTube requests.
         val cachedIdsByIndex = mutableMapOf<Int, String>()
@@ -324,7 +381,13 @@ class SpotifyQueueSeedManager @Inject constructor(
             allowCached = { !it.isExcluded(seedIds, seedIds, seedVideoIds, seedSigs) },
             pending = ::buildPendingSong,
         )
-        if (entries.isEmpty()) null else InstantSpotifyQueue(seeded.seedKey, seeded.spotifySeedTrackId, entries, seedIds + seedVideoIds)
+        if (entries.isEmpty()) {
+            SpotifyInstantQueueOutcome.Unavailable("empty_entries", allowYoutubeFallback = false)
+        } else {
+            SpotifyInstantQueueOutcome.Ready(
+                InstantSpotifyQueue(seeded.seedKey, seeded.spotifySeedTrackId, entries, seedIds + seedVideoIds),
+            )
+        }
     }
 
     /**
@@ -592,12 +655,12 @@ class SpotifyQueueSeedManager @Inject constructor(
             return@withContext SpotifyRefillOutcome.Deferred("queue_not_low")
         }
         // Publish a playable batch quickly. The timeline listener requests the next one if needed.
-        val neededCount = minOf(REFILL_BATCH_SIZE, REFILL_TRIGGER_REMAINING + 1 - remainingUpcoming)
+        val neededCount = minOf(REFILL_BATCH_SIZE, REFILL_TARGET_UPCOMING - remainingUpcoming).coerceAtLeast(1)
         val seedingEnabled = preferences.seedingEnabled.first()
         val isConnected = preferences.isConnected.first()
         if (!seedingEnabled || !isConnected) {
             clearActiveSession()
-            return@withContext SpotifyRefillOutcome.Unavailable("disabled_or_disconnected")
+            return@withContext SpotifyRefillOutcome.Unavailable("disabled_or_disconnected", allowYoutubeFallback = true)
         }
 
         if (!sessionResolveMutex.tryLock()) {
@@ -691,7 +754,12 @@ class SpotifyQueueSeedManager @Inject constructor(
             // 2. Active session exhausted: fetch at most one new Spotify seed session after debounce.
             if (seedTitle.isBlank()) return@withContext SpotifyRefillOutcome.Unavailable("blank_title")
             val isCooldownActive = preferences.spotifyRetryAt() > System.currentTimeMillis()
-            if (isCooldownActive) return@withContext SpotifyRefillOutcome.Unavailable("spotify_cooldown")
+            if (isCooldownActive) {
+                return@withContext SpotifyRefillOutcome.Unavailable(
+                    reason = "spotify_cooldown",
+                    allowYoutubeFallback = lastSpotifySeedHttp4xxCode == 429,
+                )
+            }
             val isLibrarySyncActive = spotify.librarySync.isLocked
             if (isLibrarySyncActive) return@withContext SpotifyRefillOutcome.Unavailable("library_sync_active")
             val cachedHit = policy.getCached(seedTitle, seedArtist, seedDurationMs) != null
@@ -745,10 +813,16 @@ class SpotifyQueueSeedManager @Inject constructor(
                             "min_spacing",
                             policy.remainingRemoteSpacingMs(SpotifySeedTrigger.QUEUE_REFILL).coerceAtLeast(MIN_SPACING_WAIT_MS),
                         )
-                        else -> SpotifyRefillOutcome.Unavailable(outcome.reason)
+                        else -> SpotifyRefillOutcome.Unavailable(
+                            reason = outcome.reason,
+                            allowYoutubeFallback = shouldAllowYoutubeFallback(outcome),
+                        )
                     }
                 }
-                is SpotifySeedFetchOutcome.Seeded -> outcome.entry
+                is SpotifySeedFetchOutcome.Seeded -> {
+                    lastSpotifySeedHttp4xxCode = null
+                    outcome.entry
+                }
             }
 
             if (hasInstantQueue()) return@withContext SpotifyRefillOutcome.Deferred("instant_queue")
@@ -953,7 +1027,8 @@ class SpotifyQueueSeedManager @Inject constructor(
         const val MIN_SPACING_WAIT_MS = 250L
         const val TARGET_UPCOMING_COUNT = 30
         const val PROGRESSIVE_CHUNK_SIZE = 5
-        const val REFILL_TRIGGER_REMAINING = 9
+        const val REFILL_TRIGGER_REMAINING = 10
+        const val REFILL_TARGET_UPCOMING = 12
         const val URGENT_REFILL_REMAINING = 2
         const val REFILL_BATCH_SIZE = 4
         const val MAX_EXTRA_SEARCH_ATTEMPTS = 4

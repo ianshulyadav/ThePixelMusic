@@ -85,11 +85,13 @@ class SpotifyAccountRepository @Inject constructor(
         sha256Hash: String,
         token: String,
         clientToken: String,
+        onHttpError: (Int) -> Unit = {},
     ): Pair<Boolean, List<SpotifyCandidate<MixTrack>>> {
         val url = pathfinderSearchGetUrl(operationName, variables, sha256Hash)
         val request = spotifyPathfinderGetRequest(url, token, clientToken)
         return requestOnce(request, maxRetries = 0, minSpacingMs = SEED_REQUEST_SPACING_MS) { response ->
             if (!response.isSuccessful) {
+                onHttpError(response.code)
                 Timber.d("SpotifySeed: pathfinder %s HTTP %d", operationName, response.code)
                 return@requestOnce false to emptyList()
             }
@@ -123,6 +125,7 @@ class SpotifyAccountRepository @Inject constructor(
         token: String,
         clientToken: String?,
         onZeroMatch: () -> Unit = {},
+        onHttpError: (Int) -> Unit = {},
     ): String? {
         if (clientToken.isNullOrBlank()) return null
 
@@ -134,7 +137,14 @@ class SpotifyAccountRepository @Inject constructor(
             var sawCleanZeroMatch = false
             for (candidateQuery in candidateQueries) {
                 val (cleanHttp200, candidates) = try {
-                    runPathfinderSearchGet(operationName, buildVariables(candidateQuery), sha256Hash, token, clientToken)
+                    runPathfinderSearchGet(
+                        operationName,
+                        buildVariables(candidateQuery),
+                        sha256Hash,
+                        token,
+                        clientToken,
+                        onHttpError = onHttpError,
+                    )
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: SpotifySyncStopped) {
@@ -201,6 +211,7 @@ class SpotifyAccountRepository @Inject constructor(
         token: String,
         clientToken: String?,
         onZeroMatch: () -> Unit = {},
+        onHttpError: (Int) -> Unit = {},
     ): String? {
         resolvedTrackIds.get(title, artist, durationMs)?.let { return it }
         return trackIdLookupMutex.withLock {
@@ -213,6 +224,7 @@ class SpotifyAccountRepository @Inject constructor(
                 token = token,
                 clientToken = clientToken,
                 onZeroMatch = onZeroMatch,
+                onHttpError = onHttpError,
             )
             if (!found.isNullOrBlank()) {
                 resolvedTrackIds.put(title, artist, durationMs, found)
@@ -233,10 +245,16 @@ class SpotifyAccountRepository @Inject constructor(
         val token = authRepository.getPersonalToken() ?: return@withContext null
         val clientToken = authRepository.getClientToken()
 
+        var observed4xxStatus: Int? = null
+        fun recordHttpStatus(code: Int) {
+            if (isSpotifyClientErrorStatus(code)) observed4xxStatus = code
+        }
+
         suspend fun getJsonOrNull(url: HttpUrl): JSONObject? {
             val request = spotifyWebRequest(url, token, clientToken)
             return requestOnce(request, maxRetries = 0, minSpacingMs = SEED_REQUEST_SPACING_MS) { response ->
                 if (!response.isSuccessful) {
+                    recordHttpStatus(response.code)
                     Timber.d("SpotifySeed: HTTP %d from %s", response.code, url.encodedPath)
                     return@requestOnce null
                 }
@@ -257,6 +275,7 @@ class SpotifyAccountRepository @Inject constructor(
                     token = token,
                     clientToken = clientToken,
                     onZeroMatch = { pathfinderReturnedHttp200ZeroMatches = true },
+                    onHttpError = ::recordHttpStatus,
                 )
             },
             webApiSearch = {
@@ -266,6 +285,7 @@ class SpotifyAccountRepository @Inject constructor(
                 val request = spotifyFallbackSearchRequest(spotifySearchUrl(fallbackQuery), token)
                 val candidates = requestOnce(request, maxRetries = 0) { response ->
                     if (!response.isSuccessful) {
+                        recordHttpStatus(response.code)
                         Timber.d("SpotifySeed: HTTP %d from /v1/search fallback", response.code)
                         return@requestOnce emptyList()
                     }
@@ -277,7 +297,12 @@ class SpotifyAccountRepository @Inject constructor(
                     ?.also { resolvedTrackIds.put(title, artist, durationMs, it) }
             },
             allowFallback = { pathfinderReturnedHttp200ZeroMatches },
-        ) ?: return@withContext null
+        ) ?: run {
+            observed4xxStatus?.let { code ->
+                throw SpotifySyncStopped("Spotify returned HTTP $code", statusCode = code, isHardStop = false)
+            }
+            return@withContext null
+        }
         if (librarySync.isLocked || !preferences.seedingEnabled.first() ||
             preferences.getPersonalToken() != token) return@withContext null
 
@@ -305,7 +330,14 @@ class SpotifyAccountRepository @Inject constructor(
             },
         )
 
-        if (tracks.isEmpty()) null else SpotifySeedResult(cleanSeedId, tracks)
+        if (tracks.isEmpty()) {
+            observed4xxStatus?.let { code ->
+                throw SpotifySyncStopped("Spotify returned HTTP $code", statusCode = code, isHardStop = false)
+            }
+            null
+        } else {
+            SpotifySeedResult(cleanSeedId, tracks)
+        }
     }
 
     /**

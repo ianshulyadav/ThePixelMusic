@@ -197,6 +197,74 @@ class SpotifyQueueSeedManagerTest {
         assertEquals(null, cache.get("Song 2", "Artist 2", 180_000L))
     }
 
+    @Test fun youtubeFallbackAllowedOnlyOnSpotify4xxErrorsAnd429Cooldown() = runBlocking {
+        assertTrue(isSpotifyClientErrorStatus(400))
+        assertTrue(isSpotifyClientErrorStatus(401))
+        assertTrue(isSpotifyClientErrorStatus(403))
+        assertTrue(isSpotifyClientErrorStatus(404))
+        assertTrue(isSpotifyClientErrorStatus(429))
+        assertTrue(!isSpotifyClientErrorStatus(399))
+        assertTrue(!isSpotifyClientErrorStatus(500))
+        assertTrue(!isSpotifyClientErrorStatus(null))
+
+        val tempDir = java.nio.file.Files.createTempDirectory("spotify_4xx_test").toFile()
+        try {
+            val context = mockk<Context>()
+            every { context.applicationContext } returns context
+            every { context.cacheDir } returns tempDir
+            val settings = mockk<SpotifyPreferences>()
+            every { settings.seedingEnabled } returns flowOf(true)
+            every { settings.isConnected } returns flowOf(true)
+            coEvery { settings.spotifyRetryAt() } returns 0L
+            val spotify = mockk<SpotifyAccountRepository>()
+            every { spotify.librarySync } returns kotlinx.coroutines.sync.Mutex()
+            val manager = SpotifyQueueSeedManager(context, settings, spotify, mockk(), mockk())
+
+            // Non-4xx (500) -> NO YouTube fallback.
+            coEvery { spotify.seedMixWithId("S500", "A", 180_000L) } throws SpotifySyncStopped(
+                "server error", statusCode = 500, isHardStop = false,
+            )
+            val err500 = manager.fetchInstantQueueResult(
+                Song.emptySong().copy(id = "s500", title = "S500", artist = "A", duration = 180_000L),
+                trigger = SpotifySeedTrigger.EXPLICIT_SEARCH_PLAY,
+            )
+            assertTrue(err500 is SpotifyInstantQueueOutcome.Unavailable)
+            assertTrue(!(err500 as SpotifyInstantQueueOutcome.Unavailable).allowYoutubeFallback)
+
+            // 429 -> allows YouTube fallback AND remembers 429 while cooldown is active.
+            coEvery { spotify.seedMixWithId("S429", "A", 180_000L) } throws SpotifySyncStopped(
+                "rate limit", statusCode = 429, isHardStop = true,
+            )
+            val err429 = manager.fetchInstantQueueResult(
+                Song.emptySong().copy(id = "s429", title = "S429", artist = "A", duration = 180_000L),
+                trigger = SpotifySeedTrigger.EXPLICIT_SEARCH_PLAY,
+            )
+            assertTrue(err429 is SpotifyInstantQueueOutcome.Unavailable)
+            assertEquals("spotify_http_429", (err429 as SpotifyInstantQueueOutcome.Unavailable).reason)
+            assertTrue(err429.allowYoutubeFallback)
+
+            // Subsequent refill during active 429 cooldown -> also allows YouTube fallback.
+            coEvery { settings.spotifyRetryAt() } returns System.currentTimeMillis() + 60_000L
+            val cooldownRefill = manager.resolveNextBatchForRefillDetailed(
+                seedTitle = "Other",
+                seedArtist = "B",
+                seedDurationMs = 180_000L,
+                remainingUpcoming = 5,
+                excludeIds = emptySet(),
+                excludeVideoIds = emptySet(),
+                excludeSignatures = emptySet(),
+                filterCoverAndLofi = false,
+                filterKeywords = emptyList(),
+                isStillValid = { true },
+            )
+            assertTrue(cooldownRefill is SpotifyRefillOutcome.Unavailable)
+            assertEquals("spotify_cooldown", (cooldownRefill as SpotifyRefillOutcome.Unavailable).reason)
+            assertTrue(cooldownRefill.allowYoutubeFallback)
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
     @Test fun refillSkipsRecentlyPlayedNormalizedVariantsAndClearsExhaustedSession() = runBlocking {
         val context = mockk<Context>()
         every { context.applicationContext } returns context
