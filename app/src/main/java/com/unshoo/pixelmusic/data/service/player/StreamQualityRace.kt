@@ -73,6 +73,8 @@ private suspend fun Deferred<String?>.awaitOrNull(): String? = try {
 internal const val SEAMLESS_SWAP_DURATION_TOLERANCE_MS = 2_000L
 internal const val SEAMLESS_SWAP_ALIGNED_DRIFT_MS = 40L
 internal const val SEAMLESS_SWAP_AUTO_MAX_DRIFT_MS = 20L
+// Separate AudioTrack clock readouts jump in ~20-45ms bursts during a live fade even when locked.
+internal const val SEAMLESS_SWAP_MID_FADE_DRIFT_MS = 80L
 internal const val SEAMLESS_SWAP_ALIGNED_FADE_MS = 320L
 internal const val SEAMLESS_SWAP_UNALIGNED_FADE_MS = 96L
 

@@ -2175,7 +2175,7 @@ class DualPlayerEngine @Inject constructor(
                     Timber.tag("DualPlayerEngine").i("Seamless %s aborted: incoming audio did not start advancing for %s", reason, videoId)
                     return@withContext false
                 }
-                delay(48L)
+                delay(120L)
                 if (!bothPlaying()) {
                     Timber.tag("DualPlayerEngine").i("Seamless %s aborted: player paused after rendezvous start for %s", reason, videoId)
                     return@withContext false
@@ -2218,8 +2218,11 @@ class DualPlayerEngine @Inject constructor(
                                 else -> 0
                             }
                             if (kotlin.math.abs(d) <= 5L || (sign != 0 && sign != lastSign)) break
-                            if (SystemClock.elapsedRealtime() - passStartAt > 800L &&
-                                kotlin.math.abs(d) >= passStartDriftAbs - 5L
+                            // SonicAudioProcessor + AudioTrack lag behind playbackParameters changes;
+                            // give the slew enough time to reflect in currentPosition before stalling out.
+                            if (SystemClock.elapsedRealtime() - passStartAt > 2_200L &&
+                                kotlin.math.abs(d) > 8L &&
+                                kotlin.math.abs(d) >= maxOf(passStartDriftAbs, 16L) - 4L
                             ) {
                                 slewStalled = true
                                 break
@@ -2237,7 +2240,7 @@ class DualPlayerEngine @Inject constructor(
                             incomingPlayer.playbackParameters = params
                         }
                     }
-                    delay(48L)
+                    delay(96L)
                     if (!bothPlaying()) {
                         Timber.tag("DualPlayerEngine").i("Seamless %s aborted: state changed after slew for %s", reason, videoId)
                         return@withContext false
@@ -2267,7 +2270,7 @@ class DualPlayerEngine @Inject constructor(
                     return@withContext false
                 }
                 fadeMs = sourceSwapFadeDurationMs(finalDriftMs)
-                val maxFadeDrift = maxAllowedDrift
+                val maxFadeDrift = maxOf(maxAllowedDrift, SEAMLESS_SWAP_MID_FADE_DRIFT_MS)
                 val start = SystemClock.elapsedRealtime()
                 while (true) {
                     val currentDrift = drift()
