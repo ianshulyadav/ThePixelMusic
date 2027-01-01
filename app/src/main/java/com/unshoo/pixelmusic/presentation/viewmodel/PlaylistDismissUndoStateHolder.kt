@@ -107,9 +107,11 @@ class PlaylistDismissUndoStateHolder @Inject constructor(
                 .distinctUntilChanged()
                 .collect { newSongId ->
                     val uiState = getUiState()
+                    val normalizedNew = newSongId?.removePrefix("song:")?.removePrefix("youtube_")?.removePrefix("youtube://")
+                    val normalizedDismissed = uiState.dismissedSong?.id?.removePrefix("song:")?.removePrefix("youtube_")?.removePrefix("youtube://")
                     if (uiState.showDismissUndoBar &&
-                        newSongId != null &&
-                        newSongId != uiState.dismissedSong?.id
+                        normalizedNew != null &&
+                        normalizedNew != normalizedDismissed
                     ) {
                         onHideDismissUndoBar()
                     }
@@ -135,10 +137,7 @@ class PlaylistDismissUndoStateHolder @Inject constructor(
             val positionToRestore = uiState.dismissedPosition
 
             if (songToRestore != null && queueToRestore.isNotEmpty()) {
-                playSongs(queueToRestore.toList(), songToRestore, queueNameToRestore)
-                delay(500)
-                seekTo(positionToRestore)
-
+                dismissUndoTimerJob?.cancel()
                 updateUiState {
                     it.copy(
                         showDismissUndoBar = false,
@@ -150,6 +149,9 @@ class PlaylistDismissUndoStateHolder @Inject constructor(
                 }
                 setSheetVisible(true)
                 setSheetCollapsed()
+                playSongs(queueToRestore.toList(), songToRestore, queueNameToRestore)
+                delay(500)
+                seekTo(positionToRestore)
                 emitToast(context.getString(R.string.playlist_restored_toast))
             } else {
                 updateUiState { it.copy(showDismissUndoBar = false) }

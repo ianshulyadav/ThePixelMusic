@@ -2004,8 +2004,20 @@ class PlayerViewModel @Inject constructor(
         return mediaId.removePrefix("song:") != incomingId.removePrefix("song:")
     }
 
+    private fun isDismissedSongSuppressed(mediaId: String?): Boolean {
+        val ui = _playerUiState.value
+        if (!ui.showDismissUndoBar || ui.preparingSongId != null) return false
+        val dismissedId = ui.dismissedSong?.id ?: return false
+        if (mediaId.isNullOrBlank()) return false
+        val normalizedMediaId = mediaId.removePrefix("song:")
+        val normalizedDismissedId = dismissedId.removePrefix("song:")
+        return isSameSongId(normalizedMediaId, normalizedDismissedId) ||
+            mediaController?.isPlaying != true
+    }
+
     private fun isStaleDisplayedItem(mediaId: String?): Boolean {
         if (isOutgoingCrossfadeItem(mediaId)) return true
+        if (isDismissedSongSuppressed(mediaId)) return true
         return isPendingPlaybackMismatch(_playerUiState.value.preparingSongId, mediaId)
     }
 
@@ -2025,6 +2037,7 @@ class PlayerViewModel @Inject constructor(
                     }
                     return@runOnMainImmediate
                 }
+                if (isDismissedSongSuppressed(incomingId)) return@runOnMainImmediate
                 transitionDisplayMediaId = incomingId
                 val song = resolveSongFromMediaItem(MediaItem.Builder().setMediaId(incomingId).build())
                     ?: return@runOnMainImmediate
@@ -6107,6 +6120,7 @@ class PlayerViewModel @Inject constructor(
         mediaControllerPlaybackListener = object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (isRemoteSessionControllingPlayback()) return
+                if (isPlaying && isDismissedSongSuppressed(playerCtrl.currentMediaItem?.mediaId)) return
                 playbackStateHolder.updateStablePlayerState {
                     it.copy(
                         isPlaying = isPlaying,
@@ -6379,6 +6393,11 @@ class PlayerViewModel @Inject constructor(
         // is invisible during the hydrateSongsIfNeeded() suspend call below, and the
         // STATE_IDLE protection has nothing to guard against.
         setPreparingSong(startSong.id)
+        if (_playerUiState.value.showDismissUndoBar) {
+            playlistDismissUndoStateHolder.hideDismissUndoBar(
+                updateUiState = { mutation -> _playerUiState.update(mutation) }
+            )
+        }
         val requestToken = beginDirectPlaybackRequest()
         directPlaybackJob = viewModelScope.launch {
             transitionSchedulerJob?.cancel()
@@ -6799,6 +6818,11 @@ class PlayerViewModel @Inject constructor(
         if (songsToPlay.isEmpty()) {
             clearPreparingSongIfMatching()
             return
+        }
+        if (_playerUiState.value.showDismissUndoBar) {
+            playlistDismissUndoStateHolder.hideDismissUndoBar(
+                updateUiState = { mutation -> _playerUiState.update(mutation) }
+            )
         }
         val filterCoverAndLofi = !useLibrarySelection &&
             runCatching { userPreferencesRepository.filterCoverAndLofiFlow.first() }.getOrDefault(true)
@@ -8317,7 +8341,11 @@ class PlayerViewModel @Inject constructor(
     fun dismissPlaylistAndShowUndo() {
         collapsePlayerSheet()
         setMiniPlayerDismissing(false)
-        cancelPendingDirectPlaybackBuild()
+        cancelPendingFullQueuePlayback()
+        transitionSchedulerJob?.cancel()
+        transitionSchedulerJob = null
+        transitionDisplayMediaId = null
+        stopProgressUpdates()
         clearPreparingSongIfMatching()
         dualPlayerEngine.cancelNext()
         lastQueueSignature = null
@@ -8360,8 +8388,16 @@ class PlayerViewModel @Inject constructor(
                             }
                         }
                     }
-                    mediaController?.stop()
-                    mediaController?.clearMediaItems()
+                    val controller = mediaController
+                    if (controller != null) {
+                        controller.playWhenReady = false
+                        controller.stop()
+                        controller.clearMediaItems()
+                    } else {
+                        dualPlayerEngine.masterPlayer.playWhenReady = false
+                        dualPlayerEngine.masterPlayer.stop()
+                        dualPlayerEngine.masterPlayer.clearMediaItems()
+                    }
                     dualPlayerEngine.cancelNext()
                     lastQueueSignature = null
                     com.unshoo.pixelmusic.data.remote.youtube.AutoQueueManager.reset()
@@ -8384,15 +8420,43 @@ class PlayerViewModel @Inject constructor(
             },
             setCurrentPosition = { playbackStateHolder.setCurrentPosition(it) },
             setSheetVisible = { _isSheetVisible.value = it },
-            onDismissComplete = { setMiniPlayerDismissing(false) }
+            onDismissComplete = {
+                clearStaleDismissedSongIfIdle(dismissedSongId = null)
+                setMiniPlayerDismissing(false)
+            }
         )
     }
 
+    private fun clearStaleDismissedSongIfIdle(dismissedSongId: String?) {
+        val ui = _playerUiState.value
+        val current = playbackStateHolder.stablePlayerState.value.currentSong ?: return
+        if (ui.preparingSongId != null || ui.currentPlaybackQueue.isNotEmpty()) return
+        if (mediaController?.isPlaying == true || dualPlayerEngine.masterPlayer.isPlaying) return
+        val matchesDismissed = dismissedSongId == null ||
+            isSameSongId(current.id.removePrefix("song:"), dismissedSongId.removePrefix("song:"))
+        if (!matchesDismissed) return
+        playbackStateHolder.updateStablePlayerState {
+            it.copy(
+                currentSong = null,
+                isPlaying = false,
+                playWhenReady = false,
+                totalDuration = 0L
+            )
+        }
+        playbackStateHolder.clearCurrentPositionHints()
+        playbackStateHolder.setCurrentPosition(0L)
+        _isSheetVisible.value = false
+    }
+
     fun hideDismissUndoBar() {
+        val dismissedSongId = _playerUiState.value.dismissedSong?.id
         setMiniPlayerDismissing(false)
         playlistDismissUndoStateHolder.hideDismissUndoBar(
             updateUiState = { mutation -> _playerUiState.update(mutation) },
-            onDismissComplete = { setMiniPlayerDismissing(false) }
+            onDismissComplete = {
+                clearStaleDismissedSongIfIdle(dismissedSongId)
+                setMiniPlayerDismissing(false)
+            }
         )
     }
 
