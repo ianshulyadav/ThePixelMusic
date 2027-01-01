@@ -154,12 +154,19 @@ class AccountsViewModel @Inject constructor(
     val spotifySeedingEnabled: StateFlow<Boolean> = spotifyPreferences.seedingEnabled
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
+    val spotifyLyricsEnabled: StateFlow<Boolean> = spotifyPreferences.lyricsEnabled
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
+
     fun toggleSpotifySyncPlaylistsAndLikes(enabled: Boolean) {
         viewModelScope.launch { spotifyPreferences.setSyncPlaylistsAndLikes(enabled) }
     }
 
     fun toggleSpotifySeedingEnabled(enabled: Boolean) {
         viewModelScope.launch { spotifyPreferences.setSeedingEnabled(enabled) }
+    }
+
+    fun toggleSpotifyLyricsEnabled(enabled: Boolean) {
+        viewModelScope.launch { spotifyPreferences.setLyricsEnabled(enabled) }
     }
 
     private val loggingOutServices = MutableStateFlow<Set<ExternalServiceAccount>>(emptySet())

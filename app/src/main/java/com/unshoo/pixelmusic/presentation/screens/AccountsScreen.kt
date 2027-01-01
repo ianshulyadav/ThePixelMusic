@@ -252,6 +252,7 @@ fun AccountsScreen(
                 val isSpotifySyncing by playlistViewModel.isSyncingSpotifyLibrary.collectAsStateWithLifecycle()
                 val syncPlaylistsAndLikes by viewModel.spotifySyncPlaylistsAndLikes.collectAsStateWithLifecycle()
                 val seedingEnabled by viewModel.spotifySeedingEnabled.collectAsStateWithLifecycle()
+                val lyricsEnabled by viewModel.spotifyLyricsEnabled.collectAsStateWithLifecycle()
 
                 SpotifyAccountCard(
                     account = spotifyAccount,
@@ -260,8 +261,10 @@ fun AccountsScreen(
                     syncProgress = spotifySyncProgress,
                     syncPlaylistsAndLikes = syncPlaylistsAndLikes,
                     seedingEnabled = seedingEnabled,
+                    lyricsEnabled = lyricsEnabled,
                     onToggleSyncPlaylistsAndLikes = { viewModel.toggleSpotifySyncPlaylistsAndLikes(it) },
                     onToggleSeedingEnabled = { viewModel.toggleSpotifySeedingEnabled(it) },
+                    onToggleLyricsEnabled = { viewModel.toggleSpotifyLyricsEnabled(it) },
                     onSignIn = { onOpenSpotifyAuth() },
                     onSync = { playlistViewModel.syncSpotifyLibrary() },
                     onLogout = { viewModel.logout(ExternalServiceAccount.SPOTIFY) }
@@ -1118,8 +1121,10 @@ private fun SpotifyAccountCard(
     isSyncing: Boolean,
     syncPlaylistsAndLikes: Boolean,
     seedingEnabled: Boolean,
+    lyricsEnabled: Boolean,
     onToggleSyncPlaylistsAndLikes: (Boolean) -> Unit,
     onToggleSeedingEnabled: (Boolean) -> Unit,
+    onToggleLyricsEnabled: (Boolean) -> Unit,
     onSignIn: () -> Unit,
     onSync: () -> Unit,
     onLogout: () -> Unit
@@ -1202,7 +1207,7 @@ private fun SpotifyAccountCard(
                             text = if (isConnected) {
                                 account.accountLabel
                             } else {
-                                "Playlists, Liked Songs & seeding"
+                                "Playlists, Liked Songs, seeding & lyrics"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = Color.White.copy(alpha = 0.85f),
@@ -1242,7 +1247,7 @@ private fun SpotifyAccountCard(
                     ) {
                         HorizontalDivider(color = Color.White.copy(alpha = 0.2f))
                         Text(
-                            text = "Sync & seeding",
+                            text = "Sync, seeding & lyrics",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             color = Color.White
@@ -1258,6 +1263,12 @@ private fun SpotifyAccountCard(
                             subtitle = "Use Spotify recommendations for Start mix, Search playback, and AutoQueue (falls back automatically if unavailable).",
                             checked = seedingEnabled,
                             onCheckedChange = onToggleSeedingEnabled
+                        )
+                        SpotifyOptionToggleRow(
+                            title = "Spotify lyrics",
+                            subtitle = "Fetch line-synced or plain lyrics using your signed-in Spotify account (priority is set in Settings → Library → Online lyrics order).",
+                            checked = lyricsEnabled,
+                            onCheckedChange = onToggleLyricsEnabled
                         )
                         TextButton(onClick = onSignIn) {
                             Text("Manage Spotify session", color = Color.White)

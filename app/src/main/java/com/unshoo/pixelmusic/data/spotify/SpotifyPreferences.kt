@@ -115,6 +115,10 @@ class SpotifyPreferences @Inject constructor(
         prefs[SEEDING_ENABLED_KEY] ?: false
     }
 
+    val lyricsEnabled: Flow<Boolean> = prefsFlow.map { prefs ->
+        prefs[LYRICS_ENABLED_KEY] ?: true
+    }
+
     suspend fun spotifyRetryAt(): Long = prefsFlow.first()[RETRY_AT_KEY] ?: 0L
 
     suspend fun deferSpotifyUntil(time: Long) {
@@ -157,6 +161,10 @@ class SpotifyPreferences @Inject constructor(
 
     suspend fun setSeedingEnabled(enabled: Boolean) {
         dataStore.edit { it[SEEDING_ENABLED_KEY] = enabled }
+    }
+
+    suspend fun setLyricsEnabled(enabled: Boolean) {
+        dataStore.edit { it[LYRICS_ENABLED_KEY] = enabled }
     }
 
     suspend fun getOrCreateDeviceId(): String {
@@ -284,5 +292,6 @@ class SpotifyPreferences @Inject constructor(
         val DEVICE_ID_KEY = stringPreferencesKey("spotify_device_id")
         val SYNC_PLAYLISTS_LIKES_KEY = booleanPreferencesKey("spotify_sync_playlists_likes")
         val SEEDING_ENABLED_KEY = booleanPreferencesKey("spotify_seeding_enabled")
+        val LYRICS_ENABLED_KEY = booleanPreferencesKey("spotify_lyrics_enabled")
     }
 }
