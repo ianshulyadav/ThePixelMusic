@@ -397,6 +397,8 @@ object PoolAccountManager {
                             result.code == 401 ->
                                 "Pool rejected the API key (HTTP 401) — pool read key is missing, revoked, " +
                                     "or invalid."
+                            result.code == 402 ->
+                                "Pool server is unavailable (HTTP 402 — host billing/quota paused)."
                             result.code == 0 -> {
                                 val endpoint = if (poolBaseUrl?.contains("archivepool.vercel", ignoreCase = true) == true) "ArchiveTune pool" else poolBaseUrl.orEmpty()
                                 "Could not reach $endpoint — network error."
