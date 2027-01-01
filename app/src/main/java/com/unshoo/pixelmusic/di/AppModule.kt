@@ -393,14 +393,16 @@ object AppModule {
         lrcLibApiService: LrcLibApiService,
         preferences: UserPreferencesRepository,
         lyricsDao: LyricsDao,
-        okHttpClient: OkHttpClient
+        okHttpClient: OkHttpClient,
+        spotifyAccountRepository: com.unshoo.pixelmusic.data.spotify.SpotifyAccountRepository
     ): LyricsRepository {
         return LyricsRepositoryImpl(
             context = context,
             lrcLibApiService = lrcLibApiService,
             onlineLyricsOrder = preferences.onlineLyricsOrderFlow,
             lyricsDao = lyricsDao,
-            okHttpClient = okHttpClient
+            okHttpClient = okHttpClient,
+            spotifyAccountRepository = spotifyAccountRepository
         )
     }
 

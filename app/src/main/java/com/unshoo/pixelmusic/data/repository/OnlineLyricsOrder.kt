@@ -1,8 +1,14 @@
 package com.unshoo.pixelmusic.data.repository
 
-/** Only start the fallback request when the preferred provider has no usable result. */
+import com.unshoo.pixelmusic.data.model.OnlineLyricsProvider
+
+/** Walks online providers in priority order and stops at the first usable result. */
 internal suspend fun <T : Any> firstOnlineMatch(
-    lrcRedFirst: Boolean,
-    lrclib: suspend () -> T?,
-    lrcRed: suspend () -> T?
-): T? = if (lrcRedFirst) lrcRed() ?: lrclib() else lrclib() ?: lrcRed()
+    order: List<OnlineLyricsProvider>,
+    fetch: suspend (OnlineLyricsProvider) -> T?
+): T? {
+    for (provider in order) {
+        fetch(provider)?.let { return it }
+    }
+    return null
+}

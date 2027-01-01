@@ -15,6 +15,7 @@ import com.unshoo.pixelmusic.data.database.MusicDao
 import com.unshoo.pixelmusic.data.model.Lyrics
 import com.unshoo.pixelmusic.data.model.SyncedLine
 import com.unshoo.pixelmusic.data.model.LyricsSourcePreference
+import com.unshoo.pixelmusic.data.model.OnlineLyricsProvider
 import com.unshoo.pixelmusic.data.model.Song
 import com.unshoo.pixelmusic.data.network.lyrics.LrcLibApiService
 import com.unshoo.pixelmusic.data.network.lyrics.LrcLibResponse
@@ -47,6 +48,7 @@ import com.unshoo.pixelmusic.data.network.lyrics.LyricsRequestGate
 import com.unshoo.pixelmusic.data.network.lyrics.LyricsRateLimited
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import com.unshoo.pixelmusic.data.preferences.dataStore
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.async
@@ -93,7 +95,8 @@ class LyricsRepositoryImpl @Inject constructor(
     private val lrcLibApiService: LrcLibApiService,
     private val lyricsDao: com.unshoo.pixelmusic.data.database.LyricsDao,
     private val okHttpClient: OkHttpClient,
-    private val onlineLyricsOrder: Flow<String> = flowOf("lrclib")
+    private val onlineLyricsOrder: Flow<String> = flowOf(OnlineLyricsProvider.defaultOrderSerialized),
+    private val spotifyAccountRepository: com.unshoo.pixelmusic.data.spotify.SpotifyAccountRepository? = null
 ) : LyricsRepository {
 
 
@@ -437,18 +440,12 @@ class LyricsRepositoryImpl @Inject constructor(
     }
 
     /**
-     * Asks every online lyrics source at once and keeps the best result.
+     * Asks online lyrics sources concurrently and keeps the best result.
      *
-     * Ranking: quality tier first (word-by-word > line-synced > plain), then provider order:
-     * 1. BetterLyrics — Apple Music lyrics, mostly word-by-word, very accurate timing. Its free API
- *    only answers queries it has cached (others need an API key), so it often has nothing.
-     * 2. LRCLIB — community synced LRC, reviewed matching (duration/title/artist), sometimes word tags.
-     * 3. NetEase Cloud Music — large synced catalog, strong for Asian music; word-by-word from the
- *    AMLL TTML database when it has the NetEase song.
-     * 4. KuGou — large synced catalog, good fallback.
-     * 5. YouTube Music — plain text only, last resort for YouTube songs.
-     * Results are taken in that order, and the first word-by-word one returns at once, so a fast
-     * top source never waits for slower ones.
+     * Ranking: quality tier first (word-by-word > line-synced > plain), then the user's
+     * configured [OnlineLyricsProvider] order. Results are taken in that order, and the first
+     * word-by-word match returns immediately so a fast top source never waits for slower ones.
+     * YouTube Music is only queried lazily if no earlier provider returned a match.
      */
     private suspend fun fetchFromRemoteProviders(song: Song): Lyrics? = coroutineScope {
         fun extra(block: suspend () -> ProviderLyrics?) = async {
@@ -456,37 +453,44 @@ class LyricsRepositoryImpl @Inject constructor(
                 runCatching { block() }.getOrNull()
             }
         }
-        val order = onlineLyricsOrder.first()
-        val preferLrcRed = order == "lrc_red"
-        val mornye = if (order == "mornye") extra {
-            mornyeLyrics(providerTitle(song), providerArtist(song), song)?.let {
-                ProviderLyrics(it.rawLyrics, it.lyrics, ZarzLyrics.NAME)
-            }
-        } else null
-        val betterLyrics = extra { fetchFromBetterLyrics(song) }
-        val lrcRedJob = extra {
-            lrcRed(providerTitle(song), providerArtist(song), song)?.let {
-                ProviderLyrics(it.rawLyrics, it.lyrics, LRC_RED)
+        val providers = OnlineLyricsProvider.parseOrder(onlineLyricsOrder.first())
+        val jobs = mutableMapOf<OnlineLyricsProvider, kotlinx.coroutines.Deferred<ProviderLyrics?>>()
+        for (provider in providers) {
+            when (provider) {
+                OnlineLyricsProvider.BETTER_LYRICS -> jobs[provider] = extra { fetchFromBetterLyrics(song) }
+                OnlineLyricsProvider.SPOTIFY -> jobs[provider] = extra { fetchFromSpotify(song) }
+                OnlineLyricsProvider.LRCLIB -> jobs[provider] = async {
+                    fetchFromLrcLib(song)?.let {
+                        ProviderLyrics(raw = "", lyrics = it, providerName = PROVIDER_LRCLIB, alreadySaved = true)
+                    }
+                }
+                OnlineLyricsProvider.LRC_RED -> jobs[provider] = extra {
+                    lrcRed(providerTitle(song), providerArtist(song), song)?.let {
+                        ProviderLyrics(it.rawLyrics, it.lyrics, LRC_RED)
+                    }
+                }
+                OnlineLyricsProvider.NETEASE -> jobs[provider] = extra { fetchFromNetease(song) }
+                OnlineLyricsProvider.KUGOU -> jobs[provider] = extra { fetchFromKugou(song) }
+                OnlineLyricsProvider.MORNYE -> jobs[provider] = extra {
+                    mornyeLyrics(providerTitle(song), providerArtist(song), song)?.let {
+                        ProviderLyrics(it.rawLyrics, it.lyrics, ZarzLyrics.NAME)
+                    }
+                }
+                OnlineLyricsProvider.YOUTUBE_MUSIC -> Unit
             }
         }
-        val lrcLib = async {
-            fetchFromLrcLib(song)?.let {
-                ProviderLyrics(raw = "", lyrics = it, providerName = PROVIDER_LRCLIB, alreadySaved = true)
-            }
-        }
-        val netease = extra { fetchFromNetease(song) }
-        val kugou = extra { fetchFromKugou(song) }
-        val ranked = if (mornye != null) {
-            listOf(mornye, lrcLib, betterLyrics, lrcRedJob, netease, kugou)
-        } else if (preferLrcRed) {
-            listOf(lrcRedJob, betterLyrics, lrcLib, netease, kugou)
-        } else {
-            listOf(betterLyrics, lrcLib, lrcRedJob, netease, kugou)
-        }
+        val lrcLibJob = jobs[OnlineLyricsProvider.LRCLIB]
 
         var best: ProviderLyrics? = null
-        for (candidate in ranked) {
-            val found = candidate.await() ?: continue
+        for (provider in providers) {
+            val found = if (provider == OnlineLyricsProvider.YOUTUBE_MUSIC) {
+                if (best != null) continue
+                kotlinx.coroutines.withTimeoutOrNull(EXTRA_PROVIDER_TIMEOUT_MS) {
+                    runCatching { fetchFromYouTubeMusic(song) }.getOrNull()
+                }
+            } else {
+                jobs[provider]?.await()
+            } ?: continue
             if (lyricsQualityTier(found.lyrics) > lyricsQualityTier(best?.lyrics)) best = found
             if (lyricsQualityTier(best?.lyrics) == TIER_WORD_SYNCED) break
         }
@@ -496,20 +500,16 @@ class LyricsRepositoryImpl @Inject constructor(
         val wordWinner = best
         if (wordWinner != null && !wordWinner.alreadySaved &&
             lyricsQualityTier(wordWinner.lyrics) == TIER_WORD_SYNCED &&
-            wordWinner.lyrics.synced?.none { it.line.isBlank() } == true
+            wordWinner.lyrics.synced?.none { it.line.isBlank() } == true &&
+            lrcLibJob != null
         ) {
-            val lrcLibLyrics = kotlinx.coroutines.withTimeoutOrNull(EXTRA_PROVIDER_TIMEOUT_MS) { lrcLib.await() }?.takeIf { it.providerName == PROVIDER_LRCLIB }?.lyrics
+            val lrcLibLyrics = kotlinx.coroutines.withTimeoutOrNull(EXTRA_PROVIDER_TIMEOUT_MS) { lrcLibJob.await() }
+                ?.takeIf { it.providerName == PROVIDER_LRCLIB }?.lyrics
             best = mergeInstrumentalBreaks(wordWinner, lrcLibLyrics)
         }
         // Stop the rest; let LRCLIB finish cancelling so its own save cannot land after ours.
-        ranked.forEach { it.cancel() }
-        lrcLib.join()
-
-        if (best == null) {
-            best = kotlinx.coroutines.withTimeoutOrNull(EXTRA_PROVIDER_TIMEOUT_MS) {
-                runCatching { fetchFromYouTubeMusic(song) }.getOrNull()
-            }
-        }
+        jobs.values.forEach { it.cancel() }
+        lrcLibJob?.join()
         val winner = best ?: return@coroutineScope null
         if (winner.alreadySaved) {
             Log.d(TAG, "Lyrics chosen from ${winner.providerName} (tier ${lyricsQualityTier(winner.lyrics)})")
@@ -666,6 +666,16 @@ class LyricsRepositoryImpl @Inject constructor(
         if (raw.isNullOrBlank()) return null
         val parsed = LyricsUtils.parseLyrics(raw).copy(areFromRemote = true)
         return if (parsed.isValid()) ProviderLyrics(raw, parsed, providerName) else null
+    }
+
+    private suspend fun fetchFromSpotify(song: Song): ProviderLyrics? {
+        val repo = spotifyAccountRepository ?: return null
+        val raw = repo.fetchLyrics(
+            title = providerTitle(song),
+            artist = providerArtist(song),
+            durationMs = song.duration,
+        ) ?: return null
+        return parsedProviderLyrics(raw, "Spotify")
     }
 
     /** BetterLyrics: Apple Music TTML with word timings, converted to word-tagged LRC. */
@@ -1702,6 +1712,55 @@ class LyricsRepositoryImpl @Inject constructor(
             }
         }
 
+    private fun syntheticQuerySong(title: String, artist: String?): Song = Song(
+        id = "query:${title.hashCode()}:${artist.orEmpty().hashCode()}",
+        title = title,
+        artist = artist.orEmpty(),
+        artistId = 0L,
+        album = "",
+        albumId = 0L,
+        path = "",
+        contentUriString = "",
+        albumArtUriString = null,
+        duration = 0L,
+        lyrics = null,
+        mimeType = "",
+        bitrate = 0,
+        sampleRate = 0,
+    )
+
+    private fun ProviderLyrics.toSearchResult(
+        title: String,
+        artist: String?,
+        song: Song?
+    ): LyricsSearchResult {
+        val record = LrcLibResponse(
+            id = -1,
+            name = song?.title?.ifBlank { title } ?: title,
+            artistName = song?.displayArtist?.ifBlank { artist.orEmpty() } ?: artist.orEmpty(),
+            albumName = song?.album.orEmpty(),
+            duration = (song?.duration ?: 0L) / 1000.0,
+            plainLyrics = raw.takeUnless { it.startsWith("[") },
+            syncedLyrics = raw.takeIf { it.startsWith("[") }
+        )
+        return LyricsSearchResult(record, lyrics.copy(provider = providerName), raw)
+    }
+
+    private suspend fun safeProviderSearch(
+        query: String,
+        title: String,
+        artist: String?,
+        song: Song?,
+        block: suspend () -> ProviderLyrics?
+    ): Pair<String, List<LyricsSearchResult>>? = try {
+        kotlinx.coroutines.withTimeoutOrNull(EXTRA_PROVIDER_TIMEOUT_MS) { block() }
+            ?.let { query to listOf(it.toSearchResult(title, artist, song)) }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }
+
     private suspend fun orderedSearch(
         title: String,
         artist: String?,
@@ -1709,21 +1768,32 @@ class LyricsRepositoryImpl @Inject constructor(
         searchLrcLib: suspend () -> Result<Pair<String, List<LyricsSearchResult>>>
     ): Result<Pair<String, List<LyricsSearchResult>>> {
         var failure: Throwable? = null
-        val order = onlineLyricsOrder.first()
-        if (order == "mornye") {
-            mornyeLyrics(title, artist, song)?.let {
-                return Result.success(listOfNotNull(title, artist).joinToString(" ") to listOf(it))
-            }
-        }
-        val match = firstOnlineMatch(
-            lrcRedFirst = order == "lrc_red",
-            lrclib = { searchLrcLib().onFailure { failure = it }.getOrNull() },
-            lrcRed = {
-                lrcRed(title, artist, song)?.let {
-                    listOfNotNull(title, artist).joinToString(" ") to listOf(it)
+        val query = listOfNotNull(title.takeIf { it.isNotBlank() }, artist?.takeIf { it.isNotBlank() })
+            .joinToString(" ")
+        val targetSong = song ?: syntheticQuerySong(title, artist)
+        val order = OnlineLyricsProvider.parseOrder(onlineLyricsOrder.first())
+        val match = firstOnlineMatch(order) { provider ->
+            when (provider) {
+                OnlineLyricsProvider.LRCLIB -> searchLrcLib().onFailure { failure = it }.getOrNull()
+                OnlineLyricsProvider.LRC_RED -> lrcRed(title, artist, song)?.let { query to listOf(it) }
+                OnlineLyricsProvider.MORNYE -> mornyeLyrics(title, artist, song)?.let { query to listOf(it) }
+                OnlineLyricsProvider.SPOTIFY -> safeProviderSearch(query, title, artist, song) {
+                    fetchFromSpotify(targetSong)
+                }
+                OnlineLyricsProvider.BETTER_LYRICS -> safeProviderSearch(query, title, artist, song) {
+                    fetchFromBetterLyrics(targetSong)
+                }
+                OnlineLyricsProvider.NETEASE -> safeProviderSearch(query, title, artist, song) {
+                    fetchFromNetease(targetSong)
+                }
+                OnlineLyricsProvider.KUGOU -> safeProviderSearch(query, title, artist, song) {
+                    fetchFromKugou(targetSong)
+                }
+                OnlineLyricsProvider.YOUTUBE_MUSIC -> if (song == null) null else {
+                    safeProviderSearch(query, title, artist, song) { fetchFromYouTubeMusic(song) }
                 }
             }
-        )
+        }
         return if (match != null) Result.success(match) else Result.failure(failure ?: NoLyricsFoundException())
     }
 

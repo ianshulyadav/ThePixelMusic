@@ -40,6 +40,7 @@ import com.unshoo.pixelmusic.data.preferences.ThemePreferencesRepository
 import com.unshoo.pixelmusic.data.repository.LyricsRepository
 import com.unshoo.pixelmusic.data.repository.MusicRepository
 import com.unshoo.pixelmusic.data.model.LyricsSourcePreference
+import com.unshoo.pixelmusic.data.model.OnlineLyricsProvider
 import com.unshoo.pixelmusic.data.worker.SyncManager
 import kotlinx.collections.immutable.ImmutableList
 import com.unshoo.pixelmusic.utils.StorageInfo
@@ -107,7 +108,7 @@ data class SettingsUiState(
     val crossfadeDuration: Int = 2000,
     val persistentShuffleEnabled: Boolean = false,
     val folderBackGestureNavigation: Boolean = true,
-    val onlineLyricsOrder: String = "lrclib",
+    val onlineLyricsOrder: String = OnlineLyricsProvider.defaultOrderSerialized,
     val lyricsSourcePreference: LyricsSourcePreference = LyricsSourcePreference.API_FIRST,
     val autoScanLrcFiles: Boolean = false,
     val blockedDirectories: Set<String> = emptySet(),

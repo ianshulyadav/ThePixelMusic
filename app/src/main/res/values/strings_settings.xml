@@ -604,7 +604,9 @@
     <string name="listened_count_hours">%1$s · %2$d h %3$d min</string>
     <string name="listened_count_duration">%1$s · %2$d min</string>
     <string name="online_lyrics_order">Online lyrics order</string>
-    <string name="online_lyrics_order_desc">Try the second provider when the first has no match. lrc.red provides TTML word-synced, line-synced, and plain lyrics.</string>
+    <string name="online_lyrics_order_desc">Drag to reorder all online lyrics providers. Best sync quality wins; your order breaks ties and drives manual search.</string>
+    <string name="reorder_online_lyrics_instructions">Drag to reorder all online lyrics providers. Automatic fetch keeps the best sync quality (word-by-word, then line-synced, then plain), using your order to break ties and for manual search. Linked providers (Spotify) are skipped when signed out or disabled in Accounts. Changes apply to new fetches.</string>
+    <string name="reorder_online_lyrics_reset_body">Restore the default online lyrics provider order?</string>
     <string name="lrclib_busy">LRCLIB is limiting requests. Try again later.</string>
     <string name="lrclib_denied">LRCLIB declined this request (402).</string>
     <string name="player_settings_summary">Player theme, layout, album art and controls</string>

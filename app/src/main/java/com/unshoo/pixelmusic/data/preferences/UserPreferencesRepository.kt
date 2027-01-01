@@ -22,6 +22,7 @@ import com.unshoo.pixelmusic.data.model.Playlist
 import com.unshoo.pixelmusic.data.model.SortOption // Added import
 import com.unshoo.pixelmusic.data.model.FolderSource
 import com.unshoo.pixelmusic.data.model.LyricsSourcePreference
+import com.unshoo.pixelmusic.data.model.OnlineLyricsProvider
 import com.unshoo.pixelmusic.data.model.TransitionSettings
 import com.unshoo.pixelmusic.data.equalizer.EqualizerPreset // Added import
 import com.unshoo.pixelmusic.data.model.StorageFilter
@@ -1135,13 +1136,15 @@ constructor(
 
     // ===== Lyrics Source Preference Settings =====
 
-    val onlineLyricsOrderFlow = dataStore.data.map {
-        it[PreferencesKeys.ONLINE_LYRICS_ORDER] ?: if (it[PreferencesKeys.LRC_RED_FIRST] == true) "lrc_red" else "lrclib"
+    val onlineLyricsOrderFlow: Flow<String> = dataStore.data.map { preferences ->
+        val raw = preferences[PreferencesKeys.ONLINE_LYRICS_ORDER]
+            ?: if (preferences[PreferencesKeys.LRC_RED_FIRST] == true) "lrc_red" else null
+        OnlineLyricsProvider.serialize(OnlineLyricsProvider.parseOrder(raw))
     }
 
     suspend fun setOnlineLyricsOrder(order: String) {
-        require(order in setOf("lrclib", "lrc_red", "mornye"))
-        dataStore.edit { it[PreferencesKeys.ONLINE_LYRICS_ORDER] = order }
+        val normalized = OnlineLyricsProvider.serialize(OnlineLyricsProvider.parseOrder(order))
+        dataStore.edit { it[PreferencesKeys.ONLINE_LYRICS_ORDER] = normalized }
     }
 
     val lyricsSourcePreferenceFlow: Flow<LyricsSourcePreference> =

@@ -33,6 +33,7 @@ object SettingsSearchIndex {
         SettingsSearchEntry(SettingsCategory.LIBRARY, R.string.setcat_auto_scan_lrc_title, R.string.setcat_auto_scan_lrc_subtitle),
         SettingsSearchEntry(SettingsCategory.LIBRARY, R.string.setcat_lyrics_management, null),
         SettingsSearchEntry(SettingsCategory.LIBRARY, R.string.setcat_lyrics_source_priority_label, R.string.setcat_lyrics_source_priority_desc),
+        SettingsSearchEntry(SettingsCategory.LIBRARY, R.string.online_lyrics_order, R.string.online_lyrics_order_desc),
         SettingsSearchEntry(SettingsCategory.LIBRARY, R.string.setcat_reset_imported_lyrics_title, R.string.setcat_reset_imported_lyrics_subtitle),
         SettingsSearchEntry(SettingsCategory.LIBRARY, R.string.setcat_album_art_quality_wifi_title, R.string.setcat_album_art_quality_wifi_desc),
         SettingsSearchEntry(SettingsCategory.LIBRARY, R.string.setcat_album_art_quality_mobile_title, R.string.setcat_album_art_quality_mobile_desc),
