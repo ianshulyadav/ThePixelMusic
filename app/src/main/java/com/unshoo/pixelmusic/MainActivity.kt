@@ -1096,6 +1096,10 @@ class MainActivity : ComponentActivity() {
                 Screen.PlayerLayoutStyle.route,
                 Screen.Wrapped.route,
                 Screen.YoutubeAuth.route,
+                Screen.SpotifyAuth.route,
+                Screen.TidalLogin.route,
+                Screen.DeezerLogin.route,
+                Screen.QobuzLogin.route,
             )
         }
         val shouldHideMiniPlayer by remember(currentRoute) {
