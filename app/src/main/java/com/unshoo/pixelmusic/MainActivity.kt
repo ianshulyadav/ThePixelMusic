@@ -988,8 +988,10 @@ class MainActivity : ComponentActivity() {
         val hapticsEnabled by playerViewModel.hapticsEnabled.collectAsStateWithLifecycle()
         val performanceModeEnabled = com.unshoo.pixelmusic.ui.theme.LocalPerformanceModeEnabled.current
         val useBlurEffects by playerViewModel.useBlurEffects.collectAsStateWithLifecycle()
+        val nowPlayingBlurEnabled by playerViewModel.nowPlayingBlurEnabled.collectAsStateWithLifecycle()
         val playerExpansionBlurEnabled by playerViewModel.playerExpansionBlurEnabled.collectAsStateWithLifecycle(initialValue = false)
         val isPlayerExpansionBlurActive = !performanceModeEnabled && useBlurEffects && playerExpansionBlurEnabled
+        val isMiniPlayerBlurActive = !performanceModeEnabled && useBlurEffects && nowPlayingBlurEnabled
         val rootView = LocalView.current
         // Jank diagnostics: JankStats (wired up in onResume, below) already flags dropped
         // frames but had no way to say *where* — every log line just said "frame drop
@@ -1101,13 +1103,30 @@ class MainActivity : ComponentActivity() {
         }
         val inlinePlayerState by playerViewModel.stablePlayerState.collectAsStateWithLifecycle()
         val inlineSchemePair by playerViewModel.activePlayerColorSchemePair.collectAsStateWithLifecycle()
+        val inlineThemedAlbumArtUri by playerViewModel.currentThemedAlbumArtUri.collectAsStateWithLifecycle()
         val isDarkUi = com.unshoo.pixelmusic.ui.theme.LocalPixelMusicDarkTheme.current
-        val inlineScheme = (if (isDarkUi) inlineSchemePair?.dark else inlineSchemePair?.light) ?: MaterialTheme.colorScheme
         var isExpressiveNavScrolledDown by remember { mutableStateOf(false) }
         val expressiveScrollAccumulator = remember { FloatArray(1) }
         LaunchedEffect(currentRoute) {
             isExpressiveNavScrolledDown = false
             expressiveScrollAccumulator[0] = 0f
+        }
+        val isUndoBarVisibleForNavBar by remember {
+            playerViewModel.playerUiState
+                .map { it.showDismissUndoBar }
+                .distinctUntilChanged()
+        }.collectAsStateWithLifecycle(initialValue = false)
+        val inlinePreparingSongId by remember {
+            playerViewModel.playerUiState
+                .map { it.preparingSongId }
+                .distinctUntilChanged()
+        }.collectAsStateWithLifecycle(initialValue = null)
+        val inlineIsCastConnecting by playerViewModel.isCastConnecting.collectAsStateWithLifecycle()
+        LaunchedEffect(inlinePlayerState.currentSong == null || isUndoBarVisibleForNavBar) {
+            if (inlinePlayerState.currentSong == null || isUndoBarVisibleForNavBar) {
+                isExpressiveNavScrolledDown = false
+                expressiveScrollAccumulator[0] = 0f
+            }
         }
         val expressiveNavScrollConnection = remember(navBarStyle, navBarCollapseOnScroll, navBarAlwaysCollapsed) {
             object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
@@ -1136,10 +1155,16 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        val shouldCollapseExpressiveNav =
+        val isInlineMiniPlayerActive =
             navBarStyle == NavBarStyle.FLOATING_PILL &&
                 !useNavigationRail &&
                 !isNavBarEffectivelyHidden &&
+                inlinePlayerState.currentSong != null &&
+                !isUndoBarVisibleForNavBar &&
+                !shouldHideMiniPlayer &&
+                !isMiniPlayerDismissing
+        val shouldCollapseExpressiveNav =
+            isInlineMiniPlayerActive &&
                 (navBarAlwaysCollapsed || (navBarCollapseOnScroll && isExpressiveNavScrolledDown))
         // Keep as State<Float> (no `by`) so scrolling collapse ticks never recompose MainActivity.
         val expressiveCollapseProgressState = animateFloatAsState(
@@ -1151,31 +1176,25 @@ class MainActivity : ComponentActivity() {
             },
             label = "ExpressiveNavCollapseProgress",
         )
-        val isUndoBarVisibleForNavBar by remember {
-            playerViewModel.playerUiState
-                .map { it.showDismissUndoBar }
-                .distinctUntilChanged()
-        }.collectAsStateWithLifecycle(initialValue = false)
-        val inlinePreparingSongId by remember {
-            playerViewModel.playerUiState
-                .map { it.preparingSongId }
-                .distinctUntilChanged()
-        }.collectAsStateWithLifecycle(initialValue = null)
-        val inlineIsCastConnecting by playerViewModel.isCastConnecting.collectAsStateWithLifecycle()
-        val isInlineMiniPlayerActive =
-            navBarStyle == NavBarStyle.FLOATING_PILL &&
-                !useNavigationRail &&
-                !isNavBarEffectivelyHidden &&
-                inlinePlayerState.currentSong != null &&
-                !isUndoBarVisibleForNavBar &&
-                !shouldHideMiniPlayer &&
-                !isMiniPlayerDismissing
         val inlineDockProgressProvider: () -> Float = remember(isInlineMiniPlayerActive, expressiveCollapseProgressState) {
             { if (isInlineMiniPlayerActive) expressiveCollapseProgressState.value else 0f }
         }
         val expressiveCollapseProvider: () -> Float = remember(expressiveCollapseProgressState) {
             { expressiveCollapseProgressState.value }
         }
+        val inlinePlayerThemePreference by playerViewModel.playerThemePreference.collectAsStateWithLifecycle()
+        val inlineColorPalette by playerViewModel.colorPalette.collectAsStateWithLifecycle()
+        val inlineSheetTheme = com.unshoo.pixelmusic.presentation.components.scoped.rememberSheetThemeState(
+            activePlayerSchemePair = inlineSchemePair,
+            isDarkTheme = isDarkUi,
+            playerThemePreference = inlinePlayerThemePreference,
+            currentSong = inlinePlayerState.currentSong,
+            themedAlbumArtUri = inlineThemedAlbumArtUri,
+            preparingSongId = inlinePreparingSongId,
+            systemColorScheme = MaterialTheme.colorScheme,
+            colorPalette = inlineColorPalette,
+        )
+        val inlineScheme = inlineSheetTheme.miniPlayerScheme
 
         val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
         val scope = rememberCoroutineScope()
@@ -1429,6 +1448,9 @@ class MainActivity : ComponentActivity() {
                                                 isCastConnecting = inlineIsCastConnecting,
                                                 frostedBlur = navBarFrostedBlur,
                                                 compactMode = navBarCompactMode,
+                                                albumColorScheme = inlineSheetTheme.albumColorScheme,
+                                                isDarkTheme = isDarkUi,
+                                                useMiniPlayerBlur = isMiniPlayerBlurActive,
                                                 morphSource = inlineDockMorphSource,
                                                 shouldCaptureMorphBounds = {
                                                     expressiveCollapseProgressState.value >= 0.95f &&

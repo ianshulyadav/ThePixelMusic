@@ -768,6 +768,9 @@ internal fun InlineDockMiniPlayer(
     isCastConnecting: Boolean = false,
     frostedBlur: Boolean = false,
     compactMode: Boolean = false,
+    albumColorScheme: androidx.compose.material3.ColorScheme? = null,
+    isDarkTheme: Boolean = com.unshoo.pixelmusic.ui.theme.LocalPixelMusicDarkTheme.current,
+    useMiniPlayerBlur: Boolean = false,
     morphSource: com.unshoo.pixelmusic.presentation.components.player.InlineDockMorphSource? = null,
     shouldCaptureMorphBounds: () -> Boolean = { true },
     modifier: Modifier = Modifier,
@@ -791,8 +794,9 @@ internal fun InlineDockMiniPlayer(
     val glassTint = remember(containerColor) {
         containerColor.copy(alpha = 0.72f)
     }
-    val skipCircleColor = remember(primaryColor, frostedBlur, compactMode) {
-        if (compactMode) Color.Transparent else primaryColor.copy(alpha = if (frostedBlur) 0.22f else 0.16f)
+    val useAtmosphereBlur = useMiniPlayerBlur && albumColorScheme != null
+    val skipCircleColor = remember(onPrimaryColor, compactMode) {
+        if (compactMode) Color.Transparent else onPrimaryColor
     }
     val playIconPx = with(density) { playIconSize.toPx() }
     val skipIconPx = with(density) { skipIconSize.toPx() }
@@ -823,10 +827,10 @@ internal fun InlineDockMiniPlayer(
             }
             .clip(CircleShape)
             .then(
-                if (frostedBlur) {
-                    Modifier.frostedBackdrop(source = backdropSource, tint = glassTint)
-                } else {
-                    Modifier.background(containerColor)
+                when {
+                    useAtmosphereBlur -> Modifier
+                    frostedBlur -> Modifier.frostedBackdrop(source = backdropSource, tint = glassTint)
+                    else -> Modifier.background(containerColor)
                 }
             )
             .clickable { onExpand() }
@@ -847,6 +851,15 @@ internal fun InlineDockMiniPlayer(
                 )
             },
     ) {
+        if (useAtmosphereBlur && albumColorScheme != null) {
+            com.unshoo.pixelmusic.presentation.components.player.FullPlayerAtmosphereBackground(
+                currentSong = song,
+                albumColorScheme = albumColorScheme,
+                isDarkTheme = isDarkTheme,
+                expansionFractionProvider = { 0f },
+                modifier = Modifier.matchParentSize(),
+            )
+        }
         Row(
             modifier = Modifier
                 .fillMaxSize()
