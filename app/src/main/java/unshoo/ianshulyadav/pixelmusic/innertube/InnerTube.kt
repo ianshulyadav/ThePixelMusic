@@ -468,7 +468,13 @@ class InnerTube {
         setLogin: Boolean,
         authState: PlaybackAuthState,
         includeDataSyncId: Boolean,
-    ) = httpClient.post("player") {
+    ) = httpClient.post(
+        when (client.clientName.uppercase(Locale.US)) {
+            "VISIONOS", "ANDROID_VR", "IOS", "ANDROID", "ANDROID_MUSIC" ->
+                "https://www.youtube.com/youtubei/v1/player"
+            else -> "player"
+        }
+    ) {
         ytClient(client, setLogin = setLogin, authState = authState)
         setBody(
             PlayerBody(

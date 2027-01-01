@@ -173,12 +173,18 @@ object StreamClientUtils {
             clientName.startsWith("ANDROID_CREATOR") -> YouTubeClient.ANDROID_CREATOR
             clientName.startsWith("ANDROID_VR") ->
                 when (requestedClientVersion) {
+                    YouTubeClient.ANDROID_VR_1_65_10.clientVersion -> YouTubeClient.ANDROID_VR_1_65_10
                     YouTubeClient.ANDROID_VR_1_61_48.clientVersion -> YouTubeClient.ANDROID_VR_1_61_48
                     YouTubeClient.ANDROID_VR_1_43_32.clientVersion -> YouTubeClient.ANDROID_VR_1_43_32
                     else -> YouTubeClient.ANDROID_VR_NO_AUTH
                 }
             clientName.startsWith("ANDROID") -> YouTubeClient.MOBILE
-            clientName.startsWith("VISIONOS") -> YouTubeClient.VISIONOS
+            clientName.startsWith("VISIONOS") ->
+                if (requestedClientVersion == YouTubeClient.VISIONOS_0_1.clientVersion) {
+                    YouTubeClient.VISIONOS_0_1
+                } else {
+                    YouTubeClient.VISIONOS
+                }
             else -> YouTubeClient.ANDROID_VR_NO_AUTH
         }
     }
@@ -187,6 +193,8 @@ object StreamClientUtils {
         return when {
             isTvClient(client) ->
                 OriginReferer(YouTubeClient.ORIGIN_YOUTUBE, YouTubeClient.REFERER_YOUTUBE_TV)
+            client.clientName.equals("VISIONOS", ignoreCase = true) ->
+                OriginReferer(YouTubeClient.ORIGIN_YOUTUBE, "${YouTubeClient.ORIGIN_YOUTUBE}/")
             isWebMusicClient(client) ->
                 OriginReferer(YouTubeClient.ORIGIN_YOUTUBE_MUSIC, YouTubeClient.REFERER_YOUTUBE_MUSIC)
             else -> OriginReferer(null, null)

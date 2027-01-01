@@ -3654,7 +3654,7 @@ class DualPlayerEngine @Inject constructor(
             }
 
             // A failed emergency lookup must never restart the same lookup from the catch block.
-            val fallbackBudgetMs = 3_000L
+            val fallbackBudgetMs = 6_000L
             val shouldRace = !isNextInQueue &&
                 !skipLocalAudio &&
                 YoutubeHelper.shouldRaceLosslessUpgrade(context, youtubeId)

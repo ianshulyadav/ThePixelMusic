@@ -1862,7 +1862,7 @@ object YouTube {
     }
 
     suspend fun visitorData(): Result<String> = runCatching {
-        Json.parseToJsonElement(innerTube.getSwJsData().bodyAsText().substring(5))
+        val raw = Json.parseToJsonElement(innerTube.getSwJsData().bodyAsText().substring(5))
             .jsonArray[0]
             .jsonArray[2]
             .jsonArray.first {
@@ -1871,6 +1871,7 @@ object YouTube {
                 } ?: false
             }
             .jsonPrimitive.content
+        if ('%' in raw) java.net.URLDecoder.decode(raw, "UTF-8") else raw
     }
 
     internal suspend fun channels(session: PlaybackAuthState): List<YouTubeChannel> {

@@ -65,6 +65,7 @@ internal suspend fun resolvePlaybackAudio(
     mode: YouTubePlaybackPolicy.Mode = YouTubePlaybackPolicy.Mode.STANDARD,
     music: suspend () -> PlaybackAudio? = { null },
     directFallback: suspend () -> PlaybackAudio? = { null },
+    cleanVision: suspend () -> PlaybackAudio? = { null },
     modernTimeoutMs: Long = 2_400L,
 ): Triple<String, String?, Int?> {
     suspend fun resolveModern(): PlaybackAudio? {
@@ -80,7 +81,11 @@ internal suspend fun resolvePlaybackAudio(
         return audio?.takeIf { it.usable(System.currentTimeMillis(), ceilingKbps) }
     }
     currentCoroutineContext().ensureActive()
-    val audio = YouTubePlaybackPolicy.resolve(mode, music) { resolveModern() ?: directFallback() }
+    val audio = YouTubePlaybackPolicy.resolve(mode, music) {
+        cleanVision()?.takeIf { it.usable(System.currentTimeMillis(), ceilingKbps) }
+            ?: resolveModern()
+            ?: directFallback()
+    }
     currentCoroutineContext().ensureActive()
     if (audio == null) return legacy()
     onSelected(audio)

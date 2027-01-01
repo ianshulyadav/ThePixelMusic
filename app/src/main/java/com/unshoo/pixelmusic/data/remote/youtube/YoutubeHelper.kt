@@ -1,6 +1,7 @@
 package com.unshoo.pixelmusic.data.remote.youtube
 
 import android.content.Context
+import com.unshoo.pixelmusic.data.remote.youtube.playback.CleanVisionClient
 import com.unshoo.pixelmusic.data.remote.youtube.playback.InnerTubeXAudio
 import com.unshoo.pixelmusic.data.remote.youtube.playback.MediaHeaders
 import com.unshoo.pixelmusic.data.remote.youtube.playback.PlaybackAudio
@@ -55,6 +56,7 @@ import unshoo.ianshulyadav.pixelmusic.innertube.models.YouTubeClient.Companion.A
 import unshoo.ianshulyadav.pixelmusic.innertube.models.YouTubeClient.Companion.ANDROID_MUSIC
 import unshoo.ianshulyadav.pixelmusic.innertube.models.YouTubeClient.Companion.ANDROID_VR_1_43_32
 import unshoo.ianshulyadav.pixelmusic.innertube.models.YouTubeClient.Companion.ANDROID_VR_1_61_48
+import unshoo.ianshulyadav.pixelmusic.innertube.models.YouTubeClient.Companion.ANDROID_VR_1_65_10
 import unshoo.ianshulyadav.pixelmusic.innertube.models.YouTubeClient.Companion.ANDROID_VR_NO_AUTH
 import unshoo.ianshulyadav.pixelmusic.innertube.models.YouTubeClient.Companion.IOS
 import unshoo.ianshulyadav.pixelmusic.innertube.models.YouTubeClient.Companion.IOS_MUSIC
@@ -63,6 +65,7 @@ import unshoo.ianshulyadav.pixelmusic.innertube.models.YouTubeClient.Companion.M
 import unshoo.ianshulyadav.pixelmusic.innertube.models.YouTubeClient.Companion.TVHTML5
 import unshoo.ianshulyadav.pixelmusic.innertube.models.YouTubeClient.Companion.TVHTML5_SIMPLY_EMBEDDED_PLAYER
 import unshoo.ianshulyadav.pixelmusic.innertube.models.YouTubeClient.Companion.VISIONOS
+import unshoo.ianshulyadav.pixelmusic.innertube.models.YouTubeClient.Companion.VISIONOS_0_1
 import unshoo.ianshulyadav.pixelmusic.innertube.models.YouTubeClient.Companion.WEB
 import unshoo.ianshulyadav.pixelmusic.innertube.models.YouTubeClient.Companion.WEB_CREATOR
 import unshoo.ianshulyadav.pixelmusic.innertube.models.YouTubeClient.Companion.WEB_REMIX
@@ -171,6 +174,7 @@ object YoutubeHelper {
     /** Clear all resolved stream URL and format caches (e.g. when quality or Saavn toggle changes or app updates). */
     fun clearStreamCache() {
         mediaHeaders.clear()
+        cleanVisionClient.clear()
         directAudioInstance?.clearAllSessions()
         streamUrlLruCache.evictAll()
         streamMimeTypeLruCache.evictAll()
@@ -236,8 +240,12 @@ object YoutubeHelper {
      *
      * @return true if InnerTubeX owned [url] and excluded its profile.
      */
+    internal fun isBotCheckedOnCurrentNetwork(): Boolean = cleanVisionClient.isBotChecked()
+
     internal fun noteRefusedStreamUrl(videoId: String?, url: String): Boolean {
         if (url.isNotBlank()) {
+            val cleanMatched = cleanVisionClient.onRefused(url)
+            if (cleanMatched != null) return true
             val matchedVideo = directAudioInstance?.onRefused(url)
             if (matchedVideo != null) {
                 if (!videoId.isNullOrBlank()) noteRefusedMusicStream(videoId, url)
@@ -314,10 +322,12 @@ object YoutubeHelper {
      * decipher work), then the Web/TV family, then native mobile clients.
      */
     private val STREAM_FALLBACK_CLIENTS: Array<YouTubeClient> = arrayOf(
-        ANDROID_VR_NO_AUTH,
-        ANDROID_VR_1_61_48,
-        ANDROID_VR_1_43_32,
         VISIONOS,
+        ANDROID_VR_1_65_10,
+        ANDROID_VR_1_61_48,
+        ANDROID_VR_NO_AUTH,
+        ANDROID_VR_1_43_32,
+        VISIONOS_0_1,
         IOS,
         IOS_MUSIC,
         IPADOS,
@@ -2189,6 +2199,7 @@ object YoutubeHelper {
     }
 
     internal val mediaHeaders = MediaHeaders()
+    private val cleanVisionClient = CleanVisionClient({ client })
     private val directAudioLock = Any()
     @Volatile private var directAudioInstance: InnerTubeXAudio? = null
     @Volatile private var currentProxy: java.net.Proxy? = null
@@ -2267,6 +2278,10 @@ object YoutubeHelper {
                 resolveSignedInMusic(videoId, auth, client, legacyOnly).also { picked ->
                     if (picked != null) musicHealth.recordSuccess() else musicHealth.recordFailure()
                 }
+            },
+            cleanVision = {
+                if (client == PlayerStreamClient.WEB_REMIX || throttled) null
+                else cleanVisionClient.resolve(videoId, lowQuality, maxBitrateKbps)
             },
             modern = {
                 // Only legacy clients handle custom proxies.
@@ -2440,7 +2455,8 @@ object YoutubeHelper {
             val response = try {
                 YouTube.player(
                     videoId = videoId,
-                    client = ANDROID_VR_1_61_48,
+                    client = ANDROID_VR_1_65_10,
+                    setLogin = false,
                     authState = YouTube.currentPlaybackAuthState()
                         .copy(webClientPoTokenEnabled = false),
                 ).getOrNull()
@@ -2655,6 +2671,7 @@ object YoutubeHelper {
                     videoId = videoId,
                     client = client,
                     signatureTimestamp = sigTs,
+                    setLogin = client.loginSupported && authState.hasPlaybackLoginContext,
                     authState = authState,
                 ).getOrNull()
             } catch (e: Exception) {
@@ -2681,6 +2698,7 @@ object YoutubeHelper {
                             videoId = videoId,
                             client = client,
                             signatureTimestamp = sigTs,
+                            setLogin = client.loginSupported && authState.hasPlaybackLoginContext,
                             authState = authState,
                         ).getOrNull()
                     } catch (_: Exception) {

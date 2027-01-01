@@ -2257,14 +2257,32 @@ class MusicService : MediaLibraryService() {
                             return@launch
                         }
 
-                        if (!isMidTrack && hasUnresolvableStreamCause(error) && player.playWhenReady && player.hasNextMediaItem()) {
-                            Timber.tag(TAG).w("Stream unavailable for %s; skipping to next track", mediaId)
-                            withContext(Dispatchers.Main.immediate) {
-                                streamRecoveryAttempts = 0
-                                lastStreamRecoveryMediaId = null
-                                skipToNextOrPause(player)
+                        if (!isMidTrack && hasUnresolvableStreamCause(error) && player.playWhenReady) {
+                            if (com.unshoo.pixelmusic.data.remote.youtube.YoutubeHelper.isBotCheckedOnCurrentNetwork()) {
+                                Timber.tag(TAG).w("YouTube bot-check active for %s; pausing instead of skip-looping", mediaId)
+                                withContext(Dispatchers.Main.immediate) {
+                                    streamRecoveryAttempts = 0
+                                    lastStreamRecoveryMediaId = null
+                                    consecutiveErrorSkips = 0
+                                    mediaSession?.sendError(
+                                        SessionError(
+                                            SessionError.ERROR_IO,
+                                            "YouTube asked this network to verify it is not a bot"
+                                        )
+                                    )
+                                    player.pause()
+                                }
+                                return@launch
                             }
-                            return@launch
+                            if (player.hasNextMediaItem()) {
+                                Timber.tag(TAG).w("Stream unavailable for %s; skipping to next track", mediaId)
+                                withContext(Dispatchers.Main.immediate) {
+                                    streamRecoveryAttempts = 0
+                                    lastStreamRecoveryMediaId = null
+                                    skipToNextOrPause(player)
+                                }
+                                return@launch
+                            }
                         }
 
                         if (streamRecoveryAttempts >= maxStreamRecoveries) {
