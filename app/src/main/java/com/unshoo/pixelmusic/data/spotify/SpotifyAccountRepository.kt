@@ -191,6 +191,36 @@ class SpotifyAccountRepository @Inject constructor(
         return (outcome as? PathfinderOperationOutcome.Matched)?.trackId
     }
 
+    private val resolvedTrackIds = SpotifyTrackIdCache()
+    private val trackIdLookupMutex = Mutex()
+
+    private suspend fun resolveTrackIdCached(
+        title: String,
+        artist: String,
+        durationMs: Long,
+        token: String,
+        clientToken: String?,
+        onZeroMatch: () -> Unit = {},
+    ): String? {
+        resolvedTrackIds.get(title, artist, durationMs)?.let { return it }
+        return trackIdLookupMutex.withLock {
+            resolvedTrackIds.get(title, artist, durationMs)?.let { return@withLock it }
+            val parsed = SpotifyParsedTrack(title, artist, durationMs)
+            val candidateQueries = spotifySeedQueries(title, artist)
+            val found = searchTrackIdViaPathfinder(
+                parsedSeedTrack = parsed,
+                candidateQueries = candidateQueries,
+                token = token,
+                clientToken = clientToken,
+                onZeroMatch = onZeroMatch,
+            )
+            if (!found.isNullOrBlank()) {
+                resolvedTrackIds.put(title, artist, durationMs, found)
+            }
+            found
+        }
+    }
+
     internal suspend fun seedMixWithId(
         title: String,
         artist: String,
@@ -220,9 +250,10 @@ class SpotifyAccountRepository @Inject constructor(
 
         val cleanSeedId = fetchSpotifySeedTrackIdWithFallback(
             pathfinderSearch = {
-                searchTrackIdViaPathfinder(
-                    parsedSeedTrack = parsedSeedTrack,
-                    candidateQueries = candidateQueries,
+                resolveTrackIdCached(
+                    title = title,
+                    artist = artist,
+                    durationMs = durationMs,
                     token = token,
                     clientToken = clientToken,
                     onZeroMatch = { pathfinderReturnedHttp200ZeroMatches = true },
@@ -243,6 +274,7 @@ class SpotifyAccountRepository @Inject constructor(
                     }.getOrDefault(emptyList())
                 }
                 matchSpotifySeedCandidate(parsedSeedTrack, candidates)?.id
+                    ?.also { resolvedTrackIds.put(title, artist, durationMs, it) }
             },
             allowFallback = { pathfinderReturnedHttp200ZeroMatches },
         ) ?: return@withContext null
@@ -296,13 +328,12 @@ class SpotifyAccountRepository @Inject constructor(
             return@withContext null
         }
         val clientToken = authRepository.getClientToken()
-        val parsedTrack = SpotifyParsedTrack(title, artist, durationMs)
-        val candidateQueries = spotifySeedQueries(title, artist)
         try {
             checkCooldown()
-            val trackId = searchTrackIdViaPathfinder(
-                parsedSeedTrack = parsedTrack,
-                candidateQueries = candidateQueries,
+            val trackId = resolveTrackIdCached(
+                title = title,
+                artist = artist,
+                durationMs = durationMs,
                 token = token,
                 clientToken = clientToken,
             ) ?: run {
@@ -353,13 +384,12 @@ class SpotifyAccountRepository @Inject constructor(
         val token = authRepository.getPersonalToken() ?: return@withContext SpotifyCanvasLookup.Unavailable
         val clientToken = authRepository.getClientToken()?.takeIf { it.isNotBlank() }
             ?: return@withContext SpotifyCanvasLookup.Unavailable
-        val parsedTrack = SpotifyParsedTrack(title, artist, durationMs)
-        val candidateQueries = spotifySeedQueries(title, artist)
         try {
             checkCooldown()
-            val trackId = searchTrackIdViaPathfinder(
-                parsedSeedTrack = parsedTrack,
-                candidateQueries = candidateQueries,
+            val trackId = resolveTrackIdCached(
+                title = title,
+                artist = artist,
+                durationMs = durationMs,
                 token = token,
                 clientToken = clientToken,
             ) ?: return@withContext SpotifyCanvasLookup.None
@@ -380,7 +410,13 @@ class SpotifyAccountRepository @Inject constructor(
                             .put("sha256Hash", hash),
                     ),
                 )
-            val body = postPathfinder(payload, token, clientToken, maxRetries = 0)
+            val body = postPathfinder(
+                payload,
+                token,
+                clientToken,
+                maxRetries = 0,
+                minSpacingMs = SEED_REQUEST_SPACING_MS,
+            )
             val root = JSONObject(body)
             if ((root.optJSONArray("errors")?.length() ?: 0) > 0) {
                 return@withContext SpotifyCanvasLookup.Unavailable
@@ -729,9 +765,10 @@ class SpotifyAccountRepository @Inject constructor(
         personalToken: String,
         clientToken: String?,
         maxRetries: Int = 2,
+        minSpacingMs: Long = 1_500L,
     ): String {
         val request = spotifyQueryRequest(payload, personalToken, clientToken)
-        return requestOnce(request, maxRetries = maxRetries) { response ->
+        return requestOnce(request, maxRetries = maxRetries, minSpacingMs = minSpacingMs) { response ->
             if (!response.isSuccessful) {
                 error("Spotify API returned HTTP ${response.code}")
             }
@@ -907,6 +944,54 @@ class SpotifyAccountRepository @Inject constructor(
 }
 
 
+
+internal class SpotifyTrackIdCache(
+    private val maxEntries: Int = 128,
+    private val ttlMs: Long = 6L * 60L * 60L * 1000L,
+    private val clockMs: () -> Long = System::currentTimeMillis,
+) {
+    private data class Entry(val trackId: String, val durationMs: Long, val cachedAtMs: Long)
+
+    private val entries = object : LinkedHashMap<String, Entry>(maxEntries, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Entry>?): Boolean =
+            size > maxEntries
+    }
+
+    private fun baseKey(title: String, artist: String): String =
+        SpotifySeedKey.from(title, artist, durationMs = 0L).substringBeforeLast('|')
+
+    @Synchronized
+    fun get(title: String, artist: String, durationMs: Long): String? {
+        val key = baseKey(title, artist)
+        if (key == "|") return null
+        val entry = entries[key] ?: return null
+        if (clockMs() - entry.cachedAtMs >= ttlMs) {
+            entries.remove(key)
+            return null
+        }
+        val durationsCompatible = durationMs <= 0L || entry.durationMs <= 0L ||
+            kotlin.math.abs(durationMs - entry.durationMs) <= DURATION_TOLERANCE_MS
+        return if (durationsCompatible) entry.trackId else null
+    }
+
+    @Synchronized
+    fun put(title: String, artist: String, durationMs: Long, trackId: String) {
+        val cleanId = trackId.removePrefix("spotify:track:").trim()
+        val key = baseKey(title, artist)
+        if (cleanId.isBlank() || key == "|") return
+        val existing = entries[key]
+        val storedDuration = when {
+            durationMs > 0L -> durationMs
+            existing != null && existing.trackId == cleanId -> existing.durationMs
+            else -> 0L
+        }
+        entries[key] = Entry(cleanId, storedDuration, clockMs())
+    }
+
+    private companion object {
+        const val DURATION_TOLERANCE_MS = 5_000L
+    }
+}
 
 internal fun JSONObject.checkedItems(offset: Int, previousTotal: Int): org.json.JSONArray {
     val total = getInt("totalCount")

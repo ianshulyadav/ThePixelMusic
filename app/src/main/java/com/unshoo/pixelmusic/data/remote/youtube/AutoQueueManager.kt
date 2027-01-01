@@ -604,22 +604,29 @@ object AutoQueueManager {
                     }
                     val cur = p.currentMediaItem
                     val curIsManual = cur != null && MediaItemBuilder.isManuallyQueued(cur)
+                    val curIsSpotifyRec = curIsManual || (cur != null && MediaItemBuilder.isSpotifyRecommendation(cur))
                     val curTitle = cur?.mediaMetadata?.title?.toString()?.trim().orEmpty()
                     val curArtist = cur?.mediaMetadata?.artist?.toString()?.trim().orEmpty()
-                    val curDurationMs = p.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: 0L
+                    val curDurationMs = p.duration.takeIf { it > 0L && it != C.TIME_UNSET }
+                        ?: cur?.mediaMetadata?.durationMs?.takeIf { it > 0L }
+                        ?: 0L
                     val seedMeta = if (!curIsManual && curTitle.isNotBlank()) {
                         SeedTrackMeta(curTitle, curArtist, curDurationMs).also { lastNonManualSeedMeta = it }
                     } else {
                         lastNonManualSeedMeta ?: SeedTrackMeta(curTitle, curArtist, curDurationMs)
                     }
-                    Triple(
-                        Triple(seedMeta.title, seedMeta.artist, seedMeta.durationMs),
-                        cur?.mediaId,
-                        QueueFilterSnapshot(ids, vIds, null, null, sigs),
+                    SpotifyRefillSnapshot(
+                        seedTitle = seedMeta.title,
+                        seedArtist = seedMeta.artist,
+                        seedDurationMs = seedMeta.durationMs,
+                        curMediaId = cur?.mediaId,
+                        isCurrentItemSpotifyRecommendation = curIsSpotifyRec,
+                        filterSnap = QueueFilterSnapshot(ids, vIds, null, null, sigs),
                     )
                 }
                 if (snapshot != null && generation == refillGeneration.get()) {
-                    val (seedMeta, curMediaId, filterSnap) = snapshot
+                    val curMediaId = snapshot.curMediaId
+                    val filterSnap = snapshot.filterSnap
                     val recentIdsSnap = recentPlayedIdsSnapshot()
                     val recentSigsSnap = recentPlayedSignaturesSnapshot()
                     val queuedIdsSnap = synchronized(sessionQueuedIds) { HashSet(sessionQueuedIds) }
@@ -642,15 +649,16 @@ object AutoQueueManager {
                     }
                     val spotifyOutcome = try {
                         spotifySeedManager.resolveNextBatchForRefillDetailed(
-                            seedTitle = seedMeta.first,
-                            seedArtist = seedMeta.second,
-                            seedDurationMs = seedMeta.third,
+                            seedTitle = snapshot.seedTitle,
+                            seedArtist = snapshot.seedArtist,
+                            seedDurationMs = snapshot.seedDurationMs,
                             remainingUpcoming = remaining,
                             excludeIds = excludeIds,
                             excludeVideoIds = excludeVideoIds,
                             excludeSignatures = excludeSignatures,
                             filterCoverAndLofi = filterCoverLofi,
                             filterKeywords = filterKeywords,
+                            isCurrentItemSpotifyRecommendation = snapshot.isCurrentItemSpotifyRecommendation,
                             isStillValid = {
                                 if (generation != refillGeneration.get()) return@resolveNextBatchForRefillDetailed false
                                 withContext(Dispatchers.Main) {
@@ -692,7 +700,8 @@ object AutoQueueManager {
                             val stillValid = withContext(Dispatchers.Main) {
                                 val player = livePlayer() ?: return@withContext false
                                 if (generation != refillGeneration.get() || spotifySeedManager.hasInstantQueue() ||
-                                    player.currentMediaItem?.mediaId != curMediaId || !player.playWhenReady ||
+                                    player.currentMediaItem?.mediaId != curMediaId ||
+                                    !(player.isPlaying || player.playWhenReady) ||
                                     computeRemainingUpcoming(player) > SPOTIFY_REFILL_THRESHOLD
                                 ) return@withContext false
                                 if (spotifyItems.isNotEmpty()) {
@@ -1016,6 +1025,15 @@ object AutoQueueManager {
         return YouTubeIdUtils.toUnifiedYoutubeSongId(youtubeId)
     }
 }
+
+private data class SpotifyRefillSnapshot(
+    val seedTitle: String,
+    val seedArtist: String,
+    val seedDurationMs: Long,
+    val curMediaId: String?,
+    val isCurrentItemSpotifyRecommendation: Boolean,
+    val filterSnap: QueueFilterSnapshot,
+)
 
 private data class QueueFilterSnapshot(
     val existingIds: Set<String>,

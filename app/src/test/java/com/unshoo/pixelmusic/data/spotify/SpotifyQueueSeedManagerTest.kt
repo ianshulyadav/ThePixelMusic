@@ -61,6 +61,140 @@ class SpotifyQueueSeedManagerTest {
             filterCoverAndLofi = false, filterKeywords = emptyList(), isStillValid = { false },
         )
         assertTrue(outcome is SpotifyRefillOutcome.Deferred)
+        assertTrue((outcome as SpotifyRefillOutcome.Deferred).retryAfterMs > 0L)
+    }
+
+    @Test fun staleAfterSeedSchedulesRetryInsteadOfDroppingRefill() = runBlocking {
+        val tempDir = java.nio.file.Files.createTempDirectory("spotify_seed_test").toFile()
+        try {
+            val context = mockk<Context>()
+            every { context.applicationContext } returns context
+            every { context.cacheDir } returns tempDir
+            val settings = mockk<SpotifyPreferences>()
+            every { settings.seedingEnabled } returns flowOf(true)
+            every { settings.isConnected } returns flowOf(true)
+            coEvery { settings.spotifyRetryAt() } returns 0L
+            val spotify = mockk<SpotifyAccountRepository>()
+            every { spotify.librarySync } returns kotlinx.coroutines.sync.Mutex()
+            coEvery { spotify.seedMixWithId("Seed", "Artist", 180_000L) } returns SpotifySeedResult(
+                seedTrackId = "spSeed",
+                tracks = listOf(MixTrack("Next Song", "Other Artist", durationMs = 180_000L)),
+            )
+            val manager = SpotifyQueueSeedManager(context, settings, spotify, mockk(), mockk())
+            var validChecks = 0
+            val outcome = manager.resolveNextBatchForRefillDetailed(
+                seedTitle = "Seed",
+                seedArtist = "Artist",
+                seedDurationMs = 180_000L,
+                remainingUpcoming = 0,
+                excludeIds = emptySet(),
+                excludeVideoIds = emptySet(),
+                excludeSignatures = emptySet(),
+                filterCoverAndLofi = false,
+                filterKeywords = emptyList(),
+                isStillValid = { ++validChecks == 1 },
+            )
+            assertTrue(outcome is SpotifyRefillOutcome.Deferred)
+            val deferred = outcome as SpotifyRefillOutcome.Deferred
+            assertEquals("stale_after_seed", deferred.reason)
+            assertTrue(deferred.retryAfterMs >= 350L)
+            coVerify(exactly = 1) { spotify.seedMixWithId("Seed", "Artist", 180_000L) }
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test fun nonSpotifyCurrentSongClearsMismatchedActiveSessionAndReseeds() = runBlocking {
+        val tempDir = java.nio.file.Files.createTempDirectory("spotify_seed_test").toFile()
+        try {
+            val context = mockk<Context>()
+            every { context.applicationContext } returns context
+            every { context.cacheDir } returns tempDir
+            val settings = mockk<SpotifyPreferences>()
+            every { settings.seedingEnabled } returns flowOf(true)
+            every { settings.isConnected } returns flowOf(true)
+            coEvery { settings.spotifyRetryAt() } returns 0L
+            val spotify = mockk<SpotifyAccountRepository>()
+            every { spotify.librarySync } returns kotlinx.coroutines.sync.Mutex()
+            val sync = mockk<SpotifyPlaylistSyncCoordinator>()
+            val music = mockk<MusicRepository>()
+            val newTrack = MixTrack("Fresh Match", "Fresh Artist", durationMs = 190_000L, spotifyTrackId = "spFresh")
+            val freshSong = Song.emptySong().copy(id = "youtube_fresh", title = "Fresh Match", artist = "Fresh Artist", youtubeId = "fresh")
+            coEvery { spotify.seedMixWithId("Current Song", "Current Artist", 200_000L) } returns SpotifySeedResult(
+                seedTrackId = "spCurrent",
+                tracks = listOf(newTrack),
+            )
+            every { sync.lookupCachedMatchId(match { it.title == "Fresh Match" }) } returns freshSong.id
+            every { sync.flushMatchCache() } returns Unit
+            coEvery { music.getSongsByIdsOnce(any()) } returns listOf(freshSong)
+            coEvery { music.insertYoutubeSongs(any()) } returns Unit
+
+            val manager = SpotifyQueueSeedManager(context, settings, spotify, sync, music)
+            val staleKey = SpotifySeedKey.from("Old Song", "Old Artist", 180_000L)
+            manager.activateSession(SpotifySeedSession(staleKey, "spOld", listOf(MixTrack("Old Rec", "Old Artist"))))
+
+            val outcome = manager.resolveNextBatchForRefillDetailed(
+                seedTitle = "Current Song",
+                seedArtist = "Current Artist",
+                seedDurationMs = 200_000L,
+                remainingUpcoming = 1,
+                excludeIds = emptySet(),
+                excludeVideoIds = emptySet(),
+                excludeSignatures = emptySet(),
+                filterCoverAndLofi = false,
+                filterKeywords = emptyList(),
+                isCurrentItemSpotifyRecommendation = false,
+                isStillValid = { true },
+            )
+            assertTrue(outcome is SpotifyRefillOutcome.Appended)
+            assertEquals(listOf(freshSong), (outcome as SpotifyRefillOutcome.Appended).songs)
+            coVerify(exactly = 1) { spotify.seedMixWithId("Current Song", "Current Artist", 200_000L) }
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test fun instantQueueDefersWithoutRetryWhenOwnedByPlayerViewModel() = runBlocking {
+        val context = mockk<Context>()
+        every { context.applicationContext } returns context
+        val settings = mockk<SpotifyPreferences>()
+        every { settings.seedingEnabled } returns flowOf(true)
+        every { settings.isConnected } returns flowOf(true)
+        val manager = SpotifyQueueSeedManager(context, settings, mockk(), mockk(), mockk())
+        manager.setHasInstantQueue(true)
+        val outcome = manager.resolveNextBatchForRefillDetailed(
+            seedTitle = "Seed", seedArtist = "Artist", seedDurationMs = 0L, remainingUpcoming = 1,
+            excludeIds = emptySet(), excludeVideoIds = emptySet(), excludeSignatures = emptySet(),
+            filterCoverAndLofi = false, filterKeywords = emptyList(), isStillValid = { false },
+        )
+        assertTrue(outcome is SpotifyRefillOutcome.Deferred)
+        assertEquals(0L, (outcome as SpotifyRefillOutcome.Deferred).retryAfterMs)
+    }
+
+    @Test fun seedKeysReferToSameTrackHandlesMissingAndRoundedDurations() {
+        val k0 = SpotifySeedKey.from("Song", "Artist", 0L)
+        val k192 = SpotifySeedKey.from("Song", "Artist", 192_000L)
+        val k195 = SpotifySeedKey.from("Song", "Artist", 195_000L)
+        val k240 = SpotifySeedKey.from("Song", "Artist", 240_000L)
+        val other = SpotifySeedKey.from("Different", "Artist", 192_000L)
+        assertTrue(seedKeysReferToSameTrack(k0, k192))
+        assertTrue(seedKeysReferToSameTrack(k192, k195))
+        assertTrue(!seedKeysReferToSameTrack(k192, k240))
+        assertTrue(!seedKeysReferToSameTrack(k192, other))
+    }
+
+    @Test fun trackIdCacheSharesAcrossZeroDurationAndRejectsMismatchedDurations() {
+        var now = 1_000L
+        val cache = SpotifyTrackIdCache(maxEntries = 2, ttlMs = 60_000L, clockMs = { now })
+        cache.put("Yaad Hai Mujhe", "Asad Naeem", 215_000L, "spotify:track:0uFfFPiINMG2KYXMXuNa6K")
+        assertEquals("0uFfFPiINMG2KYXMXuNa6K", cache.get("Yaad Hai Mujhe", "Asad Naeem", 0L))
+        assertEquals("0uFfFPiINMG2KYXMXuNa6K", cache.get("Yaad Hai Mujhe", "Asad Naeem", 217_000L))
+        assertEquals(null, cache.get("Yaad Hai Mujhe", "Asad Naeem", 150_000L))
+        cache.put("Song 2", "Artist 2", 180_000L, "id2")
+        cache.put("Song 3", "Artist 3", 180_000L, "id3")
+        assertEquals(null, cache.get("Yaad Hai Mujhe", "Asad Naeem", 215_000L))
+        now += 60_001L
+        assertEquals(null, cache.get("Song 2", "Artist 2", 180_000L))
     }
 
     @Test fun refillSkipsRecentlyPlayedNormalizedVariantsAndClearsExhaustedSession() = runBlocking {
@@ -122,27 +256,18 @@ class SpotifyQueueSeedManagerTest {
         )
     }
 
-    @Test fun randomizesOrderForRepeatedPlaysWhileKeepingArtistSpacing() {
-        val tracks = listOf(
-            MixTrack("S1", "Artist A"),
-            MixTrack("S2", "Artist B"),
-            MixTrack("S3", "Artist C"),
-            MixTrack("S4", "Artist D"),
-            MixTrack("S5", "Artist A"),
-            MixTrack("S6", "Artist B"),
-            MixTrack("S7", "Artist E"),
-            MixTrack("S8", "Artist F"),
-        )
+    @Test fun randomizesOrderWithinTopTiersWhileKeepingArtistSpacing() {
+        val tracks = (1..10).map { i -> MixTrack("S$i", "Artist ${'A' + (i - 1)}") }
         val primaryOf = com.unshoo.pixelmusic.data.remote.youtube.AutoQueueManager::primaryArtistKey
         val first = orderSpotifyCandidates(
-            seedArtist = "Artist A",
+            seedArtist = "Seed Artist",
             tracks = tracks,
             primaryArtistOf = primaryOf,
             randomizeOrder = true,
             random = kotlin.random.Random(1),
         )
         val second = orderSpotifyCandidates(
-            seedArtist = "Artist A",
+            seedArtist = "Seed Artist",
             tracks = tracks,
             primaryArtistOf = primaryOf,
             randomizeOrder = true,
@@ -151,8 +276,11 @@ class SpotifyQueueSeedManagerTest {
         assertEquals(tracks.map { it.name }.toSet(), first.map { it.name }.toSet())
         assertEquals(tracks.map { it.name }.toSet(), second.map { it.name }.toSet())
         assertTrue(first.map { it.name } != second.map { it.name })
+        val topTier = tracks.take(5).map { it.name }.toSet()
+        val tailTier = tracks.drop(5).map { it.name }.toSet()
+        assertEquals(topTier, first.take(5).map { it.name }.toSet())
+        assertEquals(tailTier, first.drop(5).map { it.name }.toSet())
         listOf(first, second).forEach { result ->
-            assertTrue(primaryOf(result.first().artist) != primaryOf("Artist A"))
             result.zipWithNext().forEach { (prev, next) ->
                 assertTrue(primaryOf(prev.artist) != primaryOf(next.artist))
             }
