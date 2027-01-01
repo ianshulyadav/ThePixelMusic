@@ -7,7 +7,6 @@ import androidx.compose.runtime.mutableLongStateOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import androidx.compose.runtime.Stable
-import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.animation.core.CubicBezierEasing
 import android.widget.Toast
 import com.unshoo.pixelmusic.data.model.Song
@@ -82,11 +81,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Paint
-import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.text.TextLayoutResult
@@ -1298,14 +1294,6 @@ fun SyncedLyricsList(
             resolveCurrentLineIndex(lines = lines, position = position.value)
         }
     }
-    // The line the column moves to and enlarges: the next line a little before it starts, so it
-    // is in place and full size on its first word. Highlighting still follows the real position.
-    val scrollLineIndex by remember(position, lines, useAnimatedLyrics) {
-        derivedStateOf {
-            val ahead = if (useAnimatedLyrics) LYRICS_SCROLL_AHEAD_MS else 0L
-            resolveCurrentLineIndex(lines = lines, position = position.value + ahead)
-        }
-    }
     val cascade = remember(lines) { LyricsScrollCascade() }
     val cascadeScope = rememberCoroutineScope()
     var hasAlignedInitialLine by remember(lines) { mutableStateOf(false) }
@@ -1326,7 +1314,7 @@ fun SyncedLyricsList(
         )
         val flingBehavior = rememberSnapperFlingBehavior(layoutInfo = snapperLayoutInfo)
 
-        val autoScrollIndex = if (useAnimatedLyrics && !isPreviewSeeking) scrollLineIndex else currentLineIndex
+        val autoScrollIndex = currentLineIndex
         LaunchedEffect(autoScrollIndex, lines.size, metrics, isPreviewSeeking) {
             if (lines.isEmpty()) return@LaunchedEffect
             if (listState.layoutInfo.totalItemsCount == 0) return@LaunchedEffect
@@ -1464,8 +1452,7 @@ fun SyncedLyricsList(
                     key = { index, item -> "${item.time}_$index" }
                 ) { index, line ->
                     val nextTime = lines.getOrNull(index + 1)?.time ?: Int.MAX_VALUE
-                    val emphasisIndex = if (useAnimatedLyrics) scrollLineIndex else currentLineIndex
-                    val distanceFromCurrent = if (emphasisIndex != -1) abs(emphasisIndex - index) else 100
+                    val distanceFromCurrent = if (currentLineIndex != -1) abs(currentLineIndex - index) else 100
                     
                     val parallaxModifier = if (useAnimatedLyrics) {
                         Modifier.graphicsLayer { translationY = cascade.offsetFor(index) }
@@ -1566,7 +1553,9 @@ private fun LyricLineRow(
     val isCurrentLine by remember(position, line.time, lineEndTime) {
         derivedStateOf { position.value in line.time.toLong()..<lineEndTime }
     }
-    val unhighlightedColor = LocalContentColor.current.copy(alpha = 0.45f)
+    val unhighlightedColor = if (useAnimatedLyrics && effectiveWords != null) {
+        accentColor.copy(alpha = .38f)
+    } else LocalContentColor.current.copy(alpha = .45f)
     val lineColor by animateColorAsState(
         targetValue = if (isCurrentLine) accentColor else unhighlightedColor,
         animationSpec = tween(durationMillis = if (useAnimatedLyrics) 280 else 250, easing = FastOutSlowInEasing),
@@ -1575,7 +1564,7 @@ private fun LyricLineRow(
 
     // Animated mode, as in PixelMusic Desktop: the line being sung is full size and every other
     // line sits slightly smaller (0.94×); only the line itself grows, nothing in between.
-    val activeScale = if (immersiveMode) 1.02f else 1.1f
+    val activeScale = if (immersiveMode) 1.02f else if (effectiveWords != null) 1.055f else 1.1f
     val targetScale = if (useAnimatedLyrics) {
         if (distanceFromCurrent == 0) activeScale else activeScale * LYRICS_IDLE_SCALE
     } else 1f
@@ -1586,6 +1575,7 @@ private fun LyricLineRow(
     // Other lines dim a little more with each step away from the current one.
     val targetAlpha = if (useAnimatedLyrics) {
         if (distanceFromCurrent == 0) 1f
+        else if (effectiveWords != null) (.50f - .10f * (distanceFromCurrent - 1)).coerceAtLeast(.20f)
         else (0.78f * (1f - 0.09f * (distanceFromCurrent - 1))).coerceAtLeast(0.27f)
     } else 1f
 
@@ -1806,15 +1796,15 @@ private fun KaraokeLineText(
     // Same weight on every line: switching to bold on activation shifted the glyphs mid-transition.
     val weight = FontWeight.Bold
     val density = LocalDensity.current
-    val featherPx = remember(style.fontSize, density) {
-        with(density) { (style.fontSize.takeIf { it.isSpecified }?.toPx() ?: 24f) * 1.1f }
-    }
-
     // Frame-accurate position for the active line: anchored on each report from the player and
     // advanced with the frame clock while playing (capped, so a stall cannot run far ahead).
     val smoothPosition = remember { mutableLongStateOf(position.value) }
-    LaunchedEffect(isLineActive, isPlaying) {
+    LaunchedEffect(isLineActive, isPlaying, position, karaokeText) {
         if (!isLineActive) return@LaunchedEffect
+        if (!isPlaying) {
+            snapshotFlow { position.value }.collect { smoothPosition.longValue = it }
+            return@LaunchedEffect
+        }
         var anchorPosition = position.value
         smoothPosition.longValue = anchorPosition // before the first frame, never a stale value
         var anchorNanos = withFrameNanos { it }
@@ -1825,15 +1815,8 @@ private fun KaraokeLineText(
                     anchorPosition = reported
                     anchorNanos = now
                 }
-                val elapsedMs = if (isPlaying) {
-                    ((now - anchorNanos) / 1_000_000L).coerceIn(0L, KARAOKE_MAX_EXTRAPOLATION_MS)
-                } else 0L
-                val estimate = anchorPosition + elapsedMs
-                val shown = smoothPosition.longValue
-                // A report landing a little behind our estimate must not pull the sweep back;
-                // hold until the estimate catches up. Real seeks move further and apply at once.
-                smoothPosition.longValue =
-                    if (estimate < shown && shown - estimate < KARAOKE_BACKSTEP_TOLERANCE_MS) shown else estimate
+                val elapsedMs = ((now - anchorNanos) / 1_000_000L).coerceIn(0L, KARAOKE_MAX_EXTRAPOLATION_MS)
+                smoothPosition.longValue = karaokeFramePosition(smoothPosition.longValue, anchorPosition + elapsedMs)
             }
         }
     }
@@ -1848,7 +1831,7 @@ private fun KaraokeLineText(
     }
     // Paint area of each word. Glyph boxes are too tight for marks that reach past the letters
     // (Devanagari ि loops left, ँ/ॅ sit above, ु/ू hang below), and anything outside a word's
-    // area lost its highlight or was cut while the word rose. So the areas tile each visual line:
+    // area could lose its highlight. Tile each visual line to keep those marks intact:
     // a word reaches halfway into the gaps beside it (the line's edges for the first/last word),
     // lines meet at their shared boundary, and the top and bottom lines get extra headroom.
     val overhangPx = remember(style.fontSize, density) {
@@ -1895,96 +1878,15 @@ private fun KaraokeLineText(
     val fontPx = remember(style.fontSize, density) {
         with(density) { style.fontSize.takeIf { it.isSpecified }?.toPx() ?: 24f }
     }
-    // PixelMusic Desktop's "normal" style: each word rises a touch while it is sung and settles
-    // after, so a small wave runs along the line; long held notes also swell slightly. The whole
-    // word moves, so joined scripts (Devanagari, Gurmukhi, Arabic…) stay intact.
-    val liftPx = fontPx * KARAOKE_WORD_LIFT_EM
-    // Soft sweep edge: half of it on each side of the fill position (0.45 em in all).
-    val featherHalfPx = fontPx * KARAOKE_FEATHER_EM / 2f
-
-    fun progressOf(i: Int, pos: Long): Float {
-        val start = words[i].time.toLong()
-        val end = wordEndTimes[i]
-        return ((pos - start).toFloat() / (end - start).coerceAtLeast(1L)).coerceIn(0f, 1f)
-    }
-
-    // Attack → hold → release, in real time: up in 130–220 ms, held while the word sounds,
-    // down in 210 ms once it ends. Neighbouring words overlap into a running wave.
-    fun envelopeOf(i: Int, pos: Long): Float {
-        val wordStart = words[i].time.toLong()
-        val end = wordEndTimes[i]
-        val dur = (end - wordStart).coerceAtLeast(1L)
-        val s = (wordStart - KARAOKE_WORD_LEAD_MS).toFloat()
-        val attack = (dur * 0.62f).coerceIn(KARAOKE_ATTACK_MIN_MS, KARAOKE_ATTACK_MAX_MS)
-        val fallStart = maxOf(end.toFloat(), s + attack)
-        val t = pos.toFloat()
-        return when {
-            t <= s -> 0f
-            t >= fallStart + KARAOKE_RELEASE_MS -> 0f
-            t < s + attack -> karaokeSmoothstep((t - s) / attack)
-            t <= fallStart -> 1f
-            else -> 1f - karaokeSmoothstep((t - fallStart) / KARAOKE_RELEASE_MS)
-        }
-    }
-
-    // Held notes (about a second or longer) swell while they fill.
-    fun glowOf(i: Int, pos: Long): Float {
-        val dur = wordEndTimes[i] - words[i].time.toLong()
-        if (dur < KARAOKE_HELD_MS || words[i].word.length > 14) return 0f
-        val p = progressOf(i, pos)
-        return if (p <= 0f || p >= 1f) 0f else kotlin.math.sin(Math.PI.toFloat() * p)
-    }
-
-    fun isMoving(i: Int, pos: Long): Boolean = envelopeOf(i, pos) > 0.001f || glowOf(i, pos) > 0.005f
-
-    // Draws word i at its wave height and size; [content] paints it inside its own box.
-    fun DrawScope.drawMovedWord(i: Int, pos: Long, bounds: Rect, content: DrawScope.(Rect) -> Unit) {
-        val rect = paintRectOf(i, bounds)
-        val grow = 1f + KARAOKE_HELD_GROW * glowOf(i, pos)
-        withTransform({
-            translate(top = -liftPx * envelopeOf(i, pos))
-            scale(grow, grow, rect.center)
-        }) { content(rect) }
-    }
-
-    // Invisible bold copy reserves the active layout so the line never reflows.
-    Text(text = text, style = style, color = Color.Transparent, fontWeight = FontWeight.Bold, textAlign = textAlign)
-    // Unsung layer: the inactive line color, dimmed on the active line. Moving words are cut out
-    // here and redrawn at their wave height, so a word never shows twice.
+    val featherHalfPx = fontPx * .36f
+    val sungPath = remember { Path() }
+    // Both layers share one baseline and the same wrap points throughout the sweep.
     Text(
         text = text,
         style = style,
         color = if (isLineActive) unhighlightedColor else lineColor,
         fontWeight = weight,
         textAlign = textAlign,
-        modifier = Modifier.drawWithContent {
-            val bounds = wordBounds
-            if (!isLineActive || bounds == null) {
-                drawContent()
-                return@drawWithContent
-            }
-            val pos = smoothPosition.longValue
-            val movingPath = Path()
-            var anyMoving = false
-            for (i in bounds.indices) {
-                val b = bounds[i] ?: continue
-                if (!isMoving(i, pos)) continue
-                movingPath.addRect(paintRectOf(i, b))
-                anyMoving = true
-            }
-            if (!anyMoving) {
-                drawContent()
-                return@drawWithContent
-            }
-            clipPath(movingPath, clipOp = ClipOp.Difference) { this@drawWithContent.drawContent() }
-            for (i in bounds.indices) {
-                val b = bounds[i] ?: continue
-                if (!isMoving(i, pos)) continue
-                drawMovedWord(i, pos, b) { r ->
-                    clipRect(r.left, r.top, r.right, r.bottom) { this@drawWithContent.drawContent() }
-                }
-            }
-        }
     )
     if (isLineActive) {
         Text(
@@ -1997,26 +1899,17 @@ private fun KaraokeLineText(
             modifier = Modifier.drawWithContent {
                 val bounds = wordBounds ?: return@drawWithContent
                 val pos = smoothPosition.longValue
-                val sungPath = Path()
+                sungPath.reset()
                 var anySung = false
                 for (i in bounds.indices) {
                     val b = bounds[i] ?: continue
-                    val p = progressOf(i, pos)
+                    val p = karaokeWordProgress(pos, words[i].time.toLong(), wordEndTimes[i])
                     if (p <= 0f) continue
-                    val moving = isMoving(i, pos)
-                    if (p >= 1f && !moving) {
+                    if (p >= 1f) {
                         sungPath.addRect(paintRectOf(i, b))
                         anySung = true
                         continue
                     }
-                    if (p >= 1f) {
-                        drawMovedWord(i, pos, b) { r ->
-                            clipRect(r.left, r.top, r.right, r.bottom) { this@drawWithContent.drawContent() }
-                        }
-                        continue
-                    }
-                    // Word being sung: the fill edge runs from just before the word to just past
-                    // it, with a soft gradient either side (mirrored for right-to-left words).
                     val half = minOf(featherHalfPx, b.width.coerceAtLeast(1f) / 2f)
                     val brush = if (rtlWords[i]) {
                         val edge = b.right + half - p * (b.width + 2f * half)
@@ -2031,12 +1924,11 @@ private fun KaraokeLineText(
                             startX = edge - half, endX = edge + half
                         )
                     }
-                    drawMovedWord(i, pos, b) { r ->
-                        drawContext.canvas.saveLayer(r, maskPaint)
-                        clipRect(r.left, r.top, r.right, r.bottom) { this@drawWithContent.drawContent() }
-                        drawRect(brush = brush, topLeft = r.topLeft, size = r.size, blendMode = BlendMode.DstIn)
-                        drawContext.canvas.restore()
-                    }
+                    val r = paintRectOf(i, b)
+                    drawContext.canvas.saveLayer(r, maskPaint)
+                    clipRect(r.left, r.top, r.right, r.bottom) { this@drawWithContent.drawContent() }
+                    drawRect(brush = brush, topLeft = r.topLeft, size = r.size, blendMode = BlendMode.DstIn)
+                    drawContext.canvas.restore()
                 }
                 if (anySung) {
                     clipPath(sungPath) { this@drawWithContent.drawContent() }
@@ -2048,29 +1940,25 @@ private fun KaraokeLineText(
 
 private const val KARAOKE_MAX_EXTRAPOLATION_MS = 1_000L
 private const val KARAOKE_BACKSTEP_TOLERANCE_MS = 150L
-private const val KARAOKE_WORD_LIFT_EM = 0.055f
-private const val KARAOKE_FEATHER_EM = 0.45f
-private const val KARAOKE_WORD_LEAD_MS = 15L
-private const val KARAOKE_ATTACK_MIN_MS = 130f
-private const val KARAOKE_ATTACK_MAX_MS = 220f
-private const val KARAOKE_RELEASE_MS = 210f
-private const val KARAOKE_HELD_MS = 950L
-private const val KARAOKE_HELD_GROW = 0.042f
+
+// Ignore small clock corrections between player reports, but honor backward seeks.
+internal fun karaokeFramePosition(shown: Long, estimate: Long): Long =
+    if (shown - estimate in 1 until KARAOKE_BACKSTEP_TOLERANCE_MS) shown else estimate
+
+internal fun karaokeWordProgress(position: Long, start: Long, end: Long): Float {
+    val fraction = ((position - start).toFloat() / (end - start).coerceAtLeast(1L)).coerceIn(0f, 1f)
+    // Slight easing without a visible stop at the boundary between two quick syllables.
+    return fraction + .22f * fraction * (1f - fraction) * (2f * fraction - 1f)
+}
 
 /** A word's paint area: its line box plus a little room for overhangs. */
 private fun karaokeWordRect(bounds: Rect): Rect =
     Rect(bounds.left - 2f, bounds.top - 4f, bounds.right + 2f, bounds.bottom + 4f)
 
-private fun karaokeSmoothstep(t: Float): Float {
-    val x = t.coerceIn(0f, 1f)
-    return x * x * (3f - 2f * x)
-}
-
-/** How far before a line starts the column moves to it and enlarges it (animated lyrics). */
-internal const val LYRICS_SCROLL_AHEAD_MS = 270L
 private const val LYRICS_IDLE_SCALE = 0.94f
-private const val LYRICS_SCROLL_DURATION_MS = 600f
-private const val LYRICS_SCROLL_STAGGER_MS = 42f
+private const val LYRICS_SCROLL_DURATION_MS = 550f
+private const val LYRICS_SCROLL_STAGGER_MS = 20f
+private val LyricsScrollEasing = CubicBezierEasing(.35f, 0f, .2f, 1f)
 private val LyricsEmphasizedEasing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 private val LyricsOutCubicEasing = CubicBezierEasing(0.33f, 1f, 0.68f, 1f)
 
@@ -2110,7 +1998,7 @@ internal class LyricsScrollCascade {
             val delay = (index - k.anchorIndex + 1).coerceIn(0, 7) * LYRICS_SCROLL_STAGGER_MS
             val elapsed = (now - k.startNanos) / 1_000_000f - delay
             val t = (elapsed / LYRICS_SCROLL_DURATION_MS).coerceIn(0f, 1f)
-            offset += k.dy * (1f - LyricsEmphasizedEasing.transform(t))
+            offset += k.dy * (1f - LyricsScrollEasing.transform(t))
         }
         return offset
     }

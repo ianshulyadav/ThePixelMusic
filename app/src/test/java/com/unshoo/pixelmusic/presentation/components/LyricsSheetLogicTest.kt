@@ -9,6 +9,21 @@ import org.junit.Test
 
 class LyricsSheetLogicTest {
 
+    @Test fun sweepClampsAndMovesForwardAtEveryFrame() {
+        assertEquals(0f, karaokeWordProgress(50, 100, 500), 0f)
+        val frames = (100L..500L step 8).map { karaokeWordProgress(it, 100, 500) }
+        assertTrue(frames.zipWithNext().all { (a, b) -> b > a })
+        assertEquals(.5f, karaokeWordProgress(300, 100, 500), .001f)
+        assertEquals(1f, karaokeWordProgress(501, 100, 500), 0f)
+        assertEquals(1f, karaokeWordProgress(101, 100, 100), 0f)
+    }
+
+    @Test fun sweepIgnoresSmallClockCorrectionsAndHonorsSeeks() {
+        assertEquals(1080L, karaokeFramePosition(1080, 1050))
+        assertEquals(150L, karaokeFramePosition(1080, 150))
+        assertEquals(1500L, karaokeFramePosition(1080, 1500))
+    }
+
     @Test
     fun sanitizeSyncedWords_removesLeadingTags_preventsOverlap() {
         val words = listOf(
