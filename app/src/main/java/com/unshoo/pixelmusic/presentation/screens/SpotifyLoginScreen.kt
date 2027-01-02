@@ -17,6 +17,8 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,17 +29,25 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Refresh
@@ -51,6 +61,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -60,6 +71,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -70,22 +82,43 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil.compose.AsyncImage
 import com.unshoo.pixelmusic.R
 import com.unshoo.pixelmusic.data.spotify.SpotifyLoginUrls
 import com.unshoo.pixelmusic.presentation.viewmodel.SpotifyLoginViewModel
 
 private val SpotifyGreen = Color(0xFF1DB954)
+
+private fun clearSpotifyWebViewCookies() {
+    runCatching {
+        val cm = CookieManager.getInstance()
+        for (domain in listOf("https://spotify.com", "https://accounts.spotify.com", "https://open.spotify.com")) {
+            val cookies = cm.getCookie(domain) ?: continue
+            for (cookie in cookies.split(";")) {
+                val name = cookie.substringBefore("=").trim()
+                if (name.isNotEmpty()) {
+                    cm.setCookie(domain, "$name=; Expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/")
+                }
+            }
+        }
+        cm.flush()
+    }
+}
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -98,6 +131,7 @@ fun SpotifyLoginScreen(
     @Suppress("DEPRECATION")
     val clipboard = LocalClipboardManager.current
     val isConnected by viewModel.isConnected.collectAsStateWithLifecycle()
+    val step by viewModel.step.collectAsStateWithLifecycle()
 
     var isLoading by remember { mutableStateOf(true) }
     var loadProgress by remember { mutableIntStateOf(0) }
@@ -111,10 +145,7 @@ fun SpotifyLoginScreen(
     fun handleOutcome(outcome: SpotifyLoginViewModel.Outcome) {
         isVerifying = false
         when (outcome) {
-            SpotifyLoginViewModel.Outcome.CONNECTED -> {
-                Toast.makeText(context, "Spotify connected!", Toast.LENGTH_SHORT).show()
-                onConnected()
-            }
+            SpotifyLoginViewModel.Outcome.CONNECTED -> Unit
             is SpotifyLoginViewModel.Outcome.Stopped -> {
                 captured = false
                 Toast.makeText(context, outcome.reason, Toast.LENGTH_LONG).show()
@@ -135,6 +166,24 @@ fun SpotifyLoginScreen(
                     Toast.LENGTH_LONG,
                 ).show()
             }
+        }
+    }
+
+    fun useAnotherAccount() {
+        automaticCheckAttempted = false
+        captured = false
+        isVerifying = false
+        isLoading = true
+        loadProgress = 0
+        clearSpotifyWebViewCookies()
+        viewModel.resetToBrowser(clearSession = true)
+    }
+
+    BackHandler(enabled = step != SpotifyLoginViewModel.Step.Browser) {
+        when (step) {
+            SpotifyLoginViewModel.Step.Checking -> Unit
+            is SpotifyLoginViewModel.Step.Confirm -> useAnotherAccount()
+            SpotifyLoginViewModel.Step.Browser -> onBackClick()
         }
     }
 
@@ -195,6 +244,82 @@ fun SpotifyLoginScreen(
             kotlinx.coroutines.delay(if (wanted == 0) 0L else 90L)
             keyboardClearancePx = wanted
         }
+    }
+
+    if (step != SpotifyLoginViewModel.Step.Browser) {
+        val checking = step == SpotifyLoginViewModel.Step.Checking
+        Scaffold(contentWindowInsets = WindowInsets.safeDrawing) { insets ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(insets),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    IconButton(
+                        onClick = { if (!checking) useAnotherAccount() },
+                        enabled = !checking,
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = stringResource(R.string.auth_cd_back),
+                        )
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Icon(
+                        painter = painterResource(R.drawable.pm_logo),
+                        contentDescription = null,
+                        modifier = Modifier.size(32.dp),
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        text = stringResource(R.string.yt_login_brand),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Spacer(Modifier.width(48.dp))
+                }
+                when (val current = step) {
+                    is SpotifyLoginViewModel.Step.Confirm -> {
+                        ConfirmSpotifyAccount(
+                            state = current,
+                            onContinue = {
+                                Toast.makeText(
+                                    context,
+                                    R.string.spotify_login_connected,
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                                onConnected()
+                            },
+                            onUseAnotherAccount = ::useAnotherAccount,
+                        )
+                    }
+                    else -> {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+                        ) {
+                            CircularProgressIndicator()
+                            Text(
+                                text = stringResource(R.string.spotify_login_checking),
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        return
     }
 
     Scaffold(
@@ -338,19 +463,7 @@ fun SpotifyLoginScreen(
                                     viewModel.clearConnection()
                                     automaticCheckAttempted = false
                                     captured = false
-                                    runCatching {
-                                        val cm = CookieManager.getInstance()
-                                        for (domain in listOf("https://spotify.com", "https://accounts.spotify.com", "https://open.spotify.com")) {
-                                            val cookies = cm.getCookie(domain) ?: continue
-                                            for (cookie in cookies.split(";")) {
-                                                val name = cookie.substringBefore("=").trim()
-                                                if (name.isNotEmpty()) {
-                                                    cm.setCookie(domain, "$name=; Expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/")
-                                                }
-                                            }
-                                        }
-                                        cm.flush()
-                                    }
+                                    clearSpotifyWebViewCookies()
                                     webViewRef?.loadUrl(SpotifyLoginUrls.LOGIN_URL)
                                     Toast.makeText(context, "Spotify disconnected", Toast.LENGTH_SHORT).show()
                                 },
@@ -437,6 +550,11 @@ fun SpotifyLoginScreen(
                         loadUrl(SpotifyLoginUrls.LOGIN_URL)
                     }
                 },
+                onRelease = {
+                    if (webViewRef === it) webViewRef = null
+                    it.stopLoading()
+                    it.destroy()
+                },
             )
 
             if (isLoading && loadProgress in 1..99) {
@@ -508,5 +626,106 @@ fun SpotifyLoginScreen(
                 }
             },
         )
+    }
+}
+
+@Composable
+private fun ConfirmSpotifyAccount(
+    state: SpotifyLoginViewModel.Step.Confirm,
+    onContinue: () -> Unit,
+    onUseAnotherAccount: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val fallback = painterResource(R.drawable.ic_spotify)
+    val rosette = MaterialShapes.Cookie9Sided.toShape()
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .widthIn(max = 440.dp)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(vertical = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Box(
+                    modifier = Modifier
+                        .size(156.dp)
+                        .background(colors.primaryContainer, rosette),
+                )
+                AsyncImage(
+                    model = state.avatarUrl?.takeIf { it.isNotBlank() },
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    fallback = fallback,
+                    error = fallback,
+                    placeholder = fallback,
+                    modifier = Modifier
+                        .size(116.dp)
+                        .clip(CircleShape),
+                )
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(8.dp)
+                        .size(42.dp)
+                        .background(colors.surface, CircleShape)
+                        .padding(4.dp)
+                        .background(colors.primary, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = null,
+                        tint = colors.onPrimary,
+                    )
+                }
+            }
+            Text(
+                text = stringResource(R.string.spotify_login_ready),
+                color = colors.primary,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                text = state.displayName?.takeIf { it.isNotBlank() } ?: "Spotify",
+                style = MaterialTheme.typography.headlineLarge,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                text = stringResource(R.string.spotify_login_confirm),
+                textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.bodyLarge,
+                color = colors.onSurfaceVariant,
+            )
+        }
+        Button(
+            onClick = onContinue,
+            modifier = Modifier
+                .widthIn(max = 440.dp)
+                .fillMaxWidth()
+                .heightIn(min = 56.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.yt_login_continue),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Spacer(Modifier.width(12.dp))
+            Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null)
+        }
+        TextButton(
+            onClick = onUseAnotherAccount,
+            modifier = Modifier.padding(vertical = 8.dp),
+        ) {
+            Text(stringResource(R.string.yt_login_another))
+        }
     }
 }

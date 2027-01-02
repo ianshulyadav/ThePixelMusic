@@ -2154,14 +2154,6 @@ fun setBeta05CleanInstallDisclaimerDismissed(dismissed: Boolean) {
     val showScrollbar: StateFlow<Boolean> = userPreferencesRepository.showScrollbarFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
 
-    val seekerStyle: StateFlow<com.unshoo.pixelmusic.data.preferences.SeekerStyle> =
-        userPreferencesRepository.seekerStyleFlow
-            .stateIn(
-                viewModelScope,
-                SharingStarted.WhileSubscribed(5000),
-                com.unshoo.pixelmusic.data.preferences.SeekerStyle.WAVY
-            )
-
     val seekerAnimationEnabled: StateFlow<Boolean> = userPreferencesRepository.seekerAnimationEnabledFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
@@ -2200,12 +2192,6 @@ fun setBeta05CleanInstallDisclaimerDismissed(dismissed: Boolean) {
     fun setShowScrollbar(enabled: Boolean) {
         viewModelScope.launch {
             userPreferencesRepository.setShowScrollbar(enabled)
-        }
-    }
-
-    fun setSeekerStyle(style: com.unshoo.pixelmusic.data.preferences.SeekerStyle) {
-        viewModelScope.launch {
-            userPreferencesRepository.setSeekerStyle(style)
         }
     }
 

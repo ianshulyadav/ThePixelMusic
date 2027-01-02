@@ -474,13 +474,6 @@
     <!-- Blur Settings -->
     <string name="settings_show_scrollbar_title">Show Scrollbar</string>
     <string name="settings_show_scrollbar_desc">Display lateral scrollbar on music lists for quick scrolling</string>
-    <string name="settings_seeker_style_title">Seeker style</string>
-    <string name="settings_seeker_style_desc">Choose the track and handle look for the player progress bar</string>
-    <string name="settings_seeker_style_wavy">Wavy</string>
-    <string name="settings_seeker_style_thin">Thin</string>
-    <string name="settings_seeker_style_thick_bar">Thick bar</string>
-    <string name="settings_seeker_style_capsule">Capsule</string>
-    <string name="settings_seeker_style_dotted_ring">Dotted ring</string>
     <string name="settings_seeker_animation_title">Seeker Animation</string>
     <string name="settings_seeker_animation_desc">Smoothly glide the player seeker when switching tracks</string>
     <string name="settings_seeker_animation_duration_label">Seeker Animation Duration</string>

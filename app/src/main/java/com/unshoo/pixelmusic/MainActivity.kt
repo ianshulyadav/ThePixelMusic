@@ -1262,9 +1262,6 @@ class MainActivity : ComponentActivity() {
             default = false
         )
         val showScrollbar by userPreferencesRepository.showScrollbarFlow.collectAsStateWithLifecycle(initialValue = true)
-        val seekerStyle by userPreferencesRepository.seekerStyleFlow.collectAsStateWithLifecycle(
-            initialValue = com.unshoo.pixelmusic.data.preferences.SeekerStyle.WAVY
-        )
         val seekerAnimationEnabled by userPreferencesRepository.seekerAnimationEnabledFlow.collectAsStateWithLifecycle(initialValue = false)
         val seekerAnimationDurationMs by userPreferencesRepository.seekerAnimationDurationMsFlow.collectAsStateWithLifecycle(
             initialValue = com.unshoo.pixelmusic.data.preferences.DEFAULT_SEEKER_ANIMATION_DURATION_MS
@@ -1285,8 +1282,7 @@ class MainActivity : ComponentActivity() {
             com.unshoo.pixelmusic.presentation.components.LocalSeekerAnimationConfig provides
                 com.unshoo.pixelmusic.presentation.components.SeekerAnimationConfig(
                     enabled = seekerAnimationEnabled,
-                    durationMs = seekerAnimationDurationMs,
-                    style = seekerStyle,
+                    durationMs = seekerAnimationDurationMs
                 )
         ) {
             AppSidebarDrawer(

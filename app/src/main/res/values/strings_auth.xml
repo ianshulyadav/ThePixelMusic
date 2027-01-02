@@ -19,6 +19,10 @@
     <string name="yt_login_browser_error">Couldn’t load Google sign-in. Check your connection and try again.</string>
     <string name="yt_login_profile_error">Couldn’t verify your channel. Finish signing in to YouTube Music or try again.</string>
     <string name="yt_login_back_to_sign_in">Back to sign-in</string>
+    <string name="spotify_login_checking">Checking your Spotify account…</string>
+    <string name="spotify_login_ready">Spotify account</string>
+    <string name="spotify_login_confirm">Continue to connect this account to PixelMusic and sync your library.</string>
+    <string name="spotify_login_connected">Spotify connected!</string>
     <!-- Shared login / streaming auth -->
     <string name="auth_cd_back">Back</string>
     <string name="auth_show_password">Show password</string>
