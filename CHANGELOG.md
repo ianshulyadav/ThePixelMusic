@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.1.1-beta] - 2027-01-02
+
+### What's New
+- **Auto Crossfade:** Added an Automatic crossfade planner and audio edge analyzer (now default), exposed in Settings and Edit Transition—adapts duration, curves, and silence trimming per song pair while keeping podcasts and consecutive album tracks gapless.
+- **Spotify Lyrics, Canvas & Sign-In:** Added Spotify lyrics (via Pathfinder search) and Spotify Canvas toggles using your signed-in account, a **Your Spotify Account** Canvas source option, a post-login Spotify continue screen, and Spotify in the Cloud Streaming sheet.
+- **Customizable Online Lyrics Order:** Added a drag-to-reorder online lyrics provider sheet with Spotify support, and prioritized synced lyrics over static lyrics across search and remote cache.
+- **Expressive Controls & Import Polish:** Added Left/Center/Right Play/Pause positioning in the Expressive Player Layout Style selector (removing the duplicate Settings entry), switched Library Quick Import to a clean list layout, and fixed Quick Import ripple/provider styling.
+- **Faster YouTube Playback:** Added CleanVisionClient, updated YouTube clients, and sped up playback startup with low-impact prewarming and early start.
+
+### Fixes & Improvements
+- **Spotify Queue & Refill Reliability:** Kept 10+ Spotify queue tracks buffered with YouTube fallback restricted to 4xx errors; improved queue ordering, manual insert, artist spacing, search queue variety, and track ranking; fixed refill stalls, dropped retries, and stalled lookahead recovery on crossfade swaps and skip-next.
+- **Lossless Upgrades & Playback Stability:** Smoothed lossless upgrade swaps with pause-sync, tapered crossfade, higher drift tolerance, lock-overshoot fix, and a single retry; fixed silent playback recovery, fade latching, pending lyrics URI, bot-check skip loops, foreground service survival across crossfade cancels, and guarded async artwork updates.
+- **Lyrics & Karaoke:** Refined word-by-word karaoke sweep and scroll easing.
+- **UI & Navigation Fixes:** Hid the mini player on all in-app login screens, kept the dismissed mini player hidden after the Undo bar closes, prevented Expressive nav collapse without a player, matched inline dock blur, fixed Stream Info sheet drag-to-dismiss stall, deduplicated Explore artist rail and charts LazyRow keys, and surfaced HTTP 402 messages when the Pool server is unavailable.
+- **Cleanup:** Removed Apple Music login/Quick Import/runtime source options and extra seeker styles/selector.
+
 ## [2.1.0-beta] - 2026-12-31
 
 ### What's New
