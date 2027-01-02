@@ -605,7 +605,8 @@ internal fun ClassicFullPlayerContent(
             playerOnBaseColor = playerOnBaseColor,
             allowRealtimeUpdates = allowRealtimeUpdates,
             isSheetDragGestureActive = isSheetDragGestureActive,
-            loadingTweaks = loadingTweaks
+            loadingTweaks = loadingTweaks,
+            morphTracker = activeMorphTracker
         )
     }
 
@@ -1437,7 +1438,8 @@ private fun FullPlayerProgressSection(
     playerOnBaseColor: Color,
     allowRealtimeUpdates: Boolean,
     isSheetDragGestureActive: Boolean,
-    loadingTweaks: FullPlayerLoadingTweaks
+    loadingTweaks: FullPlayerLoadingTweaks,
+    morphTracker: ArtworkMorphTracker? = null
 ) {
     val isMetadataForCurrentSong = playbackMetadataMediaId == null ||
         playbackMetadataMediaId == song.id ||
@@ -1454,30 +1456,38 @@ private fun FullPlayerProgressSection(
     val audioBitDepth = if (isMetadataForCurrentSong) playbackMetadataBitDepth else null
     val audioFormatTag = if (isMetadataForCurrentSong) playbackMetadataFormatTag else null
 
-    PlayerProgressBarSection(
-        songId = song.id,
-        currentPositionProvider = currentPositionProvider,
-        totalDurationValue = totalDurationValue,
-        songDurationHintMs = song.duration,
-        audioMimeType = audioMimeType,
-        audioBitrate = audioBitrate,
-        audioSampleRate = audioSampleRate,
-        audioBitDepth = audioBitDepth,
-        audioFormatTag = audioFormatTag,
-        onFormatBadgeClick = onFormatBadgeClick,
-        showAudioFileInfo = showPlayerFileInfo,
-        onSeek = onSeek,
-        expansionFractionProvider = expansionFractionProvider,
-        isPlayingProvider = isPlayingProvider,
-        currentSheetState = currentSheetState,
-        activeTrackColor = progressActiveColor,
-        inactiveTrackColor = playerOnBaseColor.copy(alpha = 0.2f),
-        thumbColor = progressActiveColor,
-        timeTextColor = playerOnBaseColor,
-        allowRealtimeUpdates = allowRealtimeUpdates,
-        isSheetDragGestureActive = isSheetDragGestureActive,
-        loadingTweaks = loadingTweaks
-    )
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                alpha = morphTracker?.evaluate(expansionFractionProvider())?.nonArtAlpha ?: 1f
+            }
+    ) {
+        PlayerProgressBarSection(
+            songId = song.id,
+            currentPositionProvider = currentPositionProvider,
+            totalDurationValue = totalDurationValue,
+            songDurationHintMs = song.duration,
+            audioMimeType = audioMimeType,
+            audioBitrate = audioBitrate,
+            audioSampleRate = audioSampleRate,
+            audioBitDepth = audioBitDepth,
+            audioFormatTag = audioFormatTag,
+            onFormatBadgeClick = onFormatBadgeClick,
+            showAudioFileInfo = showPlayerFileInfo,
+            onSeek = onSeek,
+            expansionFractionProvider = expansionFractionProvider,
+            isPlayingProvider = isPlayingProvider,
+            currentSheetState = currentSheetState,
+            activeTrackColor = progressActiveColor,
+            inactiveTrackColor = playerOnBaseColor.copy(alpha = 0.2f),
+            thumbColor = progressActiveColor,
+            timeTextColor = playerOnBaseColor,
+            allowRealtimeUpdates = allowRealtimeUpdates,
+            isSheetDragGestureActive = isSheetDragGestureActive,
+            loadingTweaks = loadingTweaks
+        )
+    }
 }
 
 private fun resolveQueueIndex(

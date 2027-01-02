@@ -454,16 +454,17 @@ private fun KineticArtwork(
                     }
                     val destX = artBounds.offset.x
                     val destY = artBounds.offset.y
-                    val curW = androidx.compose.ui.util.lerp(miniArtSizePx, size.width, s.sizeT)
-                    val curH = androidx.compose.ui.util.lerp(miniArtSizePx, size.height, s.sizeT)
+                    val miniArtRect = morphTracker.resolveMiniArtRect(miniArtLeftPx, miniArtTopPx, miniArtSizePx)
+                    val curW = androidx.compose.ui.util.lerp(miniArtRect.width, size.width, s.sizeT)
+                    val curH = androidx.compose.ui.util.lerp(miniArtRect.height, size.height, s.sizeT)
                     val sx = (curW / size.width).coerceAtLeast(0.01f)
                     val sy = (curH / size.height).coerceAtLeast(0.01f)
                     transformOrigin = TransformOrigin(0f, 0f)
                     scaleX = sx
                     scaleY = sy
-                    translationX = (miniArtLeftPx - destX) * (1f - s.posT)
-                    translationY = (miniArtTopPx - destY) * (1f - s.posT)
-                    val miniCornerPx = miniArtSizePx * 0.5f
+                    translationX = (miniArtRect.left - destX) * (1f - s.posT)
+                    translationY = (miniArtRect.top - destY) * (1f - s.posT)
+                    val miniCornerPx = minOf(miniArtRect.width, miniArtRect.height) * 0.5f
                     val fullCornerPx = 28.dp.toPx().coerceAtMost(minOf(size.width, size.height) * 0.5f)
                     val targetVisualR = androidx.compose.ui.util.lerp(miniCornerPx, fullCornerPx, s.sizeT)
                     val rx = (targetVisualR / sx).coerceIn(0f, size.width * 0.5f)
@@ -809,7 +810,8 @@ private fun KineticTransport(
                     miniBtnSizePx = miniBtnSizePx,
                     miniIconSizePx = miniIconSizePx,
                     fullIconSize = 32.dp,
-                    exactWidthProvider = { exactSlotWidth(prevWeightAnim.value, it) }
+                    exactWidthProvider = { exactSlotWidth(prevWeightAnim.value, it) },
+                    slot = MiniTransportSlot.PREVIOUS
                 )
             ) {
                 MorphCrossfadeIcon(
@@ -873,7 +875,8 @@ private fun KineticTransport(
                     miniBtnSizePx = miniBtnSizePx,
                     miniIconSizePx = miniIconSizePx,
                     fullIconSize = 34.dp,
-                    exactWidthProvider = { exactSlotWidth(playWeightAnim.value, it) }
+                    exactWidthProvider = { exactSlotWidth(playWeightAnim.value, it) },
+                    slot = MiniTransportSlot.PLAY_PAUSE
                 )
             ) {
                 if (isBufferingProvider() && !isPlaying) {
@@ -945,7 +948,8 @@ private fun KineticTransport(
                     miniBtnSizePx = miniBtnSizePx,
                     miniIconSizePx = miniIconSizePx,
                     fullIconSize = 32.dp,
-                    exactWidthProvider = { exactSlotWidth(nextWeightAnim.value, it) }
+                    exactWidthProvider = { exactSlotWidth(nextWeightAnim.value, it) },
+                    slot = MiniTransportSlot.NEXT
                 )
             ) {
                 MorphCrossfadeIcon(

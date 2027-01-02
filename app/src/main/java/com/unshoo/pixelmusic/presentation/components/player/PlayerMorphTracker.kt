@@ -175,9 +175,9 @@ internal class ArtworkMorphTracker {
         // Keep size and position curves synchronized so open and close feel fluid and unified.
         val sizeT = lerp(f, smooth, 0.30f).coerceIn(0f, 1f)
         val posT = lerp(f, smooth, 0.25f).coerceIn(0f, 1f)
-        // Smoothly fade non-morphing chrome (top bar, heart, seek bar, timestamps, bottom toolbar)
-        // over f = 0.56..1.00: wide enough to avoid abrupt pops, early enough to clear the flying pills.
-        val rawNonArt = ((f - 0.56f) / 0.44f).coerceIn(0f, 1f)
+        // Fade non-morphing chrome (top bar, heart, seek bar, timestamps, bottom toolbar)
+        // over f = 0.68..1.00 so it clears before the shrinking card clips edges or meets the title.
+        val rawNonArt = ((f - 0.68f) / 0.32f).coerceIn(0f, 1f)
         val nonArtAlpha = rawNonArt * rawNonArt * (3f - 2f * rawNonArt)
         return ArtworkMorphSample(
             rawFraction = f,
@@ -240,19 +240,25 @@ internal class ArtworkMorphTracker {
         val destX = titleBounds.offset.x
         val destY = titleBounds.offset.y
         if (!hasMiniTitle) {
-            // Non-compact inline dock has no title/artist text: emerge cleanly below the rising art.
-            val emerge = ((s.rawFraction - 0.24f) / 0.28f).coerceIn(0f, 1f)
+            // Non-compact inline dock has no title/artist text: fade cleanly in place (zero
+            // downward translation into the seekbar) only after the flying artwork clears destY.
+            val emerge = ((s.rawFraction - 0.72f) / 0.24f).coerceIn(0f, 1f)
             val smoothEmerge = emerge * emerge * (3f - 2f * emerge)
-            val scale = lerp(0.86f, 1f, smoothEmerge)
-            val rawY = lerp(startArtTop, destY, s.posT)
             val artBottom = currentArtBottomPx(s, startArtTop, startArtSize)
-            val targetY = if (artBottom != null && s.rawFraction < 0.95f) maxOf(rawY, artBottom + artGapPx) else rawY
-            scope.transformOrigin = TransformOrigin(0f, 0f)
+            val clearAlpha = if (artBottom != null && s.rawFraction < 0.95f) {
+                val clearance = ((destY - artBottom) / artGapPx.coerceAtLeast(1f)).coerceIn(0f, 1f)
+                clearance * clearance * (3f - 2f * clearance)
+            } else {
+                1f
+            }
+            val finalAlpha = smoothEmerge * clearAlpha
+            val scale = lerp(0.95f, 1f, finalAlpha)
+            scope.transformOrigin = TransformOrigin(0f, 0.5f)
             scope.scaleX = scale
             scope.scaleY = scale
             scope.translationX = 0f
-            scope.translationY = targetY - destY
-            scope.alpha = smoothEmerge
+            scope.translationY = 0f
+            scope.alpha = finalAlpha
             return
         }
         if (s.rawFraction <= 0.04f) {
